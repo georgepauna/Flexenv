@@ -1,0 +1,85 @@
+// What a game is given about a place, in the shapes the sibling libraries use: colliders as Flexitect tells them, so one
+// physics world takes both.
+import type { P3, Rect, Ring, Solid, V2 } from '../geom';
+import type { Layer } from '../model';
+import type { Ground } from '../surface/ids';
+
+/** `post`: a trunk; `prop`: what is gone round; `wall`: an upright face of a work; `rail`: a hedge or a field's wall; `floor`: what is stood on and gone under. */
+export type Role = 'post' | 'prop' | 'wall' | 'rail' | 'floor';
+export type Collider = Solid & {
+  role: Role;
+  /** The thing, the work or the parcel it is of. */
+  of: string;
+  /** Always 0: a land has no storeys. Flexitect's have one, and so one list takes both. */
+  storey: 0;
+};
+/** An edge one can get up onto, as Flexoid takes it: from `a` to `b` along its top, `inward` the level way onto it, `depth` of floor behind it. */
+export interface Ledge {
+  a: P3;
+  b: P3;
+  inward: V2;
+  depth: number;
+  of: string;
+}
+/** What a foot finds: how high, on what, how far it goes in, how it holds. */
+export interface Footing {
+  y: number;
+  /** `ground`, `glacier`, `frozen` (ice on water), or the id of the thing it stands on. */
+  on: string;
+  surface: string;
+  /** Metres a foot goes in: snow and mud. `y` is where the ground is drawn, and the foot is so far under it. */
+  sinks: number;
+  grip: number;
+  pace: number;
+  /** What a step on it sounds like. */
+  sound: Ground['sound'];
+  /** How deep water stands over it, metres; left out where none does. */
+  water?: number;
+}
+/** Somewhere a structure can stand: where, which way its front faces, how high its floor would lie, and how much earth is cut and filled for it. */
+export interface Site {
+  at: P3;
+  turn: number;
+  width: number;
+  depth: number;
+  /** m³ of earth taken away and brought, to make it level. */
+  cut: number;
+  fill: number;
+  /** The steepest the ground was under it, degrees, and how far it is to water a body could drink or land at. */
+  slope: number;
+  toWater: number;
+  /** The way from its middle by which it is easiest come to, level, a unit vector: before its front, unless the ground there is steep or wet. */
+  access: V2;
+  /** How good it is beside the others of its list, 0 to 1. */
+  worth: number;
+}
+/** Somewhere worth a name: a summit, a spring, a mouth, a ford, a fall, a beach, a clearing, a view. */
+export interface Mark {
+  id: string;
+  kind: 'summit' | 'pass' | 'spring' | 'mouth' | 'meeting' | 'fall' | 'ford' | 'beach' | 'cove' | 'clearing' | 'view' | 'lake' | 'headland' | 'crossing' | 'spawn';
+  at: P3;
+  /** Level, a unit vector: over the water from a shore, down the stream of a mouth, a meeting and a fall, across it at a ford, through a pass, along a bridge, to what is worth seeing from a view and the place one begins. */
+  facing?: V2;
+  /** Metres: how far it reaches, how high it stands over what is round it, or how far a fall drops. */
+  size: number;
+  of?: string;
+}
+/** A field, with what stands round it: `gates` are places in the outline that are open. */
+export interface Parcel {
+  id: string;
+  outline: Ring;
+  crop: string;
+  bounds: 'hedge' | 'wall' | 'ditch' | 'trees' | 'none';
+  gates: { at: V2; width: number }[];
+}
+export interface GameData {
+  /** The place in plan, and the least and greatest height in it. */
+  bounds: { rect: Rect; low: number; high: number };
+  marks: Mark[];
+  parcels: Parcel[];
+  /** Rivers and lakes as a map draws them. */
+  rivers: { id: string; line: P3[]; width: number[]; into: string }[];
+  lakes: { id: string; middle: V2; level: number; deep: number; area: number }[];
+  crossings: { id: string; way: string; of: string; at: P3; turn: number; span: number; level: number; deep: number }[];
+}
+export type { Layer };

@@ -1,0 +1,36 @@
+# Flexenv – notes for coding sessions
+
+Rules that make places: a request becomes a model (plain data), the model becomes land, and ground, water, plants, rocks, sky and game data each come from the land. No art assets: everything is code. `README.md` is the manual; `docs/` is for whoever changes the code.
+
+| Read | For |
+|---|---|
+| `docs/PLAN.md` | the design and why |
+| `docs/CONTRACT.md` | what a game is given, field by field; how it meets Flexoid and Flexitect |
+| `docs/CATALOGUE.md` | every place, world, plant, rock, surface, look and weather there is; written by `npm run catalogue` |
+| `docs/STATUS.md` | what exists, what was not tried, known faults |
+
+## Commands
+
+```bash
+npm ci
+npm run typecheck
+npm test                       # `npx vitest run tests/land.test.ts` for one file
+npm run sheet -- looks         # a contact sheet into sheets/ (names in scripts/sheets/)
+npm run dev                    # http://localhost:5200/sheet.html
+```
+
+## Rules
+
+- **Flexenv, Flexoid and Flexitect are independent.** No import in source, tests or demos. They meet by convention (`docs/CONTRACT.md`).
+- **The core knows no engine.** Only `src/three/` and `demo/` import three.js.
+- **Exact arithmetic in the core.** In `src/` outside `three/`: no `Math.sin cos tan exp log pow hypot atan2 cbrt random`, no `**`, no `Date`. Use `src/maths.ts`, `src/rng.ts`, `src/noise.ts`. `tests/exact.test.ts` reads the sources.
+- **No exports.** The library gives a game the environment (data, meshes, a three.js view); what a game or another engine does with it is the game's own affair. No file formats, no engine by name in the core.
+- **One land, any look.** `Look` never reaches `plan`'s forms, `shape`, `strew`, `plantOf`, `rockOf` or `derive`.
+- **Every group of decisions has a stream of its own** (`stream(seed, name)`); per place `hash2`/`roll2` on whole cells. A new decision takes a new name.
+- **A change to a rule that decides land changes every saved model's place.** Say so in `docs/STATUS.md`.
+- Coordinates: metres, +Y up, sea at y = 0, north is -Z, east +X. Plan points are `[x, z]`. A turn is about +Y as three.js's `rotation.y`.
+- **Look at what you make**: a sheet, opened, for anything drawn.
+- Registering is a side effect of importing: a module that registers is imported from `src/index.ts` and matched by `sideEffects`.
+- The words of worlds (`src/catalogue/worlds.ts`) are shared with the two siblings: never rename one here alone.
+- Code style: compact, a comment where the *why* is not obvious, no banners.
+- No licence has been chosen; do not add one unasked.

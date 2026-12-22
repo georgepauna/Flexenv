@@ -1,0 +1,58 @@
+{
+  "name": "flexenv",
+  "version": "0.1.0",
+  "description": "Rules that make places: terrain, water, plants, rocks, snow, ice, sky and weather for any game, decided as plain data and drawn in any look from realistic to cartoon.",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./three": "./src/three/index.ts",
+    "./worker": "./src/worker.ts"
+  },
+  "sideEffects": [
+    "./src/index.ts",
+    "./src/worker.ts",
+    "./src/catalogue/*.ts",
+    "./src/land/*.ts",
+    "./src/flora/**/*.ts",
+    "./src/rocks/*.ts",
+    "./src/surface/*.ts",
+    "./src/look/*.ts"
+  ],
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run",
+    "sheet": "node scripts/shot.cjs",
+    "maps": "tsx scripts/maps.ts",
+    "surfaces": "tsx scripts/surfaces.ts",
+    "survey": "tsx scripts/survey.ts",
+    "catalogue": "tsx scripts/catalogue.ts"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/georgepauna/Flexenv.git"
+  },
+  "dependencies": {
+    "earcut": "^3.2.4",
+    "polygon-clipping": "^0.15.7"
+  },
+  "peerDependencies": {
+    "three": ">=0.187.0"
+  },
+  "peerDependenciesMeta": {
+    "three": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/earcut": "^3.2.4",
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.187.0",
+    "three": "^0.187.0",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.3",
+    "vitest": "^5.1.2"
+  }
+}

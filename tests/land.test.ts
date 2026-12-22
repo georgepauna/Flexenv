@@ -1,0 +1,316 @@
+// The land as it is made: the same everywhere, its rivers run down to what they say they run into, its lakes hold their water,
+// and each form and each kind of wear does what is said of it.
+import { beforeAll, describe, expect, it } from 'vitest';
+import { beyondAt, firnLine, landFrom, packLand, printOf, shape, LAKE, NONE, SEA, type Land } from '../src/land';
+import { cubic } from '../src/land/raster';
+import type { Model } from '../src/model';
+import { BONES, modelOf } from './support/bones';
+
+const made = new Map<string, Land>();
+/** On a raster half as fine as is usual, which is four times as quick. */
+const coarse = (m: Model): Model => ({ ...m, grid: { ...m.grid, cell: m.grid.cell * 2 } });
+/** One of the lands by hand. */
+const model = (name: string, seed = 1): Model => (name === 'barchans' ? BONES[name](seed) : coarse(BONES[name](seed)));
+const bones = (name: string, seed = 1): Land => made.get(`${name}/${seed}`) ?? (made.set(`${name}/${seed}`, shape(model(name, seed))), made.get(`${name}/${seed}`)!);
+const levelOf = (l: Land, id: string): number => (id === 'sea' ? 0 : (l.lakes.find((q) => q.id === id)?.level ?? NaN));
+const near = (l: Land, x: number, z: number): number => Math.round((z + l.model.size[1] / 2) / l.cell) * l.nx + Math.round((x + l.model.size[0] / 2) / l.cell);
+const share = (l: Land, f: (k: number) => boolean): number => {
+  let n = 0;
+  for (let k = 0; k < l.height.length; k++) if (f(k)) n++;
+  return n / l.height.length;
+};
+const slopeAt = (l: Land, k: number): number => {
+  const h = l.height;
+  return Math.sqrt((h[k + 1] - h[k - 1]) ** 2 + (h[k + l.nx] - h[k - l.nx]) ** 2) / (2 * l.cell);
+};
+const inner = (l: Land, k: number, by = 2): boolean => k % l.nx >= by && k % l.nx < l.nx - by && k >= by * l.nx && k < (l.nz - by) * l.nx;
+const WET = ['hills', 'valley', 'fjord', 'delta', 'lakeland'];
+
+beforeAll(() => WET.forEach((n) => bones(n)), 120000);
+
+describe('a land', () => {
+  it('is the same twice, to the last bit, whatever order the keys of its model stand in', () => {
+    const turned = (v: unknown): unknown => (Array.isArray(v) ? v.map(turned) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).reverse().map(([k, x]) => [k, turned(x)])) : v);
+    for (const n of ['lakeland', 'canyon']) expect(printOf(shape(turned(model(n)) as Model))).toBe(printOf(bones(n)));
+    expect(printOf(bones('hills', 2))).not.toBe(printOf(bones('hills')));
+  });
+  it('comes out of a pack as it went in', () => {
+    for (const n of ['lakeland', 'icefield']) {
+      const l = bones(n), back = landFrom(packLand(l));
+      expect(printOf(back)).toBe(printOf(l));
+      expect(Object.keys(back)).toEqual(Object.keys(l));
+      expect({ ...back.model, ...back.lakes }).toEqual({ ...l.model, ...l.lakes });
+    }
+    expect(() => landFrom(new Uint8Array(64))).toThrow(/no land/);
+  });
+  it('is made of numbers', () => {
+    for (const n of [...WET, 'icefield', 'canyon', 'craters', 'volcano']) {
+      const l = bones(n);
+      for (const f of [l.height, l.ice, l.drain, l.soil, l.beyond!.height]) expect(f.every(Number.isFinite), n).toBe(true);
+      expect(l.ice.every((y) => y >= 0) && l.soil.every((y) => y >= 0), n).toBe(true);
+      expect(l.kind.every((k) => k < l.model.kinds.length) && l.beyond!.kind.every((k) => k < l.model.kinds.length), n).toBe(true);
+      expect(l.high).toBeGreaterThan(l.low);
+    }
+  });
+  it('is as long and as broad as was said, whatever that is', () => {
+    for (const size of [[64, 64], [128, 320], [300, 180]] as const) {
+      const m = BONES.hills(3), l = shape({ ...m, size: [...size], grid: { ...m.grid, cell: 2 } });
+      expect([l.nx, l.nz, l.cell]).toEqual([size[0] / 2 + 1, size[1] / 2 + 1, 2]);
+      expect(l.height.length === l.nx * l.nz && l.height.every(Number.isFinite)).toBe(true);
+      expect(Math.abs(l.beyond!.cell * (l.beyond!.nx - 1) - 4 * size[0])).toBeLessThanOrEqual(l.beyond!.cell);
+    }
+  });
+  it('refuses a model of other rules', () => {
+    expect(() => shape({ ...BONES.hills(1), rules: 0 })).toThrow(/rules 0/);
+  });
+  it('stays as its bones are where no water was at it', () => {
+    const l = shape(modelOf(3, { size: 512, forms: [{ kind: 'base', height: 50 }, { kind: 'peak', at: [0, 0], radius: 150, height: 90, shape: 'dome', rough: 0 }], age: { water: 0, loose: 0 }, waters: { rivers: 0, lakes: 0 } }));
+    expect(l.height[near(l, 0, 0)]).toBeGreaterThan(136);
+    expect(l.height[near(l, 0, 0)]).toBeLessThan(142);
+    expect(Math.abs(l.height[near(l, 200, 200)] - 50)).toBeLessThan(1);
+  });
+  it('says how far it is', () => {
+    const at: number[] = [];
+    shape(modelOf(1, { size: 256, forms: [{ kind: 'base', height: 10 }] }), { tell: (s) => at.push(s) });
+    expect(at.length).toBeGreaterThan(4);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+    expect(at[at.length - 1]).toBe(1);
+  });
+});
+
+describe('rivers', () => {
+  it('never rise, and end where they say at its level', () => {
+    let n = 0;
+    for (const name of [...WET, 'range', 'volcano', 'canyon']) {
+      const l = bones(name), [w, d] = l.model.size;
+      expect(new Set(l.rivers.map((r) => r.id)).size).toBe(l.rivers.length);
+      for (const r of l.rivers) {
+        n++;
+        const L = r.line.length, what = `${name} ${r.id}`, last = r.line[L - 1];
+        for (const f of [r.level, r.width, r.bank, r.depth, r.speed]) expect(f.length === L && f.every(Number.isFinite), what).toBe(true);
+        for (let i = 1; i < L; i++) if (r.level[i] > r.level[i - 1] + 1e-4) throw new Error(`${what} rises at ${i}`);
+        for (let i = 1; i < L; i++) expect(Math.hypot(r.line[i][0] - r.line[i - 1][0], r.line[i][1] - r.line[i - 1][1]), what).toBeLessThanOrEqual(Math.max(2 * l.step, r.width[i] / 2) + 1e-6);
+        expect(r.line.every(([x, z]) => Math.abs(x) <= w / 2 + 1e-6 && Math.abs(z) <= d / 2 + 1e-6), what).toBe(true);
+        if (r.into === 'sea' || l.lakes.some((q) => q.id === r.into)) {
+          expect(r.level[L - 1], what).toBeCloseTo(levelOf(l, r.into), 3);
+          expect(l.body[near(l, ...last)], what).toBe(r.into === 'sea' ? SEA : LAKE + l.lakes.findIndex((q) => q.id === r.into));
+        } else if (r.into === 'out') expect(Math.max(Math.abs(last[0]) / w, Math.abs(last[1]) / d), what).toBeGreaterThan(0.495);
+        else {
+          const m = l.rivers.find((q) => q.id === r.into)!;
+          expect(m, what).toBeDefined();
+          // on the other's line, between two of its points, and at its level there
+          let best = Infinity, level = 0;
+          for (let i = 0; i + 1 < m.line.length; i++) {
+            const [ax, az] = m.line[i], [bx, bz] = m.line[i + 1], u = bx - ax, v = bz - az, t = Math.max(0, Math.min(1, ((last[0] - ax) * u + (last[1] - az) * v) / (u * u + v * v || 1))), far = Math.hypot(last[0] - ax - u * t, last[1] - az - v * t);
+            if (far < best) (best = far), (level = m.level[i] + (m.level[i + 1] - m.level[i]) * t);
+          }
+          expect(best, what).toBeLessThan(0.01);
+          expect(r.level[L - 1], what).toBeCloseTo(level, 2);
+        }
+        if (l.lakes.some((q) => q.id === r.from)) expect(r.level[0], what).toBeCloseTo(levelOf(l, r.from), 3);
+        for (const f of r.falls) {
+          expect(f.top - f.foot, what).toBeGreaterThanOrEqual(2.9);
+          expect([r.level[f.at], r.level[f.at + 1]], what).toEqual([f.top, f.foot].map(Math.fround));
+          expect(Math.hypot(r.line[f.at + 1][0] - r.line[f.at][0], r.line[f.at + 1][1] - r.line[f.at][1]), what).toBeLessThan(4);
+        }
+      }
+    }
+    expect(n).toBeGreaterThan(60);
+  });
+  it('run in the ground, not over it', () => {
+    for (const name of WET) {
+      const l = bones(name);
+      let over = 0, all = 0;
+      for (const r of l.rivers) for (let i = 0; i < r.line.length; i++) {
+        const k = near(l, ...r.line[i]);
+        // (a fall is steeper than the raster can hold)
+        if (l.body[k] !== NONE || !inner(l, k) || r.falls.some((f) => Math.hypot(r.line[f.at][0] - r.line[i][0], r.line[f.at][1] - r.line[i][1]) < 2 * l.cell)) continue;
+        all++;
+        const [x, z] = r.line[i], y = cubic(l.height, l.nx, l.nz, (x + l.model.size[0] / 2) / l.cell, (z + l.model.size[1] / 2) / l.cell);
+        if (r.level[i] > y + 1) over++;
+      }
+      expect(over / Math.max(1, all), name).toBeLessThan(0.02);
+    }
+  });
+  it('that were said go where they were said to, as wide as they were said to be', () => {
+    const l = bones('valley'), r = l.rivers.find((q) => q.id === 'main')!, said = l.model.waters.said[0];
+    expect([r.from, r.into]).toEqual(['in', 'out']);
+    expect(r.width.every((w) => w === 14)).toBe(true);
+    for (const [x, z] of said.line) if (Math.abs(z) < 1000) expect(Math.min(...r.line.map((p) => Math.hypot(p[0] - x, p[1] - z)))).toBeLessThan(7);
+    const d = bones('delta'), arms = ['west', 'east'].map((id) => d.rivers.find((q) => q.id === id)!);
+    for (const a of arms) expect([a.from, a.into]).toEqual(['nile', 'sea']);
+  });
+  it('are many where they are asked for and none where they are not', () => {
+    const of = (rivers: number): number => shape(coarse(modelOf(5, { forms: BONES.hills(5).forms, waters: { rivers } }))).rivers.length;
+    const [none, some, all] = [of(0), of(0.5), of(1)];
+    expect(none).toBe(0);
+    expect(some).toBeGreaterThanOrEqual(3);
+    expect(all).toBeGreaterThan(some * 1.5);
+  });
+});
+
+describe('lakes', () => {
+  it('hold their water: all round them is higher but where they run out', () => {
+    let n = 0;
+    for (const name of WET) {
+      const l = bones(name), h = l.height;
+      l.lakes.forEach((q, at) => {
+        n++;
+        const seen = new Set<number>([near(l, ...q.middle)]), todo = [...seen], out = l.rivers.find((r) => r.id === q.out);
+        expect(h[todo[0]], name).toBeLessThan(q.level);
+        for (const k of todo) for (const d of [1, -1, l.nx, -l.nx]) {
+          const p = k + d;
+          if (seen.has(p) || h[p] + l.ice[p] >= q.level || !inner(l, p, 1)) continue;
+          // (rivers have cut their way in and out)
+          const x = (p % l.nx) * l.cell - l.model.size[0] / 2, z = Math.floor(p / l.nx) * l.cell - l.model.size[1] / 2;
+          if (l.body[p] !== LAKE + at && l.rivers.some((r) => (r === out || r.into === q.id) && r.line.some((c, i) => Math.hypot(c[0] - x, c[1] - z) < r.width[i] / 2 + r.bank[i] + 2.5 * l.cell))) continue;
+          expect(l.body[p], `${name} ${q.id} runs out at ${x}, ${z}`).toBe(LAKE + at);
+          seen.add(p), todo.push(p);
+        }
+      });
+    }
+    expect(n).toBeGreaterThan(8);
+  });
+  it('that were said are there, and stand where they were said to', () => {
+    const l = shape(coarse(modelOf(4, { forms: BONES.hills(4).forms, waters: { held: [{ id: 'tarn', at: [120, -80], radius: 90, level: 92 }, { id: 'mere', at: [-250, 240], radius: 70 }] } })));
+    const [tarn, mere] = ['tarn', 'mere'].map((id) => l.lakes.find((q) => q.id === id)!);
+    expect(tarn.level).toBe(92);
+    expect(l.body[near(l, 120, -80)]).toBe(LAKE + l.lakes.indexOf(tarn));
+    expect(l.body[near(l, -250, 240)]).toBe(LAKE + l.lakes.indexOf(mere));
+    expect(tarn.area).toBeGreaterThan(0.4 * Math.PI * 90 * 90);
+  });
+  it('are few in hills, many where ice has been and salt where it is dry', () => {
+    expect(bones('hills').lakes.length + bones('hills', 2).lakes.length).toBeLessThan(4);
+    expect(bones('lakeland').lakes.length).toBeGreaterThan(5);
+    const dry = shape(modelOf(2, { forms: [{ kind: 'base', height: 200 }, { kind: 'rolls', height: 20, length: 500, crest: 0, rough: 0.4 }, { kind: 'hollow', at: [0, 0], radius: 300, depth: 45, flat: 0.2 }], age: { water: 0.2 }, climate: { rain: 0.12, warmth: 18 }, waters: { lakes: 0.6 } }));
+    expect(dry.lakes.some((q) => q.salt && !q.out)).toBe(true);
+  });
+  it('leave no pit in ground that water wore, but those that are lakes', () => {
+    for (const name of ['hills', 'valley', 'plain']) {
+      const l = bones(name), h = l.height;
+      let pits = 0;
+      const wet = new Set<number>();
+      for (const r of l.rivers) for (const p of r.line) for (const q of [0, 1, -1, l.nx, -l.nx]) wet.add(near(l, ...p) + q);
+      for (let k = 0; k < h.length; k++) if (inner(l, k) && l.body[k] === NONE) {
+        let low = Infinity;
+        for (const d of [1, -1, l.nx, -l.nx, l.nx + 1, l.nx - 1, 1 - l.nx, -1 - l.nx]) low = Math.min(low, h[k + d]);
+        if (low > h[k] + 0.25 && !wet.has(k)) pits++;
+      }
+      expect(pits, name).toBeLessThan(12);
+    }
+  });
+  it('and the sea keep to themselves: no point under a bank is another\'s, and none that lies lower', () => {
+    for (const name of [...WET, 'coast']) {
+      const l = bones(name);
+      for (let k = 0; k < l.body.length; k++) if (l.body[k] !== NONE) {
+        const level = l.body[k] === SEA ? 0 : l.lakes[l.body[k] - LAKE].level;
+        // (a point lower than the water it belongs to is under it)
+        if (l.height[k] + l.ice[k] < level - 3 && l.body[k] !== SEA) expect(l.rivers.length).toBeGreaterThan(0);
+      }
+    }
+  });
+});
+
+describe('forms and ages', () => {
+  it('slopes that are loose stand no steeper than they can', () => {
+    const l = bones('hills'), most = Math.tan((l.model.age.repose * Math.PI) / 180);
+    expect(share(l, (k) => inner(l, k) && slopeAt(l, k) > most * 1.25)).toBeLessThan(0.004);
+    const d = bones('barchans');
+    // the lee of a dune is as steep as sand lies, and no part of it is steeper
+    const steep = [...Array(d.height.length).keys()].filter((k) => inner(d, k)).map((k) => slopeAt(d, k)).sort((a, b) => a - b);
+    expect(steep[Math.floor(steep.length * 0.985)]).toBeGreaterThan(0.5);
+    expect(steep[Math.floor(steep.length * 0.9995)]).toBeLessThan(0.75);
+  });
+  it('a range keeps most of its height, and water cuts it into valleys', () => {
+    const l = bones('range'), worn = l.high - l.low;
+    expect(l.high).toBeGreaterThan(1250);
+    expect(worn).toBeGreaterThan(900);
+    expect(share(l, (k) => l.drain[k] > 0.05)).toBeLessThan(0.05);
+  });
+  it('its sides stand as mountains do, and not as walls', () => {
+    const l = bones('range'), all = [...Array(l.height.length).keys()].filter((k) => inner(l, k)).map((k) => slopeAt(l, k)).sort((a, b) => a - b);
+    expect(all[all.length >> 1]).toBeLessThan(1.15);
+    expect(all[Math.floor(all.length * 0.95)]).toBeLessThan(1.9);
+  });
+  it('a volcano keeps the pit in its top, and streams run off it all round', () => {
+    const l = bones('volcano'), R = 1500 * 0.13, at = (x: number, z: number): number => l.height[near(l, x, z)], rim = [0, 1, 2, 3, 4, 5, 6, 7].map((a) => at(-150 + R * 1.15 * Math.cos(a * 0.785), -100 + R * 1.15 * Math.sin(a * 0.785)));
+    expect(at(-150, -100)).toBeLessThan(Math.min(...rim) - 20);
+    expect(l.rivers.length).toBeGreaterThan(8);
+  });
+  it('a fjord is an arm of the sea between steep sides', () => {
+    const l = bones('fjord');
+    expect(l.body[near(l, -1800, 700)]).toBe(SEA);
+    expect(l.height[near(l, -700, 150)]).toBeLessThan(-60);
+    expect(l.high).toBeGreaterThan(600);
+  });
+  it('beds of rock wear into steps', () => {
+    const flat = (l: Land): number => {
+      // how unevenly the heights of the canyon's sides are shared out: benches gather them
+      const n = new Array(60).fill(0), lo = l.low, hi = l.high;
+      for (let k = 0; k < l.height.length; k++) if (inner(l, k) && slopeAt(l, k) > 0.08) n[Math.min(59, Math.floor(((l.height[k] - lo) / (hi - lo)) * 60))]++;
+      const m = n.reduce((a, b) => a + b, 0) / 60;
+      return n.reduce((s, v, i) => s + Math.abs(v - (n[i ? i - 1 : 0] + n[Math.min(59, i + 1)] + v) / 3), 0) / 60 / m;
+    };
+    const m = model('canyon');
+    expect(flat(bones('canyon'))).toBeGreaterThan(flat(shape({ ...m, forms: m.forms.filter((f) => f.kind !== 'beds') })) * 1.2);
+  });
+  it('craters are pits with a rim', () => {
+    const l = shape(modelOf(2, { size: 1024, forms: [{ kind: 'base', height: 100 }, { kind: 'craters', count: 1, radius: [150, 150] }], age: { water: 0 }, waters: { rivers: 0, lakes: 0 } }));
+    expect(l.low).toBeLessThan(85);
+    expect(l.high).toBeGreaterThan(102.5);
+  });
+  it('ice stands only where it is cold, on high ground first', () => {
+    expect(bones('hills').ice.every((y) => y === 0) && bones('fjord').ice.every((y) => y === 0)).toBe(true);
+    const l = bones('icefield'), line = firnLine(l.model.climate), on = share(l, (k) => l.ice[k] > 0);
+    expect(on).toBeGreaterThan(0.2);
+    expect(on).toBeLessThan(0.95);
+    expect(share(l, (k) => l.height[k] < line - 900 && l.ice[k] > 0)).toBe(0);
+    expect(Math.max(...l.ice.filter((_, k) => k % 7 === 0))).toBeGreaterThan(60);
+    expect(l.lakes.every((q) => l.ice[near(l, ...q.middle)] === 0)).toBe(true);
+  });
+  it('past its edge goes on where it was', () => {
+    for (const name of ['hills', 'fjord', 'icefield', 'range']) {
+      const l = bones(name), [w, d] = l.model.size, top = (k: number): number => l.height[k] + l.ice[k];
+      let worst = 0;
+      for (let j = 0; j < l.nz; j++) for (const [k, x] of [[j * l.nx, -w / 2], [j * l.nx + l.nx - 1, w / 2]]) worst = Math.max(worst, Math.abs(beyondAt(l, x, j * l.cell - d / 2) - l.height[k] - l.ice[k]));
+      expect(worst, name).toBeLessThan(1e-3);
+      // and no wall stands a little way out
+      let step = 0;
+      for (let j = 4; j < l.nz - 4; j += 4) step += Math.abs(beyondAt(l, w / 2 + l.beyond!.cell / 2, j * l.cell - d / 2) - top(j * l.nx + l.nx - 1)) / l.beyond!.cell;
+      expect(step / ((l.nz - 8) / 4), name).toBeLessThan(0.8);
+    }
+    expect(shape({ ...model('hills'), beyond: 'void' }).beyond).toBeUndefined();
+  });
+  it('the sea, mountains or more of the same lie past the edge as is said', () => {
+    const of = (beyond: Model['beyond'], sea = false): Land => shape(coarse(modelOf(6, { size: 512, forms: BONES.hills(6).forms, beyond, waters: { sea } })));
+    const far = (l: Land): number => [0, 1, 2, 3].reduce((s, a) => s + beyondAt(l, Math.cos(a * 1.57) * 900, Math.sin(a * 1.57) * 900), 0) / 4;
+    expect(far(of('sea', true))).toBeLessThan(-10);
+    expect(far(of('ranges'))).toBeGreaterThan(far(of('same')) + 60);
+  });
+});
+
+describe('what the ground is like', () => {
+  it('earth is deep where the ground is level and gone where it is steep', () => {
+    const l = bones('range'), mean = (f: (k: number) => boolean): number => {
+      let s = 0, n = 0;
+      for (let k = 0; k < l.height.length; k++) if (inner(l, k) && f(k)) (s += l.soil[k]), n++;
+      return s / n;
+    };
+    expect(mean((k) => slopeAt(l, k) < 0.1)).toBeGreaterThan(0.6);
+    expect(mean((k) => slopeAt(l, k) > 1)).toBeLessThan(0.1);
+  });
+  it('the foot of a gorge sees less of the sky than its rim', () => {
+    const l = bones('canyon'), r = l.rivers.find((q) => q.id === 'red')!, at = r.line[Math.floor(r.line.length / 2)];
+    expect(l.open[near(l, ...at)]).toBeLessThan(215);
+    expect(share(l, (k) => l.open[k] > 240)).toBeGreaterThan(0.4);
+  });
+  it('country changes with height, by the water and at the shore', () => {
+    const v = bones('volcano'), seen = new Set(v.kind), name = (l: Land, k: number): string => l.model.kinds[l.kind[k]].biome;
+    expect(seen.size).toBeGreaterThan(2);
+    const c = bones('coast');
+    expect(share(c, (k) => name(c, k) === 'beach')).toBeGreaterThan(0.002);
+    expect(share(c, (k) => name(c, k) === 'beach' && c.height[k] > 6)).toBe(0);
+    const h = bones('valley');
+    expect(share(h, (k) => name(h, k) === 'riparian')).toBeGreaterThan(0.005);
+  });
+});

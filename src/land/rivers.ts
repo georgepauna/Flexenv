@@ -1,0 +1,444 @@
+// Rivers as lines: the ways water takes over the raster, from the greatest down, each drawn smooth, wound where the ground
+// lies level, given a level that never rises and the falls it needs, and cut into the raster so that its valley holds it.
+import type { V2 } from '../geom';
+import { clamp, cos, len, lerp, pow, sin, smooth, TAU } from '../maths';
+import type { Model } from '../model';
+import { noise2 } from '../noise';
+import { hash } from '../rng';
+import { DI, DJ } from './flow';
+import { Line } from './line';
+import { cubic } from './raster';
+import type { River } from './types';
+import { runoff, type Lying } from './waters';
+import type { Ground } from './wear';
+
+/** Metres across of a river that drains so many m² of country with so much rain. */
+const widthOf = (area: number, rain: number): number => clamp(0.9 + 6.2 * Math.sqrt((area / 1e6) * runoff(rain)), 1, 160);
+/** How much country it takes to make a river so wide, m². */
+export const areaOf = (width: number, rain: number): number => {
+  const w = Math.max(0, width - 0.9) / 6.2;
+  return Math.min(4e10, ((w * w) / runoff(Math.max(0.15, rain))) * 1e6);
+};
+const depthOf = (width: number): number => clamp(0.16 * pow(width, 0.72), 0.15, 7);
+
+/** The raster points a line goes over, each next to the last. */
+export function track(line: readonly V2[], g: Pick<Ground, 'nx' | 'nz' | 'cell'>): number[] {
+  const { nx, nz, cell } = g, out: number[] = [], hx = (nx - 1) / 2, hz = (nz - 1) / 2;
+  for (let s = 0; s + 1 < line.length; s++) {
+    const ax = line[s][0] / cell + hx, az = line[s][1] / cell + hz, bx = line[s + 1][0] / cell + hx, bz = line[s + 1][1] / cell + hz, n = Math.max(1, Math.ceil(Math.max(Math.abs(bx - ax), Math.abs(bz - az))));
+    for (let i = 0; i <= n; i++) {
+      const u = Math.round(lerp(ax, bx, i / n)), v = Math.round(lerp(az, bz, i / n));
+      if (u < 0 || v < 0 || u >= nx || v >= nz) continue;
+      const k = v * nx + u;
+      if (out[out.length - 1] !== k) out.push(k);
+    }
+  }
+  return out;
+}
+/**
+ * Keeps the way of rivers that were said, so that all the wear works with the river where it is: the water of a point on one goes
+ * to the next. Gives the points of the edge where they come in.
+ */
+export function keepSaid(model: Model, g: Ground): number[] {
+  const comes: number[] = [], { nx, nz } = g;
+  if (!model.waters.said.length) return comes;
+  const forced = (g.forced = new Int32Array(nx * nz).fill(-1));
+  g.ways = [];
+  for (const r of model.waters.said) {
+    const all = track(r.line, g), way: number[] = [], own = new Set<number>();
+    const go = (k: number): boolean => {
+      if (!own.has(k)) way.push(k), own.add(k);
+      // (one that comes to another ends there)
+      return forced[k] >= 0;
+    };
+    for (let i = 0; i < all.length; i++) {
+      const k = all[i], d = i ? k - all[i - 1] : 0;
+      // (by the lower corner and not aslant, or water could slip over between two of its points)
+      if (Math.abs(d) === nx + 1 || Math.abs(d) === nx - 1) {
+        const p = all[i - 1] + (d > 0 ? nx : -nx), q = k - (d > 0 ? nx : -nx);
+        if (go(g.h[p] < g.h[q] ? p : q)) break;
+      }
+      if (go(k)) break;
+    }
+    if (way.length < 2) continue;
+    const s = way[0];
+    g.own[s] += areaOf(r.width, model.climate.rain);
+    if (s % nx === 0 || s % nx === nx - 1 || s < nx || s >= nx * (nz - 1)) comes.push(s);
+    for (let c = 0; c + 1 < way.length; c++) if (forced[way[c]] < 0) forced[way[c]] = way[c + 1];
+    g.ways.push(way);
+  }
+  runDown(g);
+  return comes;
+}
+/** Cuts a bed that never rises along each river that was said. Asked before water is sent over the ground: a way that rose could lead it round in a ring. */
+export function runDown(g: Ground): void {
+  for (let again = 0; again < 2; again++) for (const way of g.ways ?? []) {
+    // (and that stays over the sea until it is there, or the sea would come up it)
+    const mouth = way.findIndex((k) => g.sea[k] === 1);
+    let y = Infinity;
+    way.forEach((k, i) => void ((y = Math.min(y - 0.002, g.h[k])), (g.h[k] = i < mouth ? Math.max(y, 0.002 * (mouth - i)) : y)));
+  }
+}
+
+interface Way {
+  id: string;
+  line: V2[];
+  from: string;
+  /** What it runs into, and the level of that; -Infinity over the edge. */
+  into: string;
+  end: number;
+  /** The level it begins at, where that is another water's. */
+  begin: number;
+  width: Float32Array | number;
+  depth?: number;
+}
+
+/** Finds them, and cuts them into the ground. None runs on the ice: they begin where it ends. */
+export function rivers(model: Model, g: Ground, w: Lying, ice: Float32Array): River[] {
+  const { h, nx, nz, cell, sea, own } = g, { lakes, lakeOf, outlets, flow, area } = w, { to, order } = flow, N = nx * nz, { climate, waters, size } = model, long = Math.max(...size), out: River[] = [], of = new Int32Array(N).fill(-1), hx = (nx - 1) / 2, hz = (nz - 1) / 2;
+  const P = (k: number): V2 => [((k % nx) - hx) * cell, (((k / nx) | 0) - hz) * cell], point = ([x, z]: V2): number => clamp(Math.round(z / cell + hz), 0, nz - 1) * nx + clamp(Math.round(x / cell + hx), 0, nx - 1), edge = (k: number): boolean => k % nx === 0 || k % nx === nx - 1 || k < nx || k >= N - nx;
+  const wide = (k: number): number => widthOf(area[k], climate.rain), rims = new Map<River, Line>(), lineOf = (r: River): Line => rims.get(r) ?? (rims.set(r, new Line(r.line)), rims.get(r)!), wets = (r: River, p: V2, more = 0): boolean => {
+    const l = lineOf(r);
+    return l.near(...p) <= r.width[l.at] / 2 + more;
+  };
+  // the ground next to a lake, which no river but its own may open
+  const shore = Int16Array.from(lakeOf);
+  for (let t = 0; t < 2; t++) {
+    const was = Int16Array.from(shore);
+    for (let k = nx + 1; k < N - nx - 1; k++) if (was[k] < 0) for (let d = 0; d < 8 && shore[k] < 0; d++) shore[k] = was[k + DI[d] + DJ[d] * nx];
+  }
+  // (and what another river lies in already)
+  const bed = new Float32Array(N).fill(-Infinity);
+  const make = (way: Way, main: River | null): void => {
+    let { line, end } = way;
+    if (main) {
+      // it ends on the middle of the river it runs into, where it first comes to that river's water, and never on a fall
+      const l = lineOf(main);
+      let c = 1;
+      while (c < line.length - 1 && !wets(main, line[c])) c++;
+      l.near(...line[c]);
+      const fall = main.falls.some((f) => f.at === l.at);
+      (end = fall ? main.level[l.at + 1] : lerp(main.level[l.at], main.level[l.at + 1], l.t)), (line = [...line.slice(0, c), fall ? main.line[l.at + 1] : l.place(l.along)]);
+    }
+    line = inside(line, size);
+    if (line.length < 2) return;
+    line = evened(line, Math.max(2 * model.grid.step, (typeof way.width === 'number' ? way.width : way.width[0]) / 2) * 0.96);
+    const width = Float32Array.from(line, (_, i) => (typeof way.width === 'number' ? way.width : way.width[Math.round((i / (line.length - 1)) * (way.width.length - 1))])), none = new Float32Array(0);
+    const r = graded(g, { id: way.id, from: way.from, into: way.into, line, level: none, width, bank: none, depth: Float32Array.from(width, (x) => way.depth ?? depthOf(x)), speed: none, falls: [] }, way.begin, end);
+    const own = cutIn(g, r, bed, (k, y) => (ice[k] > 0 || sea[k] ? h[k] : shore[k] >= 0 && lakes[shore[k]].id !== way.from && lakes[shore[k]].id !== way.into ? Math.max(y, lakes[shore[k]].level + 0.3, bed[k]) : Math.max(y, bed[k])), (k) => ice[k] === 0 && !sea[k] && lakeOf[k] < 0 && (shore[k] < 0 || lakes[shore[k]].id === way.from || lakes[shore[k]].id === way.into) && bed[k] === -Infinity);
+    // (its points, those in its water and those it goes past the corner of: nothing slips over it between two of them)
+    track(r.line, g).forEach((k, i, all) => {
+      const d = i ? k - all[i - 1] : 0;
+      own.push(k);
+      if (Math.abs(d) === nx + 1 || Math.abs(d) === nx - 1) own.push(all[i - 1] + (d > 0 ? nx : -nx), k - (d > 0 ? nx : -nx));
+    });
+    for (const k of own) if (of[k] < 0) of[k] = out.length;
+    out.push(r);
+  };
+  const water = (k: number): string | null => (lakeOf[k] >= 0 ? lakes[lakeOf[k]].id : sea[k] ? 'sea' : null), levelOf = (id: string): number => (id === 'sea' ? 0 : (lakes.find((l) => l.id === id)?.level ?? -Infinity));
+
+  // those that were said, the widest first, as others may run into them or leave them as arms
+  for (const s of [...waters.said].sort((a, b) => b.width - a.width)) {
+    const line = evened(s.line, cell);
+    for (let c = 0, part = 1; c < line.length - 1; part++) {
+      while (c < line.length && (Math.abs(line[c][0]) > size[0] / 2 || Math.abs(line[c][1]) > size[1] / 2)) c++;
+      if (c >= line.length - 1) break;
+      const parent = out.find((r) => wets(r, line[c], cell)), start = c, first = water(point(line[c])), rim = c > 0 || Math.abs(line[c][0]) > size[0] / 2 - cell || Math.abs(line[c][1]) > size[1] / 2 - cell;
+      let from = rim ? 'in' : 'spring', begin = Infinity;
+      if (parent) (from = parent.id), (begin = parent.level[Math.min(parent.level.length - 1, lineOf(parent).at + 1)]);
+      else if (first) (from = first), (begin = levelOf(first));
+      while (c < line.length && ((parent && wets(parent, line[c], cell)) || (first && water(point(line[c])) === first))) c++;
+      const head = parent || first ? Math.max(start, c - 1) : start;
+      if (parent) lineOf(parent).near(...line[head]);
+      const own: V2[] = parent ? [lineOf(parent).place(lineOf(parent).along)] : [];
+      let into = 'out', main: River | null = null;
+      for (; c < line.length; c++) {
+        const k = point(line[c]), on = water(k);
+        if (Math.abs(line[c][0]) > size[0] / 2 || Math.abs(line[c][1]) > size[1] / 2) break;
+        if (on && (c + 1 >= line.length || water(point(line[c + 1])) === on)) {
+          into = on;
+          break;
+        }
+        if ((main = out.find((r) => wets(r, line[c])) ?? null)) break;
+      }
+      const go = [...own, ...line.slice(head + (parent ? 1 : 0), Math.min(line.length, c + 1))];
+      if (main) into = main.id;
+      else if (into === 'out' && c >= line.length && !edge(point(line[line.length - 1]))) {
+        // one that ends on dry ground goes on the way the ground lets it
+        for (let k = to[point(line[line.length - 1])]; k >= 0; k = to[k]) {
+          go.push(P(k));
+          if (water(k)) into = water(k)!;
+          else if (of[k] >= 0) (main = out[of[k]]), (into = main.id);
+          if (into !== 'out') break;
+        }
+      }
+      if (go.length > 1) make({ id: part > 1 ? `${s.id}/${part}` : s.id, line: go, from, into, begin, end: levelOf(into), width: s.width, depth: s.depth }, main);
+      // (one that goes through a lake comes out of it again as another)
+      if (into === 'out' || into === 'sea' || main) break;
+      while (c + 1 < line.length && water(point(line[c + 1])) === into) c++;
+    }
+  }
+
+  // how much country it takes to feed a stream that is worth a line
+  const need = waters.rivers <= 0 ? Infinity : ((lerp(0.15, 0.006, pow(waters.rivers, 0.6)) * 0.4e6) / runoff(climate.rain)) * Math.max(1, pow(long / 1024, 0.9)), stream = new Uint8Array(N), begins = new Int32Array(N).fill(-1), up = new Int32Array(N).fill(-1), mouths: number[] = [];
+  for (let k = 0; k < N; k++) if (area[k] > need && !sea[k] && lakeOf[k] < 0 && ice[k] === 0) stream[k] = 1;
+  if (waters.rivers > 0) outlets.forEach((k, n) => {
+    if (k < 0 || sea[k] || lakeOf[k] >= 0 || ice[k] > 0) return;
+    begins[k] = n;
+    // (a lake that stands full runs over, however small it is)
+    for (let q = k; q >= 0 && !sea[q] && lakeOf[q] < 0 && ice[q] === 0 && !stream[q]; q = to[q]) stream[q] = 1;
+  });
+  for (let c = N - 1; c >= 0; c--) {
+    const k = order[c], t = to[k];
+    if (t >= 0 && stream[k] && begins[t] < 0 && (up[t] < 0 || area[k] > area[up[t]])) up[t] = k;
+  }
+  for (let k = 0; k < N; k++) if (stream[k] && of[k] < 0) {
+    const t = to[k];
+    if (t < 0 || !stream[t] || of[t] >= 0 || up[t] !== k) mouths.push(k);
+  }
+  // each is followed up from its mouth by its greater arm, the greatest river first
+  mouths.sort((a, b) => area[b] - area[a] || a - b);
+  let number = 0;
+  for (const m of mouths) {
+    if (number >= 240) break;
+    const all: number[] = [];
+    for (let k = m; k >= 0 && lakeOf[k] < 0; k = up[k]) all.push(k);
+    all.reverse();
+    // (it ends where it first comes to another, though its valley may go on beside that one)
+    const a = all.findIndex((k) => of[k] < 0), b = all.findIndex((k, i) => i > a && of[k] >= 0), path = a < 0 ? [] : all.slice(a, b < 0 ? undefined : b);
+    if (!path.length) continue;
+    let t = b < 0 ? to[m] : all[b];
+    // (one that is too short to be drawn is a part of what runs into it)
+    while (t >= 0 && of[t] < 0 && !water(t) && ice[t] === 0) path.push(t), (t = to[t]);
+    // (water comes out of the ground at the foot of a steep place and not all down it)
+    if (begins[path[0]] < 0 && !edge(path[0])) while (path.length > 6 && h[path[0]] - h[path[6]] > 0.45 * 6 * cell) path.shift();
+    const first = path[0], lake = begins[first], main = t >= 0 && of[t] >= 0 ? out[of[t]] : null, into = t < 0 ? 'out' : (water(t) ?? main?.id ?? (ice[t] > 0 ? 'ice' : 'out'));
+    if (path.length * cell < 36 && lake < 0) continue;
+    if (lake >= 0) {
+      // (its first point is in the lake it leaves)
+      let best = -1;
+      for (let d = 0; d < 8; d++) {
+        const i = (first % nx) + DI[d], j = ((first / nx) | 0) + DJ[d], q = j * nx + i;
+        if (i >= 0 && j >= 0 && i < nx && j < nz && lakeOf[q] === lake && (best < 0 || h[q] < h[best])) best = q;
+      }
+      if (best >= 0) path.unshift(best);
+    }
+    const width = Float32Array.from(path, wide);
+    for (let i = 1; i < width.length; i++) width[i] = Math.max(width[i], width[i - 1]);
+    if (t >= 0) path.push(t);
+    if (path.length < 2) continue;
+    do number++;
+    while (waters.said.some((s) => s.id === `river${number}`));
+    make({ id: `river${number}`, line: wind(model, g, path, width[width.length - 1], hash(model.seed, `river/${number}`), wide), from: lake >= 0 ? lakes[lake].id : edge(first) && own[first] > cell * cell * 2 ? 'in' : 'spring', into, begin: lake >= 0 ? lakes[lake].level : Infinity, end: levelOf(into), width: evenedWidth(width) }, main);
+  }
+  for (const l of lakes) {
+    const r = out.find((q) => q.from === l.id);
+    if (r) l.out = r.id;
+  }
+  return out;
+}
+/** A stream that joins makes a river wider over some way, not at a step. */
+function evenedWidth(f: Float32Array): Float32Array {
+  const L = f.length, r = Math.max(2, Math.round(L / 40)), s = new Float32Array(L);
+  for (let i = 0; i < L; i++) {
+    let t = 0, n = 0;
+    for (let q = Math.max(0, i - r); q <= Math.min(L - 1, i + r); q++) (t += f[q]), n++;
+    s[i] = t / n;
+  }
+  return s;
+}
+
+/** A line with a point at least every `step` metres, evenly. */
+function evened(line: readonly V2[], step: number): V2[] {
+  const l = new Line(line), n = Math.max(1, Math.ceil(l.long / step)), out: V2[] = [];
+  let i = 0;
+  for (let c = 0; c <= n; c++) {
+    const s = (l.long * c) / n;
+    while (i < l.many - 1 && l.gone[i + 1] < s) i++;
+    const d = l.gone[i + 1] - l.gone[i], t = d > 0 ? clamp((s - l.gone[i]) / d) : 0;
+    out.push([lerp(line[i][0], line[i + 1][0], t), lerp(line[i][1], line[i + 1][1], t)]);
+  }
+  return out;
+}
+/** What of a line is in the place, cut at its edge: from the first point in it to the first out of it again. */
+function inside(line: V2[], [w, d]: V2): V2[] {
+  const ok = ([x, z]: V2): boolean => Math.abs(x) <= w / 2 && Math.abs(z) <= d / 2, out: V2[] = [];
+  const cut = (a: V2, b: V2): V2 => {
+    // (from a, in the place, towards b, out of it)
+    let t = 1;
+    if (Math.abs(b[0]) > w / 2) t = Math.min(t, ((b[0] > 0 ? w / 2 : -w / 2) - a[0]) / (b[0] - a[0]));
+    if (Math.abs(b[1]) > d / 2) t = Math.min(t, ((b[1] > 0 ? d / 2 : -d / 2) - a[1]) / (b[1] - a[1]));
+    return [clamp(lerp(a[0], b[0], t), -w / 2, w / 2), clamp(lerp(a[1], b[1], t), -d / 2, d / 2)];
+  };
+  for (let i = 0; i < line.length; i++) {
+    if (ok(line[i])) {
+      if (!out.length && i > 0) out.push(cut(line[i], line[i - 1]));
+      out.push(line[i]);
+    } else if (out.length) {
+      out.push(cut(line[i - 1], line[i]));
+      break;
+    }
+  }
+  return out;
+}
+
+/** The way of a river over the raster as a river goes: no corner of the grid left, close to the bottom of a gorge, winding where there is room. */
+function wind(model: Model, g: Ground, path: number[], wide: number, seed: number, widthAt: (k: number) => number): V2[] {
+  const { nx, nz, cell, h } = g, n = path.length, X = new Float64Array(n), Z = new Float64Array(n), room = new Float64Array(n), W = new Float64Array(n), hx = (nx - 1) / 2, hz = (nz - 1) / 2;
+  for (let i = 0; i < n; i++) (X[i] = ((path[i] % nx) - hx) * cell), (Z[i] = (((path[i] / nx) | 0) - hz) * cell), (W[i] = i && widthAt(path[i]) < W[i - 1] ? W[i - 1] : widthAt(path[i]));
+  const reach = Math.max(2, Math.round((wide * 2.5) / cell) + 2);
+  for (let i = 0; i < n; i++) {
+    // how far to either side the ground stays near the level of the water
+    const a = Math.max(0, i - reach), b = Math.min(n - 1, i + reach), dx = X[b] - X[a], dz = Z[b] - Z[a], l = len(dx, dz) || 1, y = h[path[i]], far = 4 * wide + 24, at = (s: number): number => cubic(h, nx, nz, (X[i] - (dz / l) * s) / cell + hx, (Z[i] + (dx / l) * s) / cell + hz);
+    let free = far;
+    for (const side of [-1, 1]) for (let s = cell; s < free; s += cell) if (Math.abs(at(s * side) - y) > 1 + 0.035 * s) free = s;
+    room[i] = free;
+  }
+  const even = (f: Float64Array, r: number, times: number): void => {
+    for (let t = 0; t < times; t++) {
+      const was = Float64Array.from(f);
+      for (let i = 1; i < n - 1; i++) {
+        const q = Math.min(r, i, n - 1 - i);
+        let s = 0;
+        for (let k = -q; k <= q; k++) s += was[i + k];
+        f[i] = s / (2 * q + 1);
+      }
+    }
+  };
+  even(room, 3, 2);
+  const x0 = Float64Array.from(X), z0 = Float64Array.from(Z), r = Math.max(1, Math.round((1.2 * wide) / cell + 1.5));
+  even(X, r, 3), even(Z, r, 3);
+  for (let i = 0; i < n; i++) {
+    const most = Math.max(cell * 0.9, room[i] * 0.8), dx = X[i] - x0[i], dz = Z[i] - z0[i], d = len(dx, dz);
+    if (d > most) (X[i] = x0[i] + (dx * most) / d), (Z[i] = z0[i] + (dz * most) / d);
+  }
+  even(X, 1, 2), even(Z, 1, 2);
+  let line = evened(Array.from(X, (x, i): V2 => [x, Z[i]]), Math.max(cell * 0.7, wide * 0.4));
+  // bends about eleven widths from one to the next like it, thrown wide where the floor is and lagging behind themselves as real ones do
+  const l = new Line(line), many = line.length, turn = noise2(seed), size = noise2(seed + 1), more: V2[] = [];
+  let phase = (seed & 255) / 40, last = 0;
+  for (let i = 0; i < many; i++) {
+    const s = l.gone[Math.min(i, l.many)], p = (s / l.long) * (n - 1), k = Math.min(n - 2, Math.floor(p)), w = lerp(W[k], W[k + 1], p - k), free = lerp(room[k], room[k + 1], p - k), wave = 10 + 11 * w, fall = Math.max(0, h[path[Math.max(0, k - reach)]] - h[path[Math.min(n - 1, k + reach)]]) / (2 * reach * cell), idle = smooth(0.035, 0.004, fall);
+    phase += ((s - last) / wave) * TAU * (1 + 0.8 * turn(s / wave / 1.7, 3.3)), (last = s);
+    const ends = smooth(0, wave * 0.7, s) * smooth(0, wave * 0.7, l.long - s), a = Math.min(free * 0.75, (w + 1) * 3) * smooth(w * 0.8, w * 3, free) * clamp(0.55 + 0.95 * size(s / wave / 2.1, 7.7)) * lerp(0.25, 1, idle) * ends;
+    const b = line[Math.min(many - 1, i + 2)], c = line[Math.max(0, i - 2)], dx = b[0] - c[0], dz = b[1] - c[1], d = len(dx, dz) || 1, side = a * sin(phase), on = -0.32 * a * sin(2 * phase + 0.4 * cos(phase));
+    more.push([line[i][0] - (dz / d) * side + (dx / d) * on, line[i][1] + (dx / d) * side + (dz / d) * on]);
+  }
+  line = more;
+  const lim: V2 = [model.size[0] / 2, model.size[1] / 2];
+  return line.map(([x, z]) => [clamp(x, -lim[0], lim[0]), clamp(z, -lim[1], lim[1])]);
+}
+
+/** Gives a river its level: under its banks, never rising, tied to what it leaves and what it comes to; and where it drops, falls. */
+function graded(g: Ground, r: River, begin: number, end: number): River {
+  const { h, nx, nz, cell } = g, hx = (nx - 1) / 2, hz = (nz - 1) / 2, L = r.line.length, at = (x: number, z: number): number => cubic(h, nx, nz, x / cell + hx, z / cell + hz);
+  const raw = new Float64Array(L), gone = new Float64Array(L);
+  for (let i = 0, top = begin; i < L; i++) {
+    const [x, z] = r.line[i];
+    if (i) gone[i] = gone[i - 1] + len(x - r.line[i - 1][0], z - r.line[i - 1][1]);
+    top = Math.min(top, at(x, z) - 0.25 - r.depth[i] * 0.35);
+    raw[i] = Math.max(top, end);
+  }
+  // evened over some widths (a mean of what never rises never rises), but nowhere over the ground
+  const span = Math.max(8, Math.min(60, r.width[L - 1] * 5)), lv = new Float64Array(L);
+  for (let i = 0, a = 0, b = 0, s = 0; i < L; i++) {
+    while (b < L && gone[b] <= gone[i] + span) s += raw[b++];
+    while (gone[a] < gone[i] - span) s -= raw[a++];
+    lv[i] = Math.min(raw[i], s / (b - a));
+  }
+  if (begin < Infinity) for (let i = 0; i < L && gone[i] < 10; i++) lv[i] = Math.min(begin, lerp(begin, lv[i], gone[i] / 10));
+  if (begin < Infinity) lv[0] = begin;
+  // a small step at its end is cut back into a slope; a great one is a fall
+  if (end > -Infinity) {
+    const high = lv[Math.max(0, L - 2)] - end;
+    if (high < 4) for (let i = L - 1; i >= 0 && gone[L - 1] - gone[i] < 45; i--) lv[i] = Math.min(lv[i], end + (gone[L - 1] - gone[i]) * 0.12);
+    lv[L - 1] = end;
+  }
+  for (let i = 1; i < L; i++) lv[i] = Math.min(lv[i], lv[i - 1]);
+  for (let i = 0; i < L; i++) lv[i] = Math.max(lv[i], end);
+
+  const line: V2[] = [], level: number[] = [], width: number[] = [], depth: number[] = [], falls: River['falls'] = [], apart = Math.max(...gone.map((s, i) => (i ? s - gone[i - 1] : 0))) + 1e-3;
+  const put = (p: V2, y: number, k: number): void => {
+    // (no farther from the last than its points were before)
+    const n = line.length - 1, a = line[n], many = n < 0 || falls.some((f) => f.at === n) ? 1 : Math.ceil(len(p[0] - a[0], p[1] - a[1]) / apart);
+    for (let q = 1; q < many; q++) line.push([lerp(a[0], p[0], q / many), lerp(a[1], p[1], q / many)]), level.push(lerp(level[n], y, q / many)), width.push(r.width[k]), depth.push(r.depth[k]);
+    line.push(p), level.push(y), width.push(r.width[k]), depth.push(r.depth[k]);
+  };
+  for (let i = 0; i < L; i++) {
+    put(r.line[i], lv[i], i);
+    // as far as it goes on steeper than a stream runs over stones
+    let b = i, last = i;
+    while (b + 1 < L && gone[b + 1] - gone[last] < 14) {
+      if (lv[b] - lv[b + 1] > 0.62 * (gone[b + 1] - gone[b])) last = b + 1;
+      b++;
+      if (last < b - 3) break;
+    }
+    const drop = lv[i] - lv[last];
+    if (last === i || drop < 3 || drop < 0.55 * (gone[last] - gone[i])) continue;
+    // one fall, or some of a height; each lip where the ground comes down to it, and all but level from a foot to the next lip
+    const many = Math.max(1, Math.round(drop / 38)), where = (y: number): [number, number] => {
+      let c = i;
+      while (c < last - 1 && lv[c + 1] > y) c++;
+      const d = lv[c] - lv[c + 1];
+      return [c, gone[c] + (d > 0 ? clamp((lv[c] - y) / d) : 0) * (gone[c + 1] - gone[c])];
+    };
+    for (let q = 0, a = lv[i]; q < many; ) {
+      let n = q + 1, [k, s] = where(a), [, to] = n < many ? where(lv[i] - (drop * n) / many) : [0, gone[last]];
+      const near = clamp((a - (lv[i] - (drop * n) / many)) * 0.1, 0.8, Math.max(1, Math.min(3, apart)));
+      // (two lips closer than that are one)
+      while (n < many && to - s < near + 1.5) n++, (to = n < many ? where(lv[i] - (drop * n) / many)[1] : gone[last]);
+      const foot = lv[i] - (drop * n) / many;
+      if (q) put(place(r.line, gone, k, s), a - 0.01, k);
+      falls.push({ at: line.length - 1, top: level[level.length - 1], foot, pool: clamp((a - foot) * 0.18, 0.8, 9) });
+      const f = Math.min(gone[last] - 0.01, s + near);
+      while (k < last - 1 && gone[k + 1] < f) k++;
+      put(place(r.line, gone, k, f), foot, k);
+      for (let c = k + 1; c < last && gone[c] < to - 0.5; c++) if (gone[c] > f + 0.5) put(r.line[c], foot - 0.002 * (gone[c] - f), c);
+      (q = n), (a = foot);
+    }
+    for (let c = last; c < L && lv[c] > level[level.length - 1]; c++) lv[c] = level[level.length - 1];
+    i = last - 1;
+  }
+  const M = line.length, speed = new Float32Array(M), run = new Float64Array(M);
+  for (let i = 1; i < M; i++) (run[i] = run[i - 1] + len(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1])), (level[i] = Math.max(end, Math.min(level[i], level[i - 1])));
+  if (end > -Infinity) level[M - 1] = end;
+  for (let i = 0; i < M; i++) {
+    let a = i, b = i;
+    while (a > 0 && run[i] - run[a] < 12 && !falls.some((f) => f.at === a - 1)) a--;
+    while (b < M - 1 && run[b] - run[i] < 12 && !falls.some((f) => f.at === b)) b++;
+    speed[i] = clamp(0.25 + 11 * Math.sqrt(Math.max(0, (level[a] - level[b]) / Math.max(1, run[b] - run[a]))) * pow(Math.min(depth[i], 3), 0.66), 0.25, 6);
+  }
+  for (const f of falls) (f.top = level[f.at]), (f.foot = level[f.at + 1]);
+  return { ...r, line, level: Float32Array.from(level), width: Float32Array.from(width), depth: Float32Array.from(depth), bank: Float32Array.from(width, (w) => 1.4 + w * 0.55), speed, falls };
+}
+const place = (line: readonly V2[], gone: Float64Array, k: number, s: number): V2 => {
+  const t = clamp((s - gone[k]) / Math.max(1e-6, gone[k + 1] - gone[k]));
+  return [lerp(line[k][0], line[k + 1][0], t), lerp(line[k][1], line[k + 1][1], t)];
+};
+
+/** Cuts a river into the raster: no ground stands steep over its banks but where it falls, and none lies under its water beside it. `may` says how low a point may be cut that it would cut to a height, `lift` whether low ground beside the water may be raised over it: the bed of a lake may not. Gives the points it lies on. */
+function cutIn(g: Ground, r: River, bed: Float32Array, may: (k: number, y: number) => number, lift: (k: number) => boolean): number[] {
+  const { h, nx, nz, cell, rock } = g, hx = (nx - 1) / 2, hz = (nz - 1) / 2, low = new Map<number, number>(), up = new Map<number, number>(), far = new Map<number, number>();
+  for (let s = 0; s + 1 < r.line.length; s++) {
+    if (r.falls.some((f) => f.at === s)) continue;
+    const [ax, az] = r.line[s], [bx, bz] = r.line[s + 1], dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1e-9, w = r.width[s] / 2, reach = w + r.bank[s] + cell * 3;
+    const i0 = Math.max(0, Math.floor((Math.min(ax, bx) - reach) / cell + hx)), i1 = Math.min(nx - 1, Math.ceil((Math.max(ax, bx) + reach) / cell + hx)), j0 = Math.max(0, Math.floor((Math.min(az, bz) - reach) / cell + hz)), j1 = Math.min(nz - 1, Math.ceil((Math.max(az, bz) + reach) / cell + hz));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const x = (i - hx) * cell, z = (j - hz) * cell, t = clamp(((x - ax) * dx + (z - az) * dz) / l2), d = len(x - ax - dx * t, z - az - dz * t);
+      if (d > reach) continue;
+      const k = j * nx + i, y = lerp(r.level[s], r.level[s + 1], t), side = Math.max(0, d - w), most = y + 0.35 + side * lerp(0.75, 1.6, rock[k]) + (side * side) / 40;
+      // (by the stretch it is nearest to: what lies over a fall is not cut to the level of its foot)
+      if (d >= (far.get(k) ?? Infinity)) continue;
+      far.set(k, d), low.set(k, most);
+      d < w + r.bank[s] ? up.set(k, y + 0.1 + side * 0.02) : up.delete(k);
+    }
+  }
+  for (const [k, y] of low) {
+    const least = up.get(k);
+    h[k] = Math.min(h[k], may(k, y));
+    if (least === undefined) continue;
+    if (h[k] < least && lift(k)) h[k] = Math.min(least, h[k] + 2);
+    bed[k] = Math.max(bed[k], least);
+  }
+  return [...up.keys()];
+}

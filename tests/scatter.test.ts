@@ -1,0 +1,223 @@
+// What is strewn: the same whoever asks first, with room round each, out of the water and off the works; and the fields.
+import { describe, expect, it } from 'vitest';
+import { furrowAt, groundAt, heightAt, idOf, LAYERS, parcelsOf, plantOf, PLOT, shape, strew, thingOf, thingsNear, treesOver, waterAt, withGone, withWorks, type Field, type Land, type Layer, type Strewn, type Use, type V2 } from '../src';
+import { alongLine, inside, offRing } from '../src/geom';
+import { fieldAt } from '../src/fields';
+import { habitOf } from '../src/scatter/habits';
+import { modelOf, spots } from './support/cover';
+
+const plots = (_: Land, r = 3): V2[] => Array.from({ length: 4 * r * r }, (_, i) => [(i % (2 * r)) - r, Math.floor(i / (2 * r)) - r]);
+type One = { id: string; kind: string; x: number; y: number; z: number; scale: number; variant: number };
+const list = (s: Strewn): One[] => Array.from({ length: s.count }, (_, i) => ({ id: idOf(s, i), kind: s.kinds[s.kind[i]], x: s.at[i * 3], y: s.at[i * 3 + 1], z: s.at[i * 3 + 2], scale: s.scale[i], variant: s.variant[i] }));
+const all = (land: Land, layer: Layer, r = 3): One[] => plots(land, r).flatMap(([i, j]) => list(strew(land, layer, i, j)));
+const fresh = (land: Land): Land => shape(JSON.parse(JSON.stringify(land.model)));
+const areaOf = (r: readonly V2[]): number => Math.abs(r.reduce((s, [x, z], i) => s + x * r[(i + 1) % r.length][1] - r[(i + 1) % r.length][0] * z, 0)) / 2;
+
+const wood = shape(modelOf({ warmth: 9, rain: 0.62 }, undefined, { biomes: ['woodland', 'riparian'] }));
+/** A round island of one country: a shore all round it, whatever makes lakes and marshes elsewhere. */
+const isle = (biome: string, warmth: number, rain: number): Land => {
+  const m = modelOf({ warmth, rain }, [{ kind: 'base', height: 6 }, { kind: 'rolls', height: 1.5, length: 160, crest: 0.1, rough: 0.2 }, { kind: 'coast', outline: Array.from({ length: 24 }, (_, i) => [Math.cos((i / 24) * 6.2832) * 150, Math.sin((i / 24) * 6.2832) * 150] as V2), shore: 60, deep: 9, rough: 0.2 }], { biomes: [biome] }, { waters: { sea: true, rivers: 0, lakes: 0 } }), l = shape({ ...m, age: { water: 0, repose: 40, loose: 0, ice: 0 } });
+  return { ...l, kind: l.kind.map(() => l.model.kinds.findIndex((k) => k.biome === biome)) };
+};
+const fen = isle('marsh', 9, 0.8), meadow = isle('grassland', 9, 0.5);
+
+describe('what is strewn', () => {
+  it('is the same whichever plot is asked for first', () => {
+    const other = fresh(wood), at = plots(wood, 2);
+    for (const layer of LAYERS) {
+      const one = at.map(([i, j]) => JSON.stringify(list(strew(wood, layer, i, j)))), two = [...at].reverse().map(([i, j]) => JSON.stringify(list(strew(other, layer, i, j)))).reverse();
+      expect(two, layer).toEqual(one);
+    }
+  });
+  it('stays in its plot, on the ground, each with a number of its own', () => {
+    for (const layer of LAYERS) for (const [i, j] of plots(wood, 2)) {
+      const s = strew(wood, layer, i, j);
+      expect(new Set(s.number).size, layer).toBe(s.count);
+      for (const o of list(s)) {
+        expect(o.x >= i * PLOT && o.x <= (i + 1) * PLOT && o.z >= j * PLOT && o.z <= (j + 1) * PLOT).toBe(true);
+        if (layer !== 'grass' && layer !== 'small') expect(Math.abs(o.y - groundAt(wood, o.x, o.z)), `${o.kind} ${o.id}`).toBeLessThan(1);
+        expect(Number.isFinite(o.y) && o.scale > 0.1 && o.scale < 3).toBe(true);
+      }
+    }
+  });
+  it('leaves room: no two trunks stand in one another, and a wood is thick where it is shut', () => {
+    const trees = all(wood, 'trees');
+    expect(trees.length).toBeGreaterThan(200);
+    let least = Infinity;
+    for (let a = 0; a < trees.length; a++) for (let b = a + 1; b < trees.length; b++) {
+      const dx = trees[a].x - trees[b].x, dz = trees[a].z - trees[b].z, r = plantOf(trees[a].kind, trees[a].variant).crown * trees[a].scale + plantOf(trees[b].kind, trees[b].variant).crown * trees[b].scale;
+      if (Math.abs(dx) < 30 && Math.abs(dz) < 30) least = Math.min(least, Math.sqrt(dx * dx + dz * dz) / r);
+    }
+    expect(least).toBeGreaterThan(0.36);
+  });
+  it('tells what stands where the painted woods say it does', () => {
+    const trees = all(wood, 'trees', 4), under = (x: number, z: number): boolean => trees.some((t) => (t.x - x) * (t.x - x) + (t.z - z) * (t.z - z) < (plantOf(t.kind, t.variant).crown * t.scale) ** 2);
+    let thick = 0, shut = 0, thin = 0, open = 0;
+    for (const [x, z] of spots(wood, 4000)) if (!waterAt(wood, x, z)) {
+      const [s, high] = treesOver(wood, x, z);
+      if (s > 0.8) thick++, (shut += under(x, z) ? 1 : 0), expect(high).toBeGreaterThan(5), expect(high).toBeLessThan(45);
+      if (s < 0.1) thin++, (open += under(x, z) ? 1 : 0);
+    }
+    expect(thick).toBeGreaterThan(30), expect(thin).toBeGreaterThan(30);
+    expect(shut / thick).toBeGreaterThan(0.72), expect(open / thin).toBeLessThan(0.4);
+  });
+  it('keeps trees out of water, and brings reeds to its edge', () => {
+    for (const land of [fen, meadow]) for (const t of all(land, 'trees')) expect(waterAt(land, t.x, t.z)?.depth ?? 0, t.kind).toBeLessThan(0.2);
+    const reeds = all(fen, 'under').filter((t) => habitOf(t.kind).brink && Math.abs(heightAt(fen, t.x, t.z)) < 0.9);
+    expect(reeds.length).toBeGreaterThan(100);
+    for (const t of reeds) expect(waterAt(fen, t.x, t.z)?.depth ?? 0, t.kind).toBeLessThan(0.9);
+    expect(all(fen, 'small').filter((t) => t.kind === 'lilypads').every((t) => Math.abs(t.y) < 0.02 && waterAt(fen, t.x, t.z))).toBe(true);
+  });
+  it('grows no grass in the water, and plenty in a meadow', () => {
+    let tufts = 0;
+    for (const [i, j] of plots(meadow, 4)) for (const g of list(strew(meadow, 'grass', i, j))) tufts++, expect(g.y, `${g.x} ${g.z}`).toBeGreaterThan(-0.05);
+    expect(tufts / (150 * 150 * 3.14)).toBeGreaterThan(1.5);
+  });
+  it('grows things in the sea that live there and nowhere else', () => {
+    const reef = isle('jungle', 27, 0.9), under = all(reef, 'under', 4).filter((t) => t.kind.startsWith('coral') || t.kind === 'seagrass');
+    expect(under.length).toBeGreaterThan(100);
+    for (const t of under) expect(t.y, t.kind).toBeLessThan(-0.2);
+  });
+  it('makes a country one knows: more trees in the north woods than on a savanna, by far', () => {
+    const count = (biome: string, warmth: number, rain: number): number => all(shape(modelOf({ warmth, rain }, undefined, { biomes: [biome] })), 'trees').length;
+    const north = count('boreal', 2, 0.65), savanna = count('savanna', 25, 0.33), dunes = count('desert', 24, 0.03);
+    expect(north).toBeGreaterThan(savanna * 5), expect(savanna).toBeGreaterThan(8), expect(dunes).toBe(0);
+  });
+  it('leaves empty what the plants of the waterside do not reach, and does not fill it with the rest of the list', () => {
+    const under = all(shape(modelOf({ warmth: 10, rain: 0.85 }, undefined, { biomes: ['marsh'] })), 'under'), logs = under.filter((t) => t.kind === 'log');
+    // (thirty-six plots of a thousand square metres: a log or two in each, where there were thirty)
+    expect(under.length).toBeGreaterThan(200), expect(logs.length / 36).toBeLessThan(3);
+  });
+  it('stops trees at the height they stop at', () => {
+    const land = shape(modelOf({ warmth: 3, swing: 11, rain: 0.65 }, [{ kind: 'base', height: 200 }, { kind: 'peak', at: [0, 0], radius: 420, height: 800, shape: 'dome', rough: 0.2 }], { biomes: ['boreal'] }, { size: 1024 })), line = ((3 + 11 - 7 - 2.75) / 6.5) * 1000, trees = all(land, 'trees', 8);
+    expect(trees.filter((t) => heightAt(land, t.x, t.z) > line + 160)).toEqual([]);
+    expect(trees.filter((t) => heightAt(land, t.x, t.z) < line - 160).length).toBeGreaterThan(300);
+  });
+});
+
+describe('what was done to the land', () => {
+  const road = { id: 'road', kind: 'way', line: [[-150, -20], [0, 15], [150, 5]] as V2[], width: 4, skirt: 2, surface: 'track' } as const, pad = { id: 'pad', kind: 'level', outline: [[20, -80], [50, -80], [50, -50], [20, -50]] as V2[], skirt: 3 } as const, clear = { id: 'green', kind: 'clear', outline: [[[[-90, 40], [-40, 40], [-40, 90], [-90, 90]]]] as V2[][][], layers: ['trees', 'under'] as Layer[], margin: 5 } as const;
+  const { land } = withWorks(wood, [road, pad, clear]);
+  it('takes away what stood there and moves nothing else', () => {
+    for (const layer of ['trees', 'under', 'rocks', 'stones', 'small'] as Layer[]) {
+      const was = new Map(all(wood, layer).map((t) => [t.id, t])), is = all(land, layer);
+      expect(is.length, layer).toBeLessThan(was.size);
+      for (const t of is) expect([t.x, t.z, t.kind, t.scale], layer).toEqual([was.get(t.id)!.x, was.get(t.id)!.z, was.get(t.id)!.kind, was.get(t.id)!.scale]);
+      const has = new Set(is.map((t) => t.id)), near = (t: One): boolean => alongLine(road.line, t.x, t.z).far < 16 || offRing(pad.outline, t.x, t.z) < 16 || offRing(clear.outline[0][0], t.x, t.z) < 6;
+      for (const t of was.values()) if (!near(t)) expect(has.has(t.id), `${layer} ${t.id}`).toBe(true);
+    }
+  });
+  it('keeps every tree off by a metre and by half its crown', () => {
+    for (const t of all(land, 'trees')) {
+      const p = plantOf(t.kind, t.variant), off = Math.max(p.trunk * t.scale + 1, (p.crown * t.scale) / 2) - 0.02;
+      expect(alongLine(land.laid[0].line!, t.x, t.z).far - 2, t.id).toBeGreaterThanOrEqual(off), expect(offRing(pad.outline, t.x, t.z), t.id).toBeGreaterThanOrEqual(off), expect(offRing(clear.outline[0][0], t.x, t.z)).toBeGreaterThan(5 - 1e-6);
+    }
+    for (const g of all(land, 'grass', 2)) expect(alongLine(land.laid[0].line!, g.x, g.z).far).toBeGreaterThan(2);
+  });
+  it('fells a tree and only that one, and nothing where none stands', () => {
+    const [first, second] = all(wood, 'trees', 1), less = withGone(wood, [{ layer: 'trees', at: [first.x + 0.2, first.z] }, { layer: 'under', at: [second.x, second.z] }, { layer: 'trees', at: [first.x + 3, first.z + 3] }]).land;
+    expect(all(less, 'trees').map((t) => t.id)).toEqual(all(wood, 'trees').map((t) => t.id).filter((id) => id !== first.id));
+    expect(thingOf(less, first.id)).toBeNull(), expect(thingOf(wood, first.id)?.kind).toBe(first.kind);
+  });
+  it('finds a thing by its id, and what is near by how near it is', () => {
+    for (const layer of ['trees', 'rocks', 'under'] as Layer[]) {
+      const near = thingsNear(wood, layer, 5, 5, 60);
+      expect(near.length).toBeGreaterThan(0);
+      for (const t of near) expect(thingOf(wood, t.id)).toEqual(t);
+      const far = near.map((t) => (t.at[0] - 5) ** 2 + (t.at[2] - 5) ** 2);
+      expect(far).toEqual([...far].sort((a, b) => a - b)), expect(far[far.length - 1]).toBeLessThanOrEqual(3600);
+      expect(near.length).toBe(all(wood, layer).filter((t) => (t.x - 5) ** 2 + (t.z - 5) ** 2 <= 3600).length);
+    }
+    expect(thingOf(wood, 'trees.0.0.99999')).toBeNull(), expect(thingOf(wood, 'no such thing')).toBeNull();
+  });
+  it('strews what was put there by its own name, in the plot it stands in', () => {
+    const put = withWorks(meadow, [{ id: 'mine', kind: 'put', things: [{ id: 'the oak', kind: 'oak', at: [-70, -40], turn: 1, scale: 1.2 }, { id: 'the stone', kind: 'boulder', variant: 2, at: [70.5, -30] }, { id: 'the berg', kind: 'iceberg', at: [40, 230] }] }]).land;
+    const oak = thingOf(put, 'the oak')!, berg = thingOf(put, 'the berg')!;
+    expect([oak.layer, oak.kind, oak.at[0], oak.at[2]]).toEqual(['trees', 'oak', -70, -40]), expect(oak.scale).toBeCloseTo(1.2), expect(oak.at[1]).toBeCloseTo(groundAt(put, -70, -40), 3);
+    expect(thingOf(put, 'the stone')!.layer).toBe('rocks'), expect(berg.at[1]).toBeCloseTo(0, 2);
+    expect(thingsNear(put, 'trees', -70, -40, 1).map((t) => t.id)).toEqual(['the oak']);
+    // (and what the rules strewed keeps its number whatever is put beside it)
+    const was = new Set(all(meadow, 'trees').map((t) => t.id));
+    for (const t of all(put, 'trees')) if (t.id !== 'the oak') expect(was.has(t.id)).toBe(true);
+  });
+  it('costs a tree in a wood nothing that a town stands somewhere', () => {
+    const houses = Array.from({ length: 900 }, (_, i) => ({ id: `h${i}`, kind: 'level', outline: [[0, 0], [4, 0], [4, 4], [0, 4]].map(([x, z]) => [x + (i % 30) * 6 + 60, z + Math.floor(i / 30) * 6 + 60]) as V2[], y: 40, skirt: 1 }) as const), town = withWorks(wood, houses).land, time = (l: Land): number => {
+      const t = process.cpuUsage();
+      for (const [i, j] of plots(l, 2)) if (i < 0 || j < 0) strew(l, 'trees', i, j), strew(l, 'under', i, j);
+      return process.cpuUsage(t).user / 1000;
+    };
+    all(wood, 'under'), strew(town, 'trees', 9, 9);
+    expect(time(town)).toBeLessThan(120);
+  });
+});
+
+describe('fields', () => {
+  const use = (lay: Use['lay'], bounds: Use['bounds'], crops: Use['crops'] = [['wheat', 3], ['pasture', 3], ['plough', 2]], parcel = 50): Use => ({ share: 0.5, parcel, crops, bounds, lay });
+  const farm = (u: Use, warmth = 9, rain = 0.5): Land => shape(modelOf({ warmth, rain }, [{ kind: 'base', height: 40 }, { kind: 'rolls', height: 22, length: 480, crest: 0.2, rough: 0.3 }], undefined, { use: u, size: 768, waters: { said: [{ id: 'brook', line: [[-380, -60], [-100, 20], [60, -10], [380, 70]], width: 7, depth: 1 }] } }));
+  const lands: [string, Land][] = [['patch', farm(use('patch', 'hedge'))], ['strip', farm(use('strip', 'hedge'))], ['square', farm(use('square', 'trees', [['maize', 1], ['pasture', 1]], 90))], ['terrace', farm(use('terrace', 'none', [['paddy', 4], ['plough', 1]], 26), 15, 0.8)]];
+  it('are parcels with an outline each, none over another, clear of rivers and lakes', () => {
+    for (const [what, land] of lands) {
+      const fields = parcelsOf(land), rects = fields.map((f) => f.box);
+      expect(fields.length, what).toBeGreaterThan(8), expect(new Set(fields.map((f) => f.id)).size).toBe(fields.length);
+      for (const f of fields) expect(f.outline.length).toBeGreaterThan(2), expect(areaOf(f.outline), `${what} ${f.id}`).toBeGreaterThan(10);
+      for (const [x, z] of spots(land, 6000)) {
+        const on = fields.filter((f, i) => x > rects[i][0] && x < rects[i][2] && z > rects[i][1] && z < rects[i][3] && inside(f.outline, x, z));
+        expect(on.length, `${what} at ${x} ${z}: ${on.map((f) => f.id)}`).toBeLessThanOrEqual(1);
+        if (on.length) expect(waterAt(land, x, z), `${what} ${on[0].id}`).toBeNull();
+        if (on.length && what !== 'terrace') expect(fieldAt(land, x, z)?.id).toBe(on[0].id);
+        // (a terrace's outline is drawn with a point every two metres and more: its own edge is a little to either side)
+        if (on.length && offRing(on[0].outline, x, z) < -1) expect(furrowAt(land, x, z), `${what} ${on[0].id}`).not.toBeNull();
+      }
+    }
+  });
+  it('are found the same whatever was asked before', () => {
+    for (const [what, land] of lands) {
+      const at = spots(land, 3000), one = at.map(([x, z]) => fieldAt(land, x, z)?.id), two = [...at].reverse().map(([x, z]) => (fieldAt(lands[0][1], z, x), fieldAt(land, x, z)?.id)).reverse();
+      expect(two, what).toEqual(one), expect(one.filter(Boolean).length).toBeGreaterThan(300);
+    }
+  });
+  it('are about as much of the good ground as was asked for, of the crops asked for', () => {
+    for (const [what, land] of lands.slice(0, 3)) {
+      const fields = parcelsOf(land), kept = fields.reduce((s, f) => s + areaOf(f.outline), 0) / (768 * 768);
+      expect(kept, what).toBeGreaterThan(0.15), expect(kept, what).toBeLessThan(0.55);
+      expect(fields.every((f) => land.model.use!.crops.some(([c]) => c === f.crop))).toBe(true);
+      expect(new Set(fields.map((f) => f.crop)).size).toBeGreaterThan(1);
+    }
+  });
+  it('have hedges with their gates open, and no wood in the corn', () => {
+    const land = lands[0][1], hedge = all(land, 'under', 6).filter((t) => t.kind === 'hedgebush'), fields = parcelsOf(land);
+    expect(hedge.length).toBeGreaterThan(300);
+    for (const f of fields) for (const g of f.gates) expect(hedge.some((h) => (h.x - g.at[0]) ** 2 + (h.z - g.at[1]) ** 2 < 1.7 ** 2), f.id).toBe(false);
+    for (const layer of ['trees', 'under', 'rocks'] as Layer[]) for (const t of all(land, layer, 6)) {
+      const f = fieldAt(land, t.x, t.z) as Field | null;
+      if (f) expect(offRing(f.outline, t.x, t.z), `${t.kind} in ${f.id}`).toBeGreaterThan(-1.3);
+    }
+  });
+  it('have their crops in rows along the furrows', () => {
+    const land = farm(use('patch', 'wall', [['apple', 1]], 80), 11, 0.5), trees = all(land, 'trees', 6).filter((t) => t.kind === 'apple' && fieldAt(land, t.x, t.z));
+    expect(trees.length).toBeGreaterThan(100);
+    // the distance from row to row is seven metres, across the way the furrows run
+    for (const t of trees.slice(0, 400)) {
+      const a = furrowAt(land, t.x, t.z)!, v = t.x * Math.cos(a) - t.z * Math.sin(a);
+      expect(Math.abs(v / 7 - Math.round(v / 7)) * 7).toBeLessThan(0.7);
+    }
+    expect(all(land, 'stones', 6).filter((t) => t.kind === 'rubble').length).toBeGreaterThan(100);
+  });
+  it('step down a hill: each terrace lies at the level it says', () => {
+    const land = lands[3][1], fields = parcelsOf(land).filter((f) => areaOf(f.outline) > 60);
+    for (const f of fields) {
+      // (the ground is left as it is: a step's edge is no farther from its level than its rise and what was evened out)
+      for (const [x, z] of f.outline) expect(Math.abs(heightAt(land, x, z) - f.level!), f.id).toBeLessThan(4);
+    }
+  });
+  it('are cut round what was built on them, and lie where they lay', () => {
+    const land = lands[0][1], f = parcelsOf(land).reduce((a, b) => (areaOf(b.outline) > areaOf(a.outline) ? b : a)), [x0, z0, x1, z1] = f.box, mid: V2 = [(x0 + x1) / 2, (z0 + z1) / 2];
+    const { land: next } = withWorks(land, [{ id: 'lane', kind: 'way', line: [[mid[0], z0 - 30], [mid[0], z1 + 30]], width: 4, skirt: 1, surface: 'track' }]), now = parcelsOf(next);
+    expect(now.length).toBeGreaterThan(parcelsOf(land).length);
+    for (const g of now) for (let z = z0; z < z1; z += 3) expect(inside(g.outline, mid[0], z)).toBe(false);
+    expect(now.filter((g) => g.box[0] > x1 + 40 || g.box[2] < x0 - 40)).toEqual(parcelsOf(land).filter((g) => g.box[0] > x1 + 40 || g.box[2] < x0 - 40));
+  });
+  it('are none where none are asked for', () => {
+    expect(parcelsOf(wood)).toEqual([]), expect(furrowAt(wood, 0, 0)).toBeNull();
+  });
+});

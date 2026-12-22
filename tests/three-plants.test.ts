@@ -1,0 +1,288 @@
+// Woods, grass and rocks sorted into batches, without a graphics card: what is drawn at which level, in how many draws, and that
+// nothing is lost, doubled or left behind on the way.
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { groundAt, lookOf, makeHere, plan, shape, strew, withGone, type Land, type Maker, type Strewn } from '../src';
+import { coverAt } from '../src/land';
+import { SURFACE_IDS, surfaceInfo } from '../src/surface/ids';
+import { makeAir } from '../src/three/air';
+import { Batch, lay, Plots, rangesOf, Sight, sortOf, variantsOf } from '../src/three/batches';
+import { thickAt } from '../src/three/grass';
+import { Pictures } from '../src/three/impostors';
+import { plantsView, type PlantsPiece } from '../src/three/plants';
+import { QUALITIES, qualityOf, type Frame, type Quality, type Stage } from '../src/three/types';
+import { now, stateOf } from '../src/sky';
+
+const kept = new Map<string, Land>();
+const landOf = (biome: string, warmth: number, rain: number, size = 512): Land => {
+  const key = `${biome}/${size}`;
+  if (!kept.has(key)) kept.set(key, shape(plan({ place: 'hills', seed: 5, size, use: false, climate: { warmth, swing: 9, rain, latitude: 48 }, country: { biomes: [biome] } }).model));
+  return kept.get(key)!;
+};
+/** Pictures are drawn small here: what they show is not looked at. */
+const spared = (id: string): Quality => ({ ...qualityOf(id), texture: 16 });
+interface Stand { stage: Stage; piece: PlantsPiece; frame: (x: number, z: number, way?: number, up?: number, dt?: number) => Frame; run: (f: Frame, most?: number) => Promise<number> }
+function stand(land: Land, quality: Quality, day = 180): Stand {
+  const air = makeAir(), look = lookOf('lowpoly'), make = makeHere(land, () => performance.now()), stage: Stage = { land, look, quality, air, make }, camera = new THREE.PerspectiveCamera(55, 1.6, 0.1, 9000), piece = plantsView(stage);
+  const frame: Stand['frame'] = (x, z, way = 0, up = 6, dt = 0.05) => {
+    const n = now(stage.land.model, stateOf(stage.land.model, { day, hour: 11, weather: 'fair' }));
+    air.setNow(n), camera.position.set(x, stage.land.height[0] + up, z);
+    let y = -1e9;
+    for (const l of ['trees', 'under'] as const) for (let i = 0, s = strew(stage.land, l, Math.floor(x / 64), Math.floor(z / 64)); i < s.count; i++) y = Math.max(y, s.at[i * 3 + 1]);
+    camera.position.y = Math.max(camera.position.y, y > -1e8 ? y + up : up), camera.rotation.set(-0.1, way, 0, 'YXZ'), camera.updateMatrixWorld();
+    return { renderer: null as never, scene: new THREE.Scene(), camera, size: [1600, 1000], dt, time: 0, now: n, until: performance.now() + 50 };
+  };
+  const run: Stand['run'] = async (f, most = 3000) => {
+    for (let i = 0; i < most; i++) {
+      f.until = performance.now() + 50, piece.update(f), stage.make.run(performance.now() + 200);
+      await new Promise((r) => setTimeout(r, 0));
+      // (its pictures need a graphics card and are never done here)
+      if (!stage.make.waiting && i > 12 && !stirring(piece, f)) return i;
+    }
+    throw new Error('it never comes to rest');
+  };
+  return { stage, piece, frame, run };
+}
+/** Whether another update would still change what is drawn. */
+const stirring = (p: PlantsPiece, f: Frame): boolean => {
+  const was = drawn(p).map((d) => `${d.name}/${d.n}/${Math.round(d.there * 50)}`).join();
+  p.update(f);
+  return was !== drawn(p).map((d) => `${d.name}/${d.n}/${Math.round(d.there * 50)}`).join();
+};
+interface Drawn { name: string; lod: number; n: number; all: number; triangles: number; casts: boolean; there: number; mesh: THREE.InstancedMesh }
+/** The draws there are, as a renderer meets them; `there` adds up how much of each thing is in the picture. */
+const drawn = (p: PlantsPiece): Drawn[] => {
+  const out: Drawn[] = [];
+  p.object.traverse((o) => {
+    const m = o as THREE.InstancedMesh;
+    if (!m.isInstancedMesh || !m.visible) return;
+    m.onBeforeShadow(null as never, null as never, null as never, null as never, null as never, null as never, null as never);
+    const all = m.count;
+    m.onBeforeRender(null as never, null as never, camera(p), null as never, null as never, null as never);
+    const g = m.geometry, state = g.getAttribute('state');
+    let there = 0;
+    for (let i = 0; i < m.count; i++) there += Math.abs(state.getY(i));
+    out.push({ name: m.name, lod: Number(m.name.split('/')[3]), n: m.count, all, triangles: ((g.index?.count ?? g.getAttribute('position').count) / 3) * m.count, casts: m.castShadow, there, mesh: m });
+  });
+  return out;
+};
+let eye: THREE.Camera | null = null;
+const camera = (_: PlantsPiece): THREE.Camera => eye!;
+
+describe('how near is near', () => {
+  it('is farther for what is larger and for a machine that can do more, and never backwards', () => {
+    for (const q of QUALITIES) for (const layer of ['trees', 'under', 'rocks', 'stones', 'small', 'grass'] as const) {
+      let last = 0;
+      for (const high of [0.1, 0.3, 1, 3, 8, 20, 60]) {
+        const { near, far, pictured } = rangesOf(layer, high, q);
+        expect(near[0]).toBeLessThanOrEqual(near[1]), expect(near[1]).toBeLessThanOrEqual(near[2]), expect(near[2]).toBeLessThanOrEqual(far + 1e-9), expect(far).toBeLessThanOrEqual(q.far), expect(far).toBeGreaterThanOrEqual(last);
+        expect(pictured || near[2] === far).toBe(true);
+        last = far;
+      }
+      const v = variantsOf(layer, q);
+      expect(v[0]).toBeGreaterThanOrEqual(v[1]), expect(v[2]).toBe(1);
+    }
+    expect(rangesOf('trees', 12, qualityOf('high')).near[1]).toBeGreaterThan(rangesOf('trees', 12, qualityOf('phone')).near[1]);
+    expect(rangesOf('trees', 40, qualityOf('medium')).near[0]).toBeGreaterThan(rangesOf('trees', 5, qualityOf('medium')).near[0]);
+  });
+  it('grass thins out and ends where it is said to', () => {
+    expect(thickAt(0, 45)).toBe(1), expect(thickAt(45, 45)).toBe(0), expect(thickAt(44.9, 45)).toBeLessThan(0.02);
+    for (let d = 0; d < 45; d++) expect(thickAt(d + 1, 45)).toBeLessThanOrEqual(thickAt(d, 45));
+  });
+});
+
+describe('a batch', () => {
+  it('writes a thing as three.js would: turned, stretched, then leaned', () => {
+    const a = new Float32Array(16), p = new THREE.Vector3(3, 4, 5), up = new THREE.Vector3(0.3, 1, -0.2).normalize();
+    lay(a, 0, 3, 4, 5, 0.7, 1.5, 0.3, -0.2);
+    const lean = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), up), m = new THREE.Matrix4().compose(p, lean.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0.7)), new THREE.Vector3(1.5, 1.5, 1.5));
+    a.forEach((v, i) => expect(v).toBeCloseTo(m.elements[i], 5));
+  });
+  it('holds those in the picture first and the shadows of others after, and shows any other eye them all', () => {
+    const sight = new Sight(), into = new THREE.Group(), b = new Batch(sight, into, 'x'), a = new Float32Array(32), k = new Float32Array([1, 2, 1]), camera = new THREE.PerspectiveCamera();
+    camera.updateMatrixWorld(), sight.look(camera, new THREE.Vector3(0, 1, 0), 0, true);
+    lay(a, 0, 1, 0, 0, 0, 1, 0, 0), lay(a, 16, 2, 0, 0, 0, 1, 0, 0);
+    b.dress([{ geometry: new THREE.BoxGeometry(), material: new THREE.MeshBasicMaterial(), paint: { color: '#ffffff', kind: 'matte' } }], 12, true);
+    for (let round = 0; round < 3; round++) {
+      b.begin();
+      for (let i = 0; i < 50; i++) b.put(i % 2 === 0, a, (i % 2) * 16, k, 0, i / 100, 1, 0, 0);
+      b.end();
+      expect([b.seen, b.all]).toEqual([25, 50]);
+    }
+    const [m] = b.meshes, e = m.instanceMatrix.array;
+    expect(e[12]).toBe(1), expect(e[24 * 16 + 12]).toBe(1), expect(e[25 * 16 + 12]).toBe(2), expect(e[49 * 16 + 12]).toBe(2), expect(e[5]).toBe(2);
+    m.onBeforeRender(null as never, null as never, camera, null as never, null as never, null as never), expect(m.count).toBe(25);
+    m.onBeforeRender(null as never, null as never, new THREE.PerspectiveCamera(), null as never, null as never, null as never), expect(m.count).toBe(50);
+    b.begin(), b.end(), expect(m.visible).toBe(false);
+    b.dispose(), expect(into.children.length).toBe(0);
+  });
+  it('sees what a frustum holds, with some room round it, and the shadow of what is outside', () => {
+    const camera = new THREE.PerspectiveCamera(50, 1.5, 0.1, 5000), sight = new Sight();
+    camera.position.set(10, 5, 20), camera.lookAt(60, 0, -80), camera.updateMatrixWorld();
+    sight.look(camera, new THREE.Vector3(0.8, 0.5, 0).normalize(), 200, true);
+    const f = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    let inside = 0, kept = 0;
+    for (let i = 0; i < 4000; i++) {
+      const x = ((i * 37) % 400) - 200, z = ((i * 91) % 400) - 200, y = (i % 7) * 2, far = Math.hypot(x - 10, y - 5, z - 20), seen = sight.sees(x, y, z, 2, far);
+      if (f.intersectsSphere(new THREE.Sphere(new THREE.Vector3(x, y, z), 2))) inside++, expect(seen).toBe(true);
+      if (seen) kept++;
+    }
+    expect(inside).toBeGreaterThan(300), expect(kept).toBeLessThan(inside * 1.6);
+    // (a tree beside the picture on the sun's side: it is not seen, and its shadow is)
+    const at = new THREE.Vector3(1.35, 0, -1).unproject(camera), way = at.sub(camera.position).normalize().multiplyScalar(40).add(camera.position);
+    expect(sight.sees(way.x, 5, way.z, 3, 40)).toBe(false), expect(sight.casts(way.x, 5, way.z, 3, 12, 40)).toBe(true);
+    expect(sight.look(camera, new THREE.Vector3(0.8, 0.5, 0).normalize(), 200, false)).toBe(false);
+    camera.position.x += 1, camera.updateMatrixWorld(), expect(sight.look(camera, new THREE.Vector3(0.8, 0.5, 0).normalize(), 200, false)).toBe(true);
+  });
+});
+
+describe('plots', () => {
+  const asks: { px: number; pz: number; give: (s: Strewn) => void; near: () => number }[] = [], land = { model: { size: [4096, 4096] } } as unknown as Land;
+  const make: Maker = { ask: (_k, a, near) => new Promise((give) => asks.push({ ...(a as { px: number; pz: number }), give: give as never, near: typeof near === 'function' ? near : () => near })), run() {}, change() {}, waiting: 0, dispose() {} };
+  const empty = (px: number, pz: number): Strewn => ({ layer: 'trees', px, pz, count: 0, kinds: [], kind: new Uint16Array(0), variant: new Uint8Array(0), at: new Float32Array(0), turn: new Float32Array(0), scale: new Float32Array(0), lean: new Float32Array(0), tint: new Float32Array(0), number: new Uint32Array(0) });
+  const frame = (x: number, z: number): Frame => {
+    const camera = new THREE.PerspectiveCamera();
+    camera.position.set(x, 10, z), camera.updateMatrixWorld();
+    return { camera, until: performance.now() + 100 } as Frame;
+  };
+  const answer = async (n = asks.length): Promise<void> => (asks.splice(0, n).forEach((a) => a.give(empty(a.px, a.pz))), void (await Promise.resolve()));
+  it('come nearest first, a few at a time, and go when they are left behind', async () => {
+    asks.length = 0;
+    let alive = 0;
+    const p = new Plots<number>({ land, make } as unknown as Stage, 'trees', () => ++alive, () => void alive--, 0, 4);
+    p.update(frame(0, 0), 300);
+    expect(asks.length).toBe(4), expect(asks.every((a) => a.near() === 0)).toBe(true);
+    for (let i = 0; i < 60; i++) await answer(), p.update(frame(0, 0), 300);
+    expect(p.busy).toBe(false);
+    const there = p.at.size;
+    expect(there).toBeGreaterThan(60);
+    // a flyer: at a hundred metres a second for a kilometre and a half, a plot is asked for once and what is passed is dropped
+    let most = 0;
+    for (let i = 0; i < 900; i++) await answer(2), p.update(frame(0, -i * (100 / 60)), 300), (most = Math.max(most, p.at.size));
+    expect(most).toBeLessThan(there * 2), expect(alive).toBe(p.at.size);
+    const [k] = [...p.at.values()].slice(-1);
+    expect(k.pz).toBeLessThan(-15);
+    p.dispose(), expect(alive).toBe(0);
+  });
+  it('are asked for again where the land has changed, and stand as they were until then', async () => {
+    asks.length = 0;
+    const seen: string[] = [], p = new Plots<string>({ land, make } as unknown as Stage, 'trees', (s, was) => (seen.push(`${s.px}/${s.pz}${was ? ' again' : ''}`), `${s.px}/${s.pz}`), () => {}, 0, 100);
+    p.update(frame(32, 32), 100), await answer(3), p.update(frame(32, 32), 100);
+    const under = p.at.size;
+    // (one of those under way is of the land as it was)
+    p.change([[0, 0, 60, 60]]), expect(p.at.size).toBe(under);
+    p.update(frame(32, 32), 100);
+    expect(asks.some((a) => a.px === 0 && a.pz === 0 && a.near() === -1)).toBe(true);
+    for (let i = 0; i < 5; i++) await answer(), await Promise.resolve(), p.update(frame(32, 32), 100);
+    expect(seen).toContain('0/0 again'), expect(p.busy).toBe(false), expect(new Set(p.at.keys()).size).toBe(p.at.size);
+  });
+});
+
+describe('a wood', () => {
+  it('is drawn whole, near and far, in as few draws as it may be, and lets a felled tree go', async () => {
+    const land = landOf('woodland', 9, 0.6), { stage, piece, frame, run } = stand(land, spared('medium')), f = frame(10, 40, 0.4);
+    eye = f.camera, await run(f);
+    const list = drawn(piece), shadows = list.filter((d) => d.casts && d.all);
+    expect(list.filter((d) => d.n).length + shadows.length).toBeLessThan(700), expect(list.reduce((s, d) => s + d.triangles, 0)).toBeLessThan(1.6e6);
+    // each tree in the middle of the picture and nearer than its pictures begin is there once, whatever it is drawn with
+    const at = new Map<string, number>(), m = new THREE.Matrix4();
+    for (const d of list.filter((x) => x.name.startsWith('trees'))) {
+      const state = d.mesh.geometry.getAttribute('state');
+      for (let i = 0; i < d.n; i++) d.mesh.getMatrixAt(i, m), ((k) => at.set(k, (at.get(k) ?? 0) + Math.abs(state.getY(i))))(`${m.elements[12].toFixed(2)}/${m.elements[14].toFixed(2)}`);
+    }
+    whole(standing(land, f), at);
+    // (and each knows how closely the others stand round it, for where no shadows are drawn)
+    const crowd = list.filter((d) => d.name.startsWith('trees') && d.lod === 2).flatMap((d) => Array.from({ length: d.n }, (_, i) => d.mesh.geometry.getAttribute('state').getZ(i)));
+    expect(Math.max(...crowd)).toBeGreaterThan(0.6), expect(Math.min(...crowd)).toBeGreaterThanOrEqual(0), expect(Math.max(...crowd)).toBeLessThanOrEqual(1);
+    const near = standing(land, f)[0], gone = withGone(land, [{ layer: 'trees', at: [near.x, near.z] }]);
+    stage.land = gone.land, stage.make.change(gone.land), expect(at.get(`${near.x.toFixed(2)}/${near.z.toFixed(2)}`)).toBeGreaterThan(0.95), piece.changed(gone.dirty);
+    let frames = 0;
+    const has = (): boolean => drawn(piece).some((d) => d.name.startsWith('trees') && Array.from({ length: d.all }, (_, i) => (d.mesh.getMatrixAt(i, m), Math.hypot(m.elements[12] - near.x, m.elements[14] - near.z))).some((x) => x < 0.05));
+    piece.update(f), expect(has()).toBe(false);
+    while (frames++ < 20) piece.update(f), stage.make.run(performance.now() + 5), await new Promise((r) => setTimeout(r, 0));
+    expect(has()).toBe(false);
+    piece.dispose(), expect(piece.object.children.every((c) => !c.children.length)).toBe(true);
+  });
+  it('keeps to what a phone can do', async () => {
+    const { piece, frame, run } = stand(landOf('woodland', 9, 0.6), spared('phone')), f = frame(10, 40, 0.4);
+    eye = f.camera, await run(f);
+    const list = drawn(piece);
+    expect(list.filter((d) => d.n).length).toBeLessThan(150), expect(list.some((d) => d.lod === 0 && d.name.startsWith('trees'))).toBe(false), expect(list.reduce((s, d) => s + d.triangles, 0)).toBeLessThan(3e5);
+    piece.dispose();
+  });
+  it('is the same wood in another look and quality', async () => {
+    const { stage, piece, frame, run } = stand(landOf('woodland', 9, 0.6), spared('low')), f = frame(10, 40, 0.4);
+    eye = f.camera, await run(f);
+    const trees = (): number => Math.round(drawn(piece).filter((d) => d.name.startsWith('trees')).reduce((s, d, _i, l) => s + (l.findIndex((x) => x.name === d.name) === l.indexOf(d) ? d.there : 0), 0)), was = trees();
+    stage.look = lookOf('toon'), piece.restyle(), piece.update(f);
+    // (what is seen stays until what takes its place is there)
+    expect(Math.abs(trees() - was)).toBeLessThanOrEqual(1);
+    await run(f), expect(Math.abs(trees() - was)).toBeLessThanOrEqual(1);
+    piece.dispose();
+  });
+});
+/** Trees that stand well inside the picture and nearer than their pictures begin, the nearest first. */
+function standing(land: Land, f: Frame): { x: number; z: number }[] {
+  const out: { x: number; z: number; far: number }[] = [], e = f.camera.position, v = new THREE.Vector3(), q = spared('medium');
+  for (let pz = -4; pz < 4; pz++) for (let px = -4; px < 4; px++) {
+    const s = strew(land, 'trees', px, pz);
+    for (let i = 0; i < s.count; i++) {
+      const [x, y, z] = [s.at[i * 3], s.at[i * 3 + 1], s.at[i * 3 + 2]], far = Math.hypot(x - e.x, z - e.z, y - e.y), { near } = sortOf('trees', s.kinds[s.kind[i]], '', q).ranges;
+      v.set(x, y + 3, z).project(f.camera);
+      if (Math.abs(v.x) < 0.95 && Math.abs(v.y) < 0.95 && v.z < 1 && far > 2 && far < near[2] * 0.8) out.push({ x, z, far });
+    }
+  }
+  return out.sort((a, b) => a.far - b.far);
+}
+function whole(want: { x: number; z: number }[], at: Map<string, number>): void {
+  expect(want.length).toBeGreaterThan(20);
+  for (const w of want) expect(at.get(`${w.x.toFixed(2)}/${w.z.toFixed(2)}`) ?? 0, `${w.x} ${w.z}`).toBeGreaterThan(0.95);
+}
+
+describe('a meadow', () => {
+  it('has no more tufts than it is given, on the ground and of its colour, and what is low is under deep snow', async () => {
+    const land = landOf('grassland', 9, 0.45, 256), { piece, frame, run } = stand(land, spared('medium')), f = frame(10, 40, 0, 1.7);
+    eye = f.camera, await run(f);
+    const grass = drawn(piece).filter((d) => d.name.startsWith('grass')), tufts = grass.reduce((s, d) => s + d.n, 0);
+    expect(tufts).toBeGreaterThan(500), expect(tufts).toBeLessThan(60000), expect(grass.reduce((s, d) => s + d.triangles, 0)).toBeLessThan(4e5), expect(grass.length).toBeLessThan(40), expect(grass.some((d) => d.casts)).toBe(false);
+    const m = new THREE.Matrix4();
+    for (const d of grass) for (let i = 0, state = d.mesh.geometry.getAttribute('state'); i < d.n; i += 37) {
+      d.mesh.getMatrixAt(i, m);
+      const [x, y, z] = [m.elements[12], m.elements[13], m.elements[14]], packed = state.getZ(i), rgb = [packed % 256, Math.floor(packed / 256) % 256, Math.floor(packed / 65536)].map((v) => (v / 255) ** 2), of = [...coverAt(land, x, z)].map(([id]) => surfaceInfo(SURFACE_IDS[id])).flatMap((k) => [new THREE.Color(k.color), new THREE.Color(k.varies)]);
+      expect(Math.abs(y - groundAt(land, x, z))).toBeLessThan(0.12);
+      expect(rgb[1]).toBeGreaterThan(Math.min(...of.map((c) => c.g)) * 0.6), expect(rgb[1]).toBeLessThan(Math.max(...of.map((c) => c.g)) * 1.5);
+    }
+    const low = (): number => drawn(piece).filter((d) => d.name.startsWith('stones')).reduce((s, d) => s + d.n, 0), bare = low();
+    expect(bare).toBeGreaterThan(0);
+    const { lying } = f.now;
+    (f.now = { ...f.now, lying: { ...lying, snow: 2.5, line: -1e6 } }), await run(f), expect(low()).toBeLessThan(bare);
+    (f.now = { ...f.now, lying }), await run(f), expect(low()).toBe(bare);
+    piece.dispose();
+  });
+});
+
+describe('shaders', () => {
+  const compile = (m: THREE.Material): { vertexShader: string; fragmentShader: string } => {
+    const lib = m.type === 'MeshDepthMaterial' ? THREE.ShaderLib.depth : THREE.ShaderLib.physical, s = { uniforms: {}, vertexShader: lib.vertexShader, fragmentShader: lib.fragmentShader };
+    m.onBeforeCompile(s as never, null as never);
+    return s;
+  };
+  it('take what is put into them: a line that is not there would throw', async () => {
+    const { stage, piece, frame, run } = stand(landOf('grassland', 9, 0.45, 256), spared('medium')), f = frame(10, 40, 0, 1.7), keys = new Map<string, string>();
+    eye = f.camera, await run(f);
+    for (const d of drawn(piece)) for (const m of [d.mesh.material as THREE.Material, d.mesh.customDepthMaterial]) if (m) {
+      const key = m.customProgramCacheKey(), { vertexShader: v, fragmentShader: t } = compile(m);
+      expect(v).toContain('attribute vec4 state');
+      // (three.js compiles the first of a name and takes it for all: a number of one kind's own written into the code would be every kind's)
+      expect(keys.get(key) ?? v + t).toBe(v + t), keys.set(key, v + t);
+    }
+    expect([...keys.keys()].filter((k) => /grass|small|wood/.test(k)).length).toBeGreaterThan(2);
+    // (a bole that turns with its leaves is a red one)
+    expect([...keys.values()].some((code) => /vec4 turnA =[\s\S]*isBole\(.*turnA\.rgb = turnB\.rgb = diffuse;/.test(code))).toBe(true);
+    // few programs, however many the kinds
+    expect(keys.size).toBeLessThan(26);
+    const far = new Pictures(stage, null as never) as unknown as { material: THREE.Material; shadow: THREE.Material };
+    expect(compile(far.material).fragmentShader).toContain('threeWays'), expect(compile(far.shadow).vertexShader).toContain('toward');
+    piece.dispose();
+  });
+});
