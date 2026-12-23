@@ -1,5 +1,6 @@
 // Plants: what there is, how much room one takes, and its shape in a look.
 import type { Mesh } from '../mesh/types';
+import { ownOf } from '../own';
 import { ball, unwritten } from './placeholder';
 import { GROWERS, SPECIES } from './registry';
 import type { Grower, Plant, PlantOptions, Species } from './types';
@@ -20,6 +21,6 @@ export function plantOf(species: string, variant: number): Plant {
   return p;
 }
 export function plantMesh(species: string, variant: number, o: PlantOptions): Mesh {
-  const s = speciesOf(species);
-  return growerOf(s).mesh(s, variant, { lod: 0, ...o });
+  const s = speciesOf(species), q = { lod: 0 as const, ...o };
+  return ownOf('plants', species)?.(variant, q) ?? growerOf(s).mesh(s, variant, q);
 }

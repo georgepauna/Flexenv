@@ -10,6 +10,8 @@ module.exports = {
   lookswood: all(wood, { at: [0, 30], up: 1.7, way: 10 }),
   lookspeaks: all(peaks, { at: [0, 200], up: 22, to: [0, -60] }),
   looksdunes: all(dunes, { at: [0, 120], up: 3, way: -20 }, { hour: 16.5, weather: 'clear' }),
+  // as an isometric game sees them: by a camera without perspective, so many metres high
+  looksflat: all(hills, { at: [60, 110], up: 70, to: [0, 30], wide: 60 }),
   // the same places as the moment changes them
   looksdusk: all(hills, { at: [0, 60], up: 2, way: -90 }, { hour: 18.6, weather: 'fair' }),
   looksnight: all(hills, { at: [0, 60], up: 2, way: 20 }, { hour: 23, day: 200, weather: 'clear' }),

@@ -3,11 +3,11 @@
 // out, tops creep round, and ground steeper than it can stand slips.
 import { clamp, lerp, smooth } from '../maths';
 import type { Form, Model } from '../model';
-import { fbm2, noise2 } from '../noise';
+import { noise2 } from '../noise';
 import { hash, hash2, roll2 } from '../rng';
 import { Flow, ROOT2 } from './flow';
 import { steepness, type Frame } from './raise';
-import { blur } from './raster';
+import { blur, grain, linear } from './raster';
 import { runDown } from './rivers';
 
 /** A land while it is made: its rasters, and how water comes to it and leaves it. */
@@ -24,6 +24,8 @@ export interface Ground extends Frame {
   /** The way of rivers that were said, and which must be kept free. */
   forced?: Int32Array;
   ways?: number[][];
+  /** The level of a lake that is held over a point; -1e9 where none is. */
+  still?: Float32Array;
 }
 
 /** What the sea covers: ground under 0 that hangs together with the edge. */
@@ -74,7 +76,7 @@ export function bedsOf(model: Model): Beds | null {
     step(x, y, z) {
       if (!within(y)) return y;
       // the soft foot of a storey lies flat, its hard head stands: the same storey, its height put where the hard rock is
-      const [n, t, thick] = at(x, y, z), p = part(n), s = 1 - p, k = lerp(1, 0.3, f.hard), low = s * k, u = t < s ? t * k : low + ((t - s) / p) * (1 - low);
+      const [n, t, thick] = at(x, y, z), p = part(n), s = 1 - p, k = lerp(1, 0.1, f.hard), low = s * k, u = t < s ? t * k : low + ((t - s) / p) * (1 - low);
       return y + (u - t) * thick * Math.min(1, (y - lo) / f.thick, (hi - y) / f.thick);
     },
   };
@@ -94,17 +96,22 @@ export interface WearOptions {
   long: number;
   seed: number;
   beds: Beds | null;
+  /** How far its beds are clay, 0 to 1: its tops stay as sharp as the gullies between leave them. */
+  clay: number;
+  /** The bones before anything was at them. */
+  raw: Float32Array;
 }
 export function wear(model: Model, g: Ground, o: WearOptions): void {
   const { nx, nz, cell, h, sea, open, own, forced } = g, N = nx * nz, { age } = model, flow = new Flow(nx, nz), area = new Float32Array(N), cut = new Float32Array(N), load = new Float32Array(N), laid = new Float32Array(N), slid = new Float32Array(N), a2 = cell * cell, spring = Math.sqrt(o.spring), each = o.much / Math.max(1, o.turns);
   // how far tops have crept round, as steps of mixing with what is next to them
-  const reach = ((4 + o.long / 260) * lerp(0.25, 0.95, age.loose)) / cell, round = (reach * reach * 2.5) / o.turns;
+  const reach = ((4 + o.long / 260) * lerp(0.25, 0.95, age.loose) * (1 - 0.7 * o.clay)) / cell, round = (reach * reach * 2.5) / o.turns;
   const hx = ((nx - 1) * cell) / 2, hz = ((nz - 1) * cell) / 2, soft = new Float32Array(N), tall = new Float32Array(N);
   const { long } = o;
-  const kind = fbm2(hash(model.seed, 'rock/soft'), { octaves: 4, gain: 0.6 }), firm = fbm2(hash(model.seed, 'rock/firm'), { octaves: 4, gain: 0.65 }), repose = steepness(age.repose), wall = steepness(64);
-  for (let j = 0, k = 0; j < nz; j++) for (let i = 0; i < nx; i++, k++) {
-    const x = i * cell - hx, z = j * cell - hz, n = kind(x / long / 0.16, z / long / 0.16), r = Math.max(g.rock[k], 0.75 * smooth(0, 0.42, firm(x / long / 0.1, z / long / 0.1) * 0.9 + 0.5 - age.loose));
-    soft[k] = clamp(1 + 1.3 * n, 0.35, 1.8) * lerp(1, 0.45, g.rock[k]) * (1 - 0.94 * g.keep[k]);
+  const kind = grain(hash(model.seed, 'rock/soft'), g, long * 0.16, 0.6), firm = grain(hash(model.seed, 'rock/firm'), g, long * 0.1, 0.65), repose = steepness(age.repose), wall = steepness(64);
+  for (let k = 0; k < N; k++) {
+    // (no stream digs a river's bed that was said deeper than its valley)
+    const n = kind[k], r = Math.max(g.rock[k], 0.75 * smooth(0, 0.42, firm[k] * 0.9 + 0.5 - age.loose));
+    soft[k] = clamp(1 + 1.3 * n, 0.35, 1.8) * lerp(1, 0.45, g.rock[k]) * (1 - 0.94 * g.keep[k]) * (forced && forced[k] >= 0 ? 0.04 : 1);
     tall[k] = lerp(repose * (1 + 0.3 * n), wall, r) * cell;
   }
   for (let t = 0; t < o.turns; t++) {
@@ -153,7 +160,60 @@ export function wear(model: Model, g: Ground, o: WearOptions): void {
       const wide = blur(cut, nx, nz, Math.max(1, Math.round(long / 9 / cell)), 2);
       for (let k = 0; k < N; k++) if (h[k] > 0 || !model.waters.sea) h[k] += o.rise * wide[k] * (model.waters.sea ? clamp(h[k] / 60) : 1);
     }
+    if (t < o.turns - 1) lift(g, o.raw, long, 0.6);
     for (let s = round; s > 0; s -= 0.8) creep(g, Math.min(0.8, s), cut);
+  }
+}
+/**
+ * Mountains stand as high as their bones were raised, whatever the wear took off their tops: where the highest ground about has come
+ * down, it is drawn up from the valleys' floors, by `share` of what is missing: the more the higher it stands, so that a side
+ * goes up gently from its foot and ends in faces. Told by squares a twentieth of the place wide.
+ */
+export function lift(g: Ground, raw: Float32Array, long: number, share: number): void {
+  const { h, nx, nz, cell } = g, B = Math.max(2, Math.round(long / 22 / cell)), mx = Math.ceil(nx / B) + 1, mz = Math.ceil(nz / B) + 1, was = new Float32Array(mx * mz).fill(-1e9), is = new Float32Array(mx * mz).fill(-1e9), low = new Float32Array(mx * mz).fill(1e9);
+  for (let j = 0, k = 0; j < nz; j++) for (let i = 0, r = Math.floor(j / B) * mx; i < nx; i++, k++) {
+    const q = r + Math.floor(i / B);
+    if (raw[k] > was[q]) was[q] = raw[k];
+    if (h[k] > is[q]) is[q] = h[k];
+    if (h[k] < low[q]) low[q] = h[k];
+  }
+  const round = (f: Float32Array, r: number, most: boolean): Float32Array => {
+    const out = new Float32Array(f.length);
+    for (let j = 0; j < mz; j++) for (let i = 0; i < mx; i++) {
+      let v = most ? -1e9 : 1e9;
+      for (let b = Math.max(0, j - r); b <= Math.min(mz - 1, j + r); b++) for (let a = Math.max(0, i - r); a <= Math.min(mx - 1, i + r); a++) if (Math.abs(f[b * mx + a]) < 1e8) v = most ? Math.max(v, f[b * mx + a]) : Math.min(v, f[b * mx + a]);
+      out[j * mx + i] = v;
+    }
+    return out;
+  };
+  const top = round(was, 1, true), now = round(is, 1, true), floor = blur(round(low, 2, false), mx, mz, 1), by = new Float32Array(mx * mz);
+  let some = false;
+  for (let q = 0; q < by.length; q++) {
+    const high = top[q] - floor[q], stands = now[q] - floor[q];
+    by[q] = high > 30 && stands > 5 ? clamp(high / stands - 1, 0, 0.7) * smooth(30, 110, high) * share : 0;
+    if (by[q] > 0.01) some = true;
+  }
+  if (!some) return;
+  const even = blur(by, mx, mz, 1, 1), tall = now.map((v, q) => Math.max(5, v - floor[q]));
+  for (let q = 0; q < by.length; q++) by[q] = Math.max(even[q], by[q] * 0.85);
+  for (let j = 0, k = 0; j < nz; j++) for (let i = 0; i < nx; i++, k++) {
+    const u = (i + 0.5) / B - 0.5, v = (j + 0.5) / B - 0.5, f = linear(by, mx, mz, u, v);
+    if (f <= 0) continue;
+    const up = Math.max(0, h[k] - linear(floor, mx, mz, u, v));
+    h[k] += up * f * Math.min(1, up / linear(tall, mx, mz, u, v));
+  }
+}
+/** What falls from faces lies at their feet and fills the bottoms of narrow valleys: fans and aprons, gentle below and steeper up to the rock. Nothing is taken from what stands over them, and gentle country is left as it is. */
+export function apron(g: Ground, long: number, share: number): void {
+  const { h, nx, nz, cell, keep, sea } = g;
+  for (const wide of [long / 48, long / 110, long / 250]) {
+    const r = Math.round(wide / cell);
+    if (r < 1 || share <= 0) continue;
+    const even = blur(h, nx, nz, r, 2);
+    for (let k = 0; k < h.length; k++) {
+      const up = even[k] - h[k] - 0.05 * wide;
+      if (up > 0 && !sea[k]) h[k] += up * share * (1 - keep[k]);
+    }
   }
 }
 /** Ground worn even in rock that lies in beds, cut into the steps such ground has: not in the ways of streams, and not where it hardly slopes. */

@@ -1,7 +1,8 @@
 // The rules by which each layer is sown: what would stand in a cell, from the lie of the land there. They look at the wild
 // land alone, never at what was built, so that building takes things away and moves none.
 import { isKept } from '../fields';
-import { plantOf, speciesOf, VARIANTS, type Species } from '../flora';
+import { plantOf, speciesOf, treeVariant, VARIANTS, type Species } from '../flora';
+import { wildCover } from '../land/cover';
 import { cubic } from '../land/raster';
 import { bodyAt, riversAt, wildAt } from '../land/sample';
 import { LAKE, NONE, SEA, type Land } from '../land/types';
@@ -9,6 +10,7 @@ import { clamp, lerp, PI, smooth } from '../maths';
 import type { Shares } from '../model';
 import { hash, hash2, roll2 } from '../rng';
 import { ROCK_VARIANTS, rockForm, rockOf, ROCKS } from '../rocks';
+import { SURFACE_IDS } from '../surface/ids';
 import { bedOf, habitOf, type Bed, type Habit } from './habits';
 import { countryAt, fits, groveAt, heightLeaves, LAPSE, lieOf, pointOf, rank, read, shutAt, WIDTH, type Country, type Lie } from './lie';
 import { Sower, type Seed } from './sow';
@@ -29,6 +31,8 @@ interface Loose {
   id: string;
   share: number;
   bed: Bed;
+  /** It is ice or snow, not stone. */
+  cold: boolean;
 }
 interface Lists {
   trees: Grower[];
@@ -38,17 +42,26 @@ interface Lists {
   great: Loose[];
   blocks: Loose[];
   stones: Loose[];
+  /** Country under snow: of stone there is on it only what came down from rock above. */
+  white: boolean;
 }
+const WHITE = new Set(['snow', 'firn']), COLD = new Set(['snow', 'glacier', 'ice']), BEDDED = new Set(['sandstone', 'limestone', 'redrock', 'slate', 'chalk']);
 const growers = (list: Shares): Grower[] => list.map(([id, share]) => ({ id, share, species: speciesOf(id), habit: habitOf(id), off: (hash(1, id) % 997) * 3.17, lives: [] }));
 const lists = new WeakMap<Country, Lists>();
 export function listsOf(c: Country): Lists {
   let l = lists.get(c);
   if (!l) {
-    const s = c.kind.stand, loose = (list: Shares): Loose[] => list.filter(([id]) => ROCKS.some((r) => r.id === id)).map(([id, share]) => ({ id, share, bed: bedOf(id) }));
+    const s = c.kind.stand, loose = (list: Shares): Loose[] => list.filter(([id]) => ROCKS.some((r) => r.id === id)).map(([id, share]) => ({ id, share, bed: bedOf(id), cold: COLD.has(rockForm(id).of ?? '') }));
     const rocks = loose(s.rocks.of), great = (r: Loose): boolean => !!r.bed.lone || r.bed.on === 'afloat' || rockForm(r.id).size[0][1] > 5;
-    lists.set(c, (l = { trees: growers(s.trees), under: growers(s.under), small: growers(s.small), great: rocks.filter(great), blocks: rocks.filter((r) => !great(r)), stones: loose(s.stones.of) }));
+    lists.set(c, (l = { trees: growers(s.trees), under: growers(s.under), small: growers(s.small), great: rocks.filter(great), blocks: rocks.filter((r) => !great(r)), stones: loose(s.stones.of), white: WHITE.has(c.biome.floor[0][0]) }));
   }
   return l;
+}
+/** How still the water is at a place, 1 in a lake or a slow river to 0 in a quick one. */
+function stillAt(land: Land, x: number, z: number): number {
+  let v = 0;
+  for (const r of riversAt(land, x, z)) v = Math.max(v, r.speed);
+  return smooth(1.4, 0.5, v);
 }
 /** How high a place of the wild land is over the water there, metres, under 0 in it; `Infinity` away from any. A river's own banks count. */
 export function overWater(l: Lie, x: number, z: number): number {
@@ -66,10 +79,32 @@ const patchy = (l: Lie, x: number, z: number, size: number): number => {
   return 0.1 + 3.6 * u * u * u;
 };
 
+/**
+ * How stones lie: in fields with clear ground between, dense in their midst; on a slope in streaks down it, as they came. As
+ * how much of what there is lies here, 1 in the mean of all places.
+ */
+function field(l: Lie, x: number, z: number, slope: number): number {
+  const u = smooth(0.6, 0.92, rank(l.groves(x / 72 + 210, z / 72) / WIDTH)), fine = smooth(0.25, 0.8, rank(l.b(x / 15, z / 15 - 70) / WIDTH));
+  const lies = 0.06 + 8 * u * fine;
+  if (slope < 0.22) return lies;
+  // (the same noise read at three places up the slope is long the way it falls)
+  const { land } = l, e = 6, gx = heightOf(land, x + e, z) - heightOf(land, x - e, z), gz = heightOf(land, x, z + e) - heightOf(land, x, z - e), k = 13 / Math.sqrt(gx * gx + gz * gz + 1e-9);
+  let n = 0;
+  for (let q = 0; q < 3; q++) n += l.b((x + gx * k * q) / 9 + 40, (z + gz * k * q) / 9);
+  return lerp(lies, 0.08 + 5 * smooth(0.62, 0.95, rank(n / (WIDTH * 1.9))), smooth(0.22, 0.4, slope));
+}
+/** Where rock crops out of a slope: along its beds where the stone lies in beds, else in knots. 1 in the mean. */
+function crops(l: Lie, c: Country, x: number, z: number, y: number): number {
+  if (BEDDED.has(c.kind.stone)) {
+    const t = y / 17 + l.a(x / 60, z / 60) * 1.6, f = Math.abs(t - Math.floor(t) - 0.5) * 2;
+    return 3.4 * smooth(0.62, 0.86, f) * smooth(0.3, 0.6, rank(l.groves(x / 50 - 90, z / 50) / WIDTH)) + 0.1;
+  }
+  return 4 * smooth(0.6, 0.9, rank(l.groves(x / 46 - 90, z / 46) / WIDTH)) + 0.1;
+}
 /** What grows of a list at a place, by share, by how well it lives there, by its own patches: the one drawn, or none. */
 function choose(l: Lie, c: Country, list: readonly Grower[], x: number, z: number, y: number, over: number, shade: number, roll: number): Grower | null {
-  const { land } = l, band = clamp(Math.floor((y - land.low) / 64), 0, 200), damp = read(land, land.damp, x, z) / 255, slope = read(land, l.slope, x, z);
-  let total = 0, lost = 0;
+  const { land } = l, band = clamp(Math.floor((y - land.low) / 64), 0, 200), damp = Math.max(c.fed, read(land, land.damp, x, z) / 255), slope = read(land, l.slope, x, z) * (c.fed ? 0.4 : 1);
+  let total = 0, lost = 0, still = -1;
   for (let i = 0; i < list.length; i++) {
     const g = list[i], s = g.species, h = g.habit;
     weight[i] = 0;
@@ -82,7 +117,10 @@ function choose(l: Lie, c: Country, list: readonly Grower[], x: number, z: numbe
     // (a plant of a country's own list always stands some chance, or a list of strangers would leave it bare)
     const lives = Math.max(0.015, (g.lives[band] ??= fits(s.warmth, c.warmth - LAPSE * (land.low + band * 64 + 32), 5) * fits(s.rain, c.rain, 0.25)) * fits(s.damp, damp, 0.4)), light = h.shade > 0 ? lerp(1, shade, h.shade) : lerp(1, 1 - shade, -h.shade);
     if (slope > STEEP[Math.min(89, Math.round(s.steep))]) continue;
-    total += weight[i] = g.share * lives * lives * Math.max(light, 0.02) * (h.drift ? patchy(l, x + g.off, z - g.off, h.drift * 1.6) : 1);
+    // (what stands in the water itself keeps to where it is still)
+    let quiet = 1;
+    if (h.brink && h.brink[0] < -0.3 && over < 0.5) (quiet = still < 0 ? (still = stillAt(land, x, z)) : still), (lost += g.share * (1 - quiet));
+    total += weight[i] = quiet * g.share * lives * lives * Math.max(light, 0.02) * (h.drift ? patchy(l, x + g.off, z - g.off, h.drift * 1.6) : 1);
   }
   if (total <= 0) return null;
   let r = roll * (total + lost), i = 0;
@@ -108,7 +146,9 @@ interface Rules {
   blocks: Sower;
   stones: Sower;
 }
-export const CELLS = { trees: 20, under: 32, great: 4, blocks: 16, stones: 32 } as const;
+/** No loose stone is laid deeper in the sea than this: nobody sees it. */
+const UNSEEN = -24;
+export const CELLS = { trees: 20, under: 40, great: 4, blocks: 16, stones: 32 } as const;
 const kept = new WeakMap<Lie, Rules>();
 export function rulesOf(land: Land): Rules {
   const lie = lieOf(land);
@@ -139,18 +179,20 @@ function rules(l: Lie): Rules {
     if (!thrown(sg, i, j, CELLS.great, s)) return false;
     const { x, z } = s, over = overWater(l, x, z), c = over < -1.3 && bodyAt(land, x, z) === SEA ? l.sea : countryAt(l, x, z, roll2(sg + 2, i, j)), list = listsOf(c).great, share = c.kind.stand.rocks.share;
     if (!list.length || !share) return false;
-    const slope = read(land, l.slope, x, z), fallen = read(land, l.fallen, x, z) / 255, crowd = rank(l.groves(x / 75 - 50, z / 75) / WIDTH);
-    let all = 0, total = 0;
+    const slope = read(land, l.slope, x, z), fallen = read(land, l.fallen, x, z) / 255, crowd = rank(l.groves(x / 75 - 50, z / 75) / WIDTH), water = land.model.waters.of === 'water', y = heightOf(land, x, z), { white } = listsOf(c);
+    let all = 0, total = 0, juts = -1;
     for (const [, v] of c.kind.stand.rocks.of) all += v;
     for (let k = 0; k < list.length; k++) {
       const { bed, share: v } = list[k];
       let fit = 0;
-      if (bed.on === 'afloat') fit = over < -bed.deep! ? patchy(l, x, z, 120) * 1.4 : 0;
-      else if (bed.on === 'sea') fit = over < -1.5 && over > -22 && offCliff(l, x, z) ? 9 : 0;
+      if (bed.on === 'afloat') fit = water && over < -bed.deep! ? patchy(l, x, z, 120) * 1.4 : 0;
+      else if (bed.on === 'sea') fit = over < -1.5 && over > -22 && offCliff(l, x, z, 3, 40) ? 9 : 0;
       else if (over < (bed.lone ? 1.5 : 0.2)) fit = 0;
       else if (bed.on === 'top') fit = slope < 0.3 && isTop(l, x, z) ? 16 : 0;
       else if (bed.lone) fit = slope < 0.7 && crowd > 0.88 ? 7 : 0;
-      else fit = bed.on === 'steep' ? smooth(0.28, 0.7, slope) * 3 + (crowd > 0.9 ? 1.2 : 0) + fallen : 1;
+      // (what the ice itself is made of breaks out of it anywhere on a slope; rock only where there is rock)
+      else if (bed.on === 'steep') fit = (smooth(0.28, 0.7, slope) * 3 + (crowd > 0.9 && !white ? 1.6 : 0)) * (juts < 0 ? (juts = crops(l, c, x, z, y)) : juts) * (white && !list[k].cold ? smooth(0.7, 1, slope) : 1);
+      else fit = field(l, x, z, slope);
       total += weight[k] = v * fit;
     }
     if (roll2(sg + 3, i, j) * all > total * share * 1.3) return false;
@@ -163,22 +205,20 @@ function rules(l: Lie): Rules {
 
   const sb = hash(seed, 'strew/blocks'), blocks: Sower = new Sower(CELLS.blocks, 3.2, (i, j, s) => {
     if (!thrown(sb, i, j, CELLS.blocks, s)) return false;
-    const { x, z } = s, over = overWater(l, x, z), c = over < -1.3 && bodyAt(land, x, z) === SEA ? l.sea : countryAt(l, x, z, roll2(sb + 2, i, j)), list = listsOf(c).blocks, share = c.kind.stand.rocks.share;
-    if (!list.length || !share || (over < -0.9 && c !== l.sea)) return false;
-    const slope = read(land, l.slope, x, z), fallen = read(land, l.fallen, x, z) / 255;
+    const { x, z } = s, over = overWater(l, x, z), c = over < -1.3 && bodyAt(land, x, z) === SEA ? l.sea : countryAt(l, x, z, roll2(sb + 2, i, j)), { blocks: list, great: has, white } = listsOf(c), share = c.kind.stand.rocks.share;
+    if (!list.length || !share || (over < -0.9 && c !== l.sea) || over < UNSEEN) return false;
+    const slope = read(land, l.slope, x, z), fallen = read(land, l.fallen, x, z) / 255, u = roll2(sb + 3, i, j);
+    if (u > share * 7 + 1.2 * fallen + 0.4) return false;
     // where rock came down, in the beds of quick streams, round a crag; else in fields of it here and there
-    let p = share * 0.8 * patchy(l, x + 210, z, 44) * smooth(1.05, 0.7, slope) + smooth(0.15, 0.7, fallen) * 0.42 * smooth(1.1, 0.8, slope), near = 0;
+    const lies = field(l, x, z, slope), fell = smooth(0.12, 0.6, fallen) * 0.34 * (0.25 + 0.75 * lies) * smooth(1.1, 0.8, slope);
+    let p = share * 0.8 * lies * smooth(1.05, 0.7, slope) * buried(l, x, z), near = 0;
     if (over < 1.2) p += share * smooth(0.05, 0.3, slope) * 1.5;
-    const u = roll2(sb + 3, i, j);
-    if (u > p + 0.4 && !listsOf(c).great.length) return false;
-    if (listsOf(c).great.length && great.off(x, z, 5, 1) < 4) (p += 0.38), (near = 1);
-    if (u > p) return false;
-    let r = roll2(sb + 4, i, j), k = 0, total = 0;
-    for (const q of list) total += q.share;
-    r *= total;
-    while (k < list.length - 1 && (r -= list[k].share) > 0) k++;
+    if (has.length && u < p + fell + 0.38 && great.off(x, z, 5, 1) < 4) near = 1;
+    const kind = pick(list, white, p, fell + near * 0.38, u, roll2(sb + 4, i, j));
+    if (!kind || (!kind.cold && snowed(l, c, x, z) && !offCliff(l, x, z, heightOf(land, x, z) + 4, 30))) return false;
+    // (the greatest roll farthest, and lie at the foot of the rest)
     const g = roll2(sb + 6, i, j);
-    (s.kind = list[k].id), (s.variant = hash2(sb + 5, i, j) % ROCK_VARIANTS), (s.scale = (0.26 + 0.95 * g * g * g + fallen * 0.25 * g) * (near ? 0.75 : 1));
+    (s.kind = kind.id), (s.variant = hash2(sb + 5, i, j) % ROCK_VARIANTS), (s.scale = (0.26 + 0.95 * g * g * g + fallen * smooth(0.75, 0.3, slope) * 0.6 * g) * (near ? 0.75 : 1));
     (s.room = sizeOf(s.kind, s.variant) * s.scale * 0.92), (s.rank = s.room);
     return great.off(x, z, s.room, 0.9) >= s.room * 0.6 && !isKept(land, x, z, s.room);
   });
@@ -191,10 +231,10 @@ function rules(l: Lie): Rules {
     // (most of open country is settled here: no crown is less than a metre and a half)
     if (u > shut + (lone * area) / 7) return false;
     const y = heightOf(land, x, z), left = heightLeaves(l, c, x, z, y);
-    if (left <= 0.02) return false;
+    if (left <= 0.02 || snowed(l, c, x, z)) return false;
     const over = overWater(l, x, z), g = choose(l, c, list, x, z, y, over, shut, roll2(st + 4, i, j));
     if (!g) return false;
-    const variant = hash2(st + 5, i, j) % VARIANTS, p = plantOf(g.id, variant), soil = read(land, land.soil, x, z), a = roll2(st + 6, i, j), b = roll2(st + 7, i, j);
+    const variant = treeVariant(hash2(st + 5, i, j), roll2(st + 9, i, j) < smooth(0.35, 0.75, shut)), p = plantOf(g.id, variant), soil = read(land, land.soil, x, z), a = roll2(st + 6, i, j), b = roll2(st + 7, i, j);
     // most are grown; young ones come up at the edge of a wood and in its glades, and none grows tall where earth is thin
     const young = a < lerp(0.3, 0.13, shut), scale = (young ? lerp(0.3, 0.68, b) : lerp(0.78, 1.16, b)) * lerp(0.84, 1.05, clamp(soil / 1.3)) * lerp(0.34, 1, left), crown = p.crown * scale;
     if (u > (shut * lerp(0.35, 1, smooth(0.05, 0.4, soil)) + (lone * area * 1.25) / (PI * crown * Math.max(crown, 3.2))) * Math.sqrt(left)) return false;
@@ -209,7 +249,8 @@ function rules(l: Lie): Rules {
     if (!list.length || !thick) return false;
     const shut = shutAt(c, groveAt(l, x, z)), y = heightOf(land, x, z), g = choose(l, c, list, x, z, y, over, Math.max(shut, c.lone), roll2(su + 3, i, j));
     if (!g) return false;
-    const h = g.habit, variant = hash2(su + 4, i, j) % VARIANTS, b = roll2(su + 5, i, j), scale = lerp(0.68, 1.25, b) * (c.line === Infinity || g.species.layer !== 'under' ? 1 : lerp(0.6, 1, smooth(260, -40, y - c.line))), crown = Math.max(0.12, plantOf(g.id, variant).crown * scale), cell = PLOT / CELLS.under;
+    if (snowed(l, c, x, z)) return false;
+    const h = g.habit, variant = hash2(su + 4, i, j) % VARIANTS, b = roll2(su + 5, i, j), scale = lerp(0.68, 1.25, b) * (h.mat ?? 1) * (c.line === Infinity || g.species.layer !== 'under' ? 1 : lerp(0.6, 1, smooth(260, -40, y - c.line))), crown = Math.max(0.12, plantOf(g.id, variant).crown * scale), cell = PLOT / CELLS.under;
     // in clumps, and the clumps in patches, unless it covers everything; thickest at the edge of a wood and in its glades; where feet are wet, a belt along the water
     const light = h.shade > 0 ? lerp(1, shut, h.shade) : lerp(1, 1 - shut, -h.shade), edge = 1 + 1.1 * 4 * shut * (1 - shut), belt = h.brink && over !== Infinity ? 2.6 : 1;
     const want = thick * light * edge * belt * (h.drift ? lerp(patchy(l, x - 90, z + 40, 38) * (0.35 + 0.65 * patchy(l, x + 60, z - 130, 11)), 1, thick) : 1), soil = read(land, land.soil, x, z);
@@ -221,23 +262,43 @@ function rules(l: Lie): Rules {
 
   const ss = hash(seed, 'strew/stones'), stones: Sower = new Sower(CELLS.stones, 0.9, (i, j, s) => {
     if (!thrown(ss, i, j, CELLS.stones, s)) return false;
-    const { x, z } = s, c0 = countryAt(l, x, z, roll2(ss + 2, i, j)), over = overWater(l, x, z), c = over < -1.3 && bodyAt(land, x, z) === SEA ? l.sea : c0, list = listsOf(c).stones, share = c.kind.stand.stones.share;
-    if (!list.length || !share || (over < -0.7 && c !== l.sea)) return false;
+    const { x, z } = s, c0 = countryAt(l, x, z, roll2(ss + 2, i, j)), over = overWater(l, x, z), c = over < -1.3 && bodyAt(land, x, z) === SEA ? l.sea : c0, { stones: list, white } = listsOf(c), share = c.kind.stand.stones.share;
+    if (!list.length || !share || (over < -0.7 && c !== l.sea) || over < UNSEEN) return false;
     const slope = read(land, l.slope, x, z), fallen = read(land, l.fallen, x, z) / 255, u = roll2(ss + 3, i, j);
-    let p = share * 0.6 * patchy(l, x + 210, z, 44) * smooth(1.1, 0.8, slope) + smooth(0.12, 0.6, fallen) * 0.6 * smooth(1.15, 0.85, slope);
+    if (u > share * 6 + fallen * 1.6 + 0.32) return false;
+    const lies = field(l, x, z, slope);
+    let p = share * 0.6 * lies * smooth(1.1, 0.8, slope) * buried(l, x, z), fell = smooth(0.1, 0.5, fallen) * 0.55 * (0.4 + 0.6 * lies) * smooth(1.15, 0.85, slope);
     if (over < 0.5) p += Math.max(share, 0.06) * smooth(0.02, 0.2, slope) * 1.8;
-    if (u > p + 0.32) return false;
-    if (blocks.off(x, z, 2.2, 1) < 1.6) p += 0.3;
-    if (u > p) return false;
-    let r = roll2(ss + 4, i, j), k = 0, total = 0;
-    for (const q of list) total += q.share;
-    r *= total;
-    while (k < list.length - 1 && (r -= list[k].share) > 0) k++;
+    if (u < p + fell + 0.3 && blocks.off(x, z, 2.2, 1) < 1.6) fell += 0.3;
+    const kind = pick(list, white, p, fell, u, roll2(ss + 4, i, j));
+    if (!kind || (!kind.cold && snowed(l, c, x, z) && !offCliff(l, x, z, heightOf(land, x, z) + 4, 30))) return false;
     const g = roll2(ss + 6, i, j);
-    (s.kind = list[k].id), (s.variant = hash2(ss + 5, i, j) % ROCK_VARIANTS), (s.scale = 0.55 + 0.9 * g * g), (s.room = sizeOf(s.kind, s.variant) * s.scale), (s.rank = s.room);
+    (s.kind = kind.id), (s.variant = hash2(ss + 5, i, j) % ROCK_VARIANTS), (s.scale = 0.55 + 0.9 * g * g), (s.room = sizeOf(s.kind, s.variant) * s.scale), (s.rank = s.room);
     return blocks.off(x, z, s.room, 1) >= 0 && !isKept(land, x, z, 0.4);
   });
   return { lie: l, trees, under, great, blocks, stones };
+}
+/** Whether snow or ice lies there the year round. */
+function snowed(l: Lie, c: Country, x: number, z: number): boolean {
+  if (l.icy && read(l.land, l.land.ice, x, z) > 0.3) return true;
+  if (c.warmth - LAPSE * l.land.high > -3) return false;
+  if (c.warmth - LAPSE * heightOf(l.land, x, z) > -3) return false;
+  let s = 0;
+  for (const [id, v] of wildCover(l.land, x, z, 1)) if (WHITE.has(SURFACE_IDS[id])) s += v;
+  return s > 0.6;
+}
+/** How much of what lies on the rock shows where so much sand or earth lies over it. */
+const buried = (l: Lie, x: number, z: number): number => smooth(2.6, 1.1, read(l.land, l.land.soil, x, z));
+/** The form of loose rock in a cell, by share, or none: `p` is how likely one lies there of itself and `fell` how likely one came down there. On snow no stone lies of itself, and only stone comes down. */
+function pick(list: readonly Loose[], white: boolean, p: number, fell: number, u: number, roll: number): Loose | null {
+  const own = u < p;
+  if (!own && u > p + fell) return null;
+  const may = (q: Loose): boolean => !white || q.cold === own;
+  let total = 0;
+  for (const q of list) if (may(q)) total += q.share;
+  let r = roll * total;
+  for (const q of list) if (may(q) && (r -= q.share) <= 0) return q;
+  return null;
 }
 /** The room a tree takes in a shut wood: narrow crowns touch, wide ones grow through one another. */
 const roomIn = (crown: number): number => Math.min(crown * 0.8, 1.2 + crown * 0.36);
@@ -247,11 +308,11 @@ function isTop(l: Lie, x: number, z: number): boolean {
   for (let q = 0; q < 8; q++) if (heightOf(l.land, x + WAYS[q][0] * 70, z + WAYS[q][1] * 70) > y - 4) return false;
   return true;
 }
-/** Whether a cliff stands within eighty metres. */
-function offCliff(l: Lie, x: number, z: number): boolean {
+/** Whether a face of rock that stands above a height is near: so far off, or twice that. */
+function offCliff(l: Lie, x: number, z: number, y: number, far: number): boolean {
   for (let q = 0; q < 16; q++) {
-    const r = q < 8 ? 40 : 80, a = WAYS[q & 7][0] * r + x, b = WAYS[q & 7][1] * r + z;
-    if (read(l.land, l.slope, a, b) > 0.9 && heightOf(l.land, a, b) > 3) return true;
+    const r = q < 8 ? far : far * 2, a = WAYS[q & 7][0] * r + x, b = WAYS[q & 7][1] * r + z;
+    if (read(l.land, l.slope, a, b) > 0.9 && heightOf(l.land, a, b) > y) return true;
   }
   return false;
 }

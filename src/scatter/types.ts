@@ -27,6 +27,9 @@ export interface Strewn {
   tint: Float32Array;
   /** The rule's own number of each thing in its plot, whatever else of the plot is left out. */
   number: Uint32Array;
+  /** Of rocks and stones: what each is of, a surface, by its place in `stones`. */
+  stones?: string[];
+  stone?: Uint8Array;
   /** Names of things that were put there (`Work` of kind `put`), by their place in the lists. */
   names?: Record<number, string>;
 }
@@ -43,6 +46,8 @@ export interface Standing {
   scale: number;
   lean: V2;
   tint: number;
+  /** What it is of, if it is a rock: a surface. */
+  stone?: string;
 }
 /** `trees.3.-2.17`, or the name a thing was put there by. */
 export const idOf = (s: Strewn, i: number): string => s.names?.[i] ?? `${s.layer}.${s.px}.${s.pz}.${s.number[i]}`;

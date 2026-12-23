@@ -9,7 +9,7 @@ import { CLOUD_SHADE_GLSL } from '../src/three/clouds';
 import { makeFinish } from '../src/three/finish';
 import { toGeometry } from '../src/three/geometry';
 import { materialOf, pictured, shadowOf } from '../src/three/materials';
-import { CLOUDY_GLSL } from '../src/three/shaders';
+import { CLOUDY_GLSL, FACING_GLSL } from '../src/three/shaders';
 import { qualityOf, type Quality, type Stage } from '../src/three/types';
 
 const { model } = plan({ place: 'hills', seed: 3, size: 256 }), land = { model, low: 12 } as Land, tiny: Quality = { ...qualityOf('medium'), texture: 16 };
@@ -50,7 +50,7 @@ describe('a dressed material', () => {
       expect(fragment.match(/lampNear = 1\.0/g)).toHaveLength(2), expect(fragment.match(/lampNear = 0\.0;/g)!.length).toBeGreaterThanOrEqual(2);
       expect(vertex).toContain('vec4 placeAt'), expect(twice(vertex)).toEqual([]), expect(twice(fragment)).toEqual([]);
       // whatever the shaders name is given to them
-      for (const s of [vertex, fragment]) for (const [, names] of s.matchAll(/uniform (?:highp )?\w+ (u[A-Z][^;]*);/g)) for (const n of names.split(',').map((x) => x.replace(/\[.*/, '').trim())) if (!/^uCloud/.test(n)) expect(uniforms, n).toHaveProperty(n);
+      for (const s of [vertex, fragment]) for (const [, names] of s.matchAll(/uniform (?:highp )?\w+ (u[A-Z][^;]*);/g)) for (const n of names.split(',').map((x) => x.replace(/\[.*/, '').trim())) expect(uniforms, n).toHaveProperty(n);
     }
   });
   it('without light in it still has the air, and points and sprites too', () => {
@@ -82,6 +82,17 @@ describe('a dressed material', () => {
     dress(m, b);
     const { fragment, uniforms } = made(m);
     expect(uniforms.uTime).toBe(b.uniforms.uTime), expect(fragment.match(/void lookDirect/g)).toHaveLength(1), expect(m.version).toBeGreaterThan(version);
+  });
+  it('tells the finish that grass is no wall and leaves are there, and lets go of who is gone', () => {
+    const air = makeAir(), grass = dress(new THREE.MeshStandardMaterial(), air, { lines: 0 }), leaf = dress(new THREE.MeshStandardMaterial({ alphaToCoverage: true }), air, { lines: 0.34 }), wall = dress(new THREE.MeshStandardMaterial(), air), glass = dress(new THREE.MeshStandardMaterial({ transparent: true }), air, { lines: 0 });
+    expect([grass, leaf, wall, glass].map((m) => air.tells.get(m))).toEqual([true, false, undefined, undefined]);
+    // (what is not see-through is laid on as it was, whole)
+    expect([grass.blending, grass.blendSrc, grass.blendDst, grass.blendSrcAlpha, grass.blendDstAlpha]).toEqual([THREE.CustomBlending, THREE.OneFactor, THREE.ZeroFactor, THREE.OneFactor, THREE.ZeroFactor]), expect(wall.blending).toBe(THREE.NormalBlending);
+    grass.dispose(), expect([...air.tells.keys()]).toEqual([leaf]);
+  });
+  it('has the shade of far hills and the net of light under water, and neither before there are lamps and water', () => {
+    const air = makeAir(), { fragment } = made(dress(new THREE.MeshStandardMaterial(), air));
+    expect(fragment).toContain('hillsLit(vPlace) * netted(vPlace)'), expect(air.uniforms.uHillsAt.value.z).toBe(0), expect(air.uniforms.uNet.value).toBe(0);
   });
   it('has no second fog over it, and a shader of somebody’s own is left alone', () => {
     const m = dress(new THREE.MeshStandardMaterial(), makeAir()), own = new THREE.ShaderMaterial();
@@ -222,6 +233,16 @@ function fake(w = 640, h = 360) {
   };
   return r;
 }
+describe('what a point says of its lines', () => {
+  // (the shader's own rule, `toldTwice`, as numbers)
+  const [, by, and] = /mod\(v \* \((\d+)\.0 \* v \+ (\d+)\.0\), 256\.0\)/.exec(FACING_GLSL)!.map(Number), twice = (v: number): number => 255 - ((v * (by * v + and)) % 256);
+  it('is said twice, so that a point mixed of two things is known for that', () => {
+    expect(twice(0)).toBe(255), expect(new Set(Array.from({ length: 256 }, (_, v) => twice(v))).size).toBe(256);
+    let taken = 0, all = 0;
+    for (let a = 0; a < 256; a++) for (let b = 0; b < a; b++) for (const share of [0.25, 0.5, 0.75]) all++, (taken += Math.abs(twice(Math.round(a * share + b * (1 - share))) - Math.round(twice(a) * share + twice(b) * (1 - share))) < 1 ? 1 : 0);
+    expect(taken / all).toBeLessThan(0.02);
+  });
+});
 describe('the finish', () => {
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(50, 16 / 9, 0.1, 1000), air = makeAir(), day = now(model, stateOf(model, { hour: 11, weather: 'fair' })), mine = dress(new THREE.MeshStandardMaterial({ name: 'mine' }), air), theirs = new THREE.MeshBasicMaterial({ name: 'theirs' });
   scene.add(new THREE.Mesh(new THREE.BoxGeometry(), mine), new THREE.Mesh(new THREE.BoxGeometry(), theirs), new THREE.Mesh(new THREE.BoxGeometry(), mine));
@@ -246,9 +267,21 @@ describe('the finish', () => {
       expect([r.toneMapping, r.toneMappingExposure, r.autoClear, r.shadowMap.autoUpdate, r.renderBufferDirect, r.getRenderTarget()], `${l.id} ${q}`).toEqual([THREE.LinearToneMapping, 0.7, true, true, own, into]), expect(r.drawn.at(-1)!.into).toBe(into);
     }
   });
+  it('has all of itself for a camera without perspective too, and measures by how much that sees', () => {
+    const r = fake(), f = makeFinish({ look: lookOf('ink'), quality: qualityOf('medium'), air }), flat = new THREE.OrthographicCamera(-32, 32, 18, -18, 1, 500), of = (): Record<string, THREE.IUniform> => (r.drawn.at(-1)!.of as THREE.ShaderMaterial).uniforms;
+    f.render(r as never, scene, flat, day), expect(r.drawn.length).toBeGreaterThan(4), expect(of().uFlat.value).toBeCloseTo(18 * 1.92, 6), expect(of().uLens.value.toArray().map((x: number) => +x.toFixed(6))).toEqual([1, 500, 32, 18]);
+    f.render(r as never, scene, camera, day), expect(of().uFlat.value).toBe(0), f.dispose();
+  });
+  it('reads what grass and leaves say by how opaque they are, and gives them back as they were', () => {
+    const a = makeAir(), grass = dress(new THREE.MeshStandardMaterial(), a, { lines: 0 }), leaf = dress(new THREE.MeshStandardMaterial({ alphaToCoverage: true, blending: THREE.CustomBlending, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }), a), s = new THREE.Scene(), seen: unknown[] = [], r = fake(), own = r.renderBufferDirect;
+    s.add(new THREE.Mesh(new THREE.BoxGeometry(), grass), new THREE.Mesh(new THREE.BoxGeometry(), leaf));
+    r.renderBufferDirect = (c, x, g, m) => (seen.push(m.blendSrcAlpha), own(c, x, g, m));
+    makeFinish({ look: lookOf('natural'), quality: qualityOf('medium'), air: a }).render(r as never, s, camera, day);
+    expect(seen.slice(0, 2)).toEqual([THREE.ZeroFactor, THREE.OneFactor]), expect([grass.blendSrcAlpha, grass.blendDstAlpha, leaf.blendSrcAlpha, leaf.blendDstAlpha]).toEqual([THREE.OneFactor, THREE.ZeroFactor, THREE.ZeroFactor, THREE.OneFactor]);
+  });
   it('has every name in its shaders given to it, once', () => {
     for (const l of LOOKS) for (const q of ['phone', 'medium', 'high']) for (const { of } of run(l.id, q).r.drawn) if ((of as THREE.ShaderMaterial).isShaderMaterial) {
-      const { fragmentShader: f, uniforms, defines } = of as THREE.ShaderMaterial, s = opened(f.replace(/#ifdef (LINES|SMEAR|SHUT)\n([\s\S]*?)#endif/g, (_, name: string, x: string) => (name in defines! ? x : '')));
+      const { fragmentShader: f, uniforms, defines } = of as THREE.ShaderMaterial, s = opened(f.replace(/#ifdef (LINES|SMEAR|SHUT|FILM)\n([\s\S]*?)#endif/g, (_, name: string, x: string) => (name in defines! ? x : '')));
       expect(twice(s), `${l.id} ${q}`).toEqual([]);
       for (const [, names] of s.matchAll(/^uniform (?:highp )?\w+ ([^;]+);|(?<=; )uniform (?:highp )?\w+ ([^;]+);/gm)) for (const n of (names ?? '').split(',').filter(Boolean)) expect(uniforms, `${l.id} ${q} ${n}`).toHaveProperty(n.trim());
     }

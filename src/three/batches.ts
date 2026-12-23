@@ -1,9 +1,11 @@
 // Things by the hundred thousand in a few hundred draws. What stands on the land is told apart by kind, variant and level, and
 // all of one sort that are in sight go to the graphics card as one batch, whatever plot they come from: plots are sources,
-// never draws. A batch holds those in the picture first and after them those of which only the shadow may fall into it.
+// never draws. What throws a shadow is a list of its own beside those in the picture: it holds other things, those behind the
+// eye too, and coarser ones, for a shadow map has points as wide as a hand and shows no leaf.
 import * as THREE from 'three';
 import { grown, meets, type Rect } from '../geom';
 import { plantOf, VARIANTS, VARIANTS_AT } from '../flora';
+import { aroundOf } from '../mesh/ground';
 import type { Mesh, Paint } from '../mesh/types';
 import type { Layer } from '../model';
 import { ROCK_VARIANTS_AT, rockOf } from '../rocks';
@@ -11,7 +13,8 @@ import { PLOT, type Strewn } from '../scatter';
 import type { Dress } from './air';
 import { toGeometry } from './geometry';
 import { materialOf, shadowOf } from './materials';
-import type { Frame, Quality, Stage } from './types';
+export { before } from './shaders';
+import { eyeOf, type Frame, type Quality, type Stage } from './types';
 
 export type Lod = 0 | 1 | 2;
 
@@ -64,7 +67,11 @@ interface Held {
   /** Which look and quality its shape is of, and which it was last asked for in. */
   made: number;
   asked: number;
+  /** When it last held anything, by the clock of the machine. */
+  last: number;
 }
+/** Milliseconds after which a shape that nothing has been drawn with is let go. */
+const IDLE = 60000;
 const isRock = (layer: Layer): boolean => layer === 'rocks' || layer === 'stones';
 export function sortOf(layer: Layer, kind: string, stone: string, q: Quality): Sort {
   const size = Array.from({ length: isRock(layer) ? ROCK_VARIANTS_AT[0] : VARIANTS }, (_, v): Sort['size'][0] => {
@@ -86,21 +93,34 @@ export class Sight {
   private light = new THREE.Vector3(0, 1, 0);
   private dark = 0;
   private long = 0;
+  /** Metres to which the shadow of a plant is that of its shape: past that, and in the farther of the sun's two shadow maps, it is that of its picture. */
+  shaped = 0;
+  /** Where the nearer of those maps ends; and between how wide the two are, metres. */
+  split = 0;
+  wide = 0;
   /** Metres it is good for. */
   static readonly STEP = 0.6;
   /** `turn`: radians it is good for: many for what is quick to draw and slow to sort. */
   constructor(private turn = 0.045) {}
   /** Takes the camera's view if it is another than the one it has. `dark`: metres to which shadows are thrown. */
-  look(camera: THREE.PerspectiveCamera, sunTo: THREE.Vector3, dark: number, anyhow: boolean): boolean {
-    const e = camera.matrixWorld.elements, way = _way.set(-e[8], -e[9], -e[10]).normalize();
-    if (!anyhow && camera === this.camera && dark === this.dark && this.lens.equals(camera.projectionMatrix) && way.dot(this.way) > 1 - (this.turn * this.turn) / 2 && (e[12] - this.eye.x) ** 2 + (e[13] - this.eye.y) ** 2 + (e[14] - this.eye.z) ** 2 < Sight.STEP ** 2 && (!dark || sunTo.dot(this.light) > 0.9998)) return false;
-    (this.camera = camera), this.eye.set(e[12], e[13], e[14]), this.way.copy(way), this.lens.copy(camera.projectionMatrix), this.light.copy(sunTo), (this.dark = dark);
+  look(camera: THREE.PerspectiveCamera, sunTo: THREE.Vector3, dark: number, anyhow: boolean, eye?: THREE.Vector3): boolean {
+    const e = camera.matrixWorld.elements, at = eyeOf({ camera, eye }, _eye), way = _way.set(-e[8], -e[9], -e[10]).normalize();
+    if (!anyhow && camera === this.camera && dark === this.dark && this.lens.equals(camera.projectionMatrix) && way.dot(this.way) > 1 - (this.turn * this.turn) / 2 && at.distanceToSquared(this.eye) < Sight.STEP ** 2 && (!dark || sunTo.dot(this.light) > 0.9998)) return false;
+    (this.camera = camera), this.eye.copy(at), this.way.copy(way), this.lens.copy(camera.projectionMatrix), this.light.copy(sunTo), (this.dark = dark);
     // (the four sides alone: all that is behind the eye is outside one of them, and what is too far is left out by its distance)
     const f = _frustum.setFromProjectionMatrix(_matrix.multiplyMatrices(camera.projectionMatrix, _matrix2.copy(camera.matrixWorld).invert()));
     for (let i = 0; i < 4; i++) this.planes.set([f.planes[i].normal.x, f.planes[i].normal.y, f.planes[i].normal.z, f.planes[i].constant], i * 4);
     // a shadow is as long as the light is low, to a limit; under a horizon there is none
     this.long = sunTo.y > 0.02 ? Math.min(6, 1 / sunTo.y) : 0;
+    // (as `SunLightShadow` parts them; to an eye that sees all of one size both are of one size as well, and neither is told from the other)
+    const { near, projectionMatrix: { elements: p } } = camera, flat = p[15] === 1;
+    (this.split = !dark || flat ? dark : ((near + dark) / 2 + Math.sqrt(near * dark)) / 2), (this.shaped = Math.min(this.split * 0.7, 30)), (this.wide = flat ? Infinity : dark * Math.max(0.5, Math.hypot(1 / p[0], 1 / p[5])));
     return true;
+  }
+  /** Whether a shadow is drawn from farther off than where the eye looks closely: into the farther of the sun's maps, or that of another lamp as wide. */
+  coarse(from: THREE.Camera): boolean {
+    const c = from as THREE.OrthographicCamera;
+    return !!c.isOrthographicCamera && c.right - c.left > this.wide;
   }
   /** Whether any of a ball `r` round a place `far` off is in the picture. */
   sees(x: number, y: number, z: number, r: number, far: number): boolean {
@@ -118,7 +138,7 @@ export class Sight {
     return true;
   }
 }
-const _way = new THREE.Vector3(), _matrix = new THREE.Matrix4(), _matrix2 = new THREE.Matrix4(), _frustum = new THREE.Frustum();
+const _way = new THREE.Vector3(), _eye = new THREE.Vector3(), _matrix = new THREE.Matrix4(), _matrix2 = new THREE.Matrix4(), _frustum = new THREE.Frustum();
 
 // ---- a batch ----
 export interface Part {
@@ -129,61 +149,34 @@ export interface Part {
 }
 /** The numbers a thing takes in a batch: where it is and how it is turned, and `state` of `Dress.many`. */
 const M = 16, S = 4;
-/** All of one sort, variant and level that are in sight. It is filled anew whenever something of it changes. */
-export class Batch {
-  /** How many are in the picture, and how many there are with those that only throw a shadow into it. */
-  seen = 0;
+/** Things in the order they are drawn: `first` of them for whoever asks for few, and all with those that come after. */
+class List {
+  first = 0;
   all = 0;
-  parts: Part[] | null = null;
-  meshes: THREE.InstancedMesh[] = [];
-  triangles = 0;
-  private room = 0;
-  private matrix!: THREE.InstancedBufferAttribute;
-  private state!: THREE.InstancedBufferAttribute;
-  private dark = { n: 0, m: new Float32Array(0), s: new Float32Array(0) };
-  private casts = false;
-  constructor(private sight: Sight, private into: THREE.Object3D, readonly name: string) {
-    this.widen(16);
+  private room = 16;
+  private rest = { n: 0, m: new Float32Array(0), s: new Float32Array(0) };
+  matrix = new THREE.InstancedBufferAttribute(new Float32Array(16 * M), M);
+  state = new THREE.InstancedBufferAttribute(new Float32Array(16 * S), S);
+  /** `grown` hears when its lists are other ones, since the old were full. */
+  constructor(private grown: () => void) {
+    this.matrix.setUsage(THREE.DynamicDrawUsage), this.state.setUsage(THREE.DynamicDrawUsage);
   }
   private widen(room: number): void {
     const m = new THREE.InstancedBufferAttribute(new Float32Array(room * M), M), s = new THREE.InstancedBufferAttribute(new Float32Array(room * S), S);
-    if (this.room) m.array.set(this.matrix.array), s.array.set(this.state.array);
-    m.setUsage(THREE.DynamicDrawUsage), s.setUsage(THREE.DynamicDrawUsage);
-    this.meshes.forEach((x) => (x.geometry.dispose(), x.dispose()));
-    (this.matrix = m), (this.state = s), (this.room = room);
-    this.meshes.forEach((x) => ((x.instanceMatrix = m), x.geometry.setAttribute('state', s)));
-  }
-  /** Another shape and other materials for what it holds: those of another look, say. The old ones are its own and go. */
-  dress(parts: Part[], triangles: number, cast: boolean, receive = true): void {
-    this.strip();
-    (this.parts = parts), (this.triangles = triangles), (this.casts = cast);
-    this.meshes = parts.map((p) => {
-      const mesh = new THREE.InstancedMesh(p.geometry, p.material, 0);
-      mesh.name = this.name;
-      (mesh.instanceMatrix = this.matrix), p.geometry.setAttribute('state', this.state);
-      // (each is let through by hand, thing by thing; the box of a batch is the country)
-      (mesh.frustumCulled = false), (mesh.matrixAutoUpdate = false), (mesh.castShadow = cast), (mesh.receiveShadow = receive);
-      if (p.shadow) mesh.customDepthMaterial = p.shadow;
-      // the eye it was filled for sees the first of them, any other eye and every lamp them all
-      mesh.onBeforeRender = (_r, _s, camera) => void (mesh.count = camera === this.sight.camera ? this.seen : this.all);
-      mesh.onBeforeShadow = () => void (mesh.count = this.all);
-      (mesh.count = this.all), (mesh.visible = this.all > 0);
-      this.into.add(mesh);
-      return mesh;
-    });
+    m.array.set(this.matrix.array), s.array.set(this.state.array), m.setUsage(THREE.DynamicDrawUsage), s.setUsage(THREE.DynamicDrawUsage);
+    (this.matrix = m), (this.state = s), (this.room = room), this.grown();
   }
   begin(): void {
-    (this.seen = 0), (this.dark.n = 0);
+    (this.first = 0), (this.rest.n = 0);
   }
-  /** Adds a thing: its sixteen numbers `a` from `i` on, as `lay` writes them, stretched along each axis by `k` from `j` on. Unseen, only its shadow. */
-  put(seen: boolean, a: Float32Array, i: number, k: Float32Array, j: number, tint: number, there: number, z: number, w: number): void {
+  /** Adds a thing: its sixteen numbers `a` from `i` on, as `lay` writes them, stretched along each axis by `k` from `j` on. */
+  put(first: boolean, a: Float32Array, i: number, k: Float32Array, j: number, tint: number, there: number, z: number, w: number): void {
     let m: Float32Array, s: Float32Array, n: number;
-    if (seen) {
-      if (this.seen === this.room) this.widen(this.room * 2);
-      (n = this.seen++), (m = this.matrix.array as Float32Array), (s = this.state.array as Float32Array);
+    if (first) {
+      if (this.first === this.room) this.widen(this.room * 2);
+      (n = this.first++), (m = this.matrix.array as Float32Array), (s = this.state.array as Float32Array);
     } else {
-      if (!this.casts) return;
-      const d = this.dark;
+      const d = this.rest;
       if ((d.n + 1) * M > d.m.length) {
         const old = d.m, was = d.s;
         (d.m = new Float32Array(Math.max(16, d.n * 2) * M)), (d.s = new Float32Array(Math.max(16, d.n * 2) * S)), d.m.set(old), d.s.set(was);
@@ -199,22 +192,67 @@ export class Batch {
   }
   /** Adds a run of things made ready beforehand, as they are. */
   pour(m: Float32Array, s: Float32Array, from: number, n: number): void {
-    while (this.seen + n > this.room) this.widen(this.room * 2);
-    (this.matrix.array as Float32Array).set(m.subarray(from * M, (from + n) * M), this.seen * M);
-    (this.state.array as Float32Array).set(s.subarray(from * S, (from + n) * S), this.seen * S);
-    this.seen += n;
+    while (this.first + n > this.room) this.widen(this.room * 2);
+    (this.matrix.array as Float32Array).set(m.subarray(from * M, (from + n) * M), this.first * M);
+    (this.state.array as Float32Array).set(s.subarray(from * S, (from + n) * S), this.first * S);
+    this.first += n;
   }
   end(): void {
-    const d = this.dark, all = this.seen + d.n;
+    const d = this.rest, all = this.first + d.n;
     while (all > this.room) this.widen(this.room * 2);
-    if (d.n) (this.matrix.array as Float32Array).set(d.m.subarray(0, d.n * M), this.seen * M), (this.state.array as Float32Array).set(d.s.subarray(0, d.n * S), this.seen * S);
+    if (d.n) (this.matrix.array as Float32Array).set(d.m.subarray(0, d.n * M), this.first * M), (this.state.array as Float32Array).set(d.s.subarray(0, d.n * S), this.first * S);
     this.all = all;
     if (all) for (const [a, w] of [[this.matrix, M], [this.state, S]] as const) a.clearUpdateRanges(), a.addUpdateRange(0, all * w), (a.needsUpdate = true);
-    this.meshes.forEach((x) => (x.visible = all > 0));
+  }
+}
+/** All of one sort, variant and level that are in sight. It is filled anew whenever something of it changes. */
+export class Batch {
+  /** What is in the picture; and what throws a shadow into it: first what goes into the nearer of the sun's maps, and after that what goes into the farther one alone. */
+  readonly picture = new List(() => this.hold());
+  readonly shade = new List(() => this.hold());
+  parts: Part[] | null = null;
+  meshes: THREE.InstancedMesh[] = [];
+  shades: THREE.InstancedMesh[] = [];
+  triangles = 0;
+  constructor(private sight: Sight, private into: THREE.Object3D, readonly name: string, /** Its shadows go into the farther map too. */ private far = false) {}
+  private hold(): void {
+    for (const [meshes, l] of [[this.meshes, this.picture], [this.shades, this.shade]] as const) for (const x of meshes) if (x.instanceMatrix !== l.matrix) x.geometry.dispose(), x.dispose(), (x.instanceMatrix = l.matrix), x.geometry.setAttribute('state', l.state);
+  }
+  /** Another shape and other materials for what it holds: those of another look, say. The old ones are its own and go. */
+  dress(parts: Part[], triangles: number, cast: boolean, receive = true): void {
+    this.strip();
+    (this.parts = parts), (this.triangles = triangles);
+    const mesh = (g: THREE.BufferGeometry, p: Part, l: List): THREE.InstancedMesh => {
+      const m = new THREE.InstancedMesh(g, p.material, 0);
+      (m.name = this.name), (m.instanceMatrix = l.matrix), g.setAttribute('state', l.state);
+      // (each is let through by hand, thing by thing; the box of a batch is the country)
+      (m.frustumCulled = false), (m.matrixAutoUpdate = false), (m.count = l.first), (m.visible = l.all > 0);
+      return this.into.add(m), m;
+    };
+    this.meshes = parts.map((p) => ((m) => ((m.receiveShadow = receive), m))(mesh(p.geometry, p, this.picture)));
+    if (!cast) return;
+    this.shades = parts.map((p) => {
+      const g = new THREE.BufferGeometry();
+      for (const [name, a] of Object.entries(p.geometry.attributes)) if (name !== 'state') g.setAttribute(name, a);
+      const m = mesh(g.setIndex(p.geometry.index), p, this.shade);
+      (m.castShadow = true), (m.count = 0);
+      if (p.shadow) m.customDepthMaterial = p.shadow;
+      m.onBeforeShadow = (_r, _o, _c, from) => void (m.count = !this.sight.coarse(from) ? this.shade.first : this.far ? this.shade.all : 0);
+      // (it is not in the picture)
+      m.onAfterShadow = () => void (m.count = 0);
+      return m;
+    });
+  }
+  begin(): void {
+    this.picture.begin(), this.shade.begin();
+  }
+  end(): void {
+    this.picture.end(), this.shade.end();
+    this.meshes.forEach((x) => ((x.count = this.picture.all), (x.visible = this.picture.all > 0))), this.shades.forEach((x) => (x.visible = this.shade.all > 0));
   }
   private strip(): void {
-    this.meshes.forEach((x) => (this.into.remove(x), x.geometry.dispose(), x.dispose()));
-    (this.meshes = []), (this.parts = null);
+    for (const x of [...this.meshes, ...this.shades]) this.into.remove(x), x.geometry.dispose(), x.dispose();
+    (this.meshes = []), (this.shades = []), (this.parts = null);
   }
   dispose(): void {
     this.strip();
@@ -246,7 +284,7 @@ export class Shelf {
   private hold(sort: Sort, lod: Lod, variant: number): Held {
     const key = `${sort.key}/${lod}/${variant}`;
     let b = this.batches.get(key);
-    if (!b) this.batches.set(key, (b = { batch: new Batch(this.sight, this.object, key), sort, lod, variant, made: -1, asked: -1 }));
+    if (!b) this.batches.set(key, (b = { batch: new Batch(this.sight, this.object, key, lod === 2), sort, lod, variant, made: -1, asked: -1, last: performance.now() }));
     return (sort.held[lod * 16 + variant] = b);
   }
   private fetch(b: Held, near: number): void {
@@ -256,7 +294,7 @@ export class Shelf {
     asked.then((m) => {
       if (this.lost || age !== this.age) return;
       const parts = this.partsOf(m, s, lod);
-      b.batch.dress(parts, m.triangles, this.casts(s, lod)), (b.made = age), (this.changed = true);
+      b.batch.dress(parts, m.triangles, this.casts(s, lod)), (b.made = age), (b.last = performance.now()), (this.changed = true);
     }).finally(() => this.coming--);
   }
   /** Something came since this was last put to false: what stands should be sorted again. */
@@ -281,11 +319,18 @@ export class Shelf {
   each(f: (b: Batch) => void): void {
     for (const { batch } of this.batches.values()) f(batch);
   }
-  /** Lets go of shapes of another look that hold nothing, and of materials that nothing is drawn with any more. */
+  /** To be called when all are filled. Lets go of shapes of another look that hold nothing, of those of which none has been in sight for long, or whoever walks through many countries would have the plants of all of them, and of materials that nothing is drawn with any more. */
   tidy(): void {
+    const now = performance.now();
+    for (const b of this.batches.values()) {
+      if (b.batch.picture.all || b.batch.shade.all) b.last = now;
+      else if (b.batch.parts && (b.made !== this.age || now - b.last > IDLE)) {
+        b.batch.dispose();
+        if (b.made === this.age) b.made = b.asked = -1;
+      }
+    }
     if (!this.late.length) return;
     const used = new Set<THREE.Material>();
-    for (const b of this.batches.values()) if (!b.batch.all && b.made !== this.age) b.batch.dispose();
     this.each((b) => b.parts?.forEach((p) => used.add(p.material)));
     this.late = this.late.filter((m) => used.has(m.material) || (m.material.dispose(), m.shadow?.dispose(), false));
   }
@@ -320,11 +365,11 @@ export class Plots<T> {
   constructor(private stage: Stage, private layer: Layer, private make: (s: Strewn, was?: T) => T, private drop: (t: T) => void, private behind: number, private most = 6) {}
   /** `reach` metres round the eye are wanted. Gives whether any plot came or went. */
   update(f: Frame, reach: number): boolean {
-    const e = this.eye.setFromMatrixPosition(f.camera.matrixWorld), px = Math.floor(e.x / PLOT), pz = Math.floor(e.z / PLOT), [w, d] = this.stage.land.model.size;
+    const e = eyeOf(f, this.eye), px = Math.floor(e.x / PLOT), pz = Math.floor(e.z / PLOT), [w, d] = aroundOf(this.stage.land);
     let changed = false;
     if (px !== this.px || pz !== this.pz || reach !== this.reach) {
       (this.px = px), (this.pz = pz), (this.reach = reach), (this.missing = []);
-      const r = reach > 0 ? Math.ceil(reach / PLOT) + 1 : 0, i0 = Math.max(px - r, Math.floor(-w / 2 / PLOT)), i1 = Math.min(px + r, Math.ceil(w / 2 / PLOT) - 1), j0 = Math.max(pz - r, Math.floor(-d / 2 / PLOT)), j1 = Math.min(pz + r, Math.ceil(d / 2 / PLOT) - 1), out = reach + PLOT * 1.5;
+      const r = reach > 0 ? Math.ceil(reach / PLOT) + 1 : 0, i0 = Math.max(px - r, Math.floor(-w / PLOT)), i1 = Math.min(px + r, Math.ceil(w / PLOT) - 1), j0 = Math.max(pz - r, Math.floor(-d / PLOT)), j1 = Math.min(pz + r, Math.ceil(d / PLOT) - 1), out = reach + PLOT * 1.5;
       for (const [k, p] of this.at) if (reach <= 0 || off(p.px, p.pz, e.x, e.z) > out) this.at.delete(k), this.drop(p.made), (changed = true);
       if (reach > 0) for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (off(i, j, e.x, e.z) <= reach + PLOT * 0.25 && !this.at.has(keyOf(i, j))) this.missing.push({ px: i, pz: j });
     }
@@ -382,7 +427,10 @@ export class Plots<T> {
   }
 }
 /** How far a place is from the nearest corner or side of a plot, metres; 0 on it. */
-export const off = (px: number, pz: number, x: number, z: number, size = PLOT): number => Math.hypot(Math.max(px * size - x, 0, x - (px + 1) * size), Math.max(pz * size - z, 0, z - (pz + 1) * size));
+export const off = (px: number, pz: number, x: number, z: number, size = PLOT): number => {
+  const x0 = px * size - x, z0 = pz * size - z, dx = x0 > 0 ? x0 : -x0 > size ? -x0 - size : 0, dz = z0 > 0 ? z0 : -z0 > size ? -z0 - size : 0;
+  return Math.sqrt(dx * dx + dz * dz);
+};
 
 // ---- one thing's own numbers ----
 /** Writes the matrix of a thing into `a` from `o` on: turned about its upright, stretched by its scale and then leaned, as `Strewn` tells it. */
@@ -394,9 +442,4 @@ export function lay(a: Float32Array, o: number, x: number, y: number, z: number,
   (a[o + 4] = ux * scale), (a[o + 5] = u * scale), (a[o + 6] = uz * scale), (a[o + 7] = 0);
   (a[o + 8] = xx * s + xz * c), (a[o + 9] = -ux * s - uz * c), (a[o + 10] = xz * s + zz * c), (a[o + 11] = 0);
   (a[o + 12] = x), (a[o + 13] = y), (a[o + 14] = z), (a[o + 15] = 1);
-}
-/** Puts code into a shader before a line of it, and says so if the line is not there: a silent miss would be a day's search. */
-export function before(source: string, line: string, code: string): string {
-  if (!source.includes(line)) throw new Error(`a shader has no line "${line}" to put anything before`);
-  return source.replace(line, `${code}\n${line}`);
 }

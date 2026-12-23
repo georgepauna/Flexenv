@@ -237,16 +237,21 @@ function drawTwigs(k: Kit, b: Bush, leaves: Sink, many: number, o: { open: numbe
     }
   });
 }
-/** The same bush as round masses. */
-function drawMasses(k: Kit, b: Bush, leaves: Sink, list: Clump[], cuts: (i: number) => number, rough: number): void {
+/** The same bush as round masses: what of one lies within another is left out. */
+function drawMasses(k: Kit, b: Bush, leaves: Sink, list: Clump[], cuts: (i: number) => number, rough: number, all = list): void {
   const lumps = noise3(hash(k.seed, 'mass')), sharp = k.look.facet;
   list.forEach((c, i) => {
-    const v = 0.93 + 0.14 * roll2(k.seed, i, 47), f = 1.9 + 0.2 * i;
+    const v = 0.96 + 0.08 * roll2(k.seed, i, 47), f = 1.9 + 0.2 * i, from = leaves.idx.length;
     if (c.to) {
-      const rows = k.at(sharp ? 6 : 8, 4, 2), sides = k.at(sharp ? 7 : 10, 6, 5), to = c.to;
-      return skin(leaves, Array.from({ length: rows + 1 }, (_, j) => { const t = j / rows; return hoop(add(between(c.at, to, t), UP, j ? 0 : -0.02), sides, (q, a) => (j === rows ? 0 : flame(t) * c.size[0] * (1 + rough * 1.5 * lumps(cos(a) * 1.7 + i * 3.3, t * 3.5, sin(a) * 1.7) + (sharp ? 0.09 * ((q + j) % 2) : 0)))); }), { round: true, uv: (j, q) => [(q / sides) * TAU * c.size[0], (j / rows) * c.size[1]], tint: (j) => grey(v * lerp(0.55, 1.12, j / rows)), moves: (j) => [swayAt(b, (j / rows) * c.size[1]), 0.01, roll2(k.seed, i, 48)] });
+      const rows = k.at(sharp ? 6 : 9, 4, 2), sides = k.at(sharp ? 7 : 12, 6, 5), to = c.to;
+      return skin(leaves, Array.from({ length: rows + 1 }, (_, j) => { const t = j / rows; return hoop(add(between(c.at, to, t), UP, j ? 0 : -0.02), sides, (q, a) => (j === rows ? 0 : flame(t) * c.size[0] * (1 + rough * 1.5 * lumps(cos(a) * 1.7 + i * 3.3, t * 3.5, sin(a) * 1.7) + (sharp ? 0.09 * ((q + j) % 2) : 0)))); }), { round: true, uv: (j, q) => [(q / sides) * TAU * c.size[0], (j / rows) * c.size[1]], tint: (j) => grey(v * lerp(0.62, 1.12, j / rows)), moves: (j) => [swayAt(b, (j / rows) * c.size[1]), 0.01, roll2(k.seed, i, 48)] });
     }
-    mass(leaves, c.at, [c.size[0], 0, 0], [0, c.size[1], 0], [0, 0, c.size[2]], cuts(i), { lump: (w) => 1 + rough * lumps(w[0] * f + i * 3.3, w[1] * f, w[2] * f), tint: (p, n) => grey(v * lerp(sharp ? 0.6 : 0.5, 1.12, smooth(-0.1, 1, p[1] / b.plant.height)) * lerp(0.72, 1.05, smooth(-0.9, 0.6, n[1]))), moves: (p) => [swayAt(b, Math.max(0, p[1])), 0.01, roll2(k.seed, i, 48)] });
+    mass(leaves, c.at, [c.size[0], 0, 0], [0, c.size[1], 0], [0, 0, c.size[2]], cuts(i), { lump: (w) => 1 + rough * lumps(w[0] * f + i * 3.3, w[1] * f, w[2] * f), tint: (p, n) => grey(v * lerp(sharp ? 0.6 : 0.62, 1.12, smooth(-0.1, 0.9, p[1] / b.plant.height)) * lerp(0.74, 1.05, smooth(-0.9, 0.5, n[1]))), moves: (p) => [swayAt(b, Math.max(0, p[1])), 0.01, roll2(k.seed, i, 48)] });
+    const kept = leaves.idx.splice(from), within = (q: number): boolean => {
+      const x = leaves.pos[q * 3], y = leaves.pos[q * 3 + 1], z = leaves.pos[q * 3 + 2];
+      return y < -0.05 || all.some((d) => d !== c && !d.to && ((x - d.at[0]) * (x - d.at[0])) / (d.size[0] * d.size[0]) + ((y - d.at[1]) * (y - d.at[1])) / (d.size[1] * d.size[1]) + ((z - d.at[2]) * (z - d.at[2])) / (d.size[2] * d.size[2]) < 0.8);
+    };
+    for (let q = 0; q < kept.length; q += 3) if (!(within(kept[q]) && within(kept[q + 1]) && within(kept[q + 2]))) leaves.idx.push(kept[q], kept[q + 1], kept[q + 2]);
   });
 }
 /** Where a way out of a mass comes through its skin, seen from outside: places for flowers and berries. */
@@ -265,6 +270,9 @@ function upon(list: Clump[], seed: number, n: number, low: number): { at: P3; ou
   return found;
 }
 
+/** Whether a bush is known from afar by its flowers' own shapes: a heath that is all bloom, spikes that stand above the leaves. */
+const whole = (f: { share?: number }, p: Record<string, number>): boolean => (f.share ?? 0) > 0.5 || !!p.head;
+
 const shrub: Grower = {
   plant: (s, variant) => bushOf(s, variant).plant,
   mesh(s, variant, { look, lod }) {
@@ -274,18 +282,23 @@ const shrub: Grower = {
       const twigs = d.bare && !lod ? k.part('twigs', { color: d.bark, kind: 'matte', both: true, picture: 'bare' }) : undefined, leaves = k.leaves(), cards = Math.round(k.at(p.cards * k.by(1, 0.45), Math.min(125, p.cards * 0.34), 0));
       drawStems(k, b, bark, k.at(stems, Math.min(stems, 4), Math.min(p.few, 1)));
       if (lod === 2) {
-        const f = d.flower && !d.flower.berry ? d.flower : undefined, share = f ? (f.share ?? 0.3) : 0;
-        drawFar(k, b, leaves, f && k.part('flowers', { color: f.color, ...(f.turns ? { turns: f.turns, share } : {}), kind: 'leaf', picture: f.picture ?? 'blossom' }), 17, Math.round(17 * share));
+        const f = d.flower, share = f?.share ?? 0;
+        drawFar(k, b, leaves, f && k.part('flowers', { color: f.color, ...(f.turns ? { turns: f.turns } : {}), share, kind: 'leaf', picture: f.picture ?? 'blossom' }), 17, f && whole(f, p) ? Math.round(17 * share) : 0);
         return k.mesh(b.plant);
       }
       if (twigs) drawTwigs(k, { ...b, tips: some(b.tips, 40) }, twigs, 40, { open: 0.5, aspect: 0.8, size: 1.7 * Math.sqrt(40 / p.cards) });
       if (d.flower) {
-        const f = d.flower, part = k.part('flowers', { color: f.color, ...(f.turns ? { turns: f.turns } : {}), kind: 'leaf', both: true, ...(f.berry ? {} : { picture: f.picture ?? 'blossom' }), ...(f.turns ? { share: f.share } : {}) }), n = Math.round(k.at(f.many * k.by(1, 0.6), Math.max(Math.min(18, f.many * 0.3), (f.share ?? 0) * 110), 0)), high = [...b.tips].filter((t) => t.deep < 0.45 && t.out[1] > (f.low ?? -0.3)), size = Math.min(f.size * k.by(1, 1.4) * k.at(1, 1.7, 0), b.plant.height * 0.6);
+        // (one tint cannot be right for a part that is white in May and red in September: from a little way off, such flowers only colour the leaves)
+        const f = d.flower, solid = f.berry || f.umbel, part = k.part('flowers', { color: f.color, ...(f.turns ? { turns: f.turns } : {}), kind: solid ? 'matte' : 'leaf', both: true, ...(solid ? {} : { picture: f.picture ?? 'blossom' }), share: f.share ?? 0.1 }), n = Math.round(k.at(f.many * k.by(1, f.umbel ? 1 : 0.6), whole(f, p) ? Math.max(18, (f.share ?? 0) * 110) : f.turns ? 0 : f.many * 0.24, 0)), high = [...b.tips].filter((t) => t.deep < 0.45 && t.out[1] > (f.low ?? -0.3)), size = Math.min(f.size * k.by(1, 1.4) * k.at(1, whole(f, p) ? 1.7 : 1.2, 0), b.plant.height * 0.6);
         const on = some(high, n);
         for (let i = 0; i < n; i++) {
           // (more flowers than twigs: a second and a third sit lower along the same ones)
           const t = on[i % on.length], round = Math.floor(i / on.length), at = add(add(t.at, t.way, b.twig * ((f.berry ? 0.15 : 0.35) - 0.45 * round)), way(i * GOLD), b.twig * 0.4 * Math.min(1, round)), v = shade(b, at[1], 0) * (0.95 + 0.2 * roll2(k.seed, i, 54)), out = unit(add(t.out, UP, 0.3)), s0 = swayAt(b, at[1]);
-          if (f.berry && !lod) for (let q = 0; q < 3; q++) part.moves = [s0, 0.02, roll2(k.seed, i, 55)], (part.tint = grey(v)), button(part, add(at, add(way(q * 2.1 + i), t.out, 0.8), size * 1.4), out, size, 4, 0.9, grey(v * 0.55));
+          if (f.umbel) for (let q = 0; q < 4; q++) {
+            // four small plates to a head, near enough level
+            const face = unit(add(add(UP, t.out, 0.75), way(i * 2.3), 0.2)), x = square(face), y = cross(face, x), a = q * 2.09 + i, c = add(add(at, UP, size * 0.5), add(add([0, 0, 0], x, cos(a)), y, sin(a)), q ? size * 0.3 : 0);
+            (part.moves = [s0, 0.02, roll2(k.seed, i, 55)]), (part.tint = grey(v * 1.05)), button(part, add(c, face, q ? 0 : size * 0.05), face, size * (q ? 0.26 : 0.3), 5, 0.22, grey(v * 0.8));
+          } else if (f.berry && !lod) for (let q = 0; q < 3; q++) part.moves = [s0, 0.02, roll2(k.seed, i, 55)], (part.tint = grey(v)), button(part, add(at, add(way(q * 2.1 + i), t.out, 0.8), size * 1.4), out, size, 4, 0.9, grey(v * 0.55));
           else {
             const w = unit(add(t.way, out, 0.8)), c = cross(w, out), side = dot(c, c) > 0.02 ? unit(c) : square(w);
             spray(part, add(at, w, -size * 0.4), w, about(side, w, (roll2(k.seed, i, 56) - 0.5) * 1.6), size, size * (f.aspect ?? 0.8), out, grey(v * 0.8), grey(v * 1.1), [s0, 0, 0.5], [s0 + 0.02, 0.02, roll2(k.seed, i, 55)]);
@@ -296,7 +309,7 @@ const shrub: Grower = {
       drawTwigs(k, b, leaves, Math.min(cards, Math.floor((k.at(1490, 348, 0) - k.spent) / 2)), { open: p.open, aspect: p.aspect, hang: p.hang ?? 0 });
       return k.mesh(b.plant);
     }
-    const leaves = k.leaves({ surface: 'leaf' }), f = d.flower, flowers = f && k.part('flowers', { color: f.color, ...(f.turns ? { turns: s.leaves[3] ? f.turns : [f.turns[0], f.turns[1], f.turns[2], null], share: f.share } : {}), kind: 'matte' });
+    const leaves = k.leaves({ surface: 'leaf' }), f = d.flower, flowers = f && k.part('flowers', { color: f.color, ...(f.turns ? { turns: s.leaves[3] ? f.turns : [f.turns[0], f.turns[1], f.turns[2], null] } : {}), share: f.share ?? 0.1, kind: 'matte' });
     if (lod === 2 && (p.sheaf || p.head)) {
       // (what bristles near by bristles far off)
       const H = b.plant.height, l = p.sheaf ? some(b.limbs, 11).map((q) => [q.line[0], q.line[q.line.length - 1]]) : Array.from({ length: 8 }, (_, i): P3[] => { const u = Math.sqrt((i + 0.5) / 8), o = way(i * GOLD); return [[o[0] * u * b.plant.crown * 0.5, H * 0.3, o[2] * u * b.plant.crown * 0.5], [o[0] * u * b.plant.crown, H * lerp(1, 0.7, u), o[2] * u * b.plant.crown]]; });
@@ -312,17 +325,22 @@ const shrub: Grower = {
       if (f) for (let i = 0; i < k.at(58, 16, 0); i++) { const l = show[i % show.length].line, t = lerp(3, 7.7, roll2(k.seed, i, 28)), q = Math.min(7, Math.floor(t)), at = between(l[q], l[q + 1], t - q), o = way(i * GOLD, 0.2); flowers!.moves = [swayAt(b, at[1]), 0, 0.5], button(flowers!, add(at, o, b.plant.height * 0.024), o, f.size * k.at(0.36, 0.5, 0), 5, 0.7, grey(0.85)); }
       return k.mesh(b.plant);
     }
-    const list = clumps(b, Math.round(k.at(p.lumps, Math.min(p.lumps, 3), 1)), p), bloom = f && (f.share ?? 0) > 0.5;
+    const great = clumps(b, Math.round(k.at(p.lumps, Math.min(p.lumps, 3), 1)), p), bloom = f && (f.share ?? 0) > 0.5;
+    // (small puffs on the shoulders of the great ones: a crown of a few balls alone is a bunch of balloons)
+    const list = lod || b.own || look.facet ? great : [...great, ...upon(great, hash(k.seed, 'puffs'), 8, 0.05).map(({ at, out }, i): Clump => { const r = great[i % great.length].size[0] * lerp(0.36, 0.52, roll2(k.seed, i, 64)); return { at: add(at, out, -r * 0.45), size: [r, r * 0.85, r] }; })];
     drawStems(k, b, bark, k.at(d.bare ? Math.min(p.show, 10) : Math.min(stems, 7), Math.min(p.few, 2), 0));
     // (a heath in flower is more flower than leaf: whole masses of it are)
-    if (bloom) drawMasses(k, b, flowers!, list.filter((_, i) => i % 3 !== 1), (i) => (lod || look.facet || i ? 1 : 2), look.facet ? 0.34 : 0.12), drawMasses(k, b, leaves, list.filter((_, i) => i % 3 === 1), () => 1, look.facet ? 0.34 : 0.12);
-    else drawMasses(k, b, leaves, list, (i) => (lod || look.facet || i ? 1 : 2), look.facet ? 0.3 : 0.12);
+    // (the great ones round, so far as there are triangles for it once each of the rest has the fewest it can)
+    const fine = (i: number): number => (lod || (look.facet && i) || k.spent + 300 + 70 * (list.length - i) + (f ? 220 : 0) > 1480 ? 1 : 2), rough = look.facet ? 0.3 : 0.09;
+    if (bloom) drawMasses(k, b, flowers!, list.filter((_, i) => i % 3 !== 1), fine, rough, list), drawMasses(k, b, leaves, list.filter((_, i) => i % 3 === 1), fine, rough, list);
+    else drawMasses(k, b, leaves, list, fine, rough);
     if (f && !bloom) {
       const many = Math.round(k.at(Math.min(k.s.p.head ? 20 : 34, f.many * 0.42), p.head ? 6 : 8, 0)), size = f.size * (f.berry ? 2.4 : 0.42);
       upon(list, hash(k.seed, 'flowers'), many, f.low ?? -0.1).forEach(({ at, out }, i) => {
         const z = size * (0.75 + 0.5 * roll2(k.seed, i, 58)), v = grey(1.05);
         flowers!.moves = [swayAt(b, at[1]), 0, roll2(k.seed, i, 57)], (flowers!.tint = v);
         if (p.head) { const d = unit(add(out, UP, 0.9)), l = b.plant.height * p.head * lerp(0.75, 1.15, roll2(k.seed, i, 59)); leaves.moves = flowers!.moves, leaves.tube([add(at, d, -l * 0.1), add(at, d, l * 0.38)], [0.012, 0.012], 3), flowers!.tube([add(at, d, l * 0.35), add(at, d, l * 0.55), add(at, d, l)], [0.01, l * 0.13, 0], lod ? 3 : 5, undefined, (q) => grey(1 + 0.1 * q)); }
+        else if (f.umbel) button(flowers!, at, unit(add(UP, out, 0.6)), z * 2, lod ? 5 : 8, 0.28, grey(0.84));
         else button(flowers!, at, out, z, lod ? 4 : 6, f.berry ? 0.9 : 0.55, grey(0.84));
       });
     }

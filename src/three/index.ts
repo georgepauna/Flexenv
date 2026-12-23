@@ -5,7 +5,7 @@ import { shape, waterAt, type Changed, type Land } from '../land';
 import { lookOf, type Look } from '../look';
 import { makeHere, type Maker } from '../make';
 import type { Model } from '../model';
-import { now, stateOf, waveOver, type Now, type State, type StateLike } from '../sky';
+import { advance, now, stateOf, waveOver, type Now, type State, type StateLike } from '../sky';
 import { dress, makeAir, shadeOf, TREADS, type Air, type Dress } from './air';
 import { makeFinish, type Finish } from './finish';
 import { groundView } from './ground';
@@ -13,7 +13,7 @@ import { makeLamps, type Lamps } from './light';
 import { makeAway, type WorkerLike } from './maker';
 import { plantsView, type PlantsPiece } from './plants';
 import { skyView } from './sky';
-import { qualityOf, type Frame, type Piece, type Quality, type Stage } from './types';
+import { qualityOf, standsAt, type Frame, type Piece, type Quality, type Stage } from './types';
 import { waterView } from './water';
 
 export * from './types';
@@ -34,9 +34,15 @@ export interface ViewOptions {
   worker?: WorkerLike | (() => WorkerLike);
   /** Who makes the meshes, in place of that. With neither it is this thread, in the time a frame can spare. */
   maker?: Maker;
+  /** Lets the weather go by itself, as the place's climate has it at each hour; what is set of it holds until then. The clock goes on with it, at the pace of the place's own day or by `hoursPerSecond`. */
+  wander?: boolean;
+  /** Hours of the place's day that go by in a second. Left out, the hour is the game's to set, unless the weather wanders. */
+  hoursPerSecond?: number;
   /** Told of a stroke of lightning: how far off it was, and after how many seconds its thunder comes. */
   onThunder?: (far: number, seconds: number) => void;
 }
+/** With an orthographic one, as of an isometric game, how finely things are made goes by how far off it stands, as with any other. */
+export type ViewCamera = THREE.PerspectiveCamera | THREE.OrthographicCamera;
 /** What the last frame took. */
 export interface Stats {
   calls: number;
@@ -49,7 +55,7 @@ export interface Stats {
   /** What stands in sight: plants and rocks at each level, those that are pictures, and tufts of grass. */
   things: { level: readonly number[]; pictures: number; tufts: number };
 }
-const at = new THREE.Vector3(), size = new THREE.Vector2(), clock = (): number => performance.now(), rest = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
+const at = new THREE.Vector3(), flat = new THREE.Vector3(), size = new THREE.Vector2(), clock = (): number => performance.now(), rest = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 
 /** A place to look at: put `object` in a scene, call `update` each frame, and `render` in place of the renderer's own for the look's finish. */
 export class View {
@@ -61,6 +67,8 @@ export class View {
   /** The moment as the last `update` settled it: what `groundAt`'s kin of the moment take. */
   now: Now;
   onThunder?: ViewOptions['onThunder'];
+  wander: boolean;
+  hoursPerSecond?: number;
   private stage: Stage;
   private treads: { x: number; z: number; r: number; hard: number }[] = [];
   private lamps: Lamps;
@@ -74,7 +82,7 @@ export class View {
     this.stage = { land, look, quality, air: this.air, make: o.maker ?? (o.worker ? makeAway(o.worker, land) : makeHere(land, clock)) };
     this.state = stateOf(land.model, o.state);
     this.now = now(land.model, this.state);
-    this.onThunder = o.onThunder;
+    (this.onThunder = o.onThunder), (this.wander = !!o.wander), (this.hoursPerSecond = o.hoursPerSecond);
     this.air.setLook(look), this.air.setLand(land);
     const sky = skyView(this.stage);
     // (the lamps are this view's own)
@@ -147,22 +155,24 @@ export class View {
     this.plants.levels(on);
   }
   /** To be called once a frame, before the scene is drawn: settles the moment, and has made what the eye will want next. `dt` in seconds; `time` is the game's own clock, where it keeps one. */
-  update(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, dt: number, time = this.state.time + dt): void {
+  update(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: ViewCamera, dt: number, time = this.state.time + dt): void {
     this.frame(renderer, scene, camera, dt, time, this.quality.spare);
   }
-  private frame(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, dt: number, time: number, spare: number): void {
+  private frame(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: ViewCamera, dt: number, time: number, spare: number): void {
     const from = clock();
     // (how far the wind has gone, from what it had gone: a state that says nothing of it has had this wind all along)
-    this.state = { ...this.state, time, run: this.now.wind.run + this.now.wind.speed * dt };
+    const { wander, hoursPerSecond } = this, gone = wander || hoursPerSecond ? advance(this.land.model, this.state, dt, { wander, hoursPerSecond }) : this.state;
+    this.state = { ...gone, time, run: this.now.wind.run + this.now.wind.speed * dt };
     this.now = now(this.land.model, this.state);
     renderer.getDrawingBufferSize(size);
     const eye = camera.getWorldPosition(at), water = waterAt(this.land, eye.x, eye.z, this.now), under = water && eye.y < water.level + waveOver(this.land, eye.x, eye.z, this.now) && eye.y > water.level - water.depth ? water.level : null;
-    this.air.setNow(this.now, under);
+    this.air.setNow(this.now, under), (this.air.uniforms.uNet.value = under === null || this.quality.mirror ? 0 : Math.min(1, Math.max(0, this.now.light.to[1] * 4)));
     // (of more who walk than a shader is told of, those nearest the eye)
     if (this.treads.length > TREADS) this.treads.sort((a, b) => (a.x - eye.x) ** 2 + (a.z - eye.z) ** 2 - (b.x - eye.x) ** 2 - (b.z - eye.z) ** 2);
     this.air.uniforms.uTread.value.forEach((v: THREE.Vector4, i: number) => ((t) => (t ? v.set(t.x, t.z, t.r, t.hard) : v.set(0, 0, 0, 0)))(this.treads[i]));
     this.treads.length = 0;
-    const f: Frame = { renderer, scene, camera, size: [size.x, size.y], dt, time, now: this.now, until: from + spare };
+    const f: Frame = { renderer, scene, camera: camera as THREE.PerspectiveCamera, size: [size.x, size.y], dt, time, now: this.now, until: from + spare };
+    if ((camera as THREE.OrthographicCamera).isOrthographicCamera) f.eye = standsAt(this.land, camera, flat);
     this.lamps.update(f);
     for (const p of this.pieces) p.update(f);
     const then = clock();
@@ -176,14 +186,14 @@ export class View {
     return this.stage.make.waiting === 0 && this.pieces.every((p) => !p.busy());
   }
   /** Makes everything in sight, letting the page breathe between: for a loading screen, or before a picture is taken. `tell` is told how many jobs are left. */
-  async settle(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, tell?: (left: number) => void): Promise<void> {
+  async settle(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: ViewCamera, tell?: (left: number) => void): Promise<void> {
     camera.updateWorldMatrix(true, false);
     do {
       this.frame(renderer, scene, camera, 0, this.state.time, 40), tell?.(this.stats.waiting);
       await rest();
     } while (!this.ready);
   }
-  render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera): void {
+  render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: ViewCamera): void {
     const { info } = renderer, own = info.autoReset;
     // (a finish draws more than once, and three.js would count the last of them alone)
     if (own) info.reset(), (info.autoReset = false);

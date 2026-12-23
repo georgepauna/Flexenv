@@ -4,18 +4,35 @@
 import * as THREE from 'three';
 import { plantOf, speciesOf, VARIANTS } from '../flora';
 import type { Layer } from '../model';
-import { PLAIN } from '../surface';
-import { BLOCK, PLOT, type Strewn } from '../scatter';
+import { PLOT, type Strewn } from '../scatter';
+import { GUST_GLSL } from '../sky';
 import { dress } from './air';
-import { before, type Part, type Shelf, type Sort } from './batches';
-import { pictured } from './materials';
-import type { Frame, Quality, Stage } from './types';
+import { before, type Part, type Shelf, type Sight, type Sort } from './batches';
+import { BOLE_GLSL, pictured } from './materials';
+import { NOISE_GLSL } from './shaders';
+import { eyeOf, type Frame, type Quality, type Stage } from './types';
 
 /** How many ways along each side of a kind's sheet, and pixels along a side of a picture. */
 const waysOf = (q: Quality): { ways: number; side: number } => ({ ways: q.calls < 1000 ? 5 : q.calls < 1600 ? 6 : q.calls < 3000 ? 7 : 8, side: 96 });
-/** The share of level 2's reach over which it gives way to the picture, and of the last reach over which that thins out into the painted ground. */
+/** The share of level 2's reach over which it gives way to the picture. */
 export const BAND = 0.14;
-const LAST = 0.2;
+/**
+ * How a wood ends far off, where the ground begins to be painted as one: each plant is gone at a distance of its own, or all of them would be a fine grid on the
+ * screen. The last go between `LAST` of the reach and its end; of those that stand close together `SPARED` have gone before, from `FIRST` on, and the others are the wider for it.
+ */
+const FIRST = 0.35, LAST = 0.8, SPARED = 0.55;
+/** Plants of a block lie in its list by how far off they are gone, the farthest first, in lots that end at these shares of the reach: a block draws no more of them than can be seen at its nearest corner. */
+const LOTS = [0.9, 0.8, 0.7, 0.6, 0.5, 0.42, 0];
+/** Plots along the side of a block. */
+const SIDE = 4, STEP = 4;
+/** The share of the distance at which a plant's shadow becomes that of its picture over which it does. */
+export const FAINT = 0.2;
+/** How high in the wood the top of a bush is, for the shade it stands in (`crowded`). */
+export const LOW = '0.25';
+/** How far a crown leans for each metre a second of a gust, as a share of its height. */
+const LEAN = 0.0016;
+/** Seconds in which one comes in that was not there. */
+const COMES = 0.5;
 const SHARP = 3, ROWS = 12, WIDE = 12, PAD = 1.05;
 const n = (v: number): string => (Number.isInteger(v) ? v.toFixed(1) : String(v));
 
@@ -29,7 +46,7 @@ vec3 wayOf(vec2 cell) { vec2 e = cell / (uWays - 1.0) * 2.0 - 1.0, p = vec2(e.x 
 vec2 cellOf(vec3 o) { vec2 p = o.xz / (abs(o.x) + abs(o.y) + abs(o.z)); return (vec2(p.x + p.y, p.x - p.y) * 0.5 + 0.5) * (uWays - 1.0); }
 vec3 rightOf(vec3 f) { float l = length(f.xz); return l < 1e-3 ? vec3(1.0, 0.0, 0.0) : vec3(f.z, 0.0, -f.x) / l; }
 vec2 extent(vec3 f, vec2 box) { return vec2(box.x, box.y * sqrt(max(0.0, 1.0 - f.y * f.y)) + box.x * abs(f.y)) * ${n(PAD)}; }`;
-/** What the corners tell the pixels: where on each of three pictures they are; which three and on what sheet; how much of the first two there is, how much of the plant, and how much wider than high it is stretched. */
+/** What the corners tell the pixels: where on each of three pictures they are; which three and on what sheet; how much of the first two there is, how much of the plant (under 0: it is coming or about to be gone by itself, and no shape of it is there), and how much wider than high it is stretched. */
 const SENT = 'varying vec4 vWayA; varying vec2 vWayB; flat varying vec4 vPick; flat varying vec4 vShare;';
 const VERTEX_PARS = /* glsl */ `
 attribute vec4 spot; attribute vec4 form; attribute vec4 rest;
@@ -44,8 +61,10 @@ float tc = cos(spot.w), ts = sin(spot.w);
 vec3 stretch = form.xyx, foot = (modelMatrix * vec4(spot.xyz, 1.0)).xyz;
 vec3 seat = spot.xyz + vec3(rest.x * box.z, box.z, rest.y * box.z) * form.y;
 float over = uFarEye.y - foot.y, away = length(vec3(uFarEye.x - foot.x, over < 0.0 ? over : max(0.0, over - box.w * form.y), uFarEye.z - foot.z));
-float there = smoothstep(reach.x, reach.y, away) * (1.0 - smoothstep(reach.z, reach.w, away)) * clamp((uFarClock - rest.z) * 2.0, 0.0, 1.0)${there};
-if (box.x <= 0.0 || there <= 0.0) { transformed = spot.xyz; vShare = vec4(0.0); vPick = vec4(0.0); vWayA = vec4(0.0); vWayB = vec2(0.0); }
+float last = floor(rest.w), crowd = fract(rest.w), going = 1.0 - smoothstep(last * 0.95, last, away);
+float whole = ${there}, own = going * clamp((uFarClock - rest.z) * ${n(1 / COMES)}, 0.0, 1.0), there = whole < 1.0 ? whole * own : own < 1.0 ? -own : 1.0;
+stretch.xz *= min(1.35, inversesqrt(1.0 - ${n(SPARED)} * crowd * clamp((away / reach.w - ${n(FIRST)}) / ${n(LAST - FIRST)}, 0.0, 1.0)));
+if (box.x <= 0.0 || there == 0.0) { transformed = spot.xyz; vShare = vec4(0.0); vPick = vec4(0.0); vWayA = vec4(0.0); vWayB = vec2(0.0); }
 else {
   vec3 toward = ${to};
   toward = vec3(toward.x * tc - toward.z * ts, toward.y, toward.x * ts + toward.z * tc) / stretch;
@@ -74,7 +93,7 @@ vec4 oneWay(vec2 at, float cell, float layer) { vec2 c = clamp(at, 0.0, 1.0); fl
 vec4 threeWays(float layer) { return oneWay(vWayA.xy, vPick.x, layer) * vShare.x + oneWay(vWayA.zw, vPick.y, layer) * vShare.y + oneWay(vWayB, vPick.z, layer) * (1.0 - vShare.x - vShare.y); }
 `;
 
-/** Two rows of `uKinds` say how a kind stands, the rest its colours beside the one it is drawn in: four of the year (with winter's, whether it is bare then) and the one it varies to, for each of its two paints. A tree of one paint has its bole for the second, which does not change. */
+/** Two rows of `uKinds` say how a kind stands (its box and height; from where to where it comes in, how high in the wood its top is, and its reach), the rest its colours beside the one it is drawn in: four of the year (with winter's, whether it is bare then) and the one it varies to, for each of its two paints. A tree of one paint has its bole for the second, which does not change, and the last number says so. */
 interface Kind {
   sort: Sort;
   at: number;
@@ -112,9 +131,8 @@ export const boleOf = (kind: string): THREE.Vector3 => {
   // (it goes on for some way behind the lowest leaves)
   return new THREE.Vector3(clear + 0.25 * (1 - clear), Math.max(...all.map((p) => p.trunk)) * 2.2 + 0.05, speciesOf(kind).leaves[3] ? 0 : 1);
 };
-/** Whether a point is of the bole, `at` its height and how far from the middle it is: by the one plain spot of the leaves' picture that wood is painted with, or where there is no picture (`uv` under 0) by its height. */
-export const BOLE_GLSL = `
-bool isBole(vec2 at, vec2 bole, vec2 uv) { return at.y < bole.y && (uv.x < 0.0 ? at.x < bole.x : distance(uv, vec2(${PLAIN.join(', ')})) < 0.003); }`;
+/** The share of a bare crown's picture one sees through. (Less than of its shape: where pictures lie over one another they leave out the same samples of a pixel.) */
+const OPEN = 0.22;
 /** From afar a bare crown is a brown haze in the shape of the leaves it had, and would hold as much snow as those: how bare it is at a time of the year, and what lies on twigs. */
 const BARE_GLSL = 'float bareAt(float season, float gone) { float t = smoothstep(0.22, 0.78, gone); return season > 2.5 ? 1.0 - t : season > 1.5 ? t : 0.0; }';
 export const TWIGS_GLSL = /* glsl */ `
@@ -122,21 +140,30 @@ ${BARE_GLSL}
 float onTwigs(vec3 face, vec3 place, vec3 spot, float bare) {
   float ragged = patch3(spot * 2.3) - 0.5, on = smoothstep(0.004, 0.05, snowLies(place, min(dot(face, viewMatrix[1].xyz) * 0.55 + 0.52 + ragged * 0.3, 1.0))) * mix(0.92, 0.26, bare); return uShade.x > 1.5 ? step(0.5, on) * mix(1.0, 0.3, bare) : on;
 }`;
+/** What throws its shadow from a card that faces the sun is looked up before that card, or half of it would lie behind it in one straight line: so it takes the shadows of others and none of its own. `seat`: the middle of the card, `much`: how far its shadow is that and not its shape's. Wants `uFarSun`. */
+const BEFORE_CARD = (seat: string, much: string): string => /* glsl */ `
+#if defined(USE_SHADOWMAP) && (NUM_DIR_LIGHT_SHADOWS > 0 || NUM_SUN_LIGHT_SHADOWS > 0)
+worldPosition.xyz += uFarSun * ${much} * (1.2 - dot(worldPosition.xyz - ${seat}, uFarSun));
+#endif`;
+/** The same for the shape of a plant, from where it throws the shadow of its picture on (`FAINT`). */
+export const SHAPE_SHADE_GLSL = { head: 'uniform vec3 uFarShade, uFarSun, uFarEye;', main: BEFORE_CARD('(footAt.xyz + vec3(0.0, state.w * 0.5, 0.0))', `smoothstep(uFarShade.x * ${n(1 - FAINT)}, uFarShade.x, distance(footAt.xyz, uFarEye))`) };
 interface Block {
   mesh: THREE.Mesh<THREE.InstancedBufferGeometry>;
   layer: Layer;
-  bx: number;
-  bz: number;
-  side: number;
   of: Set<Far>;
-  count: number;
   room: number;
   data: THREE.InstancedInterleavedBuffer;
+  /** How many are in each of its lots and those before it. */
+  ends: number[];
+  /** Something of it is another than it was when it was last filled. */
+  anew: boolean;
+}
+/** The plants of a plot as a block has them, sorted by lot. */
+interface Lots {
+  a: Float32Array;
+  ends: number[];
   low: number;
   high: number;
-  /** What came since it was last filled; or all of it is to be written again. */
-  late: Far[];
-  anew: boolean;
 }
 
 export class Pictures {
@@ -145,7 +172,7 @@ export class Pictures {
   private blocks = new Map<string, Block>();
   private now: Sheets | null = null;
   private next: Sheets | null = null;
-  readonly uniforms = { uPictures: { value: null as THREE.Texture | null }, uKinds: { value: null as THREE.Texture | null }, uWays: { value: 6 }, uFarEye: { value: new THREE.Vector3() }, uFarClock: { value: 1 }, uFarShade: { value: 0 }, uFarSun: { value: new THREE.Vector3(0, 1, 0) }, uFarCrowd: { value: new THREE.Vector2(-2, -1) }, uFarSoft: { value: new THREE.Vector2() } };
+  readonly uniforms = { uPictures: { value: null as THREE.Texture | null }, uKinds: { value: null as THREE.Texture | null }, uWays: { value: 6 }, uFarEye: { value: new THREE.Vector3() }, uFarClock: { value: 1 }, /** Past where the shadow of a plant is that of its picture; how far shadows go; and how wide the nearer of the sun's maps is at the most: in the farther one all of them are. */ uFarShade: { value: new THREE.Vector3() }, uFarSun: { value: new THREE.Vector3(0, 1, 0) }, uFarCrowd: { value: new THREE.Vector2(-2, -1) }, uFarSoft: { value: new THREE.Vector2() } };
   private material: THREE.MeshStandardMaterial;
   private shadow: THREE.MeshDepthMaterial;
   private painter: Painter | null = null;
@@ -164,22 +191,26 @@ export class Pictures {
       key: `pictures${this.shown ? '/levels' : ''}`, both: true, through: 0.8, lines: look.leaves === 'cards' || look.leaves === 'clumps' ? 0.34 : 0.67,
       more: (s) => {
         Object.assign(s.uniforms, uniforms);
-        s.vertexShader = before(before(before(s.vertexShader, 'void main() {', `uniform vec3 uFarSun;\n${VERTEX_PARS}\n${TONE_GLSL}${CROWD_GLSL}\nflat varying vec4 vToneA; flat varying vec4 vToneB; flat varying float vBare; varying float vLit;`), '#include <project_vertex>', `${VERTEX('uFarEye - (modelMatrix * vec4(seat, 1.0)).xyz', '')}
-vLit = crowded(clamp((transformed.y - spot.y) / max(box.w * form.y, 0.1), 0.0, 1.0), rest.w, away); vec2 year = yearFor(form.z); vBare = ofKind(form.w, 5).a * bareAt(year.x, year.y); vToneA = vec4(toneOf(form.w, 2, year, form.z), tc); vToneB = vec4(toneOf(form.w, 7, year, form.z), ts);`), '#include <shadowmap_vertex>', `
-#if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
-// (it throws its shadow from a card that faces the sun: seen before that card it takes the shadows of others and none of its own)
-worldPosition.xyz += uFarSun * (1.2 - dot(worldPosition.xyz - (modelMatrix * vec4(seat, 1.0)).xyz, uFarSun));
-#endif`).replace('#include <logdepthbuf_vertex>', 'vWho = fract(dot(floor(spot.xz * 8.0 + 0.5), vec2(0.0754877, 0.0438290)));\n#include <logdepthbuf_vertex>');
-        s.fragmentShader = before(before(before(s.fragmentShader, 'void main() {', `${FRAGMENT_PARS}\nuniform vec2 uFarSoft; flat varying vec4 vToneA; flat varying vec4 vToneB; flat varying float vBare; varying float vLit;${TWIGS_GLSL}`), '#include <map_fragment>', `
-if (speck(floor(gl_FragCoord.xy)) < 1.0 - vShare.z) discard;
+        s.vertexShader = before(before(before(s.vertexShader, 'void main() {', `uniform vec3 uFarSun; uniform float uRun; uniform vec4 uWind;\n${GUST_GLSL}\n${VERTEX_PARS}\n${TONE_GLSL}${CROWD_GLSL}\nflat varying vec4 vToneA; flat varying vec4 vToneB; flat varying vec2 vBare; varying float vLit;`), '#include <project_vertex>', `${VERTEX('uFarEye - (modelMatrix * vec4(seat, 1.0)).xyz', 'smoothstep(reach.x, reach.y, away)')}
+{ float up = max(transformed.y - spot.y, 0.0); if (away < 900.0) transformed.xz += uWind.xy * uWind.z * gustAt(foot.x, foot.z, uWind.x, uWind.y, uRun, uWind.w) * ${n(LEAN)} * up * up / max(box.w * form.y, 0.5); }
+vLit = crowded(clamp((transformed.y - spot.y) / max(box.w * form.y, 0.1), 0.0, 1.0) * reach.z, crowd, away); vec2 year = yearFor(form.z); vBare = vec2(ofKind(form.w, 5).a * bareAt(year.x, year.y), ofKind(form.w, 11).a); vToneA = vec4(toneOf(form.w, 2, year, form.z), tc); vToneB = vec4(toneOf(form.w, 7, year, form.z), ts);`), '#include <shadowmap_vertex>', `
+${BEFORE_CARD('(modelMatrix * vec4(seat, 1.0)).xyz', '1.0')}`).replace('#include <logdepthbuf_vertex>', 'vWho = fract(dot(floor(spot.xz * 8.0 + 0.5), vec2(0.0754877, 0.0438290)));\n#include <logdepthbuf_vertex>');
+        s.fragmentShader = before(before(before(s.fragmentShader, 'void main() {', `${FRAGMENT_PARS}\nuniform vec2 uFarSoft; flat varying vec4 vToneA; flat varying vec4 vToneB; flat varying vec2 vBare; varying float vLit;${TWIGS_GLSL}`), '#include <map_fragment>', `
+// (what gives way to the shape of it leaves out just what that has; what comes or goes for good has a grain of its own, or the grains of a whole wood would lie in rows)
+float part = abs(vShare.z); bool soft = uFarSoft.x > 0.5 && vShare.z < 0.0; vec2 own = floor(gl_FragCoord.xy) + floor(vec2(vWho, fract(vWho * 13.7)) * 97.0);
+if (!soft && speck(vShare.z < 0.0 ? own : floor(gl_FragCoord.xy)) < 1.0 - part) discard;
 vec4 seen = threeWays(vPick.w * 2.0), faces = threeWays(vPick.w * 2.0 + 1.0); float opaque = max(seen.a, 1e-3);
-// (from afar a pixel holds leaves and gaps: it takes as many of its samples as there are leaves, and where it has no samples it is one or the other. What is drawn as solid has one edge, though three pictures of it have three)
-{ float grain = speck(floor(gl_FragCoord.xy) + vec2(37.0, 11.0)), there = uFarSoft.y > 0.5 ? clamp((seen.a - 0.5) / max(fwidth(seen.a), 1e-3) + 0.5, 0.0, 1.0) : clamp(seen.a * 1.1 - 0.04, 0.0, 1.0);
-if (uFarSoft.x > 0.5) { if (uFarSoft.y < 0.5) there += (grain - 0.5) * 0.25; if (there < 0.125) discard; } else if (there < (uFarSoft.y > 0.5 ? 0.5 : 0.3 + 0.4 * grain)) discard;
+// (from afar a pixel holds leaves and gaps: it takes as many of its samples as there are leaves, and where it has no samples it is one or the other. The gaps of one crown are not over those of the next, so what is mostly leaves is shut, the more so the smaller it is, and each has a grain of its own: with one for all the ground would look through a whole wood at the same dots. What is drawn as solid has one edge, though three pictures of it have three)
+{ vec2 fine = fwidth(vWayA.xy) * 96.0; float small = smoothstep(1.5, 6.0, max(fine.x, fine.y)), grain = speck(own + vec2(37.0, 11.0)), there = uFarSoft.y > 0.5 ? clamp((seen.a - 0.5) / max(fwidth(seen.a), 1e-3) + 0.5, 0.0, 1.0) : seen.a * mix(1.5, 2.6, small) - mix(0.14, 0.3, small);
+if (uFarSoft.y < 0.5) there = clamp(there + (grain - 0.5) * 0.25 * uFarSoft.x, 0.0, 1.0) * (1.0 - ${n(OPEN)} * vBare.x * (1.0 - vBare.y * faces.a / opaque));
+if (soft) there *= part;
+if (uFarSoft.x > 0.5) { if (there < 0.125) discard; } else if (there < (uFarSoft.y > 0.5 ? 0.5 : 0.3 + 0.4 * grain)) discard;
 diffuseColor = vec4(seen.rgb * seen.rgb / (opaque * opaque) * mix(vToneA.rgb, vToneB.rgb, faces.a / opaque) * vLit, there); }${this.shown ? '\ndiffuseColor.rgb = vec3(0.05, 0.25, 0.9);' : ''}`), '#include <normal_fragment_maps>', `
 vec3 turned = normalize((faces.rgb / opaque * 2.0 - 1.0) * vec3(1.0, vShare.w, 1.0));
 normal = normalize((viewMatrix * vec4(turned.x * vToneA.w + turned.z * vToneB.w, turned.y, -turned.x * vToneB.w + turned.z * vToneA.w, 0.0)).xyz); nonPerturbedNormal = normal;
-if (uSnow.x > 0.0) ownSnow = onTwigs(normal, vPlace, vSpot, vBare);`);
+if (uSnow.x > 0.0) ownSnow = onTwigs(normal, vPlace, vSpot, vBare.x);`);
+        // (no light comes through a bole)
+        s.fragmentShader = before(s.fragmentShader, '#include <lights_physical_fragment>', 'comes *= 1.0 - vBare.y * faces.a / opaque;');
       },
     });
   }
@@ -194,31 +225,39 @@ if (uSnow.x > 0.0) ownSnow = onTwigs(normal, vPlace, vSpot, vBare);`);
     for (const b of this.blocks.values()) b.mesh.material = this.material;
     old.dispose();
   }
+  private lots = new Map<Far, Lots>();
+  private reachOf(layer: Layer): number {
+    return this.stage.quality.far * (layer === 'trees' ? 1 : 0.32);
+  }
+  /** When the last came, on the clock here. */
+  private came = -1;
   /** What the plants of a plot are far off: they are drawn as pictures from where level 2 ends. */
   add(f: Far): void {
-    const { px, pz, layer } = f.strewn, side = layer === 'trees' ? BLOCK[3] : BLOCK[3] / 2, bx = Math.floor(px / side), bz = Math.floor(pz / side), key = `${layer}/${bx}/${bz}`;
+    const { px, pz, layer } = f.strewn, bx = Math.floor(px / SIDE), bz = Math.floor(pz / SIDE), key = `${layer}/${bx}/${bz}`;
     if (!f.strewn.count || f.sorts.every((s) => !s)) return;
     for (const s of f.sorts) if (s && !this.kinds.has(s.key)) this.kinds.set(s.key, { sort: s, at: this.kinds.size });
     let b = this.blocks.get(key);
-    if (!b) this.blocks.set(key, (b = this.block(layer, bx, bz, side)));
-    b.of.add(f), b.late.push(f);
+    if (!b) this.blocks.set(key, (b = this.block(layer, bx, bz)));
+    b.of.add(f), (b.anew = true), (this.came = this.clock);
   }
   /** Something of a plot is another than it was. */
   again(f: Far): void {
+    this.lots.delete(f);
     for (const b of this.blocks.values()) if (b.of.has(f)) b.anew = true;
   }
   drop(f: Far): void {
+    this.lots.delete(f);
     for (const [k, b] of this.blocks) if (b.of.delete(f)) {
       b.anew = true;
       if (!b.of.size) this.object.remove(b.mesh), b.mesh.geometry.dispose(), this.blocks.delete(k);
       return;
     }
   }
-  private block(layer: Layer, bx: number, bz: number, side: number): Block {
-    const g = new THREE.InstancedBufferGeometry(), mesh = new THREE.Mesh(g, this.material), wide = side * PLOT, room = 256;
+  private block(layer: Layer, bx: number, bz: number): Block {
+    const g = new THREE.InstancedBufferGeometry(), mesh = new THREE.Mesh(g, this.material), wide = SIDE * PLOT, room = 256;
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3)), g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]), 3)), g.setIndex([0, 1, 2, 0, 2, 3]);
     mesh.position.set((bx + 0.5) * wide, 0, (bz + 0.5) * wide), mesh.updateMatrix(), (mesh.matrixAutoUpdate = false), (mesh.name = `pictures/${layer}`), (mesh.customDepthMaterial = this.shadow), (mesh.visible = false), (mesh.receiveShadow = true);
-    const b: Block = { mesh, layer, bx, bz, side, of: new Set(), count: 0, room, data: new THREE.InstancedInterleavedBuffer(new Float32Array(room * WIDE), WIDE), low: Infinity, high: -Infinity, late: [], anew: false };
+    const b: Block = { mesh, layer, of: new Set(), room, data: new THREE.InstancedInterleavedBuffer(new Float32Array(room * WIDE), WIDE), ends: LOTS.map(() => 0), anew: false };
     this.hold(b), this.object.add(mesh);
     return b;
   }
@@ -227,51 +266,72 @@ if (uSnow.x > 0.0) ownSnow = onTwigs(normal, vPlace, vSpot, vBare);`);
     b.data.setUsage(THREE.DynamicDrawUsage);
     ['spot', 'form', 'rest'].forEach((name, i) => g.setAttribute(name, new THREE.InterleavedBufferAttribute(b.data, 4, i * 4)));
   }
-  private fill(b: Block): void {
-    const list = b.anew ? [...b.of] : b.late, from = b.anew ? 0 : b.count, [cx, , cz] = b.mesh.position.toArray();
-    let need = from;
-    for (const f of list) need += f.strewn.count;
-    if (need > b.room) {
-      const old = b.data.array;
-      (b.room = Math.ceil(need * 1.5)), (b.data = new THREE.InstancedInterleavedBuffer(new Float32Array(b.room * WIDE), WIDE));
-      if (!b.anew) (b.data.array as Float32Array).set((old as Float32Array).subarray(0, b.count * WIDE));
-      b.mesh.geometry.dispose(), this.hold(b);
-    }
-    if (b.anew) (b.low = Infinity), (b.high = -Infinity);
-    const a = b.data.array as Float32Array;
-    let c = from;
-    for (const { strewn: s, sorts, born, crowd } of list) for (let i = 0; i < s.count; i++) {
+  private lotsOf(f: Far, cx: number, cz: number): Lots {
+    let l = this.lots.get(f);
+    if (l) return l;
+    const { strewn: s, sorts, born, crowd } = f, reach = this.reachOf(s.layer), last = new Float32Array(s.count), lot = new Uint8Array(s.count).fill(255), ends = LOTS.map(() => 0);
+    let low = Infinity, high = -Infinity;
+    for (let i = 0; i < s.count; i++) {
       const sort = sorts[s.kind[i]];
-      if (!sort) continue;
-      const own = sort.size[s.variant[i]] ?? sort.size[0], first = sort.size[0], o = c++ * WIDE, k = s.scale[i], y = s.at[i * 3 + 1];
+      if (!sort || born[i] > 1e8) continue;
+      const roll = (Math.imul(s.number[i] + 1, 0x9e3779b1) >>> 0) / 4294967296, left = 1 - SPARED * crowd[i];
+      last[i] = Math.floor(sort.ranges.far * (roll > left ? FIRST + ((LAST - FIRST) * (1 - roll)) / (1 - left) : LAST + (1 - LAST) * (1 - roll / left)));
+      let q = 0;
+      while (last[i] <= LOTS[q] * reach) q++;
+      (lot[i] = q), ends[q]++;
+    }
+    for (let q = 1; q < ends.length; q++) ends[q] += ends[q - 1];
+    const at = ends.map((_, q) => (q ? ends[q - 1] : 0)), a = new Float32Array(ends[ends.length - 1] * WIDE);
+    for (let i = 0; i < s.count; i++) if (lot[i] < 255) {
+      const sort = sorts[s.kind[i]]!, own = sort.size[s.variant[i]] ?? sort.size[0], first = sort.size[0], o = at[lot[i]]++ * WIDE, k = s.scale[i], y = s.at[i * 3 + 1];
       (a[o] = s.at[i * 3] - cx), (a[o + 1] = y), (a[o + 2] = s.at[i * 3 + 2] - cz), (a[o + 3] = s.turn[i]);
       (a[o + 4] = (k * own[0]) / first[0]), (a[o + 5] = (k * own[1]) / first[1]), (a[o + 6] = s.tint[i]), (a[o + 7] = this.kinds.get(sort.key)!.at);
-      (a[o + 8] = s.lean[i * 2]), (a[o + 9] = s.lean[i * 2 + 1]), (a[o + 10] = born[i]), (a[o + 11] = crowd[i]);
-      (b.low = Math.min(b.low, y)), (b.high = Math.max(b.high, y + own[1] * k));
+      (a[o + 8] = s.lean[i * 2]), (a[o + 9] = s.lean[i * 2 + 1]), (a[o + 10] = born[i]), (a[o + 11] = last[i] + Math.min(crowd[i], 0.99));
+      (low = Math.min(low, y)), (high = Math.max(high, y + own[1] * k));
     }
-    b.count = c;
-    if (c > from) b.data.addUpdateRange(from * WIDE, (c - from) * WIDE), (b.data.needsUpdate = true);
-    (b.late = []), (b.anew = false), (b.mesh.geometry.instanceCount = c), (b.mesh.visible = c > 0);
-    const wide = (b.side * PLOT) / 2 + 12;
-    b.mesh.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, (b.low + b.high) / 2, 0), Math.hypot(wide, wide, (b.high - b.low) / 2));
+    this.lots.set(f, (l = { a, ends, low, high }));
+    return l;
   }
-  update(f: Frame, dt: number): void {
+  private fill(b: Block): void {
+    const [cx, , cz] = b.mesh.position.toArray(), list = [...b.of].map((f) => this.lotsOf(f, cx, cz)), need = list.reduce((s, l) => s + l.ends[LOTS.length - 1], 0);
+    if (need > b.room) (b.room = Math.ceil(need * 1.3)), (b.data = new THREE.InstancedInterleavedBuffer(new Float32Array(b.room * WIDE), WIDE)), b.mesh.geometry.dispose(), this.hold(b);
+    let c = 0, low = Infinity, high = -Infinity;
+    for (let q = 0; q < LOTS.length; q++) {
+      for (const l of list) ((from) => (b.data.array.set(l.a.subarray(from * WIDE, l.ends[q] * WIDE), c * WIDE), (c += l.ends[q] - from)))(q ? l.ends[q - 1] : 0);
+      b.ends[q] = c;
+    }
+    for (const l of list) (low = Math.min(low, l.low)), (high = Math.max(high, l.high));
+    b.anew = false;
+    if (c) b.data.clearUpdateRanges(), b.data.addUpdateRange(0, c * WIDE), (b.data.needsUpdate = true);
+    const wide = (SIDE * PLOT) / 2 + 12;
+    b.mesh.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, (low + high) / 2, 0), Math.hypot(wide, wide, (high - low) / 2));
+  }
+  update(f: Frame, dt: number, sight: Sight): void {
     this.uniforms.uFarClock.value = this.clock += dt;
-    this.uniforms.uFarEye.value.setFromMatrixPosition(f.camera.matrixWorld);
+    eyeOf(f, this.uniforms.uFarEye.value);
     this.uniforms.uFarSun.value.copy(this.stage.air.uniforms.uSunTo.value);
     this.uniforms.uFarCrowd.value.set(this.stage.quality.shadow ? this.stage.quality.shade * 0.7 : -2, this.stage.quality.shadow ? this.stage.quality.shade : -1);
-    this.uniforms.uFarShade.value = this.stage.quality.shadow ? this.stage.quality.shade : 0;
-    let first = true;
-    for (const b of this.blocks.values()) if (b.late.length || b.anew) {
-      if (!first && performance.now() >= f.until) break;
-      this.fill(b), (first = false);
+    this.uniforms.uFarShade.value.set(sight.shaped, sight.split ? this.stage.quality.shade : 0, sight.wide);
+    let filled = false;
+    for (const b of this.blocks.values()) if (b.anew) {
+      if (filled && performance.now() >= f.until) break;
+      this.fill(b), (filled = true);
     }
-    const eye = this.uniforms.uFarEye.value, dark = this.uniforms.uFarShade.value;
-    for (const b of this.blocks.values()) {
-      const c = b.mesh.position, wide = (b.side * PLOT) / 2;
-      b.mesh.castShadow = dark > 0 && Math.hypot(Math.max(0, Math.abs(eye.x - c.x) - wide), Math.max(0, Math.abs(eye.z - c.z) - wide)) < dark;
-    }
+    const eye = this.uniforms.uFarEye.value, dark = this.uniforms.uFarShade.value.y + STEP;
+    if (filled || dark !== this.dark || !(eye.distanceToSquared(this.seenFrom) < STEP * STEP)) (this.dark = dark), this.seenFrom.copy(eye), this.cut(eye, dark);
     this.seek();
+  }
+  private seenFrom = new THREE.Vector3(NaN);
+  private dark = -1;
+  /** How many of each block may be seen, for as long as the eye is within `STEP` metres. */
+  private cut(eye: THREE.Vector3, dark: number): void {
+    for (const b of this.blocks.values()) {
+      const c = b.mesh.position, wide = (SIDE * PLOT) / 2, near = Math.hypot(Math.max(0, Math.abs(eye.x - c.x) - wide - STEP), Math.max(0, Math.abs(eye.z - c.z) - wide - STEP)), reach = this.reachOf(b.layer);
+      let q = 0;
+      while (q < LOTS.length && (q ? LOTS[q - 1] : 1) * reach > near) q++;
+      const n = q ? b.ends[q - 1] : 0;
+      (b.mesh.geometry.instanceCount = n), (b.mesh.visible = n > 0), (b.mesh.castShadow = near < dark);
+    }
   }
   /** Sees to it that every kind there is has its sheet, on new sheets if there is no room or the look is another. */
   private seek(): void {
@@ -313,8 +373,8 @@ if (uSnow.x > 0.0) ownSnow = onTwigs(normal, vPlace, vSpot, vBare);`);
       const kind = [...this.kinds.values()].find((k) => k.at === at)!;
       this.painter ??= new Painter();
       const { look } = this.stage, bole = boleOf(kind.sort.kind), tall = plantOf(kind.sort.kind, 0).height, box = this.painter.paint(f.renderer, s.target, at, s.ways, parts, parts.length > 1 ? null : { x: bole.x * tall, y: bole.y }, look.surface === 'real' ? 1 : Math.max(look.grain, 0.5)), t = s.table.image.data as Float32Array, put = (row: number, v: readonly number[]): void => t.set(v, (row * s.room + at) * 4), { near, far } = kind.sort.ranges;
-      put(0, [box.wide, box.high, box.middle, tall]), put(1, [near[2] * (1 - BAND), near[2], far * (1 - LAST), far]);
-      for (let i = 0; i < 2; i++) colours((parts[i] ?? parts[0]).paint).forEach((c, j) => put(2 + i * 5 + j, i || j !== 3 ? (!parts[i] && j < 4 ? [1, 1, 1, 1] : c) : [c[0], c[1], c[2], bole.z]));
+      put(0, [box.wide, box.high, box.middle, tall]), put(1, [near[2] * (1 - BAND), near[2], kind.sort.layer === 'trees' ? 1 : Number(LOW), far]);
+      for (let i = 0; i < 2; i++) colours((parts[i] ?? parts[0]).paint).forEach((c, j) => put(2 + i * 5 + j, !parts[i] ? [1, 1, 1, 1] : [c[0], c[1], c[2], !i && j === 3 ? bole.z : 0]));
       s.table.needsUpdate = true;
       parts.forEach((p) => p.geometry.dispose()), s.wait.delete(at), s.done.add(at);
       break;
@@ -329,27 +389,27 @@ if (uSnow.x > 0.0) ownSnow = onTwigs(normal, vPlace, vSpot, vBare);`);
     const shown = this.now ?? this.next!, u = this.uniforms;
     (u.uPictures.value = shown.target.texture), (u.uKinds.value = shown.table), (u.uWays.value = shown.ways);
   }
-  /** Plants that are pictures from where their shapes end. */
+  /** Plants that are pictures from where their shapes end, of those that are not too far off to be seen. */
   get count(): number {
     let n = 0;
-    for (const b of this.blocks.values()) n += b.count;
+    for (const b of this.blocks.values()) if (b.mesh.visible) n += b.mesh.geometry.instanceCount;
     return n;
   }
   get busy(): boolean {
-    return !!this.next || (!!this.now && this.now.done.size < this.kinds.size) || (this.kinds.size > 0 && !this.now) || [...this.blocks.values()].some((b) => b.late.length || b.anew);
+    return !!this.next || (!!this.now && this.now.done.size < this.kinds.size) || (this.kinds.size > 0 && !this.now) || this.clock < this.came + COMES || [...this.blocks.values()].some((b) => b.anew);
   }
   /** Another look: all is drawn on new sheets while the old are shown. `sorts` gives a kind as it is in the quality there is now. */
   restyle(sorts: (key: string) => Sort | undefined): void {
     for (const k of this.kinds.values()) k.sort = sorts(k.sort.key) ?? k.sort;
     if (this.next) this.clear(this.next);
-    this.next = this.kinds.size ? this.sheets() : null;
+    (this.next = this.kinds.size ? this.sheets() : null), this.seenFrom.set(NaN, 0, 0);
   }
   dispose(): void {
     this.lost = true;
     for (const b of this.blocks.values()) b.mesh.geometry.dispose();
     if (this.now) this.clear(this.now);
     if (this.next) this.clear(this.next);
-    this.blocks.clear(), this.object.clear(), this.material.dispose(), this.shadow.dispose(), this.painter?.dispose();
+    this.blocks.clear(), this.lots.clear(), this.object.clear(), this.material.dispose(), this.shadow.dispose(), this.painter?.dispose();
   }
 }
 /** The colour of a kind in a season, for the tint of one plant, by the rule of `dress` (`Dress.turns`): rows from `row` on are spring, summer, autumn, winter and what it varies to. */
@@ -368,8 +428,8 @@ function shadowed(uniforms: Record<string, THREE.IUniform>): THREE.MeshDepthMate
   const m = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide });
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, uniforms);
-    s.vertexShader = before(before(s.vertexShader, 'void main() {', `uniform float uFarShade;\n${VERTEX_PARS}`), '#include <project_vertex>', VERTEX('vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2])', ' * step(away, uFarShade)'));
-    s.fragmentShader = before(before(s.fragmentShader, 'void main() {', FRAGMENT_PARS), '#include <map_fragment>', 'if (threeWays(vPick.w * 2.0).a < 0.45 || vShare.z < 0.5) discard;');
+    s.vertexShader = before(before(s.vertexShader, 'void main() {', `uniform vec3 uFarShade;\n${VERTEX_PARS}`), '#include <project_vertex>', VERTEX('vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2])', `(isOrthographic && 2.0 / projectionMatrix[0][0] > uFarShade.z ? 1.0 : smoothstep(uFarShade.x * ${n(1 - FAINT)}, uFarShade.x, away)) * step(away, uFarShade.y)`));
+    s.fragmentShader = before(before(s.fragmentShader, 'void main() {', `${NOISE_GLSL}${FRAGMENT_PARS}`), '#include <map_fragment>', 'if (threeWays(vPick.w * 2.0).a < 0.45 || speck(floor(gl_FragCoord.xy)) < 1.0 - abs(vShare.z)) discard;');
   };
   m.customProgramCacheKey = () => 'flexenv/pictures/shadow';
   return m;

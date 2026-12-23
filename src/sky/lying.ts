@@ -28,6 +28,12 @@ export function lyingOf(model: Model, s: State): Lying {
   return { snow, line, wet, pools: s.wet === undefined ? (rains ? w.hard * 0.55 : 0) : 0.5 * smooth(0.5, 1, s.wet), frozen: s.ice ?? iceOn(model, day, 0), year: yearAt(model, day) };
 }
 
+/** The edge of the snow: how many metres its bays are long, and how many each throws it up or down. And the hollows puddles stand in: how long, and their shares of the whole. */
+export const BAYS = [[61, 55], [17, 16], [4.3, 5]] as const, HOLLOWS = [[7, 0.65], [2.3, 0.35]] as const;
+/** How level ground must be for water to stand on it (how much it faces up): none past four degrees, all it can hold under a degree and a half. On anything steeper a puddle would be a mirror hung askew. */
+export const LEVEL = [0.9976, 0.9996] as const;
+/** How much of a hollow is under water that lies `low` (0 to 1) as `HOLLOWS` have it, where so much of level ground is (`Lying.pools`). */
+const filled = (low: number, pools: number): number => smooth(0, 0.14, low - 0.82 + 0.55 * pools);
 interface Local {
   ragged: Noise2;
   puddles: Noise2;
@@ -49,6 +55,8 @@ function local(land: Land): Local {
   kept.set(land, l);
   return l;
 }
+/** The two noises of a land that `BAYS` and `HOLLOWS` are lengths in: for whoever paints the same snow and the same puddles. */
+export const noisesOf = (land: Land): Pick<Local, 'ragged' | 'puddles'> => local(land);
 /** Whether there is a roof over a place so high. */
 export function roofed(land: Land, x: number, z: number, y = heightAt(land, x, z)): boolean {
   return !!local(land).roofs.get(key(x, z))?.some(({ work: w }) => w.kind === 'cover' && y >= w.y - 0.5 && y < w.y + w.height && inside(w.outline, x, z));
@@ -66,7 +74,7 @@ const treesAt = (land: Land, x: number, z: number): number => {
 export function snowLies(land: Land, x: number, z: number, y: number, up: number, n: Pick<Now, 'lying'>): number {
   const { snow, line } = n.lying;
   if (snow <= 0 || up < 0.6) return 0;
-  const r = local(land).ragged, on = line < -FAR / 2 ? 1 : smooth(-45, 110, y - line + r(x / 61, z / 61) * 55 + r(x / 17, z / 17) * 16 + r(x / 4.3, z / 4.3) * 5);
+  const r = local(land).ragged, on = line < -FAR / 2 ? 1 : smooth(-45, 110, BAYS.reduce((a, [long, by]) => a + r(x / long, z / long) * by, y - line));
   if (on <= 0) return 0;
   const e = Math.max(8, land.cell * 1.5), { nx, nz, cell, model } = land, u = (x + model.size[0] / 2) / cell, v = (z + model.size[1] / 2) / cell, d = e / cell, [wx, wz] = model.climate.wind.to, h = (a: number, b: number): number => linear(land.height, nx, nz, clamp(u + a * d, 0, nx - 1), clamp(v + b * d, 0, nz - 1));
   const here = h(0, 0), from = h(-wx, -wz), to = h(wx, wz), hollow = (from + to + h(-wz, wx) + h(wz, -wx) - 4 * here) / (4 * e), lee = (from - to) / (2 * e);
@@ -112,7 +120,7 @@ export function puddleAt(land: Land, x: number, z: number, n: Now): number {
   const { pools } = n.lying;
   if (pools <= 0 || waterAt(land, x, z, n)) return 0;
   const up = normalAt(land, x, z)[1];
-  if (up < 0.97 || roofed(land, x, z)) return 0;
-  const p = local(land).puddles, low = 0.5 + 0.5 * (p(x / 7, z / 7) * 0.65 + p(x / 2.3, z / 2.3) * 0.35);
-  return smooth(0.97, 0.996, up) * smooth(0, 0.14, low - 0.82 + 0.55 * pools);
+  if (up < LEVEL[0] || roofed(land, x, z)) return 0;
+  const p = local(land).puddles;
+  return smooth(LEVEL[0], LEVEL[1], up) * filled(0.5 + 0.5 * HOLLOWS.reduce((a, [long, by]) => a + p(x / long, z / long) * by, 0), pools);
 }

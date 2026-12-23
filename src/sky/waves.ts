@@ -93,11 +93,13 @@ function openOf(land: Land, id: string): number {
   if (!m) wide.set(land, (m = new Map(land.lakes.map((l) => [l.id, clamp(Math.sqrt(Math.sqrt(l.area) / 90000), 0.02, 1)]))));
   return m.get(id) ?? 0.02;
 }
-/** The same at a place of the land: the sea is open, a lake as wide as it is, rivers and pools only ripple; 1 where there is no water. */
+/** How much of a wave a thick liquid lets rise: it heaves, and that is all. */
+const THICK: Record<string, number> = { lava: 0.06, tar: 0.06 };
+/** The same at a place of the land: the sea is open, a lake as wide as it is, rivers and pools only ripple, lava and tar hardly heave; 1 where there is none of it. */
 export function calmOver(land: Land, x: number, z: number): number {
   const w = waterAt(land, x, z);
   if (!w) return 1;
-  return calmAt(w.depth, w.kind === 'sea' ? 1 : w.kind === 'lake' ? openOf(land, w.of) : w.kind === 'river' ? 0.03 : 0.015);
+  return calmAt(w.depth, (w.kind === 'sea' ? 1 : w.kind === 'lake' ? openOf(land, w.of) : w.kind === 'river' ? 0.03 : 0.015) * (THICK[w.liquid] ?? 1));
 }
 const stillAt = (land: Land, x: number, z: number, n: Now): number => (n.lying.frozen > 0 && frozenAt(land, x, z, n) > 0.02 ? 1 : calmOver(land, x, z));
 /** How far the water at a place stands over its level just now: 0 where there is none, or ice on it. */

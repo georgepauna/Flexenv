@@ -57,7 +57,7 @@ vec3 trodden(vec3 foot, float high) {
 
 /** The air between the eye and a place, for any shader: `vec3 throughAir(vec3 color, vec3 place)`; `airGone(place)` is how much of it the air has taken, 0 to 1. Under water it is the water. */
 export const AIR_GLSL = /* glsl */ `
-uniform vec3 uFogColor; uniform vec3 uFogGlow; uniform vec2 uFog; uniform float uFogFloor; uniform vec3 uSunTo; uniform vec3 uSun; uniform vec4 uGrade; uniform vec3 uUnder, uUnderColor, uUnderFades;
+uniform vec3 uFogColor; uniform vec3 uFogGlow, uFogHue; uniform vec2 uFog; uniform float uFogFloor; uniform vec3 uSunTo; uniform vec3 uSun; uniform vec4 uGrade; uniform vec3 uUnder, uUnderColor, uUnderFades;
 float airGone(vec3 place) {
   vec3 way = place - cameraPosition; float far = length(way);
   if (uUnder.z > 0.5) return 1.0 - exp(-uUnder.x * far * (place.y > uUnder.y ? clamp((uUnder.y - cameraPosition.y) / max(way.y, 1e-3), 0.0, 1.0) : 1.0));
@@ -73,7 +73,8 @@ vec3 throughAir(vec3 color, vec3 place) {
     return color * exp(-uUnderFades * down) * (1.0 - gone) + uUnderColor * exp(-uUnderFades * mix(here, 0.5 * (here + min(down, here + 12.0)), gone)) * gone;
   }
   vec3 air = mix(uFogColor, uFogGlow, pow(max(dot(normalize(place - cameraPosition), uSunTo), 0.0), 6.0) * 0.7);
-  return mix(color, air, gone);
+  // (clean air takes the blue first: far hills are blue before they are pale)
+  return mix(color, air, 1.0 - pow(vec3(1.0 - gone), uFogHue));
 }`;
 
 /** The shade that clouds throw, for a corner of a mesh: they are so large that nothing between two corners is lost. It is `CLOUD_SHADE_GLSL` of `clouds.ts` but for its finest part, and a test holds the two to the same sky. */
@@ -108,22 +109,32 @@ float ringed(float v) {
   if (uShade.x < 1.5) return v;
   float b = log2(max(v * uExpose, 1e-6)), e = clamp(max(0.75 * fwidth(b), uShade.z * 0.3), 0.01, 0.5), f = floor(b); return exp2(f + smoothstep(0.5 - e, 0.5 + e, b - f)) / uExpose * smoothstep(0.004, 0.02, v * uExpose);
 }
-/* lines of a pen, so far apart on the screen whatever the distance, and where a face is seen from its edge no closer than can be drawn: they are fixed to the thing, and as it comes near every second one is drawn anew */
+/* strokes of a pen, so far apart on the screen whatever the distance, and where a face is seen from its edge no closer than can be drawn: they are fixed to the thing, and as it comes near every second one is drawn anew. Each is
+   pressed where it begins and lifted where it ends, and the next in its row begins where it likes */
+float stroke(float along, float row) { float s = fract(along + dice3(vec3(row, 7.0, 3.0))); return smoothstep(0.0, 0.1, s) * smoothstep(0.86, 0.3, s); }
 float penLines(vec2 p, float wide, float thick) {
   float x = p.x + p.y, o = log2(max(wide, 5.0 * fwidth(x))), f = floor(o), t = o - f, a = exp2(f); float bend = 0.18 * a * sin(p.y / a * 0.9) + 0.1 * a * sin(p.x / a * 1.7);
-  float u = (x + bend) / a, e = max(fwidth(u), 1e-4), near = abs(fract(u * 0.5) - 0.5) * 2.0, other = abs(fract(u * 0.5 + 0.5) - 0.5) * 2.0;
-  float full = thick * exp2(t), one = 1.0 - smoothstep(full - e, full + e, near), two = 1.0 - smoothstep(full * (1.0 - t) - e, full * (1.0 - t) + e, other); return max(one, two * step(t, 0.97));
+  float u = (x + bend) / a, v = (p.x - p.y) / (a * 11.0), e = max(fwidth(u), 1e-4), near = abs(fract(u * 0.5) - 0.5) * 2.0, other = abs(fract(u * 0.5 + 0.5) - 0.5) * 2.0;
+  float full = thick * exp2(t), one = full * stroke(v, floor(u * 0.5)), two = full * (1.0 - t) * stroke(v, floor(u * 0.5 + 0.5) + 0.5);
+  return max((1.0 - smoothstep(one - e, one + e, near)) * step(0.02, one), (1.0 - smoothstep(two - e, two + e, other)) * step(0.02, two) * step(t, 0.97));
 }
-/* hatching in the dark: along one way, and where it is darker across it too; laid on whichever side of the thing one sees most of */
+/* hatching in the dark: along one way, and where it is darkest across it too; laid on whichever side of the thing one sees most of */
 float hatched(vec3 place, vec3 face, float dark, float wide) {
   if (dark <= 0.02) return 0.0;
   vec3 a = abs(face); vec2 p = a.y > max(a.x, a.z) ? place.xz : a.x > a.z ? place.zy : place.xy;
-  // (a pen presses and lifts, and its second lines lean over its first at no right angle, or they would be a net)
-  float hand = 0.35 + 1.1 * patch3(place * exp2(-floor(log2(wide))) * 0.23), h = penLines(p, wide, 0.27 * smoothstep(0.02, 0.5, dark) * hand), c = penLines(vec2(p.x * 1.25, p.y * -0.45), wide * 1.2, 0.2 * smoothstep(0.7, 1.0, dark) * (1.35 - hand));
+  // (its second lines lean over its first at no right angle, or they would be a net)
+  float h = penLines(p, wide, 0.3 * smoothstep(0.02, 0.75, dark)), c = penLines(vec2(p.x * 1.25, p.y * -0.45), wide * 1.2, 0.22 * smoothstep(0.8, 1.0, dark));
   return max(h, c);
 }`;
 
-/** Which way something faces as two numbers, and back: what the finish reads its lines from. */
+/** Which way something faces as two numbers, and back: what the finish reads its lines from. And of a number of 0 to 255 another that goes with it, so that a point which is mixed of two things is known for what it is: 1 goes with 0. */
 export const FACING_GLSL = /* glsl */ `
+float toldTwice(float v) { return (255.0 - mod(v * (74.0 * v + 157.0), 256.0)) / 255.0; }
 vec2 facingPut(vec3 n) { n /= abs(n.x) + abs(n.y) + abs(n.z); vec2 p = n.z >= 0.0 ? n.xy : (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0); return p * 0.5 + 0.5; }
 vec3 facingOf(vec2 e) { e = e * 2.0 - 1.0; vec3 n = vec3(e, 1.0 - abs(e.x) - abs(e.y)); if (n.z < 0.0) n.xy = (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0); return normalize(n); }`;
+
+/** Puts code into a shader before a line of it, and says so if the line is not there: a silent miss would be a day's search. */
+export function before(source: string, line: string, code: string): string {
+  if (!source.includes(line)) throw new Error(`a shader has no line "${line}" to put anything before`);
+  return source.replace(line, `${code}\n${line}`);
+}

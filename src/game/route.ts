@@ -18,6 +18,8 @@ export interface RouteOptions {
   /** Metres across (3), the steepest it may go, metres a metre (0.12; a footpath 0.35), and what it is laid with (`track`). */
   width?: number;
   grade?: number;
+  /** The steepest ground it takes where there is no gentler (1, 45 degrees, over any 16 m): up what is steeper than that there is no way. */
+  steepest?: number;
   surface?: string;
   /** What the works are called: `id`, then `id/2` and on, where it uses ways that are there and is laid in several pieces. */
   id?: string;
@@ -77,7 +79,7 @@ class Heap {
   }
 }
 
-/** The way from one place to another, or null where there is none: over water wider than `span`, or off the land. */
+/** The way from one place to another, or null where there is none: over water wider than `span`, up a cliff, or off the land. */
 export function routeFor(land: Land, from: V2, to: V2, o: RouteOptions = {}): Route | null {
   if ([from, to].some((p) => Math.abs(p[0]) > land.model.size[0] / 2 || Math.abs(p[1]) > land.model.size[1] / 2)) return null;
   const width = o.width ?? 3, grade = Math.max(o.grade ?? 0.12, 0.01), span = o.span ?? 40, ford = o.over === 'ford', g = goingOf(land), { nx, nz, cell, high, deep, shore, built } = g, long = Math.max(nx, nz) * cell, by = Math.max(1, Math.round(long / 256 / cell)), mx = Math.floor((nx - 1) / by) + 1, mz = Math.floor((nz - 1) / by) + 1, side = by * cell;
@@ -159,7 +161,8 @@ export function routeFor(land: Land, from: V2, to: V2, o: RouteOptions = {}): Ro
   nodes.reverse();
   const raw = nodes.map(here);
   (raw[0] = [...from]), raw.length > 1 ? (raw[raw.length - 1] = [...to]) : raw.push([...to]);
-  return drawn(land, raw, side, { ...o, width, ways: ways.map((l) => l.line!) });
+  const route = drawn(land, raw, side, { ...o, width, ways: ways.map((l) => l.line!) });
+  return route.steepest > (o.steepest ?? 1) ? null : route;
 }
 
 /** A line without the small to and fro that the ways of a lattice give it: what bends in less than some four steps is drawn straight. Its ends stay. */

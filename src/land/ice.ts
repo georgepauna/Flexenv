@@ -34,6 +34,9 @@ function run(top: Float32Array, { nx, nz, cell }: Frame, line: number, span: num
   for (let c = N - 1; c >= 0; c--) {
     const k = flow.order[c], t = flow.to[k];
     if (fed[k] < 0) fed[k] = 0;
+    // (a tongue melts over all its width, and so comes to an end in its valley)
+    const melt = clamp((line - top[k]) / span, 0, 1.6);
+    if (melt > 0 && fed[k] > 0) fed[k] = Math.max(0, fed[k] - melt * cell * 1.6 * halfOf(fed[k]));
     if (t >= 0) fed[t] += fed[k];
   }
   return { flow, fed };

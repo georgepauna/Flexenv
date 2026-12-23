@@ -16,7 +16,7 @@ const keep = (key: string, m: SurfaceMaps): void => {
   }
 };
 /** What a surface is to the shader that draws ground, four numbers at a time, a column to a layer. */
-const ROWS = 4, COLUMNS = 64;
+const ROWS = 5, COLUMNS = 64;
 /** Laid by hand or sown in rows: a picture that must repeat as it is, where any other is shifted about so that no repeat shows. */
 const IN_ROWS = new Set(['paving', 'cobbles', 'plough', 'wheat', 'paddy']);
 
@@ -38,15 +38,31 @@ export interface Surfaces {
   /** The layer of a surface: the same for as long as the view lives. Its picture is asked for if it was not yet. */
   layer(id: string, near?: number): number;
   restyle(): void;
+  /** Gives what grows its colour at a time of the year (`Lying.year`). */
+  turn(year: number): void;
   /** Whether a picture that was asked for is still to come. */
   busy(): boolean;
   dispose(): void;
 }
-/** Reads of a surface what `Surfaces` keeps of it: metres its picture covers, metres from its lowest height to its highest, how dull it is, whether its picture is there; whether it is drawn from the side too, whether it may be shifted, its own number, whether it is blades that water sinks between; its colour and the one it varies towards, linear. */
+/** Reads of a surface what `Surfaces` keeps of it: metres its picture covers, metres from its lowest height to its highest, how dull it is, whether its picture is there; whether it is drawn from the side too, whether it may be shifted, its own number, whether it is blades that water sinks between; its colour and the one it varies towards, linear; and what the time of the year makes of them. */
 export const SURFACES_GLSL = /* glsl */ `
 uniform highp sampler2DArray uColors; uniform highp sampler2DArray uDetails; uniform highp sampler2D uKinds;
 #define kindOf(layer, row) texelFetch(uKinds, ivec2(int(layer), row), 0)
 `;
+
+/** Between which two seasons a time of the year lies (`Lying.year`), spring 0 to winter 3, and how far it has gone from the one to the other. */
+export function seasonOf(year: number): { a: number; b: number; t: number } {
+  const y = year - 0.5 - Math.floor((year - 0.5) / 4) * 4, a = Math.min(3, Math.floor(y));
+  return { a, b: (a + 1) % 4, t: THREE.MathUtils.smoothstep(y - a, 0.22, 0.78) };
+}
+
+/** What the time of the year does to the colour of a surface: red, green and blue, 1 in summer and for what does not grow. */
+export function turnOf(id: string, year: number): [number, number, number] {
+  const c = surfaceInfo(id).year;
+  if (!c) return [1, 1, 1];
+  const { a, b, t } = seasonOf(year), now = new THREE.Color(c[a]).lerp(new THREE.Color(c[b]), t), own = new THREE.Color(c[1]);
+  return [now.r / own.r, now.g / own.g, now.b / own.b];
+}
 
 export function makeSurfaces(stage: Stage): Surfaces {
   const layers = new Map<string, number>(), info = new Float32Array(COLUMNS * ROWS * 4), kinds = new THREE.DataTexture(info, COLUMNS, ROWS, THREE.RGBAFormat, THREE.FloatType);
@@ -75,6 +91,10 @@ export function makeSurfaces(stage: Stage): Surfaces {
     // (a colour of the model's own is told as what the picture's is to be multiplied by)
     const by = [as.r / own.r, as.g / own.g, as.b / own.b];
     put(2, as.r, as.g, as.b, painted ? 1 : 0), put(3, other.r * by[0], other.g * by[1], other.b * by[2], 0);
+  };
+  let year = 1.5;
+  const turned = (id: string, l: number): void => {
+    info.set(turnOf(id, year), (4 * COLUMNS + l) * 4);
   };
   const put = (s: Sheets, id: string, m: SurfaceMaps): void => {
     const l = layers.get(id)!;
@@ -122,7 +142,7 @@ export function makeSurfaces(stage: Stage): Surfaces {
       if (l === undefined) {
         layers.set(id, (l = layers.size));
         if (l >= COLUMNS) throw new Error(`more than ${COLUMNS} surfaces in one place`);
-        tell(id, l), (kinds.needsUpdate = true);
+        tell(id, l), turned(id, l), (kinds.needsUpdate = true);
         if (!stage.look.facet) for (const s of [shown, coming]) s && ask(s, id, near);
         settle();
       }
@@ -132,6 +152,12 @@ export function makeSurfaces(stage: Stage): Surfaces {
       for (const [id, l] of layers) tell(id, l);
       if (`${stage.look.surface}/${stage.look.facet ? 8 : stage.quality.texture}` !== (coming ?? shown)?.key) start();
       else kinds.needsUpdate = true;
+    },
+    turn(y) {
+      if (Math.abs(y - year) < 0.01) return;
+      year = y;
+      for (const [id, l] of layers) turned(id, l);
+      kinds.needsUpdate = true;
     },
     busy: () => !!coming || !!shown?.waits,
     dispose: () => ((over = true), drop(shown), drop(coming), kinds.dispose()),

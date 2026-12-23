@@ -15,20 +15,20 @@ export const WATER: PlaceDef[] = [{
   bones: (c) => {
     const r = c.rng('lakeland'), l = layOf(c, true), S = c.least, high = c.num('relief'), lie = c.word('lie'), forms: Form[] = [{ kind: 'base', height: 120, tilt: l.at(0, 0.004) }, rolls(high * 0.5, clamp(S * 0.21, 160, 460), { crest: 0.2, rough: 0.6, warp: 0.6 })];
     if (lie === 'great') {
-      const line = curve(winding(r, l.at(r.range(-0.12, 0.12) * S, -l.V * 0.55), l.at(r.range(-0.12, 0.12) * S, l.V * 0.5), 2, S * 0.1), 3), many = 4;
-      for (let i = 0; i < many; i++) forms.push({ kind: 'hollow', at: along(line, (i + 0.5) / many), radius: S * r.range(0.1, 0.19), depth: r.range(13, 24), flat: 0.4 });
-      // arms go out from it into the land, to one side and the other, each narrower to its end
-      for (let i = 0, arms = r.int(3, 4), side = r.chance(0.5) ? 1 : -1; i < arms; i++, side = -side) {
-        const from = along(line, (i + r.range(0.3, 0.7)) / arms), long = r.range(0.17, 0.28) * S, bend = r.range(-0.5, 0.5);
-        for (const [t, wide] of [[0.5, 0.062], [0.75, 0.05], [1, 0.036]]) {
+      // broad basins on a crooked line, narrow between; arms go out from it into the land to one side and the other, and islands stand in it
+      const line = curve(winding(r, l.at(r.range(-0.14, 0.14) * S, -l.V * 0.62), l.at(r.range(-0.14, 0.14) * S, l.V * 0.56), 3, S * 0.13), 3), many = 5;
+      for (let i = 0; i < many; i++) forms.push({ kind: 'hollow', at: along(line, (i + 0.5) / many), radius: S * (i % 2 ? r.range(0.055, 0.08) : r.range(0.1, 0.15)), depth: r.range(13, 24), flat: 0.4 });
+      for (let i = 0, arms = r.int(4, 5), side = r.chance(0.5) ? 1 : -1; i < arms; i++, side = -side) {
+        const from = along(line, (i + r.range(0.3, 0.7)) / arms), long = r.range(0.22, 0.34) * S, bend = r.range(-0.6, 0.6);
+        for (const [t, wide] of [[0.35, 0.05], [0.55, 0.043], [0.78, 0.04], [1, 0.032]]) {
           const [dx, dz] = l.at(side * long * t, bend * long * t * t);
-          forms.push({ kind: 'hollow', at: [from[0] + dx, from[1] + dz], radius: S * wide * r.range(0.9, 1.25), depth: 12 - 4 * t, flat: 0.35 });
+          forms.push({ kind: 'hollow', at: [from[0] + dx, from[1] + dz], radius: S * wide * r.range(0.9, 1.25), depth: 13 - 4 * t, flat: 0.35 });
         }
       }
-      for (const at of apart(r, r.int(4, 7), () => {
+      for (const at of apart(r, r.int(6, 9), () => {
         const [x, z] = along(line, r.range(0.05, 0.95));
-        return [x + r.range(-0.12, 0.12) * S, z + r.range(-0.12, 0.12) * S];
-      }, S * 0.085)) forms.push(...hill(r, at, S * r.range(0.028, 0.06), r.range(17, 28)));
+        return [x + r.range(-0.1, 0.1) * S, z + r.range(-0.1, 0.1) * S];
+      }, S * 0.075)) forms.push(...hill(r, at, S * r.range(0.026, 0.056), r.range(24, 38)));
     }
     if (lie === 'chain') {
       const line = curve(l.line(winding(r, [r.range(-0.15, 0.15) * S, -l.out], [r.range(-0.15, 0.15) * S, l.out], 2, S * 0.12)), 4), n = r.int(3, 4);
@@ -136,7 +136,7 @@ export const WATER: PlaceDef[] = [{
       waters.said.push(said(`creek${i + 1}`, snake(r, l.line(winding(r, [u, -l.out], [u + r.range(-0.15, 0.15) * S, l.out], 2, S * 0.06)), S * 0.045, clamp(S * 0.13, 40, 260)), clamp(S * r.range(0.004, 0.011), 2, 22), 0.9));
     }
     // (what is not firm is peat and moss under sedge, and no meadow)
-    const zones: Bones['zones'] = [...isles, strip(line, S * 0.012 + 5)].map((outline, i) => ({ id: `place/firm/${i + 1}`, outline, fade: 12, biomes: ['grassland'], stand: { close: 0.12, trees: [['willow', 2], ['alder', 3], ['birch', 3]], thick: 0.12, sward: 0.95 } }));
+    const zones: NonNullable<Bones['zones']> = [{ id: 'place/fen', outline: [[-S * 9, -S * 9], [S * 9, -S * 9], [S * 9, S * 9], [-S * 9, S * 9]], fade: 1, biomes: ['marsh'] }, ...[...isles, strip(line, S * 0.012 + 5)].map((outline, i): NonNullable<Bones['zones']>[number] => ({ id: `place/firm/${i + 1}`, outline, fade: 12, biomes: ['grassland'], stand: { close: 0.12, trees: [['willow', 2], ['alder', 3], ['birch', 3]], thick: 0.12, small: [['buttercups', 3], ['cottongrass', 2]], sward: 0.95 } }))];
     if (c.yes('wood')) zones.push({ id: 'place/drowned', outline: blob(r, l.at(r.range(0.12, 0.26) * S * (r.chance(0.5) ? 1 : -1), r.range(-0.2, 0.2) * S), S * 0.24, 0.3, { long: 1.5 }), fade: 26, biomes: [c.climate.warmth < 5 ? 'boreal' : 'woodland'], stand: { close: 0.8, trees: [['alder', 4], ['willow', 2], ['deadtree', 1.2], ['snag', 0.8]] } });
     return { forms, age: age(0.03, { loose: 1, repose: 30 }), waters, zones, has: ['marsh'], never: ['grassland', 'woodland', 'boreal', 'rainwood', 'monsoon', 'jungle', 'drywood', 'alpine', 'coldsteppe', 'prairie', 'snowfield'], wild: true, stand: { close: 0.05, trees: [['willow', 3], ['alder', 3], ['birch', 1.5], ['deadtree', 1]], under: [['sedgeclump', 5], ['reeds', 4], ['cattails', 1.5]], thick: 0.42, grass: [['sedge', 3], ['tussock', 1]], sward: 0.75 } };
   },

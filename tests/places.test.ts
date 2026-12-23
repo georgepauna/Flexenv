@@ -1,7 +1,7 @@
 // Each kind of place keeps what its name promises, in numbers, at two seeds and on a coarse raster: a fjord has the sea between
 // walls, a canyon its depth, an oasis water in a desert. And each has level ground to play on that leads somewhere.
 import { describe, expect, it } from 'vitest';
-import { biomeOf, plan, PLACES, shape, LAKE, NONE, SEA, type Land, type Report, type Request } from '../src';
+import { biomeOf, firnLine, plan, PLACES, shape, LAKE, NONE, SEA, type Land, type Report, type Request } from '../src';
 import { faultsOf, levelOf, type Level } from '../scripts/support/level';
 
 interface Case {
@@ -32,6 +32,7 @@ const walls = (l: Land, id: string, off: number): number[] => river(l, id).flatM
   if (i % 4 || Math.abs(x) > l.model.size[0] / 2 - off || Math.abs(z) > l.model.size[1] / 2 - off) return [];
   return [top(l, near(l, [x, z], off)) - r.level[i]];
 }));
+const slope = (l: Land, k: number): number => (k < l.nx || k >= l.nx * (l.nz - 1) ? 0 : Math.hypot(l.height[k + 1] - l.height[k - 1], l.height[k + l.nx] - l.height[k - l.nx]) / (2 * l.cell));
 const middle = (v: number[]): number => [...v].sort((a, b) => a - b)[v.length >> 1];
 
 const PROMISES: Record<string, (c: Case) => void> = {
@@ -145,7 +146,18 @@ const PROMISES: Record<string, (c: Case) => void> = {
     expect(l.high - l.low).toBeGreaterThan((chose.high as number) * 0.6);
     expect(l.lakes.length).toBeGreaterThan(0);
   },
-  range: ({ land: l, chose }) => expect(l.high - l.low).toBeGreaterThan((chose.high as number) * 0.6),
+  range: ({ land: l, chose }) => {
+    // as high as it was said to be, with ice under its tops in high summer, and gentle ground between its faces
+    const foot = l.model.forms[0] as { height: number };
+    expect((l.high - foot.height) / (chose.high as number)).toBeGreaterThan(0.9);
+    expect((l.high - foot.height) / (chose.high as number)).toBeLessThan(1.12);
+    expect(l.high).toBeGreaterThan(firnLine(l.model.climate) + 200);
+    expect(share(l, (q, k) => q.height[k] > firnLine(q.model.climate))).toBeGreaterThan(0.04);
+    // (so coarse a raster holds only the greatest of its glaciers)
+    expect(share(l, (q, k) => q.ice[k] > 0)).toBeGreaterThan(0);
+    expect(share(l, (_, k) => slope(l, k) < 0.36)).toBeGreaterThan(0.15);
+    expect(share(l, (_, k) => slope(l, k) > 1)).toBeGreaterThan(0.12);
+  },
   plateau: ({ land: l, level, chose }) => {
     expect(part(l, 0.95) - part(l, 0.05)).toBeGreaterThan((chose.high as number) * 0.7);
     expect(level.gentle).toBeGreaterThan(0.4);
@@ -162,7 +174,9 @@ const PROMISES: Record<string, (c: Case) => void> = {
     expect(river(l).length).toBeGreaterThan(0);
   },
   falls: ({ land: l, chose }) => {
-    const all = l.rivers.filter((r) => r.id.startsWith('river')).flatMap((r) => r.falls.map((f) => f.top - f.foot));
+    // it is the broad river that falls, and it falls all but upright
+    const all = river(l).flatMap((r) => r.falls.map((f) => f.top - f.foot));
+    expect(Math.max(...river(l).map((r) => r.width[0]))).toBeGreaterThan((chose.width as number) * 0.9);
     expect(Math.max(...all)).toBeGreaterThan(((chose.drop as number) / (chose.leaps as number)) * 0.4);
   },
   gorge: ({ land: l, level, chose }) => {
@@ -175,7 +189,8 @@ const PROMISES: Record<string, (c: Case) => void> = {
   },
   icefield: ({ land: l }) => expect(share(l, (q, k) => q.ice[k] > 5 || atSea(q, k))).toBeGreaterThan(0.6),
   volcano: ({ land: l, chose }) => {
-    expect(l.high - part(l, 0.2)).toBeGreaterThan((chose.high as number) * 0.6);
+    expect(l.high - part(l, 0.05)).toBeGreaterThan((chose.high as number) * 0.88);
+    expect(l.high - part(l, 0.05)).toBeLessThan((chose.high as number) * 1.25);
     // a hole in its top
     const cone = l.model.forms.find((f) => f.kind === 'peak' && f.shape === 'volcano') as { at: [number, number]; radius: number; crater: number };
     expect(top(l, near(l, cone.at, cone.radius * cone.crater * 1.8)) - part(l, 0, near(l, cone.at, cone.radius * cone.crater * 0.6))).toBeGreaterThan(15);
@@ -187,7 +202,8 @@ const PROMISES: Record<string, (c: Case) => void> = {
     expect(l.rivers.length).toBe(0);
   },
   mesa: ({ land: l, level, chose }) => {
-    expect(l.high - part(l, 0.5)).toBeGreaterThan((chose.high as number) * 0.7);
+    expect(l.high - part(l, 0.5)).toBeGreaterThan((chose.high as number) * 0.85);
+    expect(l.high - part(l, 0.5)).toBeLessThan((chose.high as number) * 1.25);
     expect(level.gentle).toBeGreaterThan(0.6);
   },
   canyon: ({ land: l, level, chose }) => {
@@ -259,6 +275,7 @@ describe('every kind of place', () => {
   });
 });
 describe('what is said of a place', () => {
+  it('a range in a warm country has no ice on it', () => expect(share(made('range', 1, { climate: { warmth: 25 } }, 110).land, (l, k) => l.ice[k] > 0)).toBe(0));
   for (const [place, param, low, high, of, times, more] of SAID) it(`${param} of ${place} is what the land then has`, () => {
     const [a, b] = [low, high].map((v) => made(place, 3, { params: { ...more, [param]: v } }, 64)).map((c) => (expect(faultsOf(c.land)).toEqual([]), of(c)));
     expect(b, `${a} and then ${b}`).toBeGreaterThan(a * times);

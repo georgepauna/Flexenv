@@ -2,6 +2,7 @@
 // its oak, found by a player.
 import { describe, expect, it } from 'vitest';
 import { AGES, BIOMES, CULTURES, GENRES, LEAF_SHAPES, LOOKS, PLACES, plan, plantMesh, ROCKS, SPECIES, SURFACE_INFO, WEATHERS, WORLDS, type Shares } from '../src';
+import { cropOf } from '../src/fields';
 
 const ids = (list: readonly { id: string }[]): Set<string> => new Set(list.map((x) => x.id));
 const species = ids(SPECIES), rocks = ids(ROCKS), surfaces = ids(SURFACE_INFO), places = ids(PLACES), biomes = ids(BIOMES), leaves = new Set<string>(LEAF_SHAPES), layer = new Map(SPECIES.map((s) => [s.id, s.layer]));
@@ -20,6 +21,18 @@ describe('names', () => {
       expect(missing(of(b.floor), surfaces), b.id).toEqual([]);
       if (b.shade) expect(surfaces.has(b.shade), b.id).toBe(true);
       for (const [want, list] of [['trees', s.trees], ['under', s.under], ['small', s.small], ['grass', s.grass]] as const) for (const [id] of list) expect(layer.get(id), `${b.id}: ${id}`).toBe(want);
+    }
+  });
+  it('of the banks a country has, and of what worlds sow and make, are there', () => {
+    expect(missing(BIOMES.flatMap((b) => (b.bank ? [b.bank] : [])), biomes)).toEqual([]);
+    for (const b of BIOMES) if (b.bank && b.bank !== b.id) expect(BIOMES.find((x) => x.id === b.bank)!.only, b.bank).toBe('made');
+    for (const w of WORLDS) {
+      expect(missing((w.patch ?? []).flatMap(([p]) => (p ? [p] : [])), biomes), w.id).toEqual([]);
+      for (const [word] of w.use?.crops ?? []) {
+        const c = cropOf(word);
+        expect(missing([c.surface, c.thin], surfaces), `${w.id}: ${word}`).toEqual([]);
+        if (c.rows) expect(layer.get(c.rows.of), `${w.id}: ${word}`).toBe(c.rows.layer);
+      }
     }
   });
   it('of kinds of place and of weather that worlds take are there, and the words are the shared ones', () => {
@@ -44,7 +57,7 @@ describe('use', () => {
     // (hedges and field walls, crops and vines come from fields and works, not from country)
     const grown = new Set(BIOMES.flatMap((b) => [...b.stand.trees, ...b.stand.under, ...b.stand.small, ...b.stand.grass].map(([id]) => id)));
     const lying = new Set(BIOMES.flatMap((b) => [...b.stand.rocks.of, ...b.stand.stones.of].map(([id]) => id)));
-    const sown = new Set(['hedgebush', 'vines', 'wheat', 'barley', 'rice', 'maize', 'cabbages', 'apple', 'cherry']);
+    const sown = new Set(['hedgebush', 'poplar', 'rice', ...WORLDS.flatMap((w) => (w.use?.crops ?? []).map(([c]) => cropOf(c).rows?.of ?? c))]);
     expect([...species].filter((s) => !grown.has(s) && !sown.has(s)), 'plants no country has').toEqual([]);
     expect([...rocks].filter((s) => !lying.has(s)), 'rocks no country has').toEqual([]);
     const gone = new Set(WORLDS.flatMap((w) => w.places.map(([p]) => p)));

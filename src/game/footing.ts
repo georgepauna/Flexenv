@@ -49,7 +49,7 @@ const isStone = (kind: string): boolean => ROCKS.some((f) => f.id === kind);
 function surfaceOf(land: Land, b: Body): string {
   if (b.kind === 'coralhead') return 'reef';
   if (!isStone(b.kind)) return b.kind === 'termites' ? 'redearth' : 'deadwood';
-  return ROCKS.find((f) => f.id === b.kind)?.of ?? countryAt(lieOf(land), b.x, b.z, 0.5).kind.stone;
+  return ROCKS.find((f) => f.id === b.kind)?.of ?? b.stone ?? countryAt(lieOf(land), b.x, b.z, 0.5).kind.stone;
 }
 /** All that a foot finds at a place, coming down from height `from`, at a moment. */
 export function footing(land: Land, x: number, z: number, from = Infinity, now?: Now): Footing {

@@ -1,6 +1,7 @@
 // Trees with a trunk and boughs: broadleaves, conifers and dead ones.
-import type { Solid } from '../../geom';
+import type { P3, Solid } from '../../geom';
 import { clamp, cos, lerp, sin, smooth, TAU } from '../../maths';
+import type { Look } from '../../look';
 import { faceted, Sink } from '../../mesh/build';
 import type { Buffers, Mesh, Paint } from '../../mesh/types';
 import { roll2 } from '../../rng';
@@ -11,7 +12,7 @@ import { brush, STALK } from './crown';
 import { bulksOf, crownOf, foliage } from './foliage';
 import { frameOf, treeOf, type Frame, type Lobe, type Tree } from './grow';
 import { TREES } from './species';
-import { between, heldTo, hexOf, pour, tintTo } from './wood';
+import { between, hexOf, linearOf, pour, tinted, tintTo } from './wood';
 
 /** What stops a body: a post, and what stands round it. */
 function solidsOf(f: Frame): Solid[] {
@@ -60,7 +61,7 @@ function cut(b: Buffers, seed: number): Buffers {
 
 type Level = 0 | 1 | 2;
 /** The most triangles a tree may have, by level: with every leaf, and in the looks of few shapes. */
-const MOST = { cards: [12000, 2400, 118], clumps: [6500, 1400, 118], blobs: [3200, 900, 118], facets: [2200, 700, 118] } as const;
+const MOST = { cards: [22000, 3900, 186], clumps: [8400, 1900, 186], blobs: [3200, 900, 118], facets: [2200, 700, 118] } as const;
 function woodOf(t: Tree, o: Required<PlantOptions>, lod: Level, within?: Lobe[]): Wood {
   const { chunk, rough, leaves } = o.look, cards = leaves === 'cards', bare = !t.sites.length, { tiers, column } = crownOf(t), solid = leaves === 'blobs' || leaves === 'facets';
   // (what a close crown hides is not made, but if it is bare for a season there must be something to see then)
@@ -70,25 +71,40 @@ function woodOf(t: Tree, o: Required<PlantOptions>, lod: Level, within?: Lobe[])
   if (lod === 1) return { ...base, limbs: falls ? few : hidden && !within ? 1 : cards || bare ? 34 : 9, sides: cards ? 8 : 7, least: falls ? 0 : within ? t.trunk * 0.17 : 0.012, spare: 3, rough: 0 };
   return { ...base, limbs: bare ? 14 : Math.min(3, t.p.arms), sides: bare ? 4 : 3, least: 0, spare: 14, rough: -1 };
 }
+/** The colour that a tree of a kind may lean to beside its fellows: lighter and a little warmer, and never that of another season. */
+const cousin = (hex: string): string => tinted(hex, [1.7, 1.45, 1.25]);
+/**
+ * Leaves as a look would paint them. Where they are one mass and not many with shade between them they are fresh and light, as in a picture book: what is green all the year stays the deeper and cooler of the two, and what is not
+ * green keeps its hue. A look that lays on more colour takes the blue out of a dark green, and what is left is yellow: it is given more of it to begin with.
+ */
+function drawnAs(s: Species, look: Look): Species['leaves'] {
+  const solid = look.leaves === 'blobs' || look.leaves === 'facets', green = (c: string): boolean => { const l = linearOf(c); return l[1] > l[0] && l[1] > l[2]; };
+  if (look.leaves === 'cards') return s.leaves;
+  const by: P3 = !solid ? [0.94, 1.02, 1 + (look.saturation - 1) * (s.leaves[3] ? 2 : 4)] : s.leaves[3] ? [0.9, 1.25, 1.5] : [1.2, 1.42, 2], to = s.leaves[3] ? '#3f9a62' : '#5fae44';
+  return s.leaves.map((c) => c && (green(c) ? between(tinted(c, by), to, solid ? 0.25 : 0) : solid ? tinted(c, [1.1, 1.6, 1.5]) : c)) as Species['leaves'];
+}
 /** From afar a season without leaves is the brown of its twigs, so that a bare wood is a haze and not a gap. */
 const HAZE = '#685c44';
 
 function mesh(s: Species, variant: number, o: Required<PlantOptions>): Mesh {
-  const t = treeOf(s, variant), { look, lod } = o, { p } = t, wood = new Sink(), leaf = new Sink(), twigs = new Sink(), fruit = new Sink(), leafy = t.sites.length > 0, summer = s.leaves[1], paints: Record<string, Paint> = {}, parts: Record<string, Buffers> = {};
-  const drawn = look.leaves === 'cards' || look.leaves === 'clumps', picture = leafy && drawn ? s.leaf : undefined, bulks = leafy && (!drawn || lod === 2) ? bulksOf(t, lod, drawn) : [], bareSome = s.leaves.includes(null);
+  const t = treeOf(s, variant), { look, lod } = o, { p } = t, wood = new Sink(), leaf = new Sink(), twigs = new Sink(), fruit = new Sink(), leafy = t.sites.length > 0, own = drawnAs(s, look), summer = own[1], paints: Record<string, Paint> = {}, parts: Record<string, Buffers> = {};
+  const drawn = look.leaves === 'cards' || look.leaves === 'clumps', picture = leafy && drawn ? s.leaf : undefined, bulks = leafy && (!drawn || (lod === 2 && crownOf(t).weeps)) ? bulksOf(t, lod, drawn) : [], bareSome = s.leaves.includes(null);
   drawWood(t, wood, look, woodOf(t, o, lod, !drawn && bulks.length ? bulks : undefined));
-  if (p.fruit && lod === 0) drawFruit(t, fruit, Math.round(p.fruit * lerp(1, 0.35, look.chunk)), p.fruitsize * (1 + 1.6 * look.chunk));
-  if (bareSome && picture && lod < 2) brush(t, twigs, lod ? 90 : Math.round(lerp(240, 130, look.chunk)));
+  if (p.fruit && lod === 0) drawFruit(t, fruit, Math.round(p.fruit * lerp(1, 0.35, look.chunk)), p.fruitsize * (1 + 1.6 * look.chunk), drawn ? [] : bulks);
+  if (bareSome && picture && lod < 2) brush(t, twigs, lod ? 110 : Math.round(lerp(340, 150, look.chunk)));
   const all = [wood, leaf, twigs, fruit], most = MOST[look.leaves][lod] * (look.leaves === 'cards' && !lod ? 1 - 0.75 * look.chunk * look.chunk - 0.38 * look.chunk : 1);
   if (leafy) foliage(t, leaf, { look, lod, picture: drawn, bulks, left: () => Math.max(lod < 2 ? 8 : 3, Math.floor((most - all.reduce((n, k) => n + k.idx.length, 0) / 3) / 2)) });
   fit(t, all);
   const bark: Paint = { color: hexOf(p.wood), varies: between(hexOf(p.wood), '#8a8478', 0.25), kind: 'matte', surface: s.bark }, make = (k: Sink): Buffers => (look.facet ? cut(k.buffers(), t.seed) : k.buffers());
-  const leaves: Paint = { color: summer, varies: between(summer, s.leaves[0], 0.55), turns: s.leaves, kind: 'leaf', surface: 'leaf', ...(picture ? { picture, both: true } : {}) };
+  // (a tree of blossom is told near by from its leaves, which come when that has gone; farther off one picture is both)
+  const blooms = s.leaf === 'blossom' && look.leaves === 'cards' && lod === 0;
+  const leaves: Paint = { color: summer, varies: cousin(summer), turns: blooms ? [null, own[1], own[2], own[3]] : own, kind: 'leaf', ...(picture ? { picture: blooms ? 'beech' : picture, both: true, surface: 'leaf' } : {}) };
   // what is bare for a season keeps its twigs apart from its leaves; what never is needs but one paint as soon as its bark is too far off to be looked at
-  const fine: Paint = { color: between(hexOf(p.wood), '#3d2c25', 0.6), kind: 'matte', picture: 'bare', both: true }, year = [s.leaves[0], s.leaves[1], s.leaves[2] ?? HAZE, s.leaves[3] ?? HAZE];
+  const fine: Paint = { color: between(hexOf(p.wood), '#33261f', 0.82), kind: 'matte', picture: 'bare', both: true }, year = [own[0], own[1], own[2] ?? HAZE, own[3] ?? HAZE];
   if (!leafy) (parts.bark = make(wood)), (paints.bark = bark);
   else if (lod === 2 || (lod === 1 && !bareSome)) {
-    pour(wood, leaf, picture ? STALK : null, heldTo(year, hexOf(p.wood)));
+    // (right in summer: whoever turns the leaves with the year leaves out what is laid at the stalk)
+    pour(wood, leaf, picture ? STALK : null, tintTo(leaves.color, hexOf(p.wood)));
     (parts.leaves = make(leaf)), (paints.leaves = { ...leaves, turns: [year[0], year[1], year[2], year[3]] });
   } else {
     if (lod === 1 && twigs.count) pour(wood, twigs, STALK, tintTo(fine.color, hexOf(p.wood))), (parts.twigs = make(twigs)), (paints.twigs = fine);
@@ -97,7 +113,9 @@ function mesh(s: Species, variant: number, o: Required<PlantOptions>): Mesh {
       if (twigs.count) (parts.twigs = make(twigs)), (paints.twigs = fine);
     }
     (parts.leaves = make(leaf)), (paints.leaves = leaves);
-    if (fruit.count) (parts.fruit = make(fruit)), (paints.fruit = { color: '#b9352a', turns: ['#7d8f45', '#a8963c', '#b9352a', null], kind: 'matte' });
+    // (on the same twigs; `color` is for whoever has no year, and to them it is one with the leaves)
+    if (blooms) (parts.blossom = parts.leaves), (paints.blossom = { ...leaves, picture, turns: [own[0], null, null, null] });
+    if (fruit.count) (parts.fruit = make(fruit)), (paints.fruit = { color: '#b9352a', turns: [null, '#a8963c', '#b9352a', null], kind: 'matte' });
   }
   return { groups: [{ name: s.id, layer: 'plant', parts }], paints, triangles: Object.values(parts).reduce((n, b) => n + (b.index?.length ?? b.position.length / 3) / 3, 0), lod };
 }

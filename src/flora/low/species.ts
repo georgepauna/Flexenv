@@ -28,13 +28,15 @@ interface Dress {
   bare?: boolean;
   flower?: {
     color: string;
-    /** Through the year, where flower becomes berry. */
-    turns?: [string, string, string, string | null];
+    /** Through the year, where flower becomes berry; null while there is neither. */
+    turns?: [string | null, string | null, string | null, string | null];
     /** How much of the bush it colours far off. */
     share?: number;
     picture?: string;
     /** Buttons in threes, not cards. */
     berry?: boolean;
+    /** Flat heads as wide as a hand, held level: an elder's. */
+    umbel?: boolean;
     many: number;
     /** Metres. */
     size: number;
@@ -45,10 +47,11 @@ interface Dress {
 }
 export const DRESS: Record<string, Dress> = {
   hazel: { bark: '#85725c', bare: true },
-  hawthorn: { bark: '#6a5f55', bare: true, flower: { color: '#f4efe6', turns: ['#f6f1e8', '#6f8c40', '#a62c22', '#8c2a20'], share: 0.35, many: 120, size: 0.36 } },
-  holly: { bark: '#7d786c', flower: { color: '#c1261d', turns: ['#8a9a50', '#5c7a34', '#c1261d', '#c1261d'], share: 0.05, berry: true, many: 34, size: 0.045, low: -0.5 } },
+  hawthorn: { bark: '#6a5f55', bare: true, flower: { color: '#f4efe6', turns: ['#f6f1e8', null, '#a62c22', '#8c2a20'], share: 0.35, many: 120, size: 0.36 } },
+  elder: { bark: '#8b8068', bare: true, flower: { color: '#f3eeda', turns: ['#f3eeda', '#eee8cf', '#35263a', null], share: 0.07, umbel: true, many: 34, size: 0.27, low: -0.2 } },
+  holly: { bark: '#7d786c', flower: { color: '#c1261d', turns: [null, null, '#c1261d', '#c1261d'], share: 0.05, berry: true, many: 34, size: 0.045, low: -0.5 } },
   juniper: { bark: '#7a5a44' },
-  gorse: { bark: '#5f5138', flower: { color: '#f2c01d', share: 0.2, many: 170, size: 0.19, low: -0.25 } },
+  gorse: { bark: '#5f5138', flower: { color: '#f2c01d', share: 0.16, many: 170, size: 0.19, low: -0.25 } },
   broom: { bark: '#5d7434', flower: { color: '#f1c22a', turns: ['#f4c828', '#cdb53a', '#6d7c34', '#5f7038'], share: 0.35, many: 110, size: 0.17, low: -0.6 } },
   sage: { bark: '#75675a' },
   heather: { bark: '#5a4636', flower: { color: '#a9528a', turns: ['#7f6b4c', '#b0568f', '#94567a', '#75593f'], share: 0.62, picture: 'heather', many: 230, size: 0.15, aspect: 0.7 } },
@@ -56,11 +59,11 @@ export const DRESS: Record<string, Dress> = {
   dwarfbirch: { bark: '#573f35', bare: true },
   dwarfwillow: { bark: '#6b5a3c', bare: true },
   lavender: { bark: '#7a7660', flower: { color: '#7d62b4', turns: ['#8c9a78', '#7d62b4', '#8d7f96', '#97907c'], share: 0.3, picture: 'lavender', many: 95, size: 0.36, aspect: 0.3, low: 0.1 } },
-  oleander: { bark: '#7f776a', flower: { color: '#e2769c', share: 0.12, many: 60, size: 0.34, low: 0.15 } },
+  oleander: { bark: '#7f776a', flower: { color: '#e2769c', share: 0.04, many: 60, size: 0.34, low: 0.15 } },
   creosote: { bark: '#564a42', flower: { color: '#e6c93e', turns: ['#ecce3c', '#c9bb48', '#a59a58', '#9a9060'], share: 0.08, many: 26, size: 0.12 } },
   thornbush: { bark: '#6f6154', bare: true },
-  seagrape: { bark: '#a09080', flower: { color: '#7b8f3a', turns: ['#9ab052', '#86a042', '#6d3a58', '#6d3a58'], share: 0.03, berry: true, many: 16, size: 0.05, low: -0.8 } },
-  bramble: { bark: '#7d4540', flower: { color: '#8e3038', turns: ['#efe2e4', '#93323a', '#2c1d30', '#4a2c34'], share: 0.05, berry: true, many: 40, size: 0.022, low: -0.2 } },
+  seagrape: { bark: '#a09080', flower: { color: '#7b8f3a', turns: [null, '#86a042', '#6d3a58', '#6d3a58'], share: 0.03, berry: true, many: 16, size: 0.05, low: -0.8 } },
+  bramble: { bark: '#7d4540', flower: { color: '#8e3038', turns: [null, '#8a3038', '#2c1d30', null], share: 0.05, berry: true, many: 40, size: 0.022, low: -0.2 } },
   hedgebush: { bark: '#6a5d4e' },
 };
 const of = (id: string, label: string, says: string, o: Of): Species => ({ id, label, says, tags: [], layer: 'under', clear: 0, steep: 40, bark: 'bark', p: {}, ...o });
@@ -75,6 +78,7 @@ registerSpecies(
   // ---- shrubs
   of('hazel', 'Hazel', 'Many straight grey-brown stems out of one foot, fanning into a round leafy top.', { form: 'shrub', height: [3, 5.5], spread: 0.95, girth: 0.028, clear: 0.14, warmth: [2, 17], rain: [0.35, 0.9], damp: [0.3, 0.8], steep: 45, bark: 'smoothbark', leaves: ['#93aa48', '#66863a', '#b8942e', null], leaf: 'hazel', p: { tips: 66, stems: 8, base: 0.13, stiff: 0.7, short: 0.5, arch: 0.1, crook: 0.012, mid: 0.66, foot: 0.42, top: 2, lobe: 0.4, shell: 0.5, twig: 0.62, cards: 520, open: 0.85, aspect: 0.95, show: 26, few: 6, lumps: 7 } }),
   of('hawthorn', 'Hawthorn', 'A dense crooked thorn, white with blossom in spring and red with haws in autumn.', { form: 'shrub', height: [3, 6], spread: 0.92, girth: 0.05, clear: 0.2, warmth: [2, 17], rain: [0.3, 0.85], damp: [0.2, 0.75], steep: 45, bark: 'bark', leaves: ['#86a24a', '#557833', '#a4682e', null], leaf: 'small', p: { tips: 80, bole: 0.26, stems: 2, base: 0.05, stiff: 0.3, short: 0.12, arch: 0.05, crook: 0.045, mid: 0.52, foot: 0.45, top: 2, lobe: 0.5, shell: 0.5, twig: 0.5, cards: 470, open: 0.95, aspect: 0.9, show: 24, few: 4, lumps: 7 } }),
+  of('elder', 'Elder', 'A loose arching bush with corky stems, held over with flat cream plates of flowers in June and hung with black berries in September.', { form: 'shrub', height: [2.4, 4.8], spread: 0.95, girth: 0.035, clear: 0.12, warmth: [3, 18], rain: [0.35, 0.95], damp: [0.35, 0.85], steep: 45, bark: 'bark', leaves: ['#8fae4c', '#5f8a38', '#a3a04a', null], leaf: 'ash', p: { tips: 70, stems: 5, base: 0.1, stiff: 0.55, short: 0.35, arch: 0.16, crook: 0.02, mid: 0.6, foot: 0.5, top: 1.9, lobe: 0.4, shell: 0.45, twig: 0.6, cards: 430, open: 0.8, aspect: 0.95, show: 16, few: 4, lumps: 6 } }),
   of('holly', 'Holly', 'A dark shining cone, leafy to the ground, with red berries in the cold months.', { form: 'shrub', height: [3, 8], spread: 0.52, girth: 0.036, clear: 0.03, warmth: [4, 18], rain: [0.4, 1], damp: [0.3, 0.8], steep: 45, bark: 'smoothbark', leaves: ['#4a7038', '#335a30', '#335a30', '#335a30'], leaf: 'holly', p: { flame: 1, tips: 84, bole: 0.5, stems: 1, base: 0, stiff: 0.2, short: 0.05, arch: -0.05, crook: 0.01, mid: 0.2, foot: 0.72, top: 1.35, lobe: 0.35, shell: 0.35, twig: 0.55, cards: 560, open: 0.9, aspect: 0.9, hang: 0.25, show: 10, few: 1, lumps: 7 } }),
   of('juniper', 'Juniper', 'Blue-green and prickly, several blunt flames from one foot.', { form: 'shrub', height: [1.3, 3.4], spread: 0.78, girth: 0.05, clear: 0.02, warmth: [-6, 17], rain: [0.1, 0.8], damp: [0.05, 0.6], steep: 55, bark: 'bark', leaves: ['#6c8a68', '#587660', '#587660', '#566f5e'], leaf: 'cypress', p: { spires: 6, tips: 120, shell: 0.35, twig: 0.36, cards: 560, open: 0.5, aspect: 0.62, show: 8, few: 3, lumps: 5 } }),
   of('gorse', 'Gorse', 'A green cushion of spines, on fire with yellow flowers.', { form: 'shrub', height: [1, 2.2], spread: 1.12, girth: 0.035, clear: 0.02, warmth: [4, 15], rain: [0.4, 0.95], damp: [0.15, 0.7], steep: 55, bark: 'bark', leaves: ['#5f7d38', '#4c6a33', '#4c6a33', '#4c6a33'], leaf: 'gorse', p: { tips: 80, stems: 4, base: 0.15, stiff: 0.4, short: 0.25, arch: 0.02, crook: 0.02, mid: 0.42, foot: 0.78, top: 2.1, lobe: 0.5, shell: 0.35, twig: 0.3, cards: 460, open: 0.75, aspect: 0.7, show: 10, few: 3, lumps: 8 } }),

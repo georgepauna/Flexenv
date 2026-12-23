@@ -6,12 +6,14 @@ import * as THREE from 'three';
 import { speciesOf } from '../flora';
 import type { Rect } from '../geom';
 import { coverAt, groundAt } from '../land';
+import { landAt } from '../mesh/around';
 import { PLOT, type Strewn } from '../scatter';
 import { SURFACE_IDS, surfaceInfo } from '../surface/ids';
 import { before, lay, off, Plots, Shelf, Sight, sortOf, type Batch, type Flavour, type Sort } from './batches';
 import { noises } from './groundshader';
 import { SNOW_GLSL } from './shaders';
-import type { Frame, Piece, Stage } from './types';
+import { turnOf } from './surfaces';
+import { eyeOf, type Frame, type Piece, type Stage } from './types';
 
 const LAYERS = ['grass', 'small'] as const;
 /** Squares along a side of a plot, by layer: flowers are few. */
@@ -36,6 +38,8 @@ interface Square {
   anchors: Run[];
   /** Tufts, written when the square is first near, kind by kind and in each by the number a tuft goes by, the least first; let go when it is far. */
   tufts: { runs: Run[]; m: Float32Array; s: Float32Array; variant: Uint8Array } | null;
+  /** Those are of the ground as it was before a change, and are shown until there are new ones. */
+  late: boolean;
 }
 interface Patch {
   strewn: Strewn;
@@ -56,7 +60,7 @@ export const thickAt = (far: number, most: number): number => {
 };
 
 export function grassView(stage: Stage): Piece & { readonly count: { tufts: number } } {
-  const object = new THREE.Group(), sight = new Sight(0.12), sorts = new Map<string, Sort>(), eye = { value: new THREE.Vector3() }, most = { value: 1 }, count = { tufts: 0 }, ground = new THREE.Color();
+  const object = new THREE.Group(), sight = new Sight(0.12), sorts = new Map<string, Sort>(), eye = { value: new THREE.Vector3() }, most = { value: 1 }, turned = { value: new THREE.Vector3(1, 1, 1) }, count = { tufts: 0 }, ground = new THREE.Color();
   const flavours = new Map<string, Flavour>();
   /** What the shaders of grass know beyond a plant's. `state`: tint, how much of it is there, the ground's colour in one number, and the number it goes by. */
   const flavourOf = (s: Sort): Flavour => {
@@ -65,8 +69,8 @@ export function grassView(stage: Stage): Piece & { readonly count: { tufts: numb
     const tall = s.size.reduce((a, x) => a + x[1], 0) / s.size.length, grass = s.layer === 'grass', uTall = { value: new THREE.Vector2(tall, grass ? Math.min(1, Math.max(0, (tall - 0.1) / 0.45)) : 1) };
     f = {
       key: grass ? 'grass' : 'small', own: s.key, tread: true, lines: 0, more(shader) {
-        Object.assign(shader.uniforms, { uTall, uTuftEye: eye, uTuftMost: most });
-        shader.vertexShader = before(before(shader.vertexShader, 'void main() {', `uniform vec2 uTall; uniform float uTuftMost; uniform vec3 uTuftEye; varying vec4 vGround; varying float vUp;\n${SNOW_GLSL}`), '#include <project_vertex>', /* glsl */ `
+        Object.assign(shader.uniforms, { uTall, uTuftEye: eye, uTuftMost: most, uTurned: turned });
+        shader.vertexShader = before(before(shader.vertexShader, 'void main() {', `uniform vec2 uTall; uniform float uTuftMost; uniform vec3 uTuftEye, uTurned; varying vec4 vGround; varying float vUp;\n${SNOW_GLSL}`), '#include <project_vertex>', /* glsl */ `
 {
   vec3 foot = (modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xyz; float u = distance(foot, uTuftEye) / uTuftMost, size = length(instanceMatrix[1].xyz);
   float thick = (u < ${FULL.toFixed(2)} ? 1.0 : 1.0 - ${(1 - THIN).toFixed(2)} * pow((u - ${FULL.toFixed(2)}) / ${(1 - FULL).toFixed(2)}, 0.8)) * clamp((1.0 - u) * 8.0, 0.0, 1.0);
@@ -75,7 +79,9 @@ export function grassView(stage: Stage): Piece & { readonly count: { tufts: numb
   vUp = clamp(position.y / uTall.x, 0.0, 1.2);
   transformed.y *= grown; transformed.xz *= ${grass ? 'min(1.0, grown * 3.0) * mix(1.0, 1.75, 1.0 - min(thick * 1.1, 1.0))' : 'min(1.0, grown * 3.0)'};
   if (grown < 0.02) transformed = vec3(0.0, -2.0, 0.0);
-  vec3 c = vec3(mod(state.z, 256.0), mod(floor(state.z / 256.0), 256.0), floor(state.z / 65536.0)) / 255.0; vGround = vec4(c * c, smoothstep(0.45, 1.0, u));
+  vec3 c = vec3(mod(state.z, 256.0), mod(floor(state.z / 256.0), 256.0), floor(state.z / 65536.0)) / 255.0;
+  // (what is green of the ground turns with the year, as it does in the ground's own shader)
+  c *= c; c *= mix(vec3(1.0), uTurned, smoothstep(-0.15, 0.1, (c.g - c.r) / max(c.g, 1e-3))); vGround = vec4(c, smoothstep(0.45, 1.0, u));
 }`);
         shader.fragmentShader = before(before(shader.fragmentShader, 'void main() {', 'uniform vec2 uTall; varying vec4 vGround; varying float vUp;'), '#include <lights_physical_fragment>', /* glsl */ `
 {
@@ -95,7 +101,7 @@ export function grassView(stage: Stage): Piece & { readonly count: { tufts: numb
     return s;
   };
 
-  const make = (s: Strewn): Patch => {
+  const make = (s: Strewn, was?: Patch): Patch => {
     const layer = s.layer as 'grass' | 'small', wide = SQUARES[layer], side = PLOT / wide, x0 = s.px * PLOT, z0 = s.pz * PLOT, list = s.kinds.map((k) => sortFor(layer, k)), slots = wide * wide * list.length, first = new Uint32Array(slots + 1), order = new Uint32Array(s.count), slot = new Uint16Array(s.count), squares: Square[] = [];
     const on = (v: number): number => Math.min(wide - 1, Math.max(0, Math.floor(v / side)));
     for (let i = 0; i < s.count; i++) first[(slot[i] = (on(s.at[i * 3 + 2] - z0) * wide + on(s.at[i * 3] - x0)) * list.length + s.kind[i]) + 1]++;
@@ -107,7 +113,8 @@ export function grassView(stage: Stage): Piece & { readonly count: { tufts: numb
       if (!anchors.length) continue;
       let low = Infinity, high = -Infinity;
       for (const { sort, from, n } of anchors) for (let k = from; k < from + n; k++) ((y) => ((low = Math.min(low, y)), (high = Math.max(high, y + sort.size[0][1]))))(s.at[order[k] * 3 + 1]);
-      squares.push({ x: x0 + ((q % wide) + 0.5) * side, z: z0 + (Math.floor(q / wide) + 0.5) * side, low, high, anchors, tufts: null });
+      const x = x0 + ((q % wide) + 0.5) * side, z = z0 + (Math.floor(q / wide) + 0.5) * side, tufts = was?.squares.find((o) => o.x === x && o.z === z)?.tufts ?? null;
+      squares.push({ x, z, low, high, anchors, tufts, late: !!tufts });
     }
     return { strewn: s, layer, squares, order };
   };
@@ -124,7 +131,7 @@ export function grassView(stage: Stage): Piece & { readonly count: { tufts: numb
     const blot = (c: number): number => Math.min(1, Math.max(0, ((spot(x / 41 + 0.13, z / 41 + 0.41, c) + spot((0.8 * x - 0.6 * z) / 233, (0.6 * x + 0.8 * z) / 233, c)) / 2 - 0.5) * 1.25 + 0.5)), b = [blot(0), blot(1), blot(2)], broad = spot(z / 610, x / 610, 0);
     let all = 0;
     ground.setRGB(0, 0, 0);
-    for (const [id, share] of coverAt(stage.land, x, z, { wide: 1.2 })) {
+    for (const [id, share] of coverAt(landAt(stage.land, x, z), x, z, { wide: 1.2 })) {
       let p = paints.get(id);
       if (!p) {
         const i = surfaceInfo(SURFACE_IDS[id]), own = new THREE.Color(i.color), as = new THREE.Color(stage.land.model.look.paints?.[i.id] ?? i.color), other = new THREE.Color(i.varies);
@@ -198,7 +205,7 @@ export function grassView(stage: Stage): Piece & { readonly count: { tufts: numb
       }
       const [r0, r1] = sort.ranges.near, a0 = r0 * (1 - BAND), a1 = r1 * (1 - BAND), one = near < r1 ? shelf.batch(sort, 1, 0, near) : null, two = near + wide > a1 ? shelf.batch(sort, 2, 0, near) : null, whole = near >= r1 ? two : near >= r0 && near + wide <= a1 ? one : null;
       if (whole) {
-        whole.pour(m, s, from, many);
+        whole.picture.pour(m, s, from, many);
         continue;
       }
       const back = backOf(sort), kinds = sort.variants[0];
@@ -209,9 +216,9 @@ export function grassView(stage: Stage): Piece & { readonly count: { tufts: numb
         const last = d < a1 ? 0 : d < r1 ? (d - a1) / (r1 - a1) : 1, v = variant[k] % kinds;
         // (what cannot be drawn yet leaves its place to the next)
         if (zero && !near0[v]) zero = 0;
-        if (zero) near0[v]!.put(true, m, o, back, v * 3 + 3, s[q], zero < 1 ? -zero : 1, s[q + 2], s[q + 3]);
-        if (zero < 1 && last < 1) one?.put(true, m, o, back, 0, s[q], zero ? 1 - zero : last ? -(1 - last) : 1, s[q + 2], s[q + 3]);
-        if (last) two?.put(true, m, o, back, 0, s[q], last, s[q + 2], s[q + 3]);
+        if (zero) near0[v]!.picture.put(true, m, o, back, v * 3 + 3, s[q], zero < 1 ? -zero : 1, s[q + 2], s[q + 3]);
+        if (zero < 1 && last < 1) one?.picture.put(true, m, o, back, 0, s[q], zero ? 1 - zero : last ? -(1 - last) : 1, s[q + 2], s[q + 3]);
+        if (last) two?.picture.put(true, m, o, back, 0, s[q], last, s[q + 2], s[q + 3]);
       }
     }
   };
@@ -225,10 +232,11 @@ export function grassView(stage: Stage): Piece & { readonly count: { tufts: numb
     object, count,
     busy: () => stirred || unready || shelf.coming > 0 || plots.some((p) => p.busy),
     update(f: Frame) {
+      turned.value.set(...turnOf('meadow', f.now.lying.year));
       const q = stage.quality, reach = stage.look.grass === 'none' ? 0 : q.grass;
       LAYERS.forEach((_, i) => void (plots[i].update(f, i ? q.grass : reach) && (stirred = true)));
       if (shelf.changed) (shelf.changed = false), (stirred = true);
-      const look = sight.look(f.camera, stage.air.uniforms.uSunTo.value, 0, stirred || unready);
+      const look = sight.look(f.camera, stage.air.uniforms.uSunTo.value, 0, stirred || unready, f.eye);
       if (!look && !ahead) return;
       if (look) (stirred = unready = false), (ahead = true), shelf.each((b) => b.begin()), eye.value.copy(sight.eye), (most.value = q.grass);
       let made = 0, left = false;
@@ -239,29 +247,26 @@ export function grassView(stage: Stage): Piece & { readonly count: { tufts: numb
           for (const s of p.squares) {
             const near = farOf(s, side / 2);
             if (near > q.grass * 1.5) s.tufts = null;
-            if (near >= q.grass || (!look && s.tufts)) continue;
+            if (near >= q.grass || (!look && s.tufts && !s.late)) continue;
             const seen = !look || sight.sees(s.x, (s.low + s.high) / 2, s.z, round + (s.high - s.low) / 2, near);
             if (!seen) continue;
-            if (!s.tufts) {
+            if (!s.tufts || s.late) {
               // (a few squares a frame: the ground under each has to be asked for its colour)
-              if ((made > 0 || !look) && performance.now() >= f.until) {
-                left = true;
-                continue;
-              }
-              (s.tufts = ready(p, s)), made++;
+              if ((made > 0 || !look) && performance.now() >= f.until) left = true;
+              else (s.tufts = ready(p, s)), (s.late = false), made++;
             }
-            if (look) fill(p.layer, s.tufts, near, side * 1.42 + s.high - s.low, q.grass);
+            if (look && s.tufts) fill(p.layer, s.tufts, near, side * 1.42 + s.high - s.low, q.grass);
           }
         }
       });
       // where nothing has to be sorted the time goes to what is behind the eye, for when it turns
       if (!look) return void (ahead = left);
       (unready = left), (count.tufts = 0);
-      shelf.each((b) => (b.end(), (count.tufts += b.all))), shelf.tidy();
+      shelf.each((b) => (b.end(), (count.tufts += b.picture.all))), shelf.tidy();
     },
     restyle() {
       sorts.clear(), backs.clear(), flavours.clear(), shelf.restyle(), (stirred = true);
-      for (const p of plots) for (const [k, b] of p.at) p.at.set(k, { ...b, made: make(b.made.strewn) });
+      for (const p of plots) for (const [k, b] of p.at) p.at.set(k, { ...b, made: make(b.made.strewn, b.made) });
     },
     changed(dirty: Rect[]) {
       plots.forEach((p) => p.change(dirty));

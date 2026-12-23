@@ -4,8 +4,9 @@
 import * as THREE from 'three';
 import type { Maker } from '../make';
 import type { Paint } from '../mesh/types';
-import { leafMips, leafPicture, surfaceInfo } from '../surface';
+import { leafMips, leafPicture, PLAIN, surfaceInfo } from '../surface';
 import { dress, shadeOf, type Dress } from './air';
+import { before } from './shaders';
 import type { Stage } from './types';
 
 /** The two pictures of a surface or a leaf: colour with its height or its cut, and the way it faces, how dull it is and how shut in. */
@@ -116,6 +117,23 @@ const KINDS: Partial<Record<Paint['kind'], string>> = {
   glow: 'totalEmissiveRadiance *= vColor.rgb * mix(vec3(1.0), uVaries.rgb, vState.x * uVaries.w) * 1.7 / pow(uExpose, 0.7);',
 };
 
+/** Whether a point is of the bole, `at` its height and how far from the middle it is: by the one plain spot of the leaves' picture that wood is painted with, or where there is no picture (`uv` under 0) by those two. */
+export const BOLE_GLSL = `
+bool isBole(vec2 at, vec2 bole, vec2 uv) { return uv.x < 0.0 ? at.y < bole.y && at.x < bole.x : distance(uv, vec2(${PLAIN.join(', ')})) < 0.003; }`;
+/** Keeps wood that is of one paint with its leaves from what those do: they turn with the year, vary from plant to plant and let light through. `at`: the first two things `isBole` asks for. */
+export const wooden = (f: string, at: string): string => {
+  // (what is cut out by a picture has bark on it at one spot, a map alone is only the grain of a leaf)
+  f = before(f, '#include <alphatest_fragment>', `
+#ifdef USE_ALPHATEST
+bool bole = isBole(${at}, vMapUv);
+#else
+bool bole = isBole(${at}, vec2(-1.0));
+#endif${f.includes('turnA') ? '\nif (bole) turnA.rgb = turnB.rgb = diffuse;' : ''}`);
+  return before(before(f, 'diffuseColor.rgb *= mix(vec3(1.0), uVaries.rgb,', 'if (!bole) '), '#include <lights_physical_fragment>', 'if (bole) comes = 0.0;');
+};
+/** The same for a leaf that nobody has anything to say about: what is painted from the plain spot of its picture is wood. */
+const twiggy: Pick<Dress, 'more' | 'key'> = { key: 'twiggy', more: (s) => void (s.fragmentShader = wooden(before(s.fragmentShader, 'void main() {', BOLE_GLSL), 'vec2(9.0), vec2(0.0)')) };
+
 type Own = Pick<Dress, 'sway' | 'tread' | 'many' | 'snow' | 'wet' | 'lines' | 'more' | 'key'>;
 type Where = Pick<Stage, 'look' | 'quality' | 'air' | 'make'>;
 /**
@@ -171,7 +189,7 @@ vOwn = position * size + (foot + modelMatrix[3].xyz).zxy * vec3(0.73, 0.0, 0.73)
     });
   }
   const lines = o.lines ?? (card ? (BLADES.has(paint.picture!) ? 0 : 0.34) : paint.kind === 'leaf' ? 0.67 : 1);
-  return dress(m, air, { ...o, lines, varies: paint.varies, turns: paint.turns, both: paint.both, through: nature.through });
+  return dress(m, air, { ...(card && paint.kind === 'leaf' && !o.more ? twiggy : {}), ...o, lines, varies: paint.varies, turns: paint.turns, both: paint.both, through: nature.through });
 }
 /** What draws the shadow of such a material: it bends in the wind, is cut out and comes and goes as the thing itself does. For `Mesh.customDepthMaterial`; none where three.js's own will do. */
 export function shadowOf(paint: Paint, stage: Where, o: Pick<Dress, 'sway' | 'tread' | 'many'> = {}): THREE.Material | undefined {

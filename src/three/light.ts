@@ -25,6 +25,8 @@ float hillsLit(vec3 place) {
 export const SHADOWS_GLSL = (): string => THREE.ShaderChunk.shadowmap_pars_fragment.replace('sunLightShadow.shadowNormalBias', '( sunLightShadow.shadowNormalBias * mix( 1.0, 3.7, smoothstep( sunShadowCascade[ shadowIndex * SUN_LIGHT_CASCADES ].z, sunShadowCascade[ shadowIndex * SUN_LIGHT_CASCADES ].y, vSunShadowWorldPosition.w ) ) )');
 /** Points a side of that sweep, and how far the light may go on before it is swept anew, as a share of the length of shadows. */
 const SWEEP = 256, MOVED = 0.012;
+/** How much of its colour the sky's light loses on what it falls on. */
+const PALE = 0.35;
 
 /** Fills `out` with two numbers a point: how high the shade stands, metres over the sea, and over how many metres its edge is soft. `to` is the way to the light. */
 export function shadeOfHills(h: Float32Array, nx: number, nz: number, cell: number, to: P3, out: Float32Array): void {
@@ -91,7 +93,9 @@ export function makeLamps(stage: Stage): Lamps {
     },
     update(f) {
       const { light: l } = f.now;
-      sun.color.setRGB(...l.sun), sky.color.setRGB(...l.above), sky.groundColor.setRGB(...l.below);
+      // (an eye, and a photograph's white, take some of the blue of what the sky lights for white: with all of it shade is slate and not shade)
+      const [r, g, b] = l.above, white = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      sun.color.setRGB(...l.sun), sky.color.setRGB(r + (white - r) * PALE, g + (white - g) * PALE, b + (white - b) * PALE), sky.groundColor.setRGB(...l.below);
       sun.position.set(...l.to);
       const two = l.others[0];
       second.visible = !!two;
@@ -107,10 +111,10 @@ export function makeLamps(stage: Stage): Lamps {
   };
 
   function hillsOf(air: Air): { update(to: P3): void; changed(land: Land): void; dispose(): void } {
-    const data = new Float32Array(SWEEP * SWEEP * 2), half = new Uint16Array(SWEEP * SWEEP * 2), t = new THREE.DataTexture(half, SWEEP, SWEEP, THREE.RGFormat, THREE.HalfFloatType), at = new THREE.Vector4(), last = new THREE.Vector3();
+    const data = new Float32Array(SWEEP * SWEEP * 2), half = new Uint16Array(SWEEP * SWEEP * 2), t = new THREE.DataTexture(half, SWEEP, SWEEP, THREE.RGFormat, THREE.HalfFloatType), at: THREE.Vector4 = air.uniforms.uHillsAt.value, last = new THREE.Vector3();
     let h: Float32Array = new Float32Array(0), wide = 1;
     (t.minFilter = t.magFilter = THREE.LinearFilter), (t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping);
-    Object.assign(air.uniforms, { uHills: { value: t }, uHillsAt: { value: at } });
+    air.uniforms.uHills.value = t;
     const changed = (land: Land): void => {
       // the place with as much again round it: hills outside throw their shade in
       const { model, beyond: b } = land, [w, d] = model.size, long = Math.max(w, d) * (b ? 1.6 : 1);
@@ -133,7 +137,7 @@ export function makeLamps(stage: Stage): Lamps {
         for (let i = 0; i < data.length; i++) half[i] = THREE.DataUtils.toHalfFloat(Math.max(-65000, Math.min(65000, data[i])));
         t.needsUpdate = true;
       },
-      dispose: () => t.dispose(),
+      dispose: () => (t.dispose(), at.set(0, 0, 0, 0), (air.uniforms.uHills.value = null)),
     };
   }
 }

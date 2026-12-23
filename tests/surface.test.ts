@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LEAF_SHAPES, SURFACE_IDS, SURFACE_INFO, coverage, leafMips, leafPicture, meanOf, palette, PLAIN, surfaceMaps, type LeafPicture, type MapOptions } from '../src/surface';
+import { LEAF_SHAPES, SURFACE_AT, SURFACE_IDS, SURFACE_INFO, coverage, leafMips, leafPicture, looseOf, meanOf, palette, PLAIN, surfaceMaps, uncoloured, type LeafPicture, type MapOptions } from '../src/surface';
 
 const STYLES: MapOptions['style'][] = ['real', 'painted', 'ink', 'flat'];
 const linear = (v: number): number => ((v / 255) <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4), shown = (v: number): number => 255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055);
@@ -17,6 +17,22 @@ describe('surfaces', () => {
     }
   });
 
+  it('turns with the year where it grows, and is what it says it is in summer', () => {
+    const turning = SURFACE_INFO.filter((i) => i.year);
+    expect(turning.map((i) => i.id)).toEqual(expect.arrayContaining(['grass', 'meadow', 'pasture']));
+    for (const i of turning) expect(i.year![1], i.id).toBe(i.color), expect(new Set(i.year).size, i.id).toBe(4);
+  });
+  it('has loose stone of whatever rock it comes from, as light and as coloured as that', () => {
+    const rgb = (id: string): number[] => [1, 3, 5].map((i) => parseInt(SURFACE_INFO[SURFACE_AT[id]].color.slice(i, i + 2), 16)), red = (id: string): number => rgb(id)[0] / rgb(id)[2];
+    for (const loose of ['gravel', 'pebbles', 'scree'] as const) {
+      for (const { id } of SURFACE_INFO) expect(uncoloured(looseOf(loose, id)), `${loose} of ${id}`).toBe(loose);
+      for (const [stone, id] of [['granite', loose], ['redrock', `red${loose}`], ['sandstone', `gold${loose}`], ['limestone', `pale${loose}`], ['basalt', `dark${loose}`]]) expect(looseOf(loose, stone)).toBe(id);
+      expect(red(`red${loose}`)).toBeGreaterThan(red(loose) * 1.3), expect(red(`gold${loose}`)).toBeGreaterThan(red(loose) * 1.2);
+      const light = (id: string): number => luma(SURFACE_INFO[SURFACE_AT[id]].color);
+      expect(light(`pale${loose}`)).toBeGreaterThan(light(loose) + 30), expect(light(`dark${loose}`)).toBeLessThan(light(loose) - 25);
+    }
+    for (const id of ['grass', 'bark', 'redrock', 'redearth']) expect(uncoloured(id)).toBe(id);
+  });
   it('repeats without a seam', () => {
     // the step over the edge beside the steps between all other neighbouring rows, in colour and in height
     for (const { id, style, m } of all) for (const down of [false, true]) {

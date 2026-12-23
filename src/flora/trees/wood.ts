@@ -31,11 +31,11 @@ export const tintTo = (paint: string, wanted: string): P3 => {
   const a = linearOf(paint), b = linearOf(wanted);
   return [b[0] / Math.max(a[0], 1e-3), b[1] / Math.max(a[1], 1e-3), b[2] / Math.max(a[2], 1e-3)];
 };
+const shown = (c: P3): string => hexOf(c.reduce((n, v) => n * 256 + Math.round(clamp(back(v)) * 255), 0));
 /** A colour part of the way from one to another. */
-export const between = (a: string, b: string, t: number): string => {
-  const c = mixed(linearOf(a), linearOf(b), t);
-  return hexOf(c.reduce((n, v) => n * 256 + Math.round(clamp(back(v)) * 255), 0));
-};
+export const between = (a: string, b: string, t: number): string => shown(mixed(linearOf(a), linearOf(b), t));
+/** A colour with so many times its red, green and blue, as light. */
+export const tinted = (hex: string, by: P3): string => { const c = linearOf(hex); return shown([c[0] * by[0], c[1] * by[1], c[2] * by[2]]); };
 
 export interface Bark {
   sides: number;
@@ -133,11 +133,6 @@ export function skin(to: Sink, rows: readonly P3[][], o: { tint?: (p: P3, out: P
     const a = first + i * w + j, b = a + 1, c = a + w, d = c + 1;
     sense < 0 ? (to.tri(a, c, b), to.tri(b, c, d)) : (to.tri(a, b, c), to.tri(b, d, c));
   }
-}
-/** The tint that keeps one colour as nearly as it can on a paint that turns with the year: right in summer or nearly so, and a little grey, so that it is not far wrong when leaves turn. */
-export function heldTo(turns: readonly string[], wanted: string): P3 {
-  const all = turns.map((c) => tintTo(c, wanted)), at = (k: number): number => pow(all[0][k] * pow(all[1][k], 5) * all[2][k] * all[3][k], 1 / 8), c: P3 = [at(0), at(1), at(2)], grey = c[0] * 0.3 + c[1] * 0.6 + c[2] * 0.1;
-  return mixed(c, [grey, grey, grey], 0.1);
 }
 /** Puts what one sink holds into another whose paint has a picture on it: every corner at one place of the picture, tinted besides. */
 export function pour(from: Sink, into: Sink, at: V2 | null, tint: P3 = [1, 1, 1]): void {

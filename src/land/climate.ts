@@ -9,6 +9,7 @@ import { DI, DJ, ROOT2 } from './flow';
 import { Line } from './line';
 import type { Frame } from './raise';
 import { blur, cubic, grain, linear } from './raster';
+import { clayOf } from './rock';
 import { NONE, SEA, type Land, type River } from './types';
 import type { Lying } from './waters';
 import { seaOf, type Ground } from './wear';
@@ -73,7 +74,8 @@ function skyOf(h: Float32Array, frame: Frame): Float32Array {
 function chooser(model: Model): (warm: number, wet: number, zone: string | undefined) => number {
   const all = model.kinds.map((k, at) => ({ at, zone: k.zone, b: biomeOf(k.biome) })), wild = all.filter((k) => k.b.only !== 'made'), zoned = new Map<string | undefined, typeof wild>();
   for (const z of [undefined, ...model.zones.map((q) => q.id)]) {
-    const own = wild.filter((k) => k.zone === z);
+    // (a zone may name country that water makes elsewhere: a marsh, a beach)
+    const own = (z === undefined ? wild : all).filter((k) => k.zone === z);
     zoned.set(z, own.length ? own : wild.filter((k) => k.zone === undefined));
   }
   return (warm, wet, zone) => {
@@ -124,25 +126,28 @@ export function fields(model: Model, g: Ground, ice: Float32Array, w: Lying, fou
   const sodden = blur(wetness, nx, nz, Math.max(1, Math.round(5 / cell)), 2), bend = blur(top, nx, nz, Math.max(1, Math.round(14 / cell)), 2), sky = skyOf(top, g);
   const toSea = model.waters.sea ? awayFrom((k) => sea[k] === 1, g, 400) : null, toLake = w.lakes.length ? awayFrom((k) => w.lakeOf[k] >= 0 && !w.lakes[w.lakeOf[k]].salt, g, 400) : null, bank = banks(g, found);
   const rains = wide ? rainOver(model, wide, wide.h) : rainOver(model, g, top), rf: Frame = wide ?? g, rain = (x: number, z: number): number => linear(rains, rf.nx, rf.nz, x / rf.cell + (rf.nx - 1) / 2, z / rf.cell + (rf.nz - 1) / 2);
-  const seed = hash(model.seed, 'kinds'), ragged = grain(seed, g, 230, 0.66), ragged2 = grain(seed + 1, g, 230, 0.58), patch = noise2(seed + 2), choose = chooser(model), zoneAt = zones(model), here = { zone: undefined as string | undefined, warm: 0, rain: 0 }, south = climate.latitude >= 0 ? 1 : -1;
+  const seed = hash(model.seed, 'kinds'), ragged = grain(seed, g, 230, 0.66), ragged2 = grain(seed + 1, g, 230, 0.58), patch = noise2(seed + 2), choose = chooser(model), zoneAt = zones(model), here = { zone: undefined as string | undefined, warm: 0, rain: 0 }, south = climate.latitude >= 0 ? 1 : -1, clay = clayOf(model);
   const at = (id: string): number => model.kinds.findIndex((k) => k.biome === id && !k.zone), beach = at('beach'), palm = at('palmshore'), shore = palm >= 0 && (beach < 0 || climate.warmth > 21) ? palm : beach, riparian = at('riparian'), marsh = at('marsh'), mangrove = at('mangrove'), oasis = at('oasis'), dry = smooth(0.3, 0.1, climate.rain);
   for (let j = 0, k = 0; j < nz; j++) for (let i = 0; i < nx; i++, k++) {
     const x = i * cell - hx, z = j * cell - hz, y = top[k], s = slopes[k], dz = (top[k + (j < nz - 1 ? nx : 0)] - top[k - (j > 0 ? nx : 0)]) / (2 * cell), r1 = ragged[k], r2 = ragged2[k];
     zoneAt(x, z, here);
     const toWater = Math.min(bank.far[k], toLake ? toLake[k] : 1e9), over = Math.max(0, bank.over[k]), sog = clamp((sodden[k] - 6.5) / 7, -0.6, 1);
-    const falls = clamp((climate.rain + here.rain) * rain(x, z)), near = smooth(60, 4, toWater + over * 6), wet = clamp(falls * 0.9 + sog * (0.12 + 0.22 * falls) + near * lerp(0.18, 0.55, dry) - 0.12 * smooth(0.4, 1.1, s));
+    const falls = clamp((climate.rain + here.rain) * rain(x, z)), near = smooth(60, 4, toWater + over * 6), rainy = falls * 0.9 + sog * (0.12 + 0.22 * falls) - 0.12 * smooth(0.4, 1.1, s), wet = clamp(rainy + near * lerp(0.18, 0.55, dry));
     damp[k] = Math.round(wet * 255);
     open[k] = Math.round(clamp(sky[k]) * 255);
     // earth gathers where the ground is hollow and lies level, and a steep place keeps none
     const hollow = clamp((bend[k] - top[k]) / 2.5, -1, 1), stays = 1 - smooth(0.42, 0.95, s + 0.12 * r1), deep = (0.95 + 0.75 * hollow + 1.5 * smooth(0.2, 1, sog) * smooth(0.2, 0.04, s)) * lerp(0.45, 1, clamp(climate.rain * 1.6)) * (0.5 + 0.5 * age.loose);
-    soil[k] = ice[k] > 0.5 ? 0 : Math.max(0, stays * deep * (1 - rock[k]));
+    soil[k] = ice[k] > 0.5 ? 0 : Math.max(0, stays * deep * (1 - rock[k]) * (1 - clay * smooth(0.04, 0.2, s)));
     const warm = climate.warmth + here.warm - Math.max(0, y) * 0.0065 + clamp((-dz * south) / 0.6, -1, 1) * 0.9 + r1 * 3.2;
-    let best = choose(warm, clamp(wet + r2 * 0.2), here.zone);
+    // (a river wets its banks and brings no other rain to the country it runs through: what stands on them is told apart below)
+    let best = choose(warm, clamp(clamp(rainy) + r2 * 0.2), here.zone);
     if (!here.zone) {
+      const bog = smooth(0.78, 0.9, falls);
       // what water makes, from the widest to the narrowest
       if (oasis >= 0 && dry > 0.3 && toWater + over * 9 < 75 + 70 * r1) best = oasis;
       if (riparian >= 0 && bank.far[k] < 5 + bank.wide[k] * 1.1 + 9 * (r2 + 0.4) && over < 2.2 + 1.5 * r1) best = riparian;
-      if (marsh >= 0 && s < 0.07 && wet + 0.25 * r2 > lerp(0.86, 0.78, smooth(0.03, 0, s)) && sog > 0.25 && patch(x / 90, z / 90) + r1 * 0.6 > -0.25) best = marsh;
+      // (where rain hardly stops the whole of a level country is bog, and not its hollows alone)
+      if (marsh >= 0 && s < 0.07 && wet + 0.25 * r2 > lerp(0.86, 0.78, smooth(0.03, 0, s)) - 0.12 * bog && sog > 0.25 - 0.85 * bog && patch(x / 90, z / 90) + r1 * 0.6 > -0.25 - 0.3 * bog) best = marsh;
       if (toSea) {
         const sands = 5 * smooth(0.5, 0.05, s) + 1.4 * r1;
         if (mangrove >= 0 && climate.warmth > 20 && toSea[k] < 90 && y > -1.6 && y < 1.5 && s < 0.08 && patch(x / 260 + 7, z / 260) + r1 * 0.5 + (bank.far[k] < 120 ? 0.5 : 0) > 0.12) best = mangrove;

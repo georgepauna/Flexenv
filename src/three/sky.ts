@@ -6,13 +6,14 @@ import { rng } from '../rng';
 import type { P3 } from '../geom';
 import { capped, SKY_GLSL, starsTurn, type Daylight } from '../sky';
 import { AIR_GLSL } from './air';
-import { cloudsView, cloudUniforms, type Clouds } from './clouds';
-import type { Frame, Piece, Stage } from './types';
+import { cloudsView, cloudUniforms, FLASH_GLSL, type Clouds } from './clouds';
+import { tallOf, type Frame, type Piece, type Stage } from './types';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const V = (): { value: THREE.Vector3 } => ({ value: new THREE.Vector3() });
-/** Drawn at the far end of everything, and turned with the eye but never moved by it. */
-const FAR_GLSL = 'vec4 farAway(vec3 way) { vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * way, 1.0); return p.xyww; }';
+/** Drawn at the far end of everything, and turned with the eye but never moved by it. A camera without perspective looks one way only, which is no sky: it is shown what one with a common lens would see. */
+const FAR_GLSL = `vec4 lensed(vec3 v) { return isOrthographic ? vec4(v.x * 2.0 * projectionMatrix[0][0] / projectionMatrix[1][1], v.y * 2.0, -v.z - 0.02, -v.z) : projectionMatrix * vec4(v, 1.0); }
+vec4 farAway(vec3 way) { return lensed(mat3(viewMatrix) * way).xyww; }`;
 const OUT_GLSL = '#include <tonemapping_fragment>\n#include <colorspace_fragment>';
 /** What is left of a light from the far end of the sky, after the haze of the moment. */
 const CLEAR_GLSL = 'vec3 past(vec3 w) { vec3 p = cameraPosition + vec3(w.x, max(w.y, 0.0), w.z) * 1e6; return throughAir(vec3(1.0), p) - throughAir(vec3(0.0), p); }';
@@ -38,8 +39,8 @@ void main() {
   airAlong(w, uTo[0], uLight[0], vRay, vMist, vEven); airAlong(w, uTo[1], uLight[1], vRay2, vMist2, vEven2);
   gl_Position = farAway(position);
 }`;
-const DOME_FRAGMENT = /* glsl */ `${AIR_GLSL}${SKY_GLSL}
-uniform vec3 uTo[2]; uniform vec3 uZenith, uHorizon, uGlow; uniform vec4 uNight; uniform mat3 uStarry; uniform sampler2D uCloudMap; uniform float uTime;
+const DOME_FRAGMENT = /* glsl */ `${AIR_GLSL}${SKY_GLSL}${FLASH_GLSL}
+uniform vec3 uTo[2]; uniform vec3 uZenith, uHorizon, uGlow; uniform vec4 uNight; uniform mat3 uStarry; uniform float uTime;
 varying vec3 vWay, vRay, vMist, vEven, vRay2, vMist2, vEven2;
 float speck(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 #if MANNER == 0
@@ -49,30 +50,31 @@ vec3 air(vec3 w) {
 }
 #else
 // three colours of the moment and where they meet, which is all a painter keeps of it
-vec3 blended(float up, float near) { return mix(mix(uHorizon, uGlow, pow(near, 5.0) * (1.0 - smoothstep(0.0, 0.65, up))), uZenith, pow(clamp(up, 0.0, 1.0), 0.55)); }
-/* brighter and cleaner than the air has it, as a paintbox is */
-vec3 boxed(vec3 c, float by, float far) {
-  // (and where orange meets blue there is rose and violet between them, not grey)
-  c += vec3(0.30, 0.0, 0.26) * far * (1.0 - far) * 4.0 * max(uGlow.r - uGlow.b, 0.0) * dot(c, vec3(0.3333)) / max(uGlow.r, 1e-3);
-  float l = dot(c, vec3(0.2126, 0.7152, 0.0722)); return max(vec3(0.0), l + (c - l) * by) * (0.9 + 0.2 * by);
+/* from the edge of the sky to its height. Yellow and blue mixed as light is are green, which no evening is: between them stand rose and violet; and where another world's sky may be green, ours has none */
+vec3 between(vec3 low, vec3 top, float k) {
+  vec3 c = mix(low, top, k); float f = k * 0.85, rose = 4.0 * f * (1.0 - f) * max(uGlow.r - uGlow.b, 0.0) / max(uGlow.r, 1e-3) * dot(c, vec3(0.3333));
+  c += vec3(0.34, 0.0, 0.24) * rose; if (uSkyMore.w < 0.5) c.g = min(c.g, mix(max(c.r, c.b), 0.5 * (c.r + c.b), 0.35)); return c;
 }
+/* brighter and cleaner than the air has it, as a paintbox is */
+vec3 boxed(vec3 c, float by) { float l = dot(c, vec3(0.2126, 0.7152, 0.0722)); return max(vec3(0.0), l + (c - l) * by) * (0.9 + 0.2 * by); }
+vec3 edgeOf(float up, float near) { return mix(uHorizon, uGlow, pow(near, 5.0) * (1.0 - smoothstep(0.0, 0.65, up))); }
 #if MANNER == 1
 vec3 air(vec3 w) {
   // long strokes that lie along the sky, each a little off in place and tone
   float a = atan(w.x, w.z) / 6.2831853, el = asin(clamp(w.y, 0.0, 1.0)), up = w.y; vec3 c = vec3(0.0); float near = clamp(dot(w, uSunTo) * 0.5 + 0.5, 0.0, 1.0);
   vec4 s = textureLod(uCloudMap, vec2(a * 3.0, el * 2.6 + sin(a * 25.1) * 0.05), 0.0), r = textureLod(uCloudMap, vec2(a * 7.0 + 0.3, el * 7.0 + sin(a * 44.0) * 0.04), 1.0);
   float bristle = textureLod(uCloudMap, vec2(a * 5.0, el * 19.0), 0.0).b, dab = (s.b - 0.3) * 0.6 + (r.b - 0.3) * 0.5 + (bristle - 0.3) * 0.25;
-  c = blended(clamp(up + dab * 0.11 * smoothstep(0.0, 0.25, up), 0.0, 1.0), clamp(near + dab * 0.05, 0.0, 1.0));
-  return boxed(c * (1.0 + dab * 0.13) + vec3(0.03, 0.0, 0.035) * dab * dot(c, vec3(0.33)), 1.15, smoothstep(0.0, 0.8, up));
+  float high = clamp(up + dab * 0.11 * smoothstep(0.0, 0.25, up), 0.0, 1.0); c = between(edgeOf(high, clamp(near + dab * 0.05, 0.0, 1.0)), uZenith, pow(high, 0.55));
+  return boxed(c * (1.0 + dab * 0.13) + vec3(0.03, 0.0, 0.035) * dab * dot(c, vec3(0.33)), 1.15);
 }
 #else
 vec3 air(vec3 w) {
   // five flat bands, cut by hand, and two rings of light round what shines
   float a = atan(w.x, w.z), up = asin(clamp(w.y, 0.0, 1.0)) / 1.5708 + 0.006 * sin(a * 5.0) + 0.004 * sin(a * 11.0 + 1.0), e = fwidth(up) + 1e-4, k = 0.0;
   k += smoothstep(0.055 - e, 0.055 + e, up) * 0.24; k += smoothstep(0.15 - e, 0.15 + e, up) * 0.24; k += smoothstep(0.29 - e, 0.29 + e, up) * 0.26; k += smoothstep(0.5 - e, 0.5 + e, up) * 0.26;
-  float near = dot(w, uSunTo), d = fwidth(near) + 1e-5; vec3 c = mix(mix(uHorizon, uGlow, 0.65 * smoothstep(-0.2, 0.9, near) * (1.0 - k)), uZenith, k);
+  float near = dot(w, uSunTo), d = fwidth(near) + 1e-5; vec3 c = between(mix(uHorizon, uGlow, 0.65 * smoothstep(-0.2, 0.9, near) * (1.0 - k)), uZenith, k);
   float ring = smoothstep(0.9781 - d, 0.9781 + d, near) * 0.5 + smoothstep(0.9336 - d, 0.9336 + d, near) * 0.5;
-  return boxed(c, 1.35, k * 0.8) + uGlow * 0.14 * ring * uNight.w;
+  return boxed(c, 1.35) + uGlow * 0.14 * ring * uNight.w;
 }
 #endif
 #endif
@@ -104,11 +106,11 @@ void main() {
 #ifdef NIGHT
   if (w.y > 0.0) c += milk(w) * min(uNight.x, 1.0) * smoothstep(0.0, 0.3, w.y) + (uNight.y > 0.0 ? curtains(w, dots) : vec3(0.0));
 #endif
-  c = throughAir(c, cameraPosition + vec3(w.x, max(w.y, 0.0), w.z) * 1e6);
+  c = throughAir(c + flashed(w), cameraPosition + vec3(w.x, max(w.y, 0.0), w.z) * 1e6);
   gl_FragColor = vec4(max(c, vec3(0.0)), 1.0);
 ${OUT_GLSL}
-  // (a grain finer than a step of the screen's colours, or a clear evening shows them as rings)
-  gl_FragColor.rgb += (dots - 0.5) / 255.0;
+  // (a grain finer than a step of the screen's colours, or a clear evening shows them as rings; a picture that is still to be finished has finer steps, and would show the grain)
+  if (linearToOutputTexel(vec4(0.25)).r > 0.4) gl_FragColor.rgb += (dots - 0.5) / 255.0;
 }`;
 
 /** Two thousand stars, thicker along the milky way: a place, how bright, how warm its light, and when it twinkles. */
@@ -191,11 +193,15 @@ export function skyView(stage: Stage): Piece {
   const object = new THREE.Group(), clouds = cloudUniforms(), size = { uPixel: { value: 0.002 }, uPixels: { value: 1 } }, turn = { uTurn: { value: new THREE.Matrix3() }, uStarry: { value: new THREE.Matrix3() } };
   // (the shade of clouds is offered to every material of the place through the air they share)
   Object.assign(stage.air.uniforms, clouds);
+  // (where lightning strikes just now, x and z, and how bright it flares: written by whoever makes the storm)
+  stage.air.uniforms.uFlash ??= { value: new THREE.Vector4() };
   const u = {
     ...stage.air.uniforms, ...clouds, ...size, ...turn, uTo: { value: [new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 1, 0)] }, uLight: { value: [new THREE.Vector3(), new THREE.Vector3()] }, uZenith: V(), uHorizon: V(), uGlow: V(),
     uSkyRay: V(), uSkyMie: V(), uSkyLost: V(), uSkyNight: V(), uSkyEdge: V(), uOwnDay: V(), uOwnEdge: V(), uOwnDusk: V(), uSkyMore: { value: new THREE.Vector4() }, uSkyMost: { value: 1 },
     // stars, northern lights, which way the pole is, and whether a sun is up
-    uNight: { value: new THREE.Vector4() }, uHidden: { value: Array.from({ length: 4 }, () => new THREE.Vector4(0, 1, 0, 2)) }, uCloudLit: V(), uCloudShade: V(), uCirrus: { value: 0 }, uFrom: V(),
+    uNight: { value: new THREE.Vector4() }, uHidden: { value: Array.from({ length: 4 }, () => new THREE.Vector4(0, 1, 0, 2)) }, uCloudLit: V(), uCloudShade: V(), uCloudHigh: V(), uFrom: V(),
+    // how much ice and how much fleece there is high up, how much of a cloud a kilometre of air takes
+    uHigh: { value: new THREE.Vector4() },
   };
   const shapes = { dome: domeShape(), stars: starShape(), card: new THREE.PlaneGeometry(2, 2) }, mats = new Set<THREE.Material>();
   const sheer = { depthWrite: false, transparent: false, toneMapped: true } as const;
@@ -243,12 +249,12 @@ export function skyView(stage: Stage): Piece {
       // a picture laid out plainly shows nothing over white, and an orange that is brighter than that would come out yellow
       const shown = (c: P3): P3 => (stage.look.tone === 'plain' ? capped(c, 1.02 / l.expose) : c), { uFogColor, uFogGlow } = stage.air.uniforms;
       if (stage.look.tone === 'plain' && uFogColor && uFogGlow) uFogColor.value.set(...shown(l.fog.color)), uFogGlow.value.set(...shown(l.glow));
-      set(u.uZenith, shown(l.zenith)), set(u.uHorizon, shown(l.horizon)), set(u.uGlow, shown(l.glow)), set(u.uCloudLit, shown(l.cloud.lit)), set(u.uCloudShade, l.cloud.shade), set(u.uFrom, l.to);
-      u.uNight.value.set(l.stars * (model.heavens?.air === 0 ? Math.pow(5 / l.expose, 0.8) : 1), l.aurora, model.climate.latitude < 0 ? -1 : 1, l.night ? 0 : 1);
+      set(u.uZenith, shown(l.zenith)), set(u.uHorizon, shown(l.horizon)), set(u.uGlow, shown(l.glow)), set(u.uCloudLit, shown(l.cloud.lit)), set(u.uCloudShade, l.cloud.shade), set(u.uCloudHigh, shown(l.cloud.high)), set(u.uFrom, l.to);
+      u.uNight.value.set(l.stars * (model.heavens?.air === 0 ? Math.pow(5 / l.expose, 0.8) : 1), l.aurora, model.climate.latitude < 0 ? -1 : 1, l.night ? 0 : Math.min(1, Math.max(...l.sun) * 6));
       if (night !== (l.stars > 0.01 || l.aurora > 0)) (night = !night), mats.delete(dome.material as THREE.Material), (dome.material as THREE.Material).dispose(), (dome.material = domeOf());
       stars.visible = l.stars > 0.01;
       quat.set(...starsTurn(model, state)), turn.uTurn.value.setFromMatrix4(m4.makeRotationFromQuaternion(quat)), turn.uStarry.value.copy(turn.uTurn.value).transpose(), pole.set(0, 1, 0).applyQuaternion(quat);
-      const pixel = (2 * Math.tan((f.camera.fov * Math.PI) / 360)) / f.size[1];
+      const pixel = tallOf(f.camera) / f.size[1];
       (size.uPixel.value = pixel), (size.uPixels.value = f.size[1] / 900);
 
       // suns, moons and planets, drawn larger than they are: on a screen the true moon is a crumb
@@ -269,7 +275,8 @@ export function skyView(stage: Stage): Piece {
         if (i < 4) u.uHidden.value[i].set(...x.to, x.kind === 'sun' ? 2 : Math.cos(Math.atan(wide)));
       });
 
-      u.uCirrus.value = model.heavens?.air === 0 ? 0 : 0.09 + 0.2 * THREE.MathUtils.smoothstep(state.weather.cloud, 0.05, 0.6), cover!.update(f);
+      const w = state.weather, open = model.heavens?.air === 0 ? 0 : 1 - THREE.MathUtils.smoothstep(w.cloud, 0.8, 1);
+      u.uHigh.value.set(open * (0.35 + 0.5 * THREE.MathUtils.smoothstep(w.cloud, 0, 0.5)), open * 0.8 * THREE.MathUtils.smoothstep(w.cloud, 0.05, 0.6), 1 / THREE.MathUtils.clamp(w.sight / 700, 6, 70), 0), cover!.update(f);
       sun.color.setRGB(...l.sun), sky.color.setRGB(...l.above), sky.groundColor.setRGB(...l.below);
       sun.target.position.copy(f.camera.position), sun.position.set(...l.to).multiplyScalar(500).add(f.camera.position);
       if (second.parent) second.color.setRGB(...(l.others[0]?.sun ?? [0, 0, 0])), second.target.position.copy(f.camera.position), second.position.set(...(l.others[0]?.to ?? l.to)).multiplyScalar(500).add(f.camera.position);

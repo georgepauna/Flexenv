@@ -8,36 +8,51 @@ import { AIR_GLSL, FACING_GLSL, NOISE_GLSL } from './shaders';
 import type { Stage } from './types';
 
 export interface Finish {
-  /** Draws the scene, finished, to wherever the renderer is set to draw. Through glasses, or by a camera without perspective, it is drawn straight there: exposed, and no more. */
+  /** Draws the scene, finished, to wherever the renderer is set to draw. Through glasses it is drawn straight there: exposed, and no more. */
   render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, now: Now): void;
   restyle(): void;
   dispose(): void;
 }
 const VERTEX = 'varying vec2 vUv; void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 
-/** What the depth of the picture says: one over how far off a place is, which goes evenly over the screen on anything flat; and where the place is. */
+/**
+ * What the depth of the picture says, as a number that goes evenly over the screen on anything flat, more for what is nearer and 0 where there is nothing: one over how far off a place is. By a camera without perspective (`uFlat`: from how far off
+ * one with a common lens would see as much) it is that distance itself, turned round and measured by `uFlat`; `partOf` is what a difference of two is to be divided by, to say the same of both.
+ */
 const DEEP_GLSL = /* glsl */ `
-uniform highp sampler2D tDepth; uniform vec4 uLens; uniform mat4 uTurn; uniform vec3 uEye;
+uniform highp sampler2D tDepth; uniform vec4 uLens; uniform mat4 uTurn; uniform vec3 uEye; uniform float uFlat;
 float nearAt(vec2 uv) {
   float d = textureLod(tDepth, uv, 0.0).r;
+#if DEEP == 2
+  if (uFlat > 0.0) return d <= 0.0 ? 0.0 : 1.0 + d * (uLens.y - uLens.x) / uFlat;
+  return d <= 0.0 ? 0.0 : d * (uLens.y - uLens.x) / (uLens.x * uLens.y) + 1.0 / uLens.y;
+#else
+  if (uFlat > 0.0) return d >= 1.0 ? 0.0 : 1.0 + (1.0 - d) * (uLens.y - uLens.x) / uFlat;
 #if DEEP == 1
   return d >= 1.0 ? 0.0 : 1.0 / max(exp2(d * log2(uLens.y + 1.0)) - 1.0, 1e-4);
-#elif DEEP == 2
-  return d <= 0.0 ? 0.0 : d * (uLens.y - uLens.x) / (uLens.x * uLens.y) + 1.0 / uLens.y;
 #else
   return d >= 1.0 ? 0.0 : (uLens.y - d * (uLens.y - uLens.x)) / (uLens.x * uLens.y);
 #endif
+#endif
 }
+float partOf(float n) { return uFlat > 0.0 ? 1.0 : n; }
+/* metres to it, as large as it is seen */
+float farOf(float n) { return uFlat > 0.0 ? uFlat : 1.0 / max(n, 1e-7); }
 /* in the eye's own frame */
-vec3 seenAt(vec2 uv, float n) { return vec3((uv * 2.0 - 1.0) * uLens.zw, -1.0) / max(n, 1e-7); }`;
+vec3 seenAt(vec2 uv, float n) { vec2 p = (uv * 2.0 - 1.0) * uLens.zw; return uFlat > 0.0 ? vec3(p, (n - 1.0) * uFlat - uLens.y) : vec3(p, -1.0) / max(n, 1e-7); }`;
 
 const LINES_GLSL = /* glsl */ `
 uniform sampler2D tFacing; uniform vec4 uPen; uniform vec3 uInk;
-vec2 kindOf(float b) { float v = floor(b * 255.0 + 0.5), k = floor(v / 64.0); return vec2(k, v - k * 64.0); }
+/* what lines a point has and whose it is; under 0 where it is mixed of two, of which neither is right: then the two numbers do not go together (what is see-through says 1 with any, for it is laid over what is behind; grass 0) */
+vec2 kindOf(vec2 b) { float v = floor(b.x * 255.0 + 0.5), k = floor(v / 64.0); return abs(b.y - toldTwice(v)) > 0.003 && b.y < 0.997 && (k > 0.0 || b.y > 0.003) ? vec2(-1.0) : vec2(k, v - k * 64.0); }
+/* what would be seen at q if the flat thing at uv went on so far */
+float onward(vec2 uv, vec2 q, float c, vec3 n, float lie) {
+  return uFlat > 0.0 ? c - clamp(dot(n.xy, (q - uv) * 2.0 * uLens.zw) / max(n.z, 0.05), -2.0, 2.0) / uFlat : c * clamp(dot(n, vec3((q * 2.0 - 1.0) * uLens.zw, -1.0)) / lie, 0.5, 3.0);
+}
 /* how much of a line lies on a point: rgb the colour it has of its own, a how thick; and where what it goes round is */
 vec4 lineAt(vec2 uv, vec2 px, out vec3 place) {
-  float c = nearAt(uv); vec4 f0 = textureLod(tFacing, uv, 0.0); vec2 k0 = kindOf(f0.b); if (c <= 0.0) k0 = vec2(3.0, 99.0); vec3 n0 = facingOf(f0.rg);
-  float fold = 0.0, quiet = 3.0, front = c, fronts = 3.0, lie = dot(n0, vec3((uv * 2.0 - 1.0) * uLens.zw, -1.0)); vec2 frontAt = uv, sums = vec2(0.0); lie = min(lie, -0.01);
+  float c = nearAt(uv); vec4 f0 = textureLod(tFacing, uv, 0.0); vec2 k0 = kindOf(f0.ba); if (c <= 0.0 || k0.x < 0.0) k0 = vec2(3.0, 99.0); vec3 n0 = facingOf(f0.rg);
+  float fold = 0.0, quiet = 3.0, front = c, fronts = 3.0, lie = min(dot(n0, vec3((uv * 2.0 - 1.0) * uLens.zw, -1.0)), -0.01); vec2 frontAt = uv, sums = vec2(0.0);
   // (it lies on what is behind, as far out as the pen is wide; a pen presses harder on what is near)
   for (int j = 0; j < RINGS; j++) {
     float r = max(1.0, j == 0 ? uPen.x * PRESSED : uPen.x), sum = 0.0;
@@ -45,38 +60,51 @@ vec4 lineAt(vec2 uv, vec2 px, out vec3 place) {
       float a = (float(k) + 0.25) * 0.785398163; vec2 way = vec2(cos(a), sin(a)), to = way * r * px, q = uv + to, in_ = q + way * px; float w = min(nearAt(q), nearAt(in_));
       if (w <= 0.0) continue;
       // (what it is, is asked a point further in: at its rim it is mixed with what is behind; and what is but one point wide has no line)
-      vec4 f = textureLod(tFacing, in_, 0.0); vec2 kq = kindOf(f.b);
+      vec4 f = textureLod(tFacing, in_, 0.0); vec2 kq = kindOf(f.ba);
+      if (kq.x < 0.0) continue;
       if (w > c && kq.x > 0.5) {
         // (leaves of one crown have no lines between them; two crowns have, if one stands well before the other. What goes on as it lies is no edge, however steep: by the way it faces, and by what is on the other side)
-        float whose = kindOf(textureLod(tFacing, uv - to - way * px, 0.0).b).y, same = kq.x > 2.5 ? 0.0 : max(step(abs(kq.y - k0.y), 0.5), step(abs(kq.y - whose), 0.5)), least = kq.x < 1.5 ? mix(0.05, 9.0, same) : kq.x < 2.5 ? mix(0.025, 0.045, same) : k0.x < 0.5 ? 0.1 : 0.02;
-        float goes = c * clamp(dot(n0, vec3((q * 2.0 - 1.0) * uLens.zw, -1.0)) / lie, 0.5, 3.0), bend = min(w + min(nearAt(uv - to), c) - 2.0 * c, w - goes) / w;
-        float s = smoothstep(least, least * 2.4, bend) * (j == 0 ? 0.4 + 0.6 * smoothstep(1.0 / 260.0, 1.0 / 40.0, w) : smoothstep(1.0 / 120.0, 1.0 / 16.0, w)); sum += s; if (s > 0.0 && w > front) (front = w), (frontAt = in_), (fronts = kq.x);
+        float whose = kindOf(textureLod(tFacing, uv - to - way * px, 0.0).ba).y, same = kq.x > 2.5 ? 0.0 : max(step(abs(kq.y - k0.y), 0.5), step(abs(kq.y - whose), 0.5)), least = kq.x < 1.5 ? mix(0.05, 9.0, same) : kq.x < 2.5 ? mix(0.025, 0.045, same) : k0.x < 0.5 ? 0.1 : 0.02;
+        float close = 1.0 / farOf(w), bend = min(w + min(nearAt(uv - to), c) - 2.0 * c, w - onward(uv, q, c, n0, lie)) / partOf(w);
+        float s = smoothstep(least, least * 2.4, bend) * (j == 0 ? 0.4 + 0.6 * smoothstep(1.0 / 260.0, 1.0 / 40.0, close) : smoothstep(1.0 / 120.0, 1.0 / 16.0, close)); sum += s; if (s > 0.0 && w > front) (front = w), (frontAt = in_), (fronts = kq.x);
       }
-      if (j == 0 && c > 0.0) quiet = min(quiet, kq.x), fold += step(1.5, kq.x) * smoothstep(0.22, 0.62, 1.0 - dot(n0, facingOf(f.rg))) * step(abs(w - c) / c, 0.06) * (kq.x < 2.5 ? 0.6 : 1.0);
+      if (j == 0 && c > 0.0) quiet = min(quiet, kq.x), fold += step(1.5, kq.x) * smoothstep(0.22, 0.62, 1.0 - dot(n0, facingOf(f.rg))) * step(abs(w - c) / partOf(c), 0.06) * (kq.x < 2.5 ? 0.6 : 1.0);
     }
     sums = j == 0 ? vec2(sum) : vec2(sums.x, sum);
   }
   // a hand is never the same twice, and lifts from what is far off: by a place on the thing, so that it stays where it is
-  place = uEye + mat3(uTurn) * seenAt(uv, max(front, 1e-5)); float off = 1.0 / max(front, 1e-5), hand = patch3(place * exp2(-floor(log2(off))) * 14.0), thin = uPen.w * (smoothstep(0.62, 0.3, hand) * (1.2 + 2.4 * smoothstep(15.0, 150.0, off)));
+  place = uEye + mat3(uTurn) * seenAt(uv, max(front, 1e-5)); float off = farOf(max(front, 1e-5)), hand = patch3(place * exp2(-floor(log2(off))) * 14.0), thin = uPen.w * (smoothstep(0.62, 0.3, hand) * (1.2 + 2.4 * smoothstep(15.0, 150.0, off)));
   // (a chink between leaves has them all round it, and is not gone round)
   vec2 e = smoothstep(vec2(0.8 + thin), vec2(2.6 + thin), sums); if (fronts < 1.5) e *= 1.0 - smoothstep(vec2(4.6), vec2(6.0), sums); float edge = max(e.x, e.y);
   // (no folds are drawn among grass: every blade would be a stroke)
-  float inner = smoothstep(1.2, 3.4, fold) * step(1.5, k0.x) * uPen.w * smoothstep(1.0 / 90.0, 1.0 / 25.0, c) * step(0.5, quiet);
+  float inner = smoothstep(1.2, 3.4, fold) * step(1.5, k0.x) * step(k0.y, 98.0) * uPen.w * smoothstep(1.0 / 90.0, 1.0 / 25.0, 1.0 / farOf(c)) * step(0.5, quiet);
   return vec4(textureLod(tColor, frontAt, 0.0).rgb, max(edge, inner));
 }`;
 
-/** The brush: of four corners round a point the one with the least going on in it gives the colour, so edges stay and what is between them runs together. */
+/** The brush: of four corners round a point the one with the least going on in it gives the colour, so edges stay and what is between them runs together. A corner is four by four points, read two by two. */
 const SMEAR_GLSL = /* glsl */ `
 vec3 smeared(vec2 uv, vec2 px) {
   float least = 1e9; vec3 best = vec3(0.0);
   for (int q = 0; q < 4; q++) {
     vec2 s = vec2(q == 1 || q == 2 ? -1.0 : 1.0, q > 1 ? -1.0 : 1.0); vec3 m = vec3(0.0); float a = 0.0, b = 0.0;
-    for (int j = 0; j < 3; j++) for (int i = 0; i < 3; i++) { vec3 c = textureLod(tColor, uv + s * vec2(i, j) * px, 0.0).rgb; float l = dot(c, vec3(0.3, 0.59, 0.11)); l = l / (1.0 + l); m += c; a += l; b += l * l; }
-    float v = b / 9.0 - a * a / 81.0; if (v < least) (least = v), (best = m / 9.0);
+    for (int j = 0; j < 2; j++) for (int i = 0; i < 2; i++) { vec3 c = min(textureLod(tColor, uv + s * (vec2(i, j) * 2.0 + 0.5) * px, 0.0).rgb, vec3(16.0)); float l = dot(c, vec3(0.3, 0.59, 0.11)); l = l / (1.0 + l); m += c; a += l; b += l * l; }
+    float v = b * 0.25 - a * a * 0.0625; if (v < least) (least = v), (best = m * 0.25);
   }
   return best;
 }`;
 
+/**
+ * How a film and its print lay light out: what is as light as a grey card stays so, shade is let go deep, and white paper in the sun comes near white with something left over it. Each of the three colours by itself runs to white as film does and
+ * turns blue to violet on the way; by the strongest of them alone it keeps its colour and never pales: half of each.
+ */
+const FILM_GLSL = /* glsl */ `
+vec3 laidOut(vec3 x) {
+  vec3 t = clamp(x / 0.2, 0.0, 1.0), low = 0.2 * pow(x / 0.2, vec3(1.45)), mid = 0.2 + 1.15 * (x - 0.2), high = 1.0 - 0.52 * exp(-2.2115 * (x - 0.4435)); t = t * t * (3.0 - 2.0 * t);
+  return mix(low, mix(mid, high, step(0.4435, x)), t);
+}
+vec3 filmed(vec3 c) {
+  float most = max(max(c.r, c.g), max(c.b, 1e-6)), top = laidOut(vec3(most)).x; return clamp(mix(laidOut(c), mix(c / most * top, vec3(top), 0.6 * clamp((most - 1.0) * 0.25, 0.0, 1.0)), 0.5), 0.0, 1.0);
+}`;
 const LAST_FRAGMENT = /* glsl */ `
 #include <common>
 #include <tonemapping_pars_fragment>
@@ -89,19 +117,23 @@ ${LINES_GLSL}
 #ifdef SMEAR
 ${SMEAR_GLSL}
 #endif
+#ifdef FILM
+${FILM_GLSL}
+#endif
 void main() {
-  vec3 c = textureLod(tColor, vUv, 0.0).rgb; float n = nearAt(vUv); vec3 place = uEye + mat3(uTurn) * seenAt(vUv, max(n, 1e-4));
+  vec4 drawnAt = textureLod(tColor, vUv, 0.0); vec3 c = drawnAt.rgb; float n = nearAt(vUv); vec3 place = uEye + mat3(uTurn) * seenAt(vUv, max(n, 1e-4));
 #ifdef SMEAR
   c = smeared(vUv, uTexel * uLast.w);
 #endif
   // (under water there is no sky to the sides and below, only more water)
   if (n <= 0.0 && uUnder.z > 0.5) c = throughAir(c, place);
 #ifdef SHUT
-  if (n > 0.0) {
+  float bare = clamp(drawnAt.a, 0.0, 1.0);
+  if (n > 0.0 && bare > 0.0) {
     // (from the four nearest points of the smaller picture those that are as far off as this one)
     vec2 half2 = uTexel * 2.0, base = (floor(vUv / half2 - 0.5) + 0.5) * half2; float a = 0.0, all = 1e-4;
-    for (int j = 0; j < 2; j++) for (int i = 0; i < 2; i++) { vec2 q = base + vec2(i, j) * half2; float w = 1.0 / (0.05 + abs(nearAt(q + uTexel * 0.5) - n) / n * 12.0); a += textureLod(tShut, q, 0.0).r * w; all += w; }
-    c *= mix(1.0, a / all, uLast.y * (1.0 - airGone(place)));
+    for (int j = 0; j < 2; j++) for (int i = 0; i < 2; i++) { vec2 q = base + vec2(i, j) * half2; float w = 1.0 / (0.05 + abs(nearAt(q + uTexel * 0.5) - n) / partOf(n) * 12.0); a += textureLod(tShut, q, 0.0).r * w; all += w; }
+    c *= mix(1.0, a / all, uLast.y * bare * (1.0 - airGone(place)));
   }
 #endif
 #ifdef LINES
@@ -113,7 +145,7 @@ void main() {
     float l = dot(c, vec3(0.2126, 0.7152, 0.0722)); c = max(vec3(0.0), l + (c - l) * (1.0 + uClean.x * (n > 0.0 ? airGone(place) : 1.0))); }
 #endif
 #ifdef BLOOM
-  c = mix(c, textureLod(tBloom, vUv, 0.0).rgb, 0.11 * uLast.x) + textureLod(tBloom, vUv, 0.0).rgb * 0.05 * uLast.x;
+  c += textureLod(tBloom, vUv, 0.0).rgb * 0.16 * uLast.x;
 #endif
   vec2 off = vUv - 0.5; c *= 1.0 - uLast.z * smoothstep(0.12, 0.62, dot(off, off) * 1.35);
   c = min(max(c, vec3(0.0)), vec3(64.0));
@@ -125,9 +157,7 @@ void main() {
   c *= exp2(textureLod(tEye, vec2(0.5), 0.0).r);
 #endif
 #ifdef FILM
-  c = AgXToneMapping(c);
-  // (the film gives everything; a print of it has some black in it again, and some colour)
-  c = pow(c, vec3(1.3)) * 1.1; float l = dot(c, vec3(0.2126, 0.7152, 0.0722)); c = clamp(l + (c - l) * 1.2, 0.0, 1.0);
+  c = filmed(c * toneMappingExposure);
 #else
   c = NeutralToneMapping(c);
 #endif
@@ -139,12 +169,12 @@ void main() {
 /** How much of the light from all round is shut out by what stands near, at half the size. */
 const SHUT_FRAGMENT = /* glsl */ `
 #include <common>
-uniform vec2 uTexel; varying vec2 vUv;
+uniform sampler2D tColor; uniform vec2 uTexel; varying vec2 vUv;
 ${DEEP_GLSL}
 void main() {
   // (from the middle of a point of the large picture: between two of them which is read is a matter of chance)
   vec2 uv = (floor(vUv / uTexel + 0.25) + 0.5) * uTexel; float n = nearAt(uv); gl_FragColor = vec4(1.0);
-  vec3 p = seenAt(uv, n); vec2 dx = vec2(uTexel.x, 0.0), dy = vec2(0.0, uTexel.y); float reach = 1.4, wide = min(reach * n / uLens.w * 0.5, 0.11);
+  vec3 p = seenAt(uv, n); vec2 dx = vec2(uTexel.x, 0.0), dy = vec2(0.0, uTexel.y); float reach = 1.4, wide = min(reach / uLens.w * 0.5 * (uFlat > 0.0 ? 1.0 : n), 0.11);
   if (n <= 0.0 || wide < uTexel.y * 2.0) return;
   // (the way it faces, from whichever neighbour lies on the same thing)
   float l = nearAt(uv - dx), r = nearAt(uv + dx), d = nearAt(uv - dy), u = nearAt(uv + dy);
@@ -153,7 +183,8 @@ void main() {
   vec2 g = floor(mod(gl_FragCoord.xy, 2.0)); float turn = (g.x + g.y * 2.0) * 1.5707963 + 0.4, sum = 0.0;
   for (int i = 0; i < 9; i++) {
     float k = (float(i) + 0.5) / 9.0, t = turn + float(i) * 2.39996; vec2 q = uv + vec2(cos(t) * uLens.w / uLens.z, sin(t)) * wide * k; if (q != clamp(q, 0.0, 1.0)) continue;
-    vec3 v = seenAt(q, nearAt(q)) - p; float s = dot(v, v); sum += max(dot(v, f) + 0.004 * p.z, 0.0) / (s + 0.03) * smoothstep(reach * reach, 0.0, s);
+    // (how much what stands there counts is how opaque it has left the picture: grass is no wall)
+    vec3 v = seenAt(q, nearAt(q)) - p; float s = dot(v, v), rises = dot(v, f) - 0.004 * farOf(n); if (rises > 0.0) sum += min(textureLod(tColor, q, 0.0).a, 1.0) * rises / (s + 0.03) * smoothstep(reach * reach, 0.0, s);
   }
   gl_FragColor.rgb = vec3(max(1.0 - sum * 0.15, 0.25));
 }`;
@@ -165,12 +196,12 @@ vec4 at(vec2 o) {
   float l = max(max(c.r, c.g), c.b); return vec4(c.rgb * smoothstep(uOver.x, uOver.x * 2.2, l) / (1.0 + l * uOver.y), log2(max(dot(c.rgb, vec3(0.2126, 0.7152, 0.0722)), 1e-6)));
 }
 void main() { gl_FragColor = 0.25 * at(vec2(0.0)) + 0.1875 * (at(vec2(1.0)) + at(vec2(-1.0)) + at(vec2(1.0, -1.0)) + at(vec2(-1.0, 1.0))); }`;
-/** How far an eye opens in a wood, and shuts (hardly) on snow: by how much darker or lighter what it sees is than open country at that hour, half of it, and in its own time. */
+/** How far an eye opens in a wood, and shuts (hardly) on snow: by how much darker or lighter what it sees is than open country at that hour, half of what is past the ordinary (a drawn wood is no place to be in the dark: there, sooner), and in its own time. A meadow with trees round it is ordinary: were it not, its grass would be as light as straw. */
 const EYE_FRAGMENT = /* glsl */ `
-uniform sampler2D tFrom, tWas; uniform vec2 uEyes;
+uniform sampler2D tFrom, tWas; uniform vec3 uEyes;
 void main() {
   float l = 0.0; for (int j = 0; j < 6; j++) for (int i = 0; i < 8; i++) l += textureLod(tFrom, (vec2(i, j) + 0.5) / vec2(8.0, 6.0), 0.0).a / 48.0;
-  gl_FragColor = vec4(mix(textureLod(tWas, vec2(0.5), 0.0).r, clamp((uEyes.x - l) * 0.5, -0.15, 1.0), uEyes.y), 0.0, 0.0, 1.0);
+  gl_FragColor = vec4(mix(textureLod(tWas, vec2(0.5), 0.0).r, clamp((uEyes.x - l + 0.3) * 0.5, -0.15, 0.0) + clamp((uEyes.x - l - uEyes.z) * 0.5, 0.0, 1.0), uEyes.y), 0.0, 0.0, 1.0);
 }`;
 const UP_FRAGMENT = /* glsl */ `
 uniform sampler2D tFrom; uniform vec2 uFrom; varying vec2 vUv;
@@ -197,12 +228,16 @@ function facing(r: THREE.WebGLRenderer, into: THREE.WebGLRenderTarget, draw: () 
   }
 }
 
+/**
+ * The finish of a stage's look. What it reads of its pictures for each point of the screen, so that one can choose: 2 for exposure and colour alone; shade in corners 12 to 14 more; light that spills and the eye 7; a brush (`smear`) 16; lines
+ * 26 to 42, and from `medium` up where they are 1.8 wide or more, twice that. So `lowpoly` has 9, `real` and `natural` 22, `painted` 38, `toon` up to 51 and `ink` up to 104. `low` has none but the first and the lines, a phone none at all but the lines.
+ */
 export function makeFinish(stage: Pick<Stage, 'look' | 'quality' | 'air'>): Finish {
   const card = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3)), quad = new THREE.Mesh(card), flat = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), size = new THREE.Vector2();
   quad.frustumCulled = false;
-  const lens = { tDepth: { value: null as THREE.Texture | null }, uLens: { value: new THREE.Vector4() }, uTurn: { value: new THREE.Matrix4() }, uEye: { value: new THREE.Vector3() }, uTexel: { value: new THREE.Vector2() } };
-  const u = { ...stage.air.uniforms, ...lens, tColor: { value: null as THREE.Texture | null }, tFacing: { value: null as THREE.Texture | null }, tBloom: { value: null as THREE.Texture | null }, tShut: { value: null as THREE.Texture | null }, tEye: { value: null as THREE.Texture | null }, toneMappingExposure: { value: 1 },
-    uPen: { value: new THREE.Vector4() }, uInk: { value: new THREE.Vector3() }, uLast: { value: new THREE.Vector4() }, uClean: { value: new THREE.Vector2() } }, over = { value: new THREE.Vector2() }, eyes = { tFrom: { value: null as THREE.Texture | null }, tWas: { value: null as THREE.Texture | null }, uEyes: { value: new THREE.Vector2() } };
+  const lens = { tDepth: { value: null as THREE.Texture | null }, uLens: { value: new THREE.Vector4() }, uTurn: { value: new THREE.Matrix4() }, uEye: { value: new THREE.Vector3() }, uFlat: { value: 0 }, uTexel: { value: new THREE.Vector2() }, tColor: { value: null as THREE.Texture | null } };
+  const u = { ...stage.air.uniforms, ...lens, tFacing: { value: null as THREE.Texture | null }, tBloom: { value: null as THREE.Texture | null }, tShut: { value: null as THREE.Texture | null }, tEye: { value: null as THREE.Texture | null }, toneMappingExposure: { value: 1 },
+    uPen: { value: new THREE.Vector4() }, uInk: { value: new THREE.Vector3() }, uLast: { value: new THREE.Vector4() }, uClean: { value: new THREE.Vector2() } }, over = { value: new THREE.Vector2() }, eyes = { tFrom: { value: null as THREE.Texture | null }, tWas: { value: null as THREE.Texture | null }, uEyes: { value: new THREE.Vector3() } };
   const pass = (fragmentShader: string, uniforms: Record<string, THREE.IUniform>, defines: Record<string, unknown> = {}, more: THREE.ShaderMaterialParameters = {}): THREE.ShaderMaterial => new THREE.ShaderMaterial({ vertexShader: VERTEX, fragmentShader, uniforms, defines, depthTest: false, depthWrite: false, toneMapped: false, blending: THREE.NoBlending, ...more });
   let picture: THREE.WebGLRenderTarget | undefined, shut: THREE.WebGLRenderTarget | undefined, spills: THREE.WebGLRenderTarget[] = [], eye: THREE.WebGLRenderTarget[] = [], looked = -1, opening: THREE.ShaderMaterial | undefined, last: THREE.ShaderMaterial | undefined, shutting: THREE.ShaderMaterial | undefined, down: THREE.ShaderMaterial | undefined, up: THREE.ShaderMaterial | undefined;
   const small = (w: number, h: number, type: THREE.TextureDataType): THREE.WebGLRenderTarget => new THREE.WebGLRenderTarget(Math.max(1, w), Math.max(1, h), { type, depthBuffer: false });
@@ -222,14 +257,14 @@ export function makeFinish(stage: Pick<Stage, 'look' | 'quality' | 'air'>): Fini
       const from = { tFrom: { value: null }, uFrom: { value: new THREE.Vector2() }, uOver: over };
       (down = pass(DOWN_FRAGMENT, from)), (up = pass(UP_FRAGMENT, from, {}, { blending: THREE.AdditiveBlending, transparent: true })), (u.tBloom.value = spills[0].texture), (eye = [small(1, 1, THREE.HalfFloatType), small(1, 1, THREE.HalfFloatType)]), (opening = pass(EYE_FRAGMENT, eyes)), (looked = -1);
     }
-    last = pass(LAST_FRAGMENT, u, { ...deep, ...(lines ? { LINES: 1, RINGS: l.line >= 1.8 && q.finish ? 2 : 1, PRESSED: l.line >= 1.8 && q.finish ? '0.5' : '1.0' } : {}), ...(corners ? { SHUT: 1 } : {}), ...(l.saturation > 1.1 ? { CLEAN: 1 } : {}), ...(bloom ? { BLOOM: 1 } : {}), ...(l.tone === 'film' ? { FILM: 1 } : {}), ...(l.smear > 0 && q.calls >= 2000 ? { SMEAR: 1 } : {}) });
+    last = pass(LAST_FRAGMENT, u, { ...deep, ...(lines ? { LINES: 1, RINGS: l.line >= 1.8 && q.finish ? 2 : 1, PRESSED: l.line >= 1.8 && q.finish ? '0.5' : '1.0' } : {}), ...(corners ? { SHUT: 1 } : {}), ...(l.saturation > 1.1 ? { CLEAN: 1 } : {}), ...(bloom ? { BLOOM: 1 } : {}), ...(l.tone === 'film' ? { FILM: 1 } : {}), ...(l.smear > 0 && q.finish ? { SMEAR: 1 } : {}) });
   };
   return {
     render(r, scene, camera, now) {
-      const { look: l, quality: q } = stage, to = r.getRenderTarget(), film = l.tone === 'film', plain = r.xr.isPresenting || !(camera as THREE.PerspectiveCamera).isPerspectiveCamera || (q.calls <= 250 && l.line <= 0), tone = r.toneMapping, exposure = r.toneMappingExposure, expose = now.light.expose * l.bright;
+      const { look: l, quality: q } = stage, to = r.getRenderTarget(), film = l.tone === 'film', plain = r.xr.isPresenting || (q.calls <= 250 && l.line <= 0), tone = r.toneMapping, exposure = r.toneMappingExposure, expose = now.light.expose * l.bright;
       if (plain) {
-        // (of what three.js has of its own this is nearest to the film and the print of it below, which are no single step)
-        (r.toneMapping = film ? THREE.ACESFilmicToneMapping : THREE.NeutralToneMapping), (r.toneMappingExposure = film ? expose * 0.7 : expose);
+        // (of what three.js has of its own this is nearest to the film below: on a sunny meadow they are 5 of 255 apart)
+        (r.toneMapping = film ? THREE.ACESFilmicToneMapping : THREE.NeutralToneMapping), (r.toneMappingExposure = film ? expose * 0.9 : expose);
         return r.render(scene, camera), void ((r.toneMapping = tone), (r.toneMappingExposure = exposure));
       }
       to ? size.set(to.width, to.height) : r.getDrawingBufferSize(size);
@@ -238,21 +273,27 @@ export function makeFinish(stage: Pick<Stage, 'look' | 'quality' | 'air'>): Fini
       const draw = (m: THREE.ShaderMaterial, into: THREE.WebGLRenderTarget | null): void => ((quad.material = m), r.setRenderTarget(into), r.render(quad, flat));
       const auto = r.autoClear, updates = r.shadowMap.autoUpdate;
       (r.toneMapping = THREE.NoToneMapping), (r.autoClear = true), r.setRenderTarget(picture!);
-      l.line > 0 ? facing(r, picture!, () => r.render(scene, camera)) : r.render(scene, camera);
+      // (what is blended in a way of its own says by how opaque it is what the finish asks; on a canvas the page would show through it)
+      const tells = [...stage.air.tells].map(([m, low]) => { const { blendSrcAlpha: from, blendDstAlpha: onto } = m; (m.blendSrcAlpha = low ? THREE.ZeroFactor : THREE.OneFactor), (m.blendDstAlpha = THREE.ZeroFactor); return () => ((m.blendSrcAlpha = from), (m.blendDstAlpha = onto)); });
+      try {
+        l.line > 0 ? facing(r, picture!, () => r.render(scene, camera)) : r.render(scene, camera);
+      } finally {
+        tells.forEach((back) => back());
+      }
 
       // what comes after knows the picture only by its depth, and where the eye was
       const e = camera.projectionMatrix.elements, c = camera as THREE.PerspectiveCamera, high = (size.y / 1080) ** 0.6;
-      u.uLens.value.set(c.near, c.far, 1 / e[0], 1 / e[5]), u.uTurn.value.copy(camera.matrixWorld), u.uEye.value.setFromMatrixPosition(camera.matrixWorld), (u.toneMappingExposure.value = expose);
+      u.uLens.value.set(c.near, c.far, 1 / e[0], 1 / e[5]), u.uTurn.value.copy(camera.matrixWorld), u.uEye.value.setFromMatrixPosition(camera.matrixWorld), (u.uFlat.value = (camera as THREE.OrthographicCamera).isOrthographicCamera ? 1.92 / e[5] : 0), (u.toneMappingExposure.value = expose);
       const { above: a, sun: b, to: way } = now.light, sky = (v: readonly number[]): number => 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2], open = Math.max(1e-5, (sky(a) + sky(b) * Math.max(way[1], 0.12)) * 0.2), { time } = now.state;
       // (on a small screen a line is thinner, but by less than the picture is; and it is never thinner than a point can show: it is paler instead)
       const line = l.line * high, line1 = Math.max(line, 1), ink = new THREE.Color(l.lineColor);
-      u.uPen.value.set(line1, Math.min(1, Math.sqrt(line / line1)), l.lineOwn, l.surface === 'ink' ? 0.9 : 0.5), u.uInk.value.set(ink.r, ink.g, ink.b).divideScalar(expose), u.uLast.value.set(l.bloom, l.surface === 'real' ? 0.85 : 0.6, film ? 0.16 : 0.05, l.smear * 1.5 * high), u.uClean.value.set(l.saturation - 1, Math.min(1, Math.max(0, (Math.log2(0.022) - Math.log2(open)) / 2.4)));
+      u.uPen.value.set(line1, Math.min(1, Math.sqrt(line / line1)), l.lineOwn, l.surface === 'ink' ? 0.9 : 0.5), u.uInk.value.set(ink.r, ink.g, ink.b).divideScalar(expose), u.uLast.value.set(l.bloom, l.surface === 'real' ? 0.85 : 0.6, film ? 0.16 : 0.05, l.smear * 1.6 * high), u.uClean.value.set(l.saturation - 1, Math.min(1, Math.max(0, (Math.log2(0.022) - Math.log2(open)) / 2.4)));
       (r.autoClear = false), (r.shadowMap.autoUpdate = false);
       if (shut && shutting) draw(shutting, shut);
       if (down && up && opening) {
         for (let i = 0; i < SPILLS; i++) (down.uniforms.tFrom.value = i ? spills[i - 1].texture : picture!.textures[0]), down.uniforms.uFrom.value.set(1 / (size.x >> i || 1), 1 / (size.y >> i || 1)), i ? over.value.set(0, 0) : over.value.set(0.85 / expose, 0.12 * expose), draw(down, spills[i]);
         // (at once when it first looks; and somewhat even while the game's clock stands)
-        eyes.uEyes.value.set(Math.log2(open), looked < 0 ? 1 : 1 - Math.exp(-1.4 * Math.min(0.5, Math.max(0.01, time - looked)))), (looked = Math.max(0, time)), (eyes.tFrom.value = spills[SPILLS - 1].texture), (eyes.tWas.value = eye[1].texture), draw(opening, eye[0]), (u.tEye.value = eye[0].texture), eye.reverse();
+        eyes.uEyes.value.set(Math.log2(open), looked < 0 ? 1 : 1 - Math.exp(-1.4 * Math.min(0.5, Math.max(0.01, time - looked))), film ? 0.9 : 0.35), (looked = Math.max(0, time)), (eyes.tFrom.value = spills[SPILLS - 1].texture), (eyes.tWas.value = eye[1].texture), draw(opening, eye[0]), (u.tEye.value = eye[0].texture), eye.reverse();
         for (let i = SPILLS - 1; i > 0; i--) (up.uniforms.tFrom.value = spills[i].texture), up.uniforms.uFrom.value.set(1 / spills[i].width, 1 / spills[i].height), draw(up, spills[i - 1]);
       }
       draw(last!, to);

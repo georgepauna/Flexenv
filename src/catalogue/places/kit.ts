@@ -147,7 +147,7 @@ export const water = (more: Partial<Waters> = {}): Waters => ({ sea: false, rive
 /** The sea, by how warm the country is: clear and green over coral, grey in the north. */
 export const seaIn = (c: PlaceContext, more: Partial<Waters> = {}): Waters => water({ sea: true, ...(c.climate.warmth > 21 ? { clear: 20, tint: '#0c5a74' } : c.climate.warmth > 13 ? { clear: 12, tint: '#134f70' } : { clear: 7, tint: '#1a4552' }), ...more });
 /** Dry country that is not sand: where the sand lies deep there are none of these between, or it is a patchwork. */
-export const notSand = ['semidesert', 'savanna', 'prairie', 'drywood', 'coldsteppe', 'heathland', 'grassland'];
+export const notSand = ['semidesert', 'savanna', 'prairie', 'drywood', 'coldsteppe', 'heathland', 'grassland', 'sagebrush', 'thornland'];
 /** Water with so much earth in it. */
 export const brown = { clear: 0.8, tint: '#4d4128' };
 /** A river that was said, in on one side and out on another. */

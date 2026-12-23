@@ -1,14 +1,14 @@
 // Where something could be built. The whole land is gone over on its raster for ground that is level, dry and open; the best
 // of it is then tried on the ground itself, turned eight ways, for how much earth would have to be moved.
 import { boxOf, meets, rectangle, turned, type Rect, type V2 } from '../geom';
-import { heightAt, riverAt, waterAt } from '../land';
-import { turnTo } from '../land/sample';
+import { heightAt, riverAt, turnTo, waterAt } from '../land';
 import type { Land } from '../land/types';
 import { atan2, clamp, len, PI, smooth, tan, TAU } from '../maths';
 import type { Work } from '../model';
 import { hash, roll2 } from '../rng';
 import { treesOver } from '../scatter';
 import { DAMP, goingOf, pointAt, type Going } from './going';
+import { reach } from './reach';
 import type { Site } from './types';
 
 export interface SiteOptions {
@@ -20,6 +20,8 @@ export interface SiteOptions {
   /** Near a place, and no farther from it than so many metres; away from others, each by as much as it says. */
   near?: { at: V2; within: number };
   away?: { at: V2; by: number }[];
+  /** Only where a body can walk to from here (`reach`): not over a wide river or on another island. */
+  from?: V2;
   /** The steepest ground it may be put on, degrees (12). */
   slope?: number;
   /** With its front to the water, close over it: a harbour, a mill. Of any water, or of one kind. */
@@ -45,7 +47,7 @@ interface Try {
 const FREE = 1;
 
 export function sitesFor(land: Land, o: SiteOptions): Site[] {
-  const g = goingOf(land), { width, depth } = o, count = o.count ?? 1, half = len(width, depth) / 2, apart = (o.apart ?? Math.max(width, depth)) + half * 2, tries = o.byWater ? shoreTries(land, g, o) : openTries(land, g, o);
+  const g = goingOf(land), { width, depth } = o, count = o.count ?? 1, half = len(width, depth) / 2, apart = (o.apart ?? Math.max(width, depth)) + half * 2, come = o.from && reach(land, o.from), tries = (o.byWater ? shoreTries(land, g, o) : openTries(land, g, o)).filter((t) => !come || come.has(t.x, t.z));
   // the best that lie well apart, more of them than were asked for, since some will not do on a closer look
   const crowd = Math.max(apart * 2, o.near ? 0 : Math.min(...land.model.size) * 0.3), first = spread(tries, apart * 0.6, Math.max(14, count * 4), crowd), sites: Site[] = [];
   for (const t of first) {

@@ -195,4 +195,14 @@ export const THING: Record<string, Recipe> = {
     fallen(s, { every: 0.052, long: [0.06, 0.095], wide: [0.034, 0.05], forms: [0], colors: row('#4a6a2c', '#5a7c36', '#3f5c26', '#688a40', '#74934a', '#52702f'), layers: 5, curl: 0.3 });
     for (let i = 0; i < s.count; i++) s.k[i] = 0.62;
   },
+  braincoral(s) {
+    // one winding ridge, a fine line along its crest, and the green valley beside it
+    const maze = s.noise('maze', 0.085, 2, 0.25), a = s.noise('swell', 0.4, 2), g = s.grain, comb = s.noise('comb', 0.006, 2, 0.7);
+    for (let i = 0; i < s.count; i++) {
+      const d = Math.abs(maze[i]), up = smooth(0.02, 0.13, d), crest = smooth(0.22, 0.3, d);
+      s.h[i] = up * 0.011 - crest * 0.003 + comb[i] * up * (1 - up) * 0.006 + g[i] * 0.0003, s.k[i] = 0.6 + 0.25 * up;
+      s.over(i, 1, mix(mix([74, 86, 44], [190, 148, 70], clamp(up + comb[i] * 0.35 + a[i] * 0.2)), [226, 196, 128], crest * 0.6), 1 + a[i] * 0.2 + g[i] * 0.05);
+    }
+    s.hollow = [0.006, 0.02], s.bake = 0.5;
+  },
 };

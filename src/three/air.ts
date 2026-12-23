@@ -7,6 +7,8 @@ import type { Land } from '../land';
 import type { Paint } from '../mesh/types';
 import { hash } from '../rng';
 import { GUST_LOOP, type Now } from '../sky';
+import { HILLS_GLSL, SHADOWS_GLSL } from './light';
+import { RIPPLE_GLSL } from './swell';
 import { AIR_GLSL, CLOCK, CLOUDY_GLSL, FACING_GLSL, LOOK_GLSL, NOISE_GLSL, SNOW_GLSL, TREADS, WIND_GLSL } from './shaders';
 
 export { AIR_GLSL, CLOCK, TREADS } from './shaders';
@@ -17,10 +19,12 @@ export { AIR_GLSL, CLOCK, TREADS } from './shaders';
  * `GUST_GLSL` takes; `uSunTo`, `uSun`, `uAbove`, `uBelow`: the way to the main light, its light, the sky's from above and the ground's from below;
  * `uFogColor`, `uFogGlow`, `uFog` (dense, thins), `uFogFloor` (the height it is told at); `uUnder` (how thick water is, a metre; its level where the eye is; 1 when the eye is under it),
  * `uUnderColor`, `uUnderFades`; `uYear` 0 to 4; `uSnow` (metres, its line) and `uSeed` (what its edge is ragged by); `uWet` (wet, pools);
- * `uTread` (up to `TREADS` places grass is trodden: x, z, radius, how hard); `uExpose`; and the look's `uShade`, `uShadowTint`, `uGrade`, `uPoster`, `uMore`, `uLine`.
+ * `uTread` (up to `TREADS` places grass is trodden: x, z, radius, how hard); `uExpose`; `uHills` (`HILLS_GLSL`); `uRipple` (`RIPPLE_GLSL`) and `uNet`, 1 where the materials are to lay the net of light on what lies under water; and the look's `uShade`, `uShadowTint`, `uGrade`, `uPoster`, `uMore`, `uLine`.
  */
 export interface Air {
   uniforms: Record<string, THREE.IUniform>;
+  /** What is blended in a way of its own, so that no canvas shows through it, and says something to a finish by how opaque it leaves the picture: grass (true) that no shade in corners is to be reckoned by it or laid on it, leaves that they are there. */
+  tells: Map<THREE.Material, boolean>;
   setLook(look: Look): void;
   setLand(land: Land): void;
   /** `under`: the level of the water the eye is under, or null in the air. */
@@ -35,14 +39,16 @@ export function makeAir(): Air {
     uTime: { value: 0 }, uWind: { value: new THREE.Vector4(1, 0, 0, 0) }, uRun: { value: 0 }, uAbove: { value: v() }, uBelow: { value: v() },
     uUnder: { value: v() }, uUnderColor: { value: v() }, uUnderFades: { value: v() }, uYear: { value: 1.5 }, uSnow: { value: new THREE.Vector2() }, uSeed: { value: hash(0, 'snowline') }, uWet: { value: new THREE.Vector2() }, uPoster: { value: 0 },
     uTread: { value: Array.from({ length: TREADS }, () => new THREE.Vector4()) }, uSunTo: { value: new THREE.Vector3(0, 1, 0) }, uSun: { value: v() }, uExpose: { value: 1 },
-    uFogColor: { value: v() }, uFogGlow: { value: v() }, uFog: { value: new THREE.Vector2(0, 0.001) }, uFogFloor: { value: 0 },
+    uFogColor: { value: v() }, uFogGlow: { value: v() }, uFogHue: { value: new THREE.Vector3(1, 1, 1) }, uFog: { value: new THREE.Vector2(0, 0.001) }, uFogFloor: { value: 0 },
     // shade: 0 real, 1 soft, 2 cel; bands; edge; hatch
     uShade: { value: new THREE.Vector4() }, uShadowTint: { value: new THREE.Vector4() }, uGrade: { value: new THREE.Vector4(1, 1, 0, 1) },
     // how light its shade is kept, and how strong a rim of light things have
     uMore: { value: new THREE.Vector4() }, uLine: { value: v() },
+    // (until there are clouds, lamps and water that fill them)
+    uCloudMap: { value: null }, uCloudDrift: { value: new THREE.Vector2() }, uCloud: { value: new THREE.Vector4() }, uHills: { value: null }, uHillsAt: { value: new THREE.Vector4() }, uRipple: { value: null }, uNet: { value: 0 }, uFlash: { value: new THREE.Vector4() },
   };
   return {
-    uniforms: u,
+    uniforms: u, tells: new Map(),
     setLook(l) {
       u.uShade.value.set(l.shade === 'real' ? 0 : l.shade === 'soft' ? 1 : 2, l.bands, l.edge, l.hatch);
       const s = linear(l.shadow);
@@ -60,7 +66,7 @@ export function makeAir(): Air {
       u.uUnder.value.set(d.under.dense, under ?? 0, under === null ? 0 : 1), u.uUnderColor.value.set(...d.under.color), u.uUnderFades.value.set(...d.under.fades);
       (u.uYear.value = y.year), u.uSnow.value.set(y.snow, y.line), u.uWet.value.set(y.wet, y.pools);
       u.uSunTo.value.set(...d.to), u.uSun.value.set(...d.sun);
-      u.uFogColor.value.set(...d.fog.color), u.uFogGlow.value.set(...d.glow), u.uFog.value.set(d.fog.dense, d.fog.thins);
+      u.uFogColor.value.set(...d.fog.color), u.uFogGlow.value.set(...d.glow), u.uFogHue.value.set(...d.fog.hue), u.uFog.value.set(d.fog.dense, d.fog.thins);
     },
   };
 }
@@ -80,7 +86,7 @@ export interface Dress {
   both?: boolean;
   /** How much light comes through it, 0 (stone) to 1, as through a leaf; or that and what it does to the red, the green and the blue of it, as ice does. What lets light through as a leaf does also holds snow as a crown does. */
   through?: number | [much: number, red: number, green: number, blue: number];
-  /** How much the lines of a drawn look are drawn round it: 1 all of them, two thirds its outline and its boldest folds, a third its outline alone (leaves on cards), 0 none (grass). Left out, 1. */
+  /** How much the lines of a drawn look are drawn round it: 1 all of them, two thirds its outline and its boldest folds, a third its outline alone (leaves on cards), 0 none, and no shade in corners either (grass, whose tufts would be taken for walls). Left out, 1. */
   lines?: number;
   /** Drawn many times over, with an attribute of numbers an instance, `state`: tint 0 to 1, how much of it is there (0 to 1: the rest is left out in a fine pattern; under 0, the other part of the same pattern, so that two levels make one whole), and what `more` likes. */
   many?: boolean;
@@ -99,9 +105,15 @@ const LIT: Record<string, [data: string, own: string, pigment: string]> = {
   phong: ['BlinnPhongMaterial', 'RE_Direct_BlinnPhong', 'material.diffuseColor'], toon: ['ToonMaterial', 'RE_Direct_Toon', 'material.diffuseColor'],
 };
 const litOf = ([data, own, pigment]: [string, string, string]): string => /* glsl */ `
+/* the light that waves throw together on what lies under them, for an eye that is there with it */
+float netted(vec3 place) {
+  if (uNet <= 0.0 || place.y >= uUnder.y) return 1.0;
+  float deep = uUnder.y - place.y; vec3 down = refract(-uSunTo, vec3(0.0, 1.0, 0.0), 0.75); float c = caustics(place.xz - down.xz * deep / max(-down.y, 0.3), deep);
+  return 1.0 + ((uShade.x > 1.5 ? 1.0 + 0.45 * smoothstep(1.55, 1.7, c) : c) - 1.0) * exp(-deep * 0.07) * uNet;
+}
 void lookDirect(const in IncidentLight lamp, const in vec3 at, const in vec3 face, const in vec3 eye, const in vec3 coat, const in ${data} material, inout ReflectedLight sum) {
   IncidentLight l = lamp; float d = dot(face, l.direction), shade = lampShade; vec3 pigment = ${pigment};
-  if (lampNear < 0.5 && dot(l.direction, mat3(viewMatrix) * uSunTo) > 0.9995) l.color *= vCloudy;
+  if (lampNear < 0.5 && dot(l.direction, mat3(viewMatrix) * uSunTo) > 0.9995) l.color *= vCloudy * hillsLit(vPlace) * netted(vPlace);
   if (comes > 0.0) {
     // through a leaf comes light of its own colour, yellower, and most of it to an eye that looks towards the lamp
     float towards = pow(saturate(dot(eye, -l.direction)), 5.0), s = uShade.x < 0.5 ? shade : litBy(1.0, shade, 0.0);
@@ -195,6 +207,8 @@ export function tellsLines(m: THREE.Material): boolean {
   if (tells === undefined) telling.set(m, (tells = !!(m as THREE.ShaderMaterial).isShaderMaterial && (m as THREE.ShaderMaterial).fragmentShader.includes('ownLines')));
   return tells;
 }
+/** Laid over what is there, as three.js lays what is not see-through, but by factors that can be changed. */
+const WHOLE = { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.ZeroFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.ZeroFactor } as const;
 const PLAIN_KEY = THREE.Material.prototype.customProgramCacheKey;
 function wear(m: THREE.Material, air: Air, name: string, change: (s: THREE.WebGLProgramParametersWithUniforms) => void): boolean {
   const had = worn.get(m);
@@ -216,7 +230,7 @@ const nameOf = (o: Dress): string => `${o.sway ? 's' : ''}${o.tread ? 't' : ''}$
 export function dress<M extends THREE.Material>(m: M, air: Air, o: Dress = {}): M {
   if ((m as unknown as THREE.ShaderMaterial).isShaderMaterial) return m;
   const [much, red, green, blue] = typeof o.through === 'object' ? o.through : [o.through ?? 0, 1.25, 1.1, 0.55];
-  const own = { uOwn: { value: new THREE.Vector4(much, typeof o.through === 'number' && much > 0 ? 1 : 0, o.lines ?? 1, o.snow ?? 1) }, uThrough: { value: new THREE.Vector3(red, green, blue) }, uOwnWet: { value: o.wet === false ? 0 : 1 }, uVaries: { value: new THREE.Vector4(1, 1, 1, 0) }, uTurns: { value: o.turns ? seasons(o.turns) : [] } };
+  const own = { uOwn: { value: new THREE.Vector4(much, typeof o.through === 'number' && much > 0 ? 1 : 0, o.lines ?? 1, o.snow ?? 1) }, uThrough: { value: new THREE.Vector3(red, green, blue) }, uOwnWet: { value: o.wet === false ? 0 : 1 }, uOpaque: { value: m.transparent ? 0 : 1 }, uVaries: { value: new THREE.Vector4(1, 1, 1, 0) }, uTurns: { value: o.turns ? seasons(o.turns) : [] } };
   if (o.varies) {
     const c = (m as unknown as THREE.MeshStandardMaterial).color, base = o.turns?.[1] ? linear(o.turns[1]) : c ? new THREE.Vector3(c.r, c.g, c.b) : new THREE.Vector3(1, 1, 1), to = linear(o.varies);
     own.uVaries.value.set(to.x / Math.max(base.x, 0.01), to.y / Math.max(base.y, 0.01), to.z / Math.max(base.z, 0.01), 1);
@@ -227,24 +241,28 @@ export function dress<M extends THREE.Material>(m: M, air: Air, o: Dress = {}): 
     const model = Object.keys(LIT).find((k) => f.includes(`#include <lights_${k}_pars_fragment>`));
     f = f.replace('#include <common>', () => `#include <common>
 layout(location = 1) out highp vec4 ownLines;
-${AIR_GLSL}${SNOW_GLSL}${LOOK_GLSL}${FACING_GLSL}
-uniform vec4 uOwn, uVaries; uniform vec3 uThrough; uniform float uOwnWet, uYear; uniform vec2 uWet;
+${AIR_GLSL}${SNOW_GLSL}${LOOK_GLSL}${FACING_GLSL}${model ? HILLS_GLSL + RIPPLE_GLSL : ''}
+uniform vec4 uOwn, uVaries; uniform vec3 uThrough; uniform float uOwnWet, uOpaque, uYear, uNet; uniform vec2 uWet;
 float lampShade = 1.0, lampNear = 0.0, litAll = 0.0, ownBrush = 0.0, ownSnow = -1.0, comes = 0.0; vec3 skyFace, plainFace;
 #define vCloudy vSeen.y`);
     if (o.both) f = f.replace('#include <normal_fragment_begin>', () => THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', '').replace(/tbn(2?)\[([01])\] \*= faceDirection;/g, ''));
     if (model) {
-      f = f.replace(`#include <lights_${model}_pars_fragment>`, () => `#include <lights_${model}_pars_fragment>${litOf(LIT[model])}`).replace('#include <lights_fragment_begin>', lamps);
+      f = f.replace(`#include <lights_${model}_pars_fragment>`, () => `#include <lights_${model}_pars_fragment>${litOf(LIT[model])}`).replace('#include <lights_fragment_begin>', lamps).replace('#include <shadowmap_pars_fragment>', SHADOWS_GLSL);
       f = f.replace(`#include <lights_${model}_fragment>`, () => `${laid(o)}\n#include <lights_${model}_fragment>`).replace('#include <lights_fragment_maps>', () => `#include <lights_fragment_maps>${SHINE}`).replace('#include <aomap_fragment>', () => `#include <aomap_fragment>${IN_SHADE}`);
     } else f = f.replace('#include <specularmap_fragment>', () => `#include <specularmap_fragment>\n${o.turns ? TURNED : ''}\ndiffuseColor.rgb = pigmentOf(diffuseColor.rgb);`);
     s.fragmentShader = f.replace('#include <opaque_fragment>', () => `${model ? RIM : ''}
 outgoingLight = min(outgoingLight, vec3(24.0));
 if (uGrade.y != 1.0) { float p = 0.2 / uExpose, l = max(lumaOf(outgoingLight), 1e-6); outgoingLight *= pow(l / p, uGrade.y - 1.0); }
 outgoingLight = throughAir(outgoingLight, vPlace);
-ownLines = vec4(${model ? 'facingPut(plainFace)' : '0.5, 0.5'}, (floor(uOwn.z * 3.0 + 0.5) * 64.0 + floor(vWho * 63.9)) / 255.0, 1.0);
+{ float kind = floor(uOwn.z * 3.0 + 0.5) * 64.0 + floor(vWho * 63.9); ownLines = vec4(${model ? 'facingPut(plainFace)' : '0.5, 0.5'}, kind / 255.0, mix(1.0, toldTwice(kind), uOpaque)); }
 #include <opaque_fragment>`);
     // (last, so that what it declares stands before all that uses it)
     shaped(s, o, true), o.more?.(s);
   });
+  if (done && !air.tells.has(m) && (o.lines === 0 || m.alphaToCoverage) && !m.transparent) {
+    if (m.blending === THREE.NormalBlending) Object.assign(m, WHOLE);
+    air.tells.set(m, o.lines === 0), m.addEventListener('dispose', () => air.tells.delete(m));
+  }
   // (the air here is this place's: a fog of the scene's own would be a second one over it)
   if (done && 'fog' in m) (m as { fog: boolean }).fog = false;
   return m;
@@ -294,21 +312,23 @@ const SHINE = /* glsl */ `
 // (a leaf has other leaves about it and not the sky: with all of it on them the shade of a wood is grey)
 radiance *= 1.0 - 0.72 * comes * uOwn.y;
 #endif`;
-/** What the sky sends to a leaf has mostly come through others like it, and has their colour. And a painter's shade: lighter than it is, and of a colour of its own. */
+/** What the sky sends to a leaf has mostly come through others like it, and has their colour (but in a drawn look shade has one of its own, or a wood would be olive). And a painter's shade: lighter than it is, and of a colour of its own. */
 const IN_SHADE = /* glsl */ `
 if (uShadowTint.a > 0.0 || uMore.x > 0.0) {
   // (the light of the shade is another, not one more colour over that of the sky: brown wood in it is still brown)
   vec3 sky = max(irradiance, vec3(1e-6)), tint = sqrt(uShadowTint.rgb / max(lumaOf(uShadowTint.rgb), 1e-3)); reflectedLight.indirectDiffuse *= (1.0 + uMore.x) * mix(vec3(1.0), tint * lumaOf(sky) / (sky * lumaOf(tint)), uShadowTint.a * (1.0 - 0.85 * litAll));
 }
-if (uOwn.y > 0.0) reflectedLight.indirectDiffuse *= mix(vec3(1.0), min(diffuseColor.rgb / max(lumaOf(diffuseColor.rgb), 1e-3), vec3(2.2)), 0.55 * uOwn.x) * (1.0 + 0.15 * uOwn.x);`;
+if (uOwn.y > 0.0) reflectedLight.indirectDiffuse *= mix(vec3(1.0), min(diffuseColor.rgb / max(lumaOf(diffuseColor.rgb), 1e-3), vec3(2.2)), (uShade.x < 0.5 ? 0.55 : 0.12) * uOwn.x) * (1.0 + 0.15 * uOwn.x);`;
 const RIM = /* glsl */ `
 if (uMore.y > 0.0) {
   // light from the sky round the edge of what stands up
   float r = 1.0 - saturate(dot(plainFace, normalize(vViewPosition))), e = max(fwidth(r), 0.03); outgoingLight += uMore.y * smoothstep(0.66 - e, 0.66 + e, r) * smoothstep(-0.2, 0.5, dot(plainFace, upView)) * (1.0 - abs(dot(plainFace, upView))) * (0.3 + 0.7 * litAll) * diffuseColor.rgb * (uAbove + uSun);
 }
 if (uShade.w > 0.0 && uOwn.y <= 0.0) {
-  float sunny = lumaOf(uSun), dark = (1.0 - smoothstep(0.1, 0.75, litAll + lumaOf(totalEmissiveRadiance) * uExpose * 2.0)) * mix(0.4, 1.0, smoothstep(0.1, 0.6, sunny / (sunny + lumaOf(uAbove) + 1e-6))), far = length(vPlace - cameraPosition), wide = far * max(vSeen.x * 0.0148, 5.5 * abs(dFdy(vViewPosition.y / vViewPosition.z)));
-  outgoingLight = mix(outgoingLight, uLine, hatched(vSpot, abs((vec4(plainFace, 0.0) * viewMatrix).xyz), dark, wide) * uShade.w * (1.0 - airGone(vPlace)) * (1.0 - 0.65 * min(lumaOf(diffuseColor.rgb), 1.0)) * (1.0 - 0.6 * smoothstep(40.0, 300.0, far)));
+  // (a pen lays its strokes on what turns away from the light and from the sky, so that they tell its form; the shade that lies on open ground is colour, with a few of them here and there)
+  float sunny = lumaOf(uSun), shut = 1.0 - smoothstep(0.1, 0.6, litAll + lumaOf(totalEmissiveRadiance) * uExpose * 2.0), up = dot(plainFace, upView), away = smoothstep(0.1, -0.7, dot(plainFace, mat3(viewMatrix) * uSunTo)) * (1.0 - 0.7 * smoothstep(0.4, 0.9, up));
+  float dark = shut * max(max(away, smoothstep(0.1, -0.6, up)), 0.42 * smoothstep(0.58, 0.76, patch3(vSpot * 0.31))) * mix(0.4, 1.0, smoothstep(0.1, 0.6, sunny / (sunny + lumaOf(uAbove) + 1e-6))), far = length(vPlace - cameraPosition), wide = isOrthographic ? max(vSeen.x * 0.019, 5.5 * abs(dFdy(vViewPosition.y))) : far * max(vSeen.x * 0.019, 5.5 * abs(dFdy(vViewPosition.y / vViewPosition.z)));
+  outgoingLight = mix(outgoingLight, uLine, hatched(vSpot, abs((vec4(plainFace, 0.0) * viewMatrix).xyz), dark, wide) * uShade.w * (1.0 - airGone(vPlace)) * (1.0 - 0.5 * min(lumaOf(diffuseColor.rgb), 1.0)) * (1.0 - 0.85 * smoothstep(30.0, 170.0, far)));
 }`;
 
 /**

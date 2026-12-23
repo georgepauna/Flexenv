@@ -1,10 +1,10 @@
 // What was done to the ground, as what is strewn and what the ground is covered with meet it: found by buckets, so that a
 // town of a thousand works costs a tree in a wood nothing. Works only ever take things away; where a wood stood it goes
 // on standing round them, tree for tree.
-import { alongLine, boxOf, grown, offRing, type MPoly, type Rect, type V2 } from '../geom';
+import { alongLine, boxOf, grown, meets, offRing, type MPoly, type Rect, type V2 } from '../geom';
 import type { Laid, Land } from '../land/types';
 import { plantOf, speciesOf } from '../flora';
-import type { Layer, Thing } from '../model';
+import type { Layer, Model, Thing } from '../model';
 import { ROCKS, rockOf } from '../rocks';
 import { SOWN, TUFTS } from './habits';
 import { PLOT } from './types';
@@ -12,8 +12,9 @@ import { PLOT } from './types';
 /** A work, or a stretch of a long one, or one thing of those that were put. */
 export interface Part {
   laid: Laid;
-  /** Of a way or a channel: this stretch of its line, and how far along the whole it begins. */
+  /** Of a way or a channel: this stretch of its line, and the number of the point of the whole that it begins at. */
   line?: V2[];
+  first?: number;
   box: Rect;
   thing?: Thing;
   /** How far round a thing nothing else stands. */
@@ -47,7 +48,7 @@ const cut = (laid: Laid): Part[] => {
   const line = laid.line ?? w.line, out: Part[] = [], half = w.width / 2 + (w.kind === 'channel' ? w.sides : 0), all = w.kind === 'way' && w.loop && laid.line === undefined ? [...line, line[0]] : line;
   for (let i = 0; i + 1 < all.length; i += 12) {
     const piece = all.slice(i, i + 13);
-    out.push({ laid, line: piece, box: grown(boxOf(piece), half) });
+    out.push({ laid, line: piece, first: i, box: grown(boxOf(piece), half) });
   }
   return out;
 };
@@ -135,6 +136,28 @@ export function barred(land: Land, layer: Layer, x: number, z: number, foot: num
     }
   }
   return false;
+}
+
+/** Nothing that is strewn asks farther than this whether something was built there, metres. */
+const HEED = 24;
+const reached = new WeakMap<Laid, Rect[]>();
+/** Where a work changes the ground: a long one stretch by stretch. */
+function reachOf(laid: Laid): Rect[] {
+  let l = reached.get(laid);
+  if (l) return l;
+  const { line, reaches, work: w } = laid;
+  if (w.kind !== 'way' || !line || !reaches) l = [laid.box];
+  else {
+    l = [];
+    for (let i = 0; i + 1 < line.length; i += 24) l.push(grown(boxOf(line.slice(i, i + 25)), w.width / 2 + 4 + Math.max(...reaches.slice(i, i + 25))));
+  }
+  reached.set(laid, l);
+  return l;
+}
+/** What was built and what was taken away where it could make a difference to what stands in a plot. */
+export function doneBy(land: Land, px: number, pz: number): { laid: Laid[]; gone: Model['gone'] } {
+  const box: Rect = [px * PLOT - HEED, pz * PLOT - HEED, (px + 1) * PLOT + HEED, (pz + 1) * PLOT + HEED];
+  return { laid: land.laid.filter((l) => reachOf(l).some((b) => meets(b, box))), gone: land.model.gone.filter(({ at: [x, z] }) => x > box[0] && x < box[2] && z > box[1] && z < box[3]) };
 }
 
 const goneBy = new WeakMap<Land['model']['gone'], Map<number, V2[]>>();

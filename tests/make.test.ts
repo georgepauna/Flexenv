@@ -2,11 +2,14 @@
 // tile of ground carries for a shader is what the rules of the land and the sky say of it.
 import { MeshStandardMaterial, PerspectiveCamera, ShaderLib, type WebGLProgramParametersWithUniforms } from 'three';
 import { describe, expect, it } from 'vitest';
-import { groundAt, LATTICE, lookOf, now, packLand, plan, puddleAt, rectangle, shape, snowAt, stateOf, tilesFor, withWorks, type Land } from '../src';
+import { bringOwn, groundAt, LATTICE, leafPicture, lookOf, now, packLand, plan, plantMesh, puddleAt, rectangle, rockMesh, shape, snowAt, stateOf, strew, surfaceMaps, tilesFor, withWorks, type Land, type Mesh } from '../src';
 import { answerer, changeFrom, doJob, makeHere, Queue, type Answer, type JobKind, type Jobs, type Told } from '../src/make';
-import { countryAt, countryTiles } from '../src/mesh/country';
-import { tileRect, topLevel } from '../src/mesh/ground';
+import { countryAt, strewAround } from '../src/mesh/around';
+import { countryTiles } from '../src/mesh/country';
+import { aroundOf, tileRect, topLevel } from '../src/mesh/ground';
+import { sheetsOf } from '../src/mesh/sheets';
 import { FOLD, RAGGED, type GroundTile } from '../src/mesh/tile';
+import { LEVEL } from '../src/sky/lying';
 import { shadeOfHills } from '../src/three/light';
 import { dress, makeAir } from '../src/three/air';
 import { groundView } from '../src/three/ground';
@@ -19,8 +22,9 @@ const lists = (v: unknown, out: ArrayBufferView[] = []): ArrayBufferView[] => (A
 /** What a message is on the other side: copied, and what was handed over gone from here. */
 const sent = <T>(v: T, hand: ArrayBuffer[] = []): T => structuredClone(v, { transfer: hand });
 const JOBS: { [K in JobKind]: Jobs[K]['ask'][] } = {
-  ground: [{ tile: { level: 0, i: 0, j: -1 } }, { tile: { level: 1, i: -1, j: 0 }, wood: true }], country: [{ tile: { level: 2, i: 1, j: 0 } }], rim: [{}], water: [{ tile: { level: 0, i: 0, j: 0 } }, { tile: { level: 2, i: 0, j: 0 } }],
-  strew: [{ layer: 'trees', px: 0, pz: 0 }], strewn: [{ layers: ['trees', 'rocks'], px: 0, pz: -1 }], plant: [{ species: 'oak', variant: 1, lod: 1, look }], rock: [{ form: 'boulder', variant: 0, stone: 'granite', lod: 1, look }],
+  ground: [{ tile: { level: 0, i: 0, j: -1 } }, { tile: { level: 1, i: -1, j: 0 }, wood: true }, { tile: { level: 0, i: 2, j: 0 }, past: true }], country: [{ tile: { level: 2, i: 1, j: 0 } }, { tile: { level: 3, i: 2, j: 0 }, past: true }], rim: [{}], water: [{ tile: { level: 0, i: 0, j: 0 } }, { tile: { level: 2, i: 0, j: 0 } }],
+  sheets: [{ tile: { level: 0, i: 0, j: 0 } }, { tile: { level: -1, i: 1, j: 0 } }, { tile: { level: -2, i: 0, j: 0 } }],
+  strew: [{ layer: 'trees', px: 0, pz: 0 }, { layer: 'trees', px: 3, pz: 1 }], strewn: [{ layers: ['trees', 'rocks'], px: 0, pz: -1 }], plant: [{ species: 'oak', variant: 1, lod: 1, look }], rock: [{ form: 'boulder', variant: 0, stone: 'granite', lod: 1, look }],
   surface: [{ id: 'grass', size: 32, style: 'real' }], leaf: [{ shape: 'oak', size: 32, style: 'real' }],
 };
 /** A worker with nothing between but what a worker's messages go through. */
@@ -132,6 +136,37 @@ describe('makers away', () => {
   });
 });
 
+describe('art of a project\'s own', () => {
+  it('stands in for what the rules draw, where it has something, and leaves sizes alone', async () => {
+    const red = (size: number): Uint8Array => new Uint8Array(size * size * 4).fill(200), was = { surface: surfaceMaps('chitin', { size: 16, style: 'ink' }), other: plantMesh('oak', 0, { look, lod: 2 }) };
+    const mine: Mesh = { groups: [], paints: {}, triangles: 7, lod: 0 };
+    bringOwn({
+      surfaces: { chitin: ({ size, style }) => (style === 'real' ? { color: red(size), detail: red(size) } : null) }, leaves: { 'a leaf of mine': ({ size }) => ({ color: red(size), ways: red(size) }) },
+      plants: { stump: (_, { lod }) => (lod === 0 ? mine : null) }, rocks: { spire: (_variant, stone) => (stone === 'chalk' ? mine : null) },
+    });
+    const real = surfaceMaps('chitin', { size: 16, style: 'real' });
+    expect(real.color[5]).toBe(200), expect(real.metres).toBeGreaterThan(0), expect(real.deep).toBeGreaterThan(0);
+    expect(surfaceMaps('chitin', { size: 16, style: 'ink' })).toEqual(was.surface), expect(leafPicture('a leaf of mine', { size: 8, style: 'real' }).ways[0]).toBe(200);
+    expect(plantMesh('stump', 1, { look })).toBe(mine), expect(plantMesh('stump', 1, { look, lod: 1 }).triangles).toBeGreaterThan(7), expect(plantMesh('oak', 0, { look, lod: 2 })).toEqual(was.other);
+    expect(rockMesh('spire', 0, 'chalk', { look })).toBe(mine), expect(rockMesh('spire', 0, 'granite', { look })).not.toBe(mine);
+    // no worker is asked for it: none knows of it
+    Near.all = [];
+    const m = makeAway(() => new Near(), small, { workers: 1 }), got: unknown[] = [];
+    void m.ask('plant', { species: 'stump', variant: 0, lod: 0, look }, 1).then((g) => got.push(g)), void m.ask('surface', { id: 'chitin', size: 32, style: 'real' }, 1).then((g) => got.push(g.color.length)), void m.ask('plant', { species: 'oak', variant: 0, lod: 2, look }, 1).then((g) => got.push(g.triangles));
+    expect(m.waiting).toBe(3);
+    for (let i = 0; i < 200 && m.waiting; i++) m.run(Infinity), await new Promise((r) => setTimeout(r));
+    expect(got.length).toBe(3), expect(got).toContain(mine), expect(got).toContain(4096), expect(got).toContain(was.other.triangles);
+    expect(Near.all[0].told.filter((t) => 'kind' in t).length).toBe(1);
+    m.dispose();
+  });
+  it('is refused by name when it is for nothing there is, or of the wrong size', () => {
+    expect(() => bringOwn({ surfaces: { gras: () => null } })).toThrow('"gras"'), expect(() => bringOwn({ plants: { oka: () => null } })).toThrow('"oka"'), expect(() => bringOwn({ trees: {} } as never)).toThrow('"trees"');
+    bringOwn({ leaves: { small: () => ({ color: new Uint8Array(4), ways: new Uint8Array(4) }) } });
+    expect(() => leafPicture('small', { size: 64, style: 'real' })).toThrow('64 pixels');
+    bringOwn({ leaves: { small: () => null } });
+  });
+});
+
 /** The shader's own sums for snow and puddles, from what a tile carries. */
 const smooth = (a: number, b: number, v: number): number => ((t) => t * t * (3 - 2 * t))(Math.min(1, Math.max(0, (v - a) / (b - a))));
 describe('a tile of ground', () => {
@@ -145,7 +180,7 @@ describe('a tile of ground', () => {
         const [x, y, z] = g.position.subarray(k * 3), up = g.normal[k * 4 + 1] / 32767, [r, fold, low] = g.lies.subarray(k * 4), on = line < -5e5 ? 1 : smooth(-45, 110, y - line + (r / 255 - 0.5) * 2 * RAGGED), said = (0.3 * on * smooth(0.6, 0.8, up) * fold * FOLD) / 255, is = snowAt(small, x, z, moment);
         if (g.place[k * 4 + 1] || g.place[k * 4 + 2]) continue;
         far = Math.max(far, Math.abs(said - is)), (sum += is);
-        wide = Math.max(wide, Math.abs(smooth(0.97, 0.996, up) * smooth(0, 0.14, low / 255 - 0.82 + 0.55 * 0.5) - puddleAt(small, x, z, moment)));
+        wide = Math.max(wide, Math.abs(smooth(LEVEL[0], LEVEL[1], up) * smooth(0, 0.14, low / 255 - 0.82 + 0.55 * 0.5) - puddleAt(small, x, z, moment)));
       }
     }
     expect(sum).toBeGreaterThan(1);
@@ -188,6 +223,47 @@ describe('the country past the edge', () => {
       }
     }
   });
+  it('is drawn in the place\'s own tiles as far as things stand there, and by its own from there on, everywhere once', () => {
+    for (const land of [small, isle]) for (const eye of [[0, 30, 0], [200, 90, -120]] as [number, number, number][]) {
+      const [hx, hz] = aroundOf(land), tiles = [...tilesFor(land, eye, 96, true), ...countryTiles(land, eye, 96, 3000, true)].map((t) => tileRect(land, t));
+      expect(hx).toBeGreaterThanOrEqual(land.model.size[0] / 2 + 256), expect((land.beyond!.nx - 1) * land.beyond!.cell).toBeGreaterThanOrEqual(2 * hx);
+      for (let k = 0; k < 1500; k++) {
+        const x = (((k * 0.6180339) % 1) - 0.5) * 2 * (hx + 2900), z = (((k * 0.7548777) % 1) - 0.5) * 2 * (hz + 2900);
+        expect(tiles.filter((r) => x > r[0] && x < r[2] && z > r[1] && z < r[3]).length).toBe(1);
+      }
+    }
+  });
+  it('is where one walks on it, and so is what stands on it', () => {
+    for (const land of [small, isle]) {
+      const half = land.model.size[0] / 2;
+      let sum = 0, n = 0, trees = 0;
+      for (let d = 6; d < 250; d += 9) for (let z = -half; z < half; z += 21, n++) {
+        const off = Math.abs(countryAt(land, half + d, z) - groundAt(land, half + d, z));
+        (sum += off), expect(off).toBeLessThan(0.35);
+      }
+      expect(sum / n).toBeLessThan(0.03);
+      for (let pz = -2; pz < 2; pz++) for (let px = half / 64 - 1; px < half / 64 + 4; px++) {
+        const s = strewAround(land, 'trees', px, pz);
+        if ((px + 1) * 64 <= half) expect(s).toEqual(strew(land, 'trees', px, pz));
+        for (let i = 0; i < s.count; i++) trees++, expect(Math.abs(s.at[i * 3 + 1] - groundAt(land, s.at[i * 3], s.at[i * 3 + 2]))).toBeLessThan(0.6);
+      }
+      if (land === small) expect(trees).toBeGreaterThan(20);
+    }
+  });
+  it('tells what each of its stones is of, also in a plot that the edge goes through', () => {
+    const land = shape(plan({ place: 'badlands', seed: 2, size: 320 }).model);
+    let own = 0, past = 0;
+    for (const layer of ['rocks', 'stones'] as const) for (const px of [1, 2, 3]) for (let pz = -3; pz < 3; pz++) {
+      const s = strewAround(land, layer, px, pz), mine = strew(land, layer, px, pz);
+      expect(s.stone!.length).toBe(s.count);
+      for (let i = 0; i < s.count; i++) {
+        expect(typeof s.stones![s.stone![i]]).toBe('string');
+        if (s.at[i * 3] > 160) past++;
+        else if (i < mine.count && px === 2) own++, expect(s.stones![s.stone![i]]).toBe(mine.stones![mine.stone![i]]);
+      }
+    }
+    expect(own).toBeGreaterThan(20), expect(past).toBeGreaterThan(20);
+  });
   it('starts where the place ends and nowhere makes a step', () => {
     const hx = small.model.size[0] / 2;
     for (let z = -hx; z <= hx; z += 5.3) expect(Math.abs(countryAt(small, hx, z) - groundAt(small, hx, z))).toBeLessThan(0.12);
@@ -198,6 +274,26 @@ describe('the country past the edge', () => {
     expect(countryTiles(bare, [0, 30, 0], 96, 9000)).toEqual([]);
     expect(rim.triangles).toBeGreaterThan(100);
     for (let k = 0; k < p.length; k += 3) expect(Math.max(Math.abs(p[k]), Math.abs(p[k + 2]))).toBeCloseTo(128, 5);
+  });
+});
+
+describe('water ready to be drawn', () => {
+  it('is the same water in finer squares, in the place and past its edge', () => {
+    const area = (s: { position: Float32Array; index: Uint32Array } | null): number => {
+      let sum = 0;
+      if (s) for (let i = 0, p = s.position; i < s.index.length; i += 3) ((a, b, c) => (sum += Math.abs((p[b] - p[a]) * (p[c + 2] - p[a + 2]) - (p[c] - p[a]) * (p[b + 2] - p[a + 2])) / 2))(s.index[i] * 3, s.index[i + 1] * 3, s.index[i + 2] * 3);
+      return sum;
+    }, half = isle.model.size[0] / 2 / (LATTICE * isle.step);
+    let here = 0, open = 0;
+    for (const [i, j] of [[0, half], [half - 1, half - 1], [half - 1, 0], [half, 1]]) {
+      const one = sheetsOf(isle, { level: 0, i, j });
+      for (const l of [1, 2]) {
+        const n = 1 << l, parts = Array.from({ length: n * n }, (_, k) => sheetsOf(isle, { level: -l, i: i * n + (k % n), j: j * n + Math.floor(k / n) }));
+        for (const of of ['here', 'open'] as const) expect(parts.reduce((s, p) => s + area(p[of]), 0)).toBeCloseTo(area(one[of]), 1);
+      }
+      (here += area(one.here)), (open += area(one.open));
+    }
+    expect(here).toBeGreaterThan(100), expect(open).toBeGreaterThan(1000);
   });
 });
 
@@ -270,7 +366,7 @@ describe('the shader of the ground', () => {
     for (const facet of [false, true]) for (const wooded of [false, true]) {
       const m = dress(new MeshStandardMaterial(), makeAir(), groundMore({ facet, mixes: 3, sides: true, close: true, stretch: 8 }, {}, wooded)), s = { ...ShaderLib.standard, uniforms: {} } as unknown as WebGLProgramParametersWithUniforms;
       m.onBeforeCompile(s, null as never);
-      for (const said of ['vSeen.y * hillsLit(vPlace)', 'float roughnessFactor = groundRough', 'normal = normalize((viewMatrix * vec4(groundWay', '*= groundShut', facet ? 'texelFetch(uFacets' : 'lying(L.x, at', '3.7, smoothstep']) expect(s.fragmentShader).toContain(said);
+      for (const said of ['vCloudy * hillsLit(vPlace)', 'float roughnessFactor = groundRough', 'normal = normalize((viewMatrix * vec4(groundWay', '*= groundShut', facet ? 'texelFetch(uFacets' : 'lying(L.x, at', 'texture2D(uCrowns']) expect(s.fragmentShader).toContain(said);
       for (const said of ['slid = slidBy()', 'transformed.y = mix(position.y, morph, slid)', 'float slidBy()']) expect(s.vertexShader).toContain(said);
       for (const gone of ['#include <map_fragment>', '#include <roughnessmap_fragment>', '#include <normal_fragment_maps>', '#include <shadowmap_pars_fragment>']) expect(s.fragmentShader).not.toContain(gone);
       expect(s.vertexShader.includes('uWoods, ivec2')).toBe(true), expect(s.vertexShader.includes('#define WOODED')).toBe(wooded);

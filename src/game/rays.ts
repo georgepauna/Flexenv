@@ -3,7 +3,7 @@ import type { P3 } from '../geom';
 import { groundAt, heightAt } from '../land';
 import type { Land } from '../land/types';
 import { len } from '../maths';
-import { bodiesAt, type Body } from './bodies';
+import { bodiesAt, topOf, type Body } from './bodies';
 import type { Collider } from './types';
 
 export interface Met {
@@ -58,17 +58,16 @@ export function rayGround(land: Land, from: P3, way: P3, far: number): Met | nul
 const hit = { s: 0, x: 0, y: 0, z: 0 };
 /** Where a ray comes into a solid, before `most`: into `hit`. */
 function meetsBody(b: Body, [px, py, pz]: P3, [dx, dy, dz]: P3, most: number): boolean {
-  const q = b.solid, top = q.shape === 'prism' ? q.y : q.at[1] + (q.shape === 'box' ? q.size[1] : q.height), foot = q.shape === 'prism' ? q.y - q.thick : q.at[1];
-  // between its foot and its top, then between its sides
+  const q = b.solid, over = py - topOf(b, px, pz), up = dy - b.gx * dx - b.gz * dz, under = b.foot - py;
+  // over its foot and under its top, which goes with the slope it lies on; then between its sides
   let a = 0, c = most, nx = 0, ny = 0, nz = 0;
-  if (Math.abs(dy) < 1e-12) {
-    if (py < foot || py > top) return false;
-  } else {
-    const t0 = ((dy > 0 ? foot : top) - py) / dy, t1 = ((dy > 0 ? top : foot) - py) / dy;
-    if (t0 > a) (a = t0), (ny = dy > 0 ? -1 : 1);
-    if (t1 < c) c = t1;
-    if (a > c) return false;
-  }
+  if (dy > 1e-12) under / dy > a && ((a = under / dy), (ny = -1));
+  else if (dy < -1e-12) c = Math.min(c, under / dy);
+  else if (under > 0) return false;
+  if (up < -1e-12) -over / up > a && ((a = -over / up), (nx = -b.gx), (ny = 1), (nz = -b.gz));
+  else if (up > 1e-12) c = Math.min(c, -over / up);
+  else if (over > 0) return false;
+  if (a > c) return false;
   if (q.shape === 'cylinder') {
     const x = px - q.at[0], z = pz - q.at[2], A = dx * dx + dz * dz, B = x * dx + z * dz, C = x * x + z * z - q.radius * q.radius;
     if (A < 1e-12) {
@@ -127,7 +126,7 @@ export function rayThings(land: Land, from: P3, way: P3, far: number): MetThing 
     if (ti < tj) (s = ti), (ti += di), (i += si);
     else (s = tj), (tj += dj), (j += sj);
   }
-  return body && { at: [from[0] + d[0] * best, from[1] + d[1] * best, from[2] + d[2] * best], far: best, normal: nx || ny || nz ? [nx, ny, nz] : [-d[0], -d[1], -d[2]], of: body.solid.of, solid: body.solid };
+  return body && { at: [from[0] + d[0] * best, from[1] + d[1] * best, from[2] + d[2] * best], far: best, normal: nx || ny || nz ? unit([nx, ny, nz]) : [-d[0], -d[1], -d[2]], of: body.solid.of, solid: body.solid };
 }
 /** Whether one sees from one place to another past the ground and, unless `things` is false, past trunks, rocks, hedges and walls. Leaves are not reckoned with: how much a wood hides is `treesOver`'s to say. */
 export function sees(land: Land, a: P3, b: P3, things = true): boolean {

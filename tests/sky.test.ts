@@ -1,4 +1,5 @@
 // The moment: where the sun stands, what light it gives, the weather, the wind, the waves and what lies on the land.
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { heightAt, normalAt, plan, waterAt, withWorks, type Heavens, type Land, type Model } from '../src';
 import { WORLDS } from '../src/catalogue/worlds';
@@ -114,6 +115,36 @@ describe('the light of a moment', () => {
     const strong = (latitude: number, hour: number): number[] => { const m = modelAt(latitude); return Array.from({ length: 60 }, (_, i) => lightOf(hour, { day: 330 + i }, m).aurora); }, north = strong(68, 23);
     expect(Math.max(...north)).toBeGreaterThan(0.5), expect(Math.min(...north)).toBeLessThan(0.05), expect(Math.max(...strong(-68, 12))).toBe(0), expect(Math.max(...strong(45, 23))).toBe(0), expect(Math.max(...strong(68, 13))).toBe(0);
   });
+  it('has pale blue overhead at sunset and gold only by the sun', () => {
+    const l = lightOf(20), to = lightOf(20).to, flat = Math.hypot(to[0], to[2]), towards = skyAt(l.sky, [(to[0] / flat) * 0.995, 0.1, (to[2] / flat) * 0.995]);
+    expect(to[1]).toBeGreaterThan(0), expect(to[1]).toBeLessThan(0.06);
+    expect(l.zenith[2]).toBeGreaterThan(l.zenith[0] * 2), expect(towards[0]).toBeGreaterThan(towards[2] * 2);
+    // (green is never the most of it, wherever one looks, or an evening looks ill)
+    for (let hour = 16; hour < 22; hour += 0.25) for (const y of [0.05, 0.3, 0.7, 1]) for (let a = 0; a < 6; a++) {
+      const r = Math.sqrt(1 - y * y), c = skyAt(lightOf(hour).sky, [Math.sin(a) * r, y, Math.cos(a) * r]);
+      expect(c[1] / Math.max(c[0], c[2]), `${hour} h`).toBeLessThan(1.12);
+    }
+  });
+  it('leaves the highest clouds the sun when the land has lost it', () => {
+    const hour = Array.from({ length: 200 }, (_, i) => 19 + i / 60).find((h) => lightOf(h).to[1] < -0.02 && !lightOf(h).night)!, { cloud, sun } = lightOf(hour), day = lightOf(12).cloud, late = lightOf(hour + 1).cloud;
+    expect(luma(sun)).toBeLessThan(0.002), expect(cloud.high[0]).toBeGreaterThan(cloud.lit[0] * 2), expect(cloud.high[0]).toBeGreaterThan(cloud.high[2] * 1.5);
+    expect(luma(day.high)).toBeGreaterThan(0.9), expect(luma(late.high)).toBeLessThan(luma(cloud.high) / 3);
+  });
+  it('goes from one sun to another, and from one moon to another, without a jump', () => {
+    // two suns whose light crosses as the one goes down and the other is still up; and two moons that cross in the night
+    const suns = modelAt(20, {}, heavensOf('twins')), moons = modelAt(30, {}, { ...EARTH, bodies: [EARTH.bodies[0], { id: 'a', kind: 'moon', size: 1, color: '#ffffff', light: 0.03, lag: 10 }, { id: 'b', kind: 'moon', size: 1, color: '#ffeecc', light: 0.03, lag: 14 }] });
+    for (const m of [suns, moons]) {
+      const all = Array.from({ length: 24 * 360 }, (_, i) => lightOf(i / 360, {}, m)), between = (i: number, k: 'above' | 'horizon' | 'glow'): number => Math.abs(luma(all[i][k]) - luma(all[i - 1][k])) / Math.max(luma(all[i].above), luma(all[i - 1].above));
+      let turned = 0;
+      for (let i = 2; i < all.length - 1; i++) {
+        const l = all[i], last = all[i - 1];
+        if (l.to[0] * last.to[0] + l.to[1] * last.to[1] + l.to[2] * last.to[2] < 0.99) turned++, expect(Math.max(luma(l.sun), luma(last.sun)), `the lamp at ${i / 360} h`).toBeLessThan(0.05 * luma(l.above));
+        // (a step ten seconds long is no greater than those beside it, however fast the light comes up)
+        for (const k of ['above', 'horizon', 'glow'] as const) expect(between(i, k), `${k} at ${i / 360} h`).toBeLessThan(0.01 + 1.5 * Math.max(between(i - 1, k), between(i + 1, k)));
+      }
+      expect(turned).toBeGreaterThan(1);
+    }
+  });
   it('is right for other worlds', () => {
     const at = (name: string, hour: number, latitude = 20): Daylight => { const m = modelAt(latitude, {}, heavensOf(name)); return lightOf(hour, { day: 50 }, m); };
     const bare = at('airless', 11);
@@ -153,6 +184,16 @@ describe('the weather', () => {
       last = w;
     }
   });
+  it('lets one see as far as such weather does', () => {
+    // how much of a dark hill is gone at so many metres
+    const gone = (weather: string, far: number): number => 1 - Math.exp(-lightOf(12, { weather }).fog.dense * far);
+    expect(gone('clear', 5000)).toBeLessThan(0.25), expect(gone('clear', 40000)).toBeLessThan(0.9), expect(gone('fair', 5000)).toBeLessThan(0.35), expect(gone('fair', 40000)).toBeGreaterThan(0.8);
+    expect(gone('haze', 10000)).toBeGreaterThan(0.9), expect(gone('mist', 1000)).toBeGreaterThan(0.9), expect(gone('fog', 100)).toBeGreaterThan(0.9), expect(gone('fog', 5)).toBeLessThan(0.2);
+    // (clean air takes blue first, mist takes all alike)
+    const { hue } = lightOf(12).fog, thick = lightOf(12, { weather: 'fog' }).fog.hue;
+    expect(hue[0]).toBeLessThan(0.9), expect(hue[2]).toBeGreaterThan(1.3), thick.forEach((v) => expect(v).toBeCloseTo(1, 1));
+    for (const [a, b] of [['clear', 'fair'], ['fair', 'cloudy'], ['cloudy', 'overcast'], ['overcast', 'rain'], ['rain', 'downpour'], ['mist', 'fog']]) expect(WEATHERS[a].sight).toBeGreaterThan(WEATHERS[b].sight);
+  });
   it('wanders by itself, without a jump and the same for everybody', () => {
     let last: Weather | undefined;
     const seen = new Set<string>();
@@ -167,6 +208,13 @@ describe('the weather', () => {
       last = w;
     }
     expect(seen.has('rain') && seen.has('none')).toBe(true), expect(weatherAt(mild, 107, 9)).toEqual(weatherAt(structuredClone(mild), 107, 9));
+  });
+  it('brings the same clouds back after a hundred maps of wind, at every scale they are looked at', () => {
+    const text = readFileSync(new URL('../src/three/clouds.ts', import.meta.url), 'utf8'), whole = (v: number): number => Math.abs(v - Math.round(v)), tile = Number(/TILE = (\d+)/.exec(text)![1]) / 1000;
+    const maps = [...text.matchAll(/uCloudDrift \* ([\d.]+)/g)].map((m) => Number(m[1])), blocks = [...text.matchAll(/uCloudBlock, p \/ ([\d.]+)/g)].map((m) => Number(m[1]));
+    expect(maps.length).toBeGreaterThan(4), expect(blocks.length).toBe(3);
+    for (const k of maps) expect(whole(k * 100), `drift * ${k}`).toBeLessThan(1e-9);
+    for (const k of blocks) expect(whole((tile * 100) / k), `p / ${k}`).toBeLessThan(1e-9);
   });
   it('is as wet and as cold as the climate', () => {
     const share = (m: Model, from: number, what: string[]): number => { let n = 0; for (let i = 0; i < 1600; i++) n += +what.includes(weatherAt(m, from + i / 16, (i % 16) * 1.5).falls); return n / 1600; };
@@ -398,6 +446,24 @@ describe('what lies on the land', () => {
       if (p > 0) pools++, expect(normalAt(warm, x, z)[1]).toBeGreaterThan(0.969);
     }
     expect(pools).toBeGreaterThan(0), expect(pools).toBeLessThan(land.length * 0.7);
+  });
+  it('has no puddle on a slope', () => {
+    const rain = now(warm.model, stateOf(warm.model, { day: 200, weather: 'downpour' }));
+    let steep = 0, wet = 0;
+    for (let i = 0; i < 4000; i++) {
+      const x = ((i * 0.618) % 1 - 0.5) * 900, z = ((i * 0.7549) % 1 - 0.5) * 900, up = normalAt(warm, x, z)[1], p = puddleAt(warm, x, z, rain);
+      if (p > 0) wet++, expect(Math.acos(up) * DEG).toBeLessThan(4);
+      if (Math.acos(up) * DEG > 4) steep++;
+    }
+    expect(wet).toBeGreaterThan(20), expect(steep).toBeGreaterThan(1000);
+  });
+  it('lets lava and tar hardly heave', () => {
+    const lake = warm.lakes.length ? warm : landOf({ place: 'lakeland', seed: 3 }), at = Array.from({ length: 20000 }, (_, i) => [((i * 0.618) % 1 - 0.5) * lake.model.size[0], ((i * 0.7549) % 1 - 0.5) * lake.model.size[1]] as const).find(([x, z]) => (waterAt(lake, x, z)?.depth ?? 0) > 2)!;
+    expect(at).toBeDefined();
+    for (const of of ['lava', 'tar'] as const) {
+      const thick: Land = { ...lake, model: { ...lake.model, waters: { ...lake.model.waters, of } } };
+      expect(waterAt(thick, ...at)!.liquid).toBe(of), expect((1 - calmOver(thick, ...at)) / (1 - calmOver(lake, ...at))).toBeCloseTo(0.06, 5);
+    }
   });
   it('lets a lake lie calmer than the sea', () => {
     const lake = places(warm, 90).find(([x, z]) => waterAt(warm, x, z)?.kind === 'lake'), dry = places(warm).find(([x, z]) => !waterAt(warm, x, z))!;

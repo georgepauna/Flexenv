@@ -1,8 +1,8 @@
 // What the pieces of the view share. Each piece (ground, plants, water, sky, weather, the finish) is told of every frame, of
 // another look or quality, and of where the land has changed, and takes itself down.
-import type { Object3D, PerspectiveCamera, Scene, WebGLRenderer } from 'three';
+import type { Camera, Object3D, OrthographicCamera, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
 import type { Rect } from '../geom';
-import type { Land } from '../land';
+import { groundAt, type Land } from '../land';
 import type { Look } from '../look';
 import type { Maker } from '../make';
 import type { Now } from '../sky';
@@ -59,6 +59,8 @@ export interface Frame {
   renderer: WebGLRenderer;
   scene: Scene;
   camera: PerspectiveCamera;
+  /** Where it is seen from, for how near things are, if that is not where the camera stands: one without perspective shows all of one size, however far off it is put (`standsAt`). */
+  eye?: Vector3;
   /** The picture's size in pixels. */
   size: [number, number];
   /** Seconds since the last frame, and on the game's clock (`State.time`). */
@@ -67,6 +69,24 @@ export interface Frame {
   now: Now;
   /** When this frame's making must stop (`performance.now()`): one time for all the pieces, set by `Quality.spare`. */
   until: number;
+}
+export const eyeOf = (f: Pick<Frame, 'camera' | 'eye'>, to: Vector3): Vector3 => (f.eye ? to.copy(f.eye) : to.setFromMatrixPosition(f.camera.matrixWorld));
+/** How high the picture is a metre before the eye. One without perspective has no such height: it is told as an eye that sees as much from as far off as the picture is high. */
+export const tallOf = (c: Camera): number => ((p) => (p[15] === 1 ? 1 : 2 / p[5]))(c.projectionMatrix.elements);
+/** Where an eye would stand that sees the ground in the middle of a picture without perspective as large as the picture shows it; or where the camera is, if it looks at no ground. */
+export function standsAt(land: Land, camera: Camera, to: Vector3): Vector3 {
+  const e = camera.matrixWorld.elements, far = (camera as OrthographicCamera).far ?? 4000, l = Math.hypot(e[8], e[9], e[10]) || 1, [wx, wy, wz] = [-e[8] / l, -e[9] / l, -e[10] / l];
+  to.set(e[12], e[13], e[14]);
+  for (let t = 0, n = 0; t < far && n < 80; n++) {
+    const x = e[12] + wx * t, y = e[13] + wy * t, z = e[14] + wz * t, over = y - groundAt(land, x, z);
+    if (over < 0.3) {
+      const back = 2 / camera.projectionMatrix.elements[5];
+      return to.set(x - wx * back, y - wy * back, z - wz * back);
+    }
+    if (wy >= 0 && y > land.high) break;
+    t += Math.max(0.5, over * 0.8);
+  }
+  return to;
 }
 export interface Piece {
   /** Put in the scene, or nothing for a piece that draws by itself. */

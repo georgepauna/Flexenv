@@ -5,7 +5,7 @@ import { firnLine } from '../../land/ice';
 import { clamp, cos, len, lerp, sin, smooth, TAU } from '../../maths';
 import type { Form } from '../../model';
 import type { PlaceDef } from '../places';
-import { age, along, anywhere, apart, around, blob, curve, farther, hill, landward, layOf, nearest, offLine, rolls, said, seaIn, shortOf, snake, strip, water, winding } from './kit';
+import { age, along, anywhere, apart, armOf, around, blob, curve, farther, hill, landward, layOf, nearest, offLine, rolls, said, seaIn, shortOf, snake, strip, water, winding } from './kit';
 
 export const MOUNTAIN: PlaceDef[] = [{
   id: 'highlands', label: 'Highlands', says: 'Broad old mountains, bare on top, and a long glen between them with a loch in it', size: { usual: 4096, least: 1024, most: 8192 },
@@ -37,25 +37,26 @@ export const MOUNTAIN: PlaceDef[] = [{
 }, {
   id: 'range', label: 'Mountain range', says: 'A chain of peaks with a pass over it, foothills before it and level ground at its foot', size: { usual: 4096, least: 1024, most: 16384 },
   params: {
-    high: { says: 'From the foot to the peaks, metres', range: [700, 1400], grows: 0.6 },
+    high: { says: 'From the foot to the peaks, metres', range: [800, 1300], grows: 0.7 },
     pass: { says: 'How high the pass is, beside the peaks, 0 to 1', range: [0.3, 0.5], pin: [0.1, 0.9] },
     lie: { says: 'How it stands: `wall` one chain from side to side, `massif` one great mountain and its arms, `pair` two chains with a long valley between', of: ['wall', 'massif', 'pair'] },
   },
+  usual: { warmth: [6, 9], swing: [7, 10], rain: [0.6, 0.8], latitude: [43, 52] },
   bones: (c) => {
-    const r = c.rng('range'), l = layOf(c, true), S = c.least, high = c.num('high'), lie = c.word('lie'), low = c.num('pass'), forms: Form[] = [{ kind: 'base', height: 620 }, rolls(high * 0.07, S * 0.26, { crest: 0.25, rough: 0.5 })], at = r.range(-0.2, 0.2) * S;
-    // (wear takes a fifth of a summit)
-    const tall = high * 1.22, chain = (u: number, top: number, saddle: number, w: number): void => {
+    // high enough that snow outlives the summer on its tops, but where the country is warm to its heights
+    const r = c.rng('range'), l = layOf(c, true), S = c.least, high = c.num('high'), lie = c.word('lie'), low = c.num('pass'), foot = clamp(firnLine(c.climate) - high * 0.58, 300, 2300), forms: Form[] = [{ kind: 'base', height: foot }, rolls(high * 0.07, S * 0.26, { crest: 0.25, rough: 0.5 })], at = r.range(-0.2, 0.2) * S;
+    const tall = high, chain = (u: number, top: number, saddle: number, w: number): void => {
       const vs = [-l.out * 1.02, saddle - S * r.range(0.3, 0.42), saddle - S * 0.14, saddle, saddle + S * 0.14, saddle + S * r.range(0.3, 0.42), l.out * 1.02];
-      forms.push({ kind: 'range', line: l.line(vs.map((v): V2 => [u + r.range(-0.05, 0.05) * S, v])), heights: [0.7, r.range(0.8, 1), r.range(0.7, 0.95), low * 1.05, r.range(0.7, 0.95), r.range(0.8, 1), 0.75].map((k) => k * top), width: w, sharp: 0.72, rough: 0.6 });
+      forms.push({ kind: 'range', line: l.line(vs.map((v): V2 => [u + r.range(-0.05, 0.05) * S, v])), heights: [0.7, saddle > 0 ? 1 : r.range(0.75, 0.95), r.range(0.7, 0.9), low * 1.05, r.range(0.7, 0.9), saddle > 0 ? r.range(0.75, 0.95) : 1, 0.75].map((k) => k * top), width: w, sharp: 0.72, rough: 0.6 });
       // the way over: a valley up to the saddle from each side
       const [p] = l.line([[u, saddle]]);
       for (const hand of [1, -1]) forms.push({ kind: 'valley', line: curve([p, l.at(u + hand * w * 0.55, saddle + r.range(-0.07, 0.07) * S), l.at(u + hand * w * 1.15, saddle + r.range(-0.12, 0.12) * S)]), floor: S * 0.022, depth: top * 0.06, sides: S * 0.09, round: 0.5 });
     };
-    if (lie === 'wall') chain((r.chance(0.5) ? 1 : -1) * r.range(0.1, 0.18) * S, tall, at, S * 0.36);
-    else if (lie === 'pair') chain(-S * r.range(0.34, 0.42), tall, at, S * 0.29), chain(S * r.range(0.34, 0.42), tall * r.range(0.65, 0.9), r.range(-0.2, 0.2) * S, S * 0.27);
+    if (lie === 'wall') chain((r.chance(0.5) ? 1 : -1) * r.range(0.1, 0.18) * S, tall, at, S * 0.42);
+    else if (lie === 'pair') chain(-S * r.range(0.34, 0.42), tall, at, S * 0.34), chain(S * r.range(0.34, 0.42), tall * r.range(0.65, 0.9), r.range(-0.2, 0.2) * S, S * 0.32);
     else {
       const [mu, mv] = [r.range(-0.1, 0.1) * S, r.range(-0.1, 0.1) * S], turn = r() * TAU, many = r.int(3, 4);
-      forms.push({ kind: 'peak', at: l.at(mu, mv), radius: S * 0.3, height: tall, shape: 'horn', rough: 0.7 });
+      forms.push({ kind: 'peak', at: l.at(mu, mv), radius: S * 0.3, height: tall * 0.9, shape: 'horn', rough: 0.7 });
       for (let i = 0; i < many; i++) {
         const a = turn + ((i + r.range(-0.18, 0.18)) / many) * TAU, d = (k: number): V2 => l.at(mu + cos(a + k * 0.2) * S * k, mv + sin(a + k * 0.2) * S * k);
         forms.push({ kind: 'range', line: [d(0.05), d(0.18), d(0.3), d(0.42)], heights: [0.78, low * 1.1, r.range(0.5, 0.75), 0.3].map((k) => k * tall), width: S * 0.2, sharp: 0.7, rough: 0.6 });
@@ -71,7 +72,7 @@ export const MOUNTAIN: PlaceDef[] = [{
     lie: { says: 'Where its edge runs: `front` across the place, `corner` round two sides, `table` all the way round', of: ['front', 'corner', 'table'] },
   },
   bones: (c) => {
-    const r = c.rng('plateau'), l = layOf(c), S = c.least, high = c.num('high'), lie = c.word('lie'), edge = clamp(high * r.range(1, 1.5), S * 0.03, S * 0.14), F = l.out * 9, forms: Form[] = [{ kind: 'base', height: 210, tilt: l.at(0, -0.006) }, rolls(high * 0.07, S * 0.2, { crest: 0.1, rough: 0.5 })];
+    const r = c.rng('plateau'), l = layOf(c), S = c.least, high = c.num('high'), lie = c.word('lie'), edge = clamp(high * r.range(0.6, 0.95), S * 0.02, S * 0.1), F = l.out * 9, forms: Form[] = [{ kind: 'base', height: 210, tilt: l.at(0, -0.006) }, rolls(high * 0.07, S * 0.2, { crest: 0.1, rough: 0.5 })];
     const v = r.range(-0.22, -0.04) * S, u = r.range(-0.26, -0.1) * S, ring: V2[] = lie === 'front' ? [...winding(r, [-l.out * 1.4, v + r.range(-0.1, 0.1) * S], [l.out * 1.4, v + r.range(-0.1, 0.1) * S], 5, S * 0.06), [l.out * 1.4, F], [-l.out * 1.4, F]] : lie === 'corner' ? [...winding(r, [u, l.out * 1.4], [u + 0.05 * S, v + 0.08 * S], 3, S * 0.045), ...winding(r, [u + 0.12 * S, v], [l.out * 1.4, v + r.range(-0.08, 0.08) * S], 3, S * 0.045), [F, v], [F, F], [u, F]] : blob(r, [r.range(-0.06, 0.06) * S, r.range(-0.06, 0.06) * S], S * r.range(0.3, 0.35), 0.24, { long: r.range(1, 1.5) });
     forms.push({ kind: 'shelf', outline: l.line(ring), height: high, edge, steps: r.int(1, 3), rough: 0.7 });
     // the ways up: each from the low ground some way into the high, and shallower as it goes
@@ -108,20 +109,19 @@ export const MOUNTAIN: PlaceDef[] = [{
       forms.push({ kind: 'valley', line: [[at[0] + far[0], at[1] + far[1]], [at[0] + far[0] * k, at[1] + far[1] * k]], floor: S * 0.026, depth: base * r.range(0.4, 0.55), sides: S * 0.08, round: 0.7 });
     }
     // one trough from end to end, and in the upper part of it what the river brought: level land, and a bank under water before it
-    const front = l.line([[-l.out * 9, head], [end[0] - wide, head + S * 0.02], [end[0], head - S * 0.03], [end[0] + wide, head + S * 0.02], [l.out * 9, head], [l.out * 9, l.out * 9], [-l.out * 9, l.out * 9]]), flow = clamp(S * 0.0035, 4, 22);
-    forms.push({ kind: 'valley', line: all, floor, depth: base + bed, sides, round: 0.92 }, { kind: 'valley', line: curve(l.line([[end[0], head + S * 0.03], ...up])), floor: Math.max(floor * 1.4, S * 0.11), depth: 1, sides: sides * 0.8, round: 0.9 });
+    const front = l.line([[-l.out * 9, head], [end[0] - wide, head + S * 0.02], [end[0], head - S * 0.03], [end[0] + wide, head + S * 0.02], [l.out * 9, head], [l.out * 9, l.out * 9], [-l.out * 9, l.out * 9]]), flow = clamp(S * 0.002, 4, 9);
+    forms.push({ kind: 'valley', line: all, floor, depth: base + bed, sides, round: 0.92 }, { kind: 'valley', line: curve(l.line([[end[0], head + S * 0.03], ...up])), floor: Math.max(floor * 1.5, S * 0.16), depth: 1, sides: sides * 0.8, round: 0.9 });
     if (c.yes('arm')) forms.push({ kind: 'valley', line: curve([l.at(hand * l.out * 0.9, r.range(-0.2, 0.02) * S), l.at(hand * S * 0.24, r.range(-0.14, 0.04) * S), along(all, r.range(0.36, 0.44))]), floor: floor * 0.5, depth: base + bed * 0.5, sides: sides * 0.85, round: 0.9 });
     forms.push({ kind: 'shelf', outline: front, height: bed - head * 0.014 + 1, edge: bed * 2.6, rough: 0.15 });
-    // (laid at the sea's own level: what comes down the walls lifts it some metres. Ice and streams would dig it out again. The river is only let in
-    // at the edge: it finds its own way over what it brought, and one that was drawn there would be buried or cut a ditch)
-    for (const v of [0.06, 0.16]) forms.push({ kind: 'hollow', at: nearest(all, l.at(end[0], head + v * S)), radius: S * 0.1 + floor * 0.55, depth: 1, flat: 0.85 });
-    return { forms, age: age(0.36, { ice: 0.6, repose: 42, loose: 0.3 }), waters: seaIn(c, { rivers: 0.5, lakes: 0.4, clear: 8, tint: '#123c46', said: [said('river', l.line([[...up[1]], [lerp(up[1][0], up[0][0], (l.out - l.V * 0.84) / (l.out - up[0][1])), l.V * 0.84]]), flow)] }), stones: [['granite', 4], ['slate', 1]], beyond: 'same' };
+    // (laid at the sea's own level: what comes down the walls lifts it some metres. Ice and streams would dig it out again)
+    for (const v of [0.06, 0.16]) forms.push({ kind: 'hollow', at: l.at(lerp(end[0], up[0][0], v / 0.16), head + v * S), radius: S * 0.125 + floor * 0.55, depth: 0.3, flat: 0.88 });
+    return { forms, age: age(0.36, { ice: 0.6, repose: 42, loose: 0.3 }), waters: seaIn(c, { rivers: 0.5, lakes: 0.25, clear: 8, tint: '#123c46', said: [said('river', snake(r, curve(l.line([[...up[1]], [...up[0]], [...end], [lerp(end[0], line[line.length - 2][0], 0.25), lerp(end[1], line[line.length - 2][1], 0.25)]])), S * 0.02, S * 0.09), flow)] }), stones: [['granite', 4], ['slate', 1]], beyond: 'same' };
   },
 }, {
-  id: 'falls', label: 'Falls', says: 'A river over the edge of the high ground into a pool, with green level land before it', size: { usual: 1024, least: 256, most: 2048 },
+  id: 'falls', label: 'Falls', says: 'A broad river over the broken edge of the high ground in one leap or two, with a pool under it and green level land before it', size: { usual: 1024, least: 256, most: 2048 },
   params: {
-    drop: { says: 'How far the water falls, metres', range: [22, 60], pin: [6, 200], grows: 0.5 },
-    width: { says: 'How wide the river is, metres', range: [8, 24], pin: [2, 90], grows: 0.5 },
+    drop: { says: 'How far the water falls, metres', range: [28, 64], pin: [6, 200], grows: 0.5 },
+    width: { says: 'How wide the river is, metres', range: [30, 62], pin: [2, 140], grows: 0.5 },
     leaps: { says: 'In how many leaps it comes down', range: [1, 2], pin: [1, 4], whole: true },
   },
   bones: (c) => {
@@ -140,9 +140,15 @@ export const MOUNTAIN: PlaceDef[] = [{
     forms.push({ kind: 'valley', line: curve(l.line([[u + hand * (way + r.range(0, 0.1) * S), v + leaps * step + S * 0.32], [u + hand * way, v + (leaps - 1) * step * 0.5], [u + hand * way * r.range(0.6, 0.8), v - S * 0.3]])), floor: S * 0.02, depth: 1, sides: S * 0.055 + each * 0.6, round: 0.3 });
     forms.push(...hill(r, l.at(u - hand * r.range(0.22, 0.34) * S, v + r.range(0.22, 0.34) * S), S * r.range(0.16, 0.22), drop * r.range(0.5, 0.9)));
     forms.push({ kind: 'hollow', at: l.at(u + r.range(-0.12, 0.12) * S, v - S * 0.2), radius: S * 0.17, depth: 1.5, flat: 0.8 });
-    // Two rivers, one that ends where the other begins, at the foot of the lowest wall: a river's level is evened over some widths, and a wide one would come down a ramp.
-    const foot = nearest(line, l.at(u, v + notch - 4)), cut = line.findIndex((p) => l.back(p)[1] < l.back(foot)[1]), above = [...line.slice(0, cut), foot], below = [foot, ...line.slice(cut)];
-    return { forms, age: age(0, { loose: 0.6, repose: 40 }), waters: water({ rivers: 0.35, lakes: 0.05, clear: 6, tint: '#1f5c5a', said: [said('river', above, wide), said('river/below', below, wide * 1.15)] }), stones: [['basalt', 3], ['limestone', 2], ['granite', 2], ['slate', 1]] };
+    // the pool it has dug at its foot; and rock in the river over the edge, which sends a part of it down on either side
+    const long = line.reduce((t, p, i) => (i ? t + len(p[0] - line[i - 1][0], p[1] - line[i - 1][1]) : 0), 0), at = line.reduce((t, p, i) => (i && l.back(p)[1] > v + notch ? t + len(p[0] - line[i - 1][0], p[1] - line[i - 1][1]) : t), 0) / long, pool = nearest(line, l.at(u, v + notch - each * 0.4 - wide * 0.7));
+    forms.push({ kind: 'hollow', at: pool, radius: wide * 1.25 + 8, depth: 2 + wide * 0.06, flat: 0.5 });
+    const ways = [said('river', line, wide)], part = (m: number): number => clamp(at + m / long, 0.02, 0.98);
+    if (wide > 9) for (const side of [1, -1]) if (side === hand || r.chance(0.65)) {
+      const from = part(-(wide * r.range(1.6, 2.6) + leaps * step)), to = part(wide * r.range(1.1, 1.7) + 12 + each * 0.3);
+      ways.push(said(`arm${ways.length}`, armOf(line, from, to, side * wide * r.range(0.95, 1.3)), wide * r.range(0.22, 0.42)));
+    }
+    return { forms, age: age(0, { loose: 0.6, repose: 40 }), waters: water({ rivers: 0.35, lakes: 0, clear: 6, tint: '#1f5c5a', said: ways }), stones: [['basalt', 3], ['limestone', 2], ['granite', 2], ['slate', 1]] };
   },
 }, {
   id: 'gorge', label: 'Gorge', says: 'A river far down between two walls, level ground on both rims, and a way in where it opens', size: { usual: 1024, least: 256, most: 2048 },
@@ -187,7 +193,20 @@ export const MOUNTAIN: PlaceDef[] = [{
   bones: (c) => {
     const r = c.rng('icefield'), l = layOf(c), S = c.least, high = c.num('relief'), edge = c.word('edge'), firn = Math.max(0, firnLine(c.climate)), sea = edge === 'sea' && firn < 260, base = firn + 260, v = -S * r.range(0.2, 0.3);
     const forms: Form[] = [{ kind: 'base', height: base, tilt: l.at(0, -(sea ? 0.06 : 0.02)) }, rolls(high * 0.5, S * 0.34, { crest: 0, rough: 0.3, warp: 0.3 })];
-    for (const at of apart(r, c.num('peaks'), anywhere(c, r, 0.12), S * 0.2, (p) => l.back(p)[1] > v + S * 0.18)) forms.push({ kind: 'peak', at, radius: S * r.range(0.07, 0.13), height: S * r.range(0.05, 0.1) + 60, shape: r.chance(0.7) ? 'horn' : 'mesa', rough: 0.8 });
+    // tops of a buried range: ridges with bare sides too steep for snow, now and then a horn or a table by itself
+    const grain = r() * TAU;
+    for (const [i, at] of apart(r, c.num('peaks'), anywhere(c, r, 0.12), S * 0.2, (p) => l.back(p)[1] > v + S * 0.18).entries()) {
+      const tall = S * r.range(0.05, 0.095) + 70;
+      if (i % 3 === 2) {
+        forms.push({ kind: 'peak', at, radius: S * r.range(0.06, 0.1), height: tall, shape: r.chance(0.6) ? 'horn' : 'mesa', rough: 0.8 });
+        continue;
+      }
+      const a = grain + r.range(-0.4, 0.4), long = S * r.range(0.07, 0.15), dx = cos(a), dz = sin(a), bend = r.range(-0.3, 0.3) * long, p = (t: number, w = 0): V2 => [at[0] + dx * t * long - dz * (w + bend * (1 - t * t)), at[1] + dz * t * long + dx * (w + bend * (1 - t * t))];
+      forms.push({ kind: 'range', line: [-1, -0.5, 0, 0.5, 1].map((t) => p(t)), heights: [0.35, r.range(0.6, 0.95), 1, r.range(0.55, 0.9), 0.3].map((k) => k * tall), width: tall * r.range(1.15, 1.5), sharp: 0.85, rough: 0.75 });
+      // (an arm off the middle of it)
+      const side = r.chance(0.5) ? 1 : -1, far = long * r.range(0.5, 0.8);
+      forms.push({ kind: 'range', line: [p(0.1), p(0.2, side * far * 0.5), p(0.15, side * far)], heights: [0.85, 0.6, 0.25].map((k) => k * tall), width: tall * 1.1, sharp: 0.85, rough: 0.7 });
+    }
     if (edge === 'mountains') forms.push({ kind: 'range', line: l.line(winding(r, [-l.out, -v * 1.5], [l.out, -v * 1.5], 4, S * 0.05)), heights: [0.7, 1, 0.8, 1.1, 0.7].map((k) => k * (S * 0.09 + 160)), width: S * 0.22, sharp: 0.75, rough: 0.7 });
     if (sea) forms.push({ kind: 'shelf', outline: landward(l, winding(r, [-l.out * 1.4, v], [l.out * 1.4, v + r.range(-0.1, 0.1) * S], 4, S * 0.05), -1), height: -(base + S * 0.02 + 70), edge: S * 0.13, rough: 0.6 });
     return {
@@ -206,7 +225,7 @@ export const MOUNTAIN: PlaceDef[] = [{
   },
   bones: (c) => {
     const r = c.rng('volcano'), l = layOf(c), S = c.least, high = c.num('high'), sea = c.word('stands') === 'sea' && !c.dry, wide = c.num('crater'), lakes = c.yes('lake') ? 0.4 : 0, at = l.at(r.range(-0.12, 0.12) * S, r.range(-0.1, 0.1) * S), R = S * (sea ? 0.35 : 0.4), forms: Form[] = [{ kind: 'base', height: sea ? 26 : 120 }, rolls(sea ? 14 : 26, S * 0.13, { crest: 0.15, rough: 0.5 })];
-    forms.push({ kind: 'peak', at, radius: R, height: high * 1.08, shape: 'volcano', rough: 0.55, crater: wide });
+    forms.push({ kind: 'peak', at, radius: R, height: high * 1.19, shape: 'volcano', rough: 0.55, crater: wide });
     // smaller fires broke out on its sides
     for (let i = r.int(1, 3); i > 0; i--) {
       const a = r() * TAU, q = R * r.range(0.5, 0.95);

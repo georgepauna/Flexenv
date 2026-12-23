@@ -17,7 +17,9 @@ export function yearAt(m: Model, day: number): number {
   const s = side(m);
   if (Math.abs(s) < 1) return 1.5;
   const turn = (season(heavens(m), day) / TAU) * 4 + (s < 0 ? 2 : 0), y = turn - 0.28 * clamp((10 - m.climate.warmth) / 10, -0.5, 1) * cos((turn / 4) * TAU);
-  return y - Math.floor(y / 4) * 4;
+  const at = y - Math.floor(y / 4) * 4;
+  // (leaves come with the spring but are down a month before midwinter)
+  return at + 0.3 * smooth(2, 2.72, at) * smooth(4, 2.9, at);
 }
 
 const STAIR = 300, LOW = -1500, STEPS = 25, PARTS = 73;

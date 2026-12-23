@@ -1,7 +1,7 @@
 // How a place is drawn, from as real as code makes it to a cartoon. A look is data: a slider for each thing that sets one
 // manner apart from another. It says nothing of the land. The same model in two looks is the same place: the same
 // ground, the same trees in the same spots and the same colliders, so a game can change its look, or let its player
-// change it, and nothing that was built or played there is touched (`tests/look.test.ts` holds it to that).
+// change it, and nothing that was built or played there is touched (`tests/same.test.ts` holds it to that).
 
 export interface Look {
   id: string;
@@ -60,7 +60,7 @@ export interface Look {
   bright: number;
   /** How much light spills from what is brighter than the picture can show, 0 to 1. */
   bloom: number;
-  /** How far a brush smears the finished picture, 0 to 1: only where a machine has the time. */
+  /** How far a brush smears the finished picture, 0 to 1: where the quality has a `finish`. */
   smear: number;
 
   // ---- air and water
@@ -75,27 +75,27 @@ const look = (id: string, label: string, says: string, l: Omit<Look, 'id' | 'lab
 export const LOOKS: Look[] = [
   look('real', 'Real', 'As real as code makes it: leaves on twigs, wet rock, light through the air', {
     leaves: 'cards', chunk: 0, facet: false, rough: 1, grass: 'blades', surface: 'real', grain: 1, relief: 1, shade: 'real', bands: 0, edge: 1, shadow: '#1a2230', shadowed: 0, fill: 0, rim: 0, line: 0, lineColor: '#000000', lineOwn: 0, hatch: 0,
-    saturation: 1, contrast: 1, warm: 0, poster: 0, tone: 'film', bright: 1.75, bloom: 0.35, smear: 0, sky: 'real', clouds: 'real', water: 'real', haze: 1,
+    saturation: 1, contrast: 1, warm: 0, poster: 0, tone: 'film', bright: 1.35, bloom: 0.35, smear: 0, sky: 'real', clouds: 'real', water: 'real', haze: 1,
   }),
   look('natural', 'Natural', 'The same country with its detail calmed: what a game of today for a wide range of machines looks like', {
-    leaves: 'cards', chunk: 0.35, facet: false, rough: 0.6, grass: 'tufts', surface: 'real', grain: 0.7, relief: 0.7, shade: 'real', bands: 0, edge: 1, shadow: '#26304a', shadowed: 0.15, fill: 0.1, rim: 0, line: 0, lineColor: '#000000', lineOwn: 0, hatch: 0,
-    saturation: 1.08, contrast: 1, warm: 0.05, poster: 0.15, tone: 'film', bright: 1.75, bloom: 0.3, smear: 0, sky: 'real', clouds: 'real', water: 'real', haze: 1,
+    leaves: 'cards', chunk: 0.35, facet: false, rough: 0.6, grass: 'tufts', surface: 'real', grain: 0.5, relief: 0.5, shade: 'real', bands: 0, edge: 1, shadow: '#2f4270', shadowed: 0.3, fill: 0.4, rim: 0, line: 0, lineColor: '#000000', lineOwn: 0, hatch: 0,
+    saturation: 1.08, contrast: 1, warm: 0.08, poster: 0.2, tone: 'film', bright: 1.35, bloom: 0.3, smear: 0, sky: 'real', clouds: 'real', water: 'real', haze: 0.8,
   }),
   look('painted', 'Painted', 'Brush strokes, soft round light, blue shadows, leaves in clumps', {
-    leaves: 'clumps', chunk: 0.55, facet: false, rough: 0.45, grass: 'tufts', surface: 'painted', grain: 0.85, relief: 0.35, shade: 'soft', bands: 0, edge: 1, shadow: '#3a4a86', shadowed: 0.45, fill: 0.75, rim: 0.12, line: 0, lineColor: '#000000', lineOwn: 0, hatch: 0,
-    saturation: 1.22, contrast: 0.98, warm: 0.12, poster: 0.45, tone: 'plain', bright: 1.35, bloom: 0.35, smear: 0.8, sky: 'painted', clouds: 'real', water: 'painted', haze: 1.15,
+    leaves: 'clumps', chunk: 0.55, facet: false, rough: 0.45, grass: 'tufts', surface: 'painted', grain: 0.85, relief: 0.35, shade: 'soft', bands: 0, edge: 1, shadow: '#4a4a9a', shadowed: 0.6, fill: 0.85, rim: 0.15, line: 0, lineColor: '#000000', lineOwn: 0, hatch: 0,
+    saturation: 1.15, contrast: 0.94, warm: 0.4, poster: 0.55, tone: 'plain', bright: 1.35, bloom: 0.4, smear: 0.9, sky: 'painted', clouds: 'strokes', water: 'painted', haze: 1.15,
   }),
   look('ink', 'Ink', 'A hand-inked comic, as Flexoid draws its people: heavy outlines, hatched shade, flat colour', {
     leaves: 'clumps', chunk: 0.6, facet: false, rough: 0.6, grass: 'spikes', surface: 'ink', grain: 0.9, relief: 0, shade: 'cel', bands: 3, edge: 0.12, shadow: '#2a3354', shadowed: 0.35, fill: 0.7, rim: 0, line: 3, lineColor: '#15130f', lineOwn: 0, hatch: 0.7,
-    saturation: 1.05, contrast: 1.08, warm: 0, poster: 0.5, tone: 'plain', bright: 1.3, bloom: 0.0, smear: 0, sky: 'flat', clouds: 'puffs', water: 'toon', haze: 0.7,
+    saturation: 1.12, contrast: 1.14, warm: 0.04, poster: 0.7, tone: 'plain', bright: 1.45, bloom: 0.0, smear: 0, sky: 'flat', clouds: 'puffs', water: 'toon', haze: 0.7,
   }),
   look('toon', 'Cartoon', 'Round crowns, fat trunks, bright colour in two or three steps of light', {
-    leaves: 'blobs', chunk: 0.85, facet: false, rough: 0.15, grass: 'spikes', surface: 'flat', grain: 0.25, relief: 0, shade: 'cel', bands: 2, edge: 0.06, shadow: '#3f58a8', shadowed: 0.5, fill: 0.65, rim: 0.35, line: 1.2, lineColor: '#2b2a45', lineOwn: 0.55, hatch: 0,
-    saturation: 1.25, contrast: 1.02, warm: 0.08, poster: 0.9, tone: 'plain', bright: 1.3, bloom: 0.25, smear: 0, sky: 'flat', clouds: 'puffs', water: 'toon', haze: 0.8,
+    leaves: 'blobs', chunk: 0.85, facet: false, rough: 0.15, grass: 'spikes', surface: 'flat', grain: 0.25, relief: 0, shade: 'cel', bands: 2, edge: 0.06, shadow: '#5560c8', shadowed: 0.5, fill: 1, rim: 0.35, line: 1.2, lineColor: '#2b2a45', lineOwn: 0.55, hatch: 0,
+    saturation: 1.12, contrast: 1.02, warm: 0.1, poster: 0.8, tone: 'plain', bright: 1.35, bloom: 0.25, smear: 0, sky: 'flat', clouds: 'puffs', water: 'toon', haze: 0.8,
   }),
   look('lowpoly', 'Low poly', 'Flat facets and few colours, each with an edge to it', {
-    leaves: 'facets', chunk: 0.8, facet: true, rough: 0.5, grass: 'spikes', surface: 'flat', grain: 0, relief: 0, shade: 'soft', bands: 0, edge: 1, shadow: '#4a5a90', shadowed: 0.35, fill: 0.7, rim: 0.1, line: 0, lineColor: '#000000', lineOwn: 0, hatch: 0,
-    saturation: 1.18, contrast: 1, warm: 0.06, poster: 0.8, tone: 'plain', bright: 1.35, bloom: 0.25, smear: 0, sky: 'flat', clouds: 'puffs', water: 'toon', haze: 1,
+    leaves: 'facets', chunk: 0.8, facet: true, rough: 0.5, grass: 'spikes', surface: 'flat', grain: 0, relief: 0, shade: 'soft', bands: 0, edge: 1, shadow: '#6a5cb0', shadowed: 0.55, fill: 0.85, rim: 0.1, line: 0, lineColor: '#000000', lineOwn: 0, hatch: 0,
+    saturation: 1.1, contrast: 1, warm: 0.45, poster: 0.8, tone: 'plain', bright: 1.4, bloom: 0.25, smear: 0, sky: 'flat', clouds: 'puffs', water: 'toon', haze: 1,
   }),
 ];
 

@@ -4,7 +4,7 @@ import { GROWERS, SPECIES } from '../src/flora/registry';
 import '../src/flora/trees';
 import { STALK } from '../src/flora/trees/crown';
 import { frameOf, treeOf } from '../src/flora/trees/grow';
-import type { Species } from '../src/flora/types';
+import { grewClose, VARIANTS_AT, type Species } from '../src/flora/types';
 import { LOOKS } from '../src/look';
 import { linearOf } from '../src/flora/trees/wood';
 import type { Buffers, Mesh } from '../src/mesh/types';
@@ -14,7 +14,7 @@ const NAMES = 'oak beech birch maple redmaple ash rowan linden poplar willow ald
 const trees = SPECIES.filter((s) => NAMES.includes(s.id)), of = (id: string): Species => trees.find((s) => s.id === id)!, LODS = [0, 1, 2] as const;
 const mesh = (s: Species, v: number, look: (typeof LOOKS)[number], lod: 0 | 1 | 2): Mesh => GROWERS[s.form].mesh(s, v, { look, lod }), plant = (s: Species, v: number) => GROWERS[s.form].plant(s, v);
 const parts = (m: Mesh): [string, Buffers][] => m.groups.flatMap((g) => Object.entries(g.parts));
-const MOST: Record<string, [number, number, number]> = { cards: [12000, 2500, 120], clumps: [6700, 1500, 120], blobs: [4200, 1300, 120], facets: [2300, 1100, 120] };
+const MOST: Record<string, [number, number, number]> = { cards: [23000, 4000, 190], clumps: [8600, 2000, 190], blobs: [4500, 1300, 120], facets: [2300, 1100, 120] };
 
 describe('the list', () => {
   it('has every tree, each with a grower and numbers that hold together', () => {
@@ -38,8 +38,10 @@ describe('what a tree takes up', () => {
       const p = plant(s, v);
       expect(p.height, s.id).toBeGreaterThanOrEqual(s.height[0]);
       expect(p.height, s.id).toBeLessThanOrEqual(s.height[1]);
-      expect(p.crown / ((p.height * s.spread) / 2), `${s.id} ${v}`).toBeGreaterThan(0.75);
-      expect(p.crown / ((p.height * s.spread) / 2), `${s.id} ${v}`).toBeLessThan(1.25);
+      // (what grew in a wood is narrower, by as much as its kind says)
+      const close = grewClose(v) ? (s.p.close ?? 0) : 0, wide = p.crown / ((p.height * s.spread * (1 - 0.5 * close)) / 2);
+      expect(wide, `${s.id} ${v}`).toBeGreaterThan(0.75);
+      expect(wide, `${s.id} ${v}`).toBeLessThan(1.25);
       expect(p.trunk, s.id).toBeGreaterThan(0.05);
       expect(p.clear, s.id).toBeLessThan(p.height);
       expect(p.solids.length, s.id).toBeGreaterThan(0);
@@ -57,6 +59,15 @@ describe('what a tree takes up', () => {
       expect(t.x).toEqual(treeOf(s, 2).x);
       expect(f.lobes).toEqual(frameOf(s, 2).lobes);
       expect(new Set([0, 1, 2, 3, 4].map((v) => plant(s, v).height)).size).toBe(5);
+    }
+  });
+  it('stands narrow under a high crown where it grew in a wood, and broad and low where it had the light to itself', () => {
+    for (const id of ['oak', 'beech', 'maple', 'linden', 'spruce']) {
+      const all = [0, 1, 2, 3, 4].map((v) => plant(of(id), v)), of_ = (close: boolean, f: (p: (typeof all)[0]) => number): number[] => all.filter((p) => grewClose(p.variant) === close).map(f);
+      expect(Math.max(...of_(true, (p) => p.crown / p.height)), id).toBeLessThan(Math.min(...of_(false, (p) => p.crown / p.height)) * 0.95);
+      expect(Math.min(...of_(true, (p) => p.clear / p.height)), id).toBeGreaterThan(Math.max(...of_(false, (p) => p.clear / p.height)) * 1.4);
+      // (five of them near by are three across a clearing: each must be drawn there by one that grew as it did)
+      for (const p of all) expect(grewClose(p.variant % VARIANTS_AT[1])).toBe(grewClose(p.variant));
     }
   });
   it('leaves the elder oak open to the south and nowhere else', () => {
@@ -120,7 +131,9 @@ describe('every tree', () => {
       const v = (NAMES.indexOf(s.id) + lod) % 5, m = mesh(s, v, look, lod), most = MOST[look.leaves][lod];
       for (const f of faults(s, v, m, lod)) all.push(`${s.id} ${v}, level ${lod}: ${f}`);
       if (m.triangles > most) all.push(`${s.id} ${v}, level ${lod}: ${m.triangles} triangles, ${most} at the most`);
-      if (Object.keys(m.groups[0].parts).length > [4, 2, 1][lod]) all.push(`${s.id}, level ${lod}: ${Object.keys(m.groups[0].parts).length} parts`);
+      // (blossom hangs where leaves will: what counts is how many there are at one time of the year)
+      const seen = Math.max(...[0, 1, 2, 3].map((q) => Object.keys(m.groups[0].parts).filter((k) => m.paints[k].turns?.[q] !== null).length));
+      if (seen > [4, 2, 1][lod]) all.push(`${s.id}, level ${lod}: ${seen} parts`);
     }
     expect(all).toEqual([]);
   }, 60000);
@@ -158,9 +171,66 @@ describe('leaves', () => {
   });
   it('move more than the wood they grow on, and the top more than the foot', () => {
     const { bark, leaves } = mesh(of('birch'), 0, LOOKS[0], 0).groups[0].parts, top = (b: Buffers): number => b.sway!.reduce((m, v, i) => (i % 3 === 0 ? Math.max(m, v) : m), 0);
-    expect(top(leaves)).toBeGreaterThan(0.2);
-    expect(top(bark)).toBeGreaterThan(0.2);
+    expect(top(leaves)).toBeGreaterThan(0.6);
+    expect(top(bark)).toBeGreaterThan(0.6);
     expect(leaves.sway!.some((v, i) => i % 3 === 1 && v > 0.02)).toBe(true);
+  });
+});
+/** What a tree shows of its leaves from all sides: how light they are by the area they take, and how far the wind moves them. */
+function shown(m: Mesh, leafy: string): { area: number; color: number[]; sway: number } {
+  const b = m.groups[0].parts.leaves, sum = [0, 0, 0], idx = b.index ?? Uint32Array.from({ length: b.position.length / 3 }, (_, i) => i), own = linearOf(leafy);
+  let area = 0, sway = 0;
+  for (let t = 0; t < idx.length; t += 3) {
+    const [i, j, k] = [idx[t], idx[t + 1], idx[t + 2]], P = b.position, on = [i, j, k].some((v) => Math.abs(b.uv[v * 2] - STALK[0]) + Math.abs(b.uv[v * 2 + 1] - STALK[1]) > 1e-4);
+    if (m.paints.leaves.picture && !on) continue;
+    const u = [0, 1, 2].map((c) => P[j * 3 + c] - P[i * 3 + c]), w = [0, 1, 2].map((c) => P[k * 3 + c] - P[i * 3 + c]), a = Math.hypot(u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]);
+    area += a;
+    for (const v of [i, j, k]) (sway += (b.sway![v * 3] * a) / 3), sum.forEach((_, c) => (sum[c] += (b.color[v * 3 + c] * own[c] * a) / 3));
+  }
+  return { area, color: sum.map((v) => v / area), sway: sway / area };
+}
+describe('the levels of a tree', () => {
+  const leafy = trees.filter((s) => mesh(s, 0, LOOKS[0], 2).paints.leaves);
+  for (const id of ['real', 'natural', 'painted', 'ink']) it(`have the same colour and move alike in ${id}`, () => {
+    const look = LOOKS.find((l) => l.id === id)!, all: string[] = [];
+    for (const s of leafy) {
+      const [a, ...rest] = LODS.map((lod) => { const m = mesh(s, 1, look, lod); return shown(m, m.paints.leaves.color); });
+      rest.forEach((b, i) => {
+        const light = (b.color[0] + b.color[1] + b.color[2]) / (a.color[0] + a.color[1] + a.color[2]), sway = b.sway / a.sway;
+        if (light < 0.8 || light > 1.25) all.push(`${s.id}, level ${i + 1}: ${light.toFixed(2)} times as light`);
+        if (sway < 0.6 || sway > 1.65) all.push(`${s.id}, level ${i + 1}: moves ${sway.toFixed(2)} times as far`);
+      });
+    }
+    expect(all).toEqual([]);
+  }, 60000);
+});
+describe('near the eye', () => {
+  it('a card is the end of a bough, and there are enough of them', () => {
+    for (const [id, least] of Object.entries({ oak: 2000, beech: 5000, birch: 2000, maple: 2000, linden: 4000, ash: 1000, apple: 500 })) {
+      const s = of(id), b = mesh(s, 0, LOOKS[0], 0).groups[0].parts.leaves, long: number[] = [];
+      for (let i = 0; i < b.position.length / 3; i += 4) long.push(Math.hypot(...[0, 1, 2].map((c) => (b.position[(i + 2) * 3 + c] + b.position[(i + 3) * 3 + c] - b.position[i * 3 + c] - b.position[(i + 1) * 3 + c]) / 2)));
+      long.sort((p, q) => p - q);
+      expect(long.length, id).toBeGreaterThan(least);
+      expect(long[Math.floor(long.length * 0.9)], id).toBeLessThan(1.35);
+    }
+  });
+  it('a tree leans to another green and not to the white of its blossom', () => {
+    for (const s of trees) for (const look of LOOKS) {
+      const { leaves } = mesh(s, 0, look, 2).paints;
+      if (!leaves) continue;
+      const own = linearOf(leaves.color), beside = linearOf(leaves.varies!), most = (c: number[]): number => c.indexOf(Math.max(...c)), pale = (c: number[]): number => Math.min(...c) / Math.max(...c);
+      expect(most(beside), `${s.id} in ${look.id}`).toBe(most(own));
+      expect(pale(beside), `${s.id} in ${look.id}`).toBeLessThan(pale(own) * 1.25);
+      expect(Math.max(...beside) / Math.max(...own), `${s.id} in ${look.id}`).toBeLessThan(1.8);
+    }
+  });
+  it('a mass that is drawn as one has no grain, and lies in the light above and in shade beneath', () => {
+    for (const look of LOOKS.filter((l) => l.leaves === 'blobs' || l.leaves === 'facets')) for (const id of ['oak', 'birch', 'spruce']) {
+      const m = mesh(of(id), 0, look, 0), b = m.groups[0].parts.leaves, sum = [0, 0], n = [0, 0];
+      expect(m.paints.leaves.surface, id).toBeUndefined();
+      for (let i = 0; i < b.normal.length / 3; i++) { const k = b.normal[i * 3 + 1] > 0.15 ? 0 : b.normal[i * 3 + 1] < -0.4 ? 1 : -1; if (k >= 0) (sum[k] += b.color[i * 3 + 1]), n[k]++; }
+      expect(sum[1] / n[1], `${id} in ${look.id}`).toBeLessThan((sum[0] / n[0]) * 0.75);
+    }
   });
 });
 describe('colours of wood', () => {

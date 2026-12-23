@@ -84,11 +84,11 @@ export interface Daylight {
   zenith: P3;
   horizon: P3;
   glow: P3;
-  /** The clear sky behind the clouds, for a shader; and how bright a cloud is where the sun is on it, and underneath. */
+  /** The clear sky behind the clouds, for a shader; and how bright a cloud is where the sun is on it, and underneath; and one of ice eight kilometres up, which has the sun when it is down for the land. */
   sky: Sky;
-  cloud: { lit: P3; shade: P3 };
-  /** The air between: its colour, how much of a thing is gone in it at each metre, and how fast it thins with height (a metre). */
-  fog: { color: P3; dense: number; thins: number };
+  cloud: { lit: P3; shade: P3; high: P3 };
+  /** The air between: its colour, how much of a thing is gone in it at each metre, how much sooner or later than that its red, green and blue go (blue first in clean air: that is why far hills are blue), and how fast it thins with height (a metre). */
+  fog: { color: P3; dense: number; hue: P3; thins: number };
   /** The same under water. */
   under: { color: P3; dense: number; /** How much of the red, green and blue that comes from above is gone at each metre down. */ fades: P3 };
   /** How many stars are seen, 0 to 1, and how strong a glow the northern lights are. */

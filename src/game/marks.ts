@@ -5,9 +5,10 @@ import type { V2 } from '../geom';
 import { groundAt, waterAt } from '../land';
 import { blur, linear } from '../land/raster';
 import type { Land, River } from '../land/types';
+import type { Layer } from '../model';
 import { clamp, cos, len, sin, smooth, TAU } from '../maths';
 import { isKept } from '../fields';
-import { plantOf } from '../flora';
+import { plantOf, speciesOf } from '../flora';
 import { ROCKS, rockOf } from '../rocks';
 import { thingsNear, treesOver } from '../scatter';
 import { groveAt, heightLeaves, lieOf, shutAt } from '../scatter/lie';
@@ -38,6 +39,8 @@ interface Coarse {
   nz: number;
   cell: number;
   h: Float32Array;
+  /** 1 where there is a sea or a lake. */
+  wet: Uint8Array;
   g: Going;
 }
 /** The same as `Going`, a quarter or less of its points: water is not lost between two, so a river is still in the way. */
@@ -51,13 +54,13 @@ function fewer(g: Going, c: Coarse): Going {
   }
   return { ...g, nx: c.nx, nz: c.nz, cell: c.cell, high: c.h, deep };
 }
-function coarseOf(g: Going): Coarse {
-  const by = Math.max(1, Math.round((Math.max(g.nx, g.nz) - 1) / 256)), nx = Math.floor((g.nx - 1) / by) + 1, nz = Math.floor((g.nz - 1) / by) + 1, h = new Float32Array(nx * nz);
+function coarseOf(land: Land, g: Going): Coarse {
+  const by = Math.max(1, Math.round((Math.max(g.nx, g.nz) - 1) / 256)), nx = Math.floor((g.nx - 1) / by) + 1, nz = Math.floor((g.nz - 1) / by) + 1, h = new Float32Array(nx * nz), wet = new Uint8Array(nx * nz);
   for (let j = 0, k = 0; j < nz; j++) for (let i = 0; i < nx; i++, k++) {
     const q = j * by * g.nx + i * by;
-    h[k] = g.high[q] + (g.wide[q] ? 0 : g.deep[q]);
+    (h[k] = g.high[q] + (g.wide[q] ? 0 : g.deep[q])), (wet[k] = land.body[q] && g.deep[q] > DAMP ? 1 : 0);
   }
-  return { nx, nz, cell: g.cell * by, h, g };
+  return { nx, nz, cell: g.cell * by, h, wet, g };
 }
 const spot = (c: Coarse, k: number): V2 => [c.g.x0 + (k % c.nx) * c.cell, c.g.z0 + ((k / c.nx) | 0) * c.cell];
 /**
@@ -121,7 +124,7 @@ function rivers(land: Land, g: Going): Found[] {
     const end = r.line[n - 1], last = { at: end, y: r.level[n - 1], facing: wayOf(r, n - 1), size: r.width[n - 1], of: r.id };
     // (a brook that runs into another is a meeting to nobody)
     if (named.has(r.into)) within(end) && r.width[n - 1] >= 2 && out.push({ ...last, id: `meeting/${r.id}`, kind: 'meeting' });
-    else if (r.into !== 'out' && within(end)) out.push({ ...last, id: `mouth/${r.id}`, kind: 'mouth' });
+    else if (r.into !== 'out' && r.into !== 'ice' && within(end)) out.push({ ...last, id: `mouth/${r.id}`, kind: 'mouth' });
     r.falls.forEach((f, q) => {
       if (f.top - f.foot >= 1.5 && within(r.line[f.at])) out.push({ id: `fall/${r.id}.${q + 1}`, kind: 'fall', at: r.line[f.at], y: f.top, facing: wayOf(r, f.at), size: f.top - f.foot, of: r.id });
     });
@@ -224,8 +227,9 @@ export interface Woods {
   nx: number;
   nz: number;
   cell: number;
-  /** How shut the wood is over each point, 0 to 1. */
+  /** How shut the wood is over each point, 0 to 1, and how high it stands in the way of what lies behind it, metres. */
   shut: Float32Array;
+  high: Float32Array;
 }
 const woods = new WeakMap<Float32Array, Woods>();
 /** How the wild woods lie, some hundred points a side: from how they are laid out, and no tree is asked. */
@@ -235,17 +239,20 @@ export function woodsOf(land: Land, g: Going): Woods {
   return w;
 }
 function woodsIn(land: Land, g: Going): Woods {
-  const cell = Math.max(g.cell, Math.max(...land.model.size) / 104), nx = Math.floor(land.model.size[0] / cell) + 1, nz = Math.floor(land.model.size[1] / cell) + 1, shut = new Float32Array(nx * nz), l = lieOf(land);
-  if (!l.countries.some((c) => c.kind.stand.trees.length && c.kind.stand.close > 0.15)) return { nx, nz, cell, shut };
+  const cell = Math.max(g.cell, Math.max(...land.model.size) / 104), nx = Math.floor(land.model.size[0] / cell) + 1, nz = Math.floor(land.model.size[1] / cell) + 1, shut = new Float32Array(nx * nz), high = new Float32Array(nx * nz), l = lieOf(land), tall = l.countries.map((c) => {
+    const all = c.kind.stand.trees.reduce((s, [, share]) => s + share, 0);
+    return c.kind.stand.trees.reduce((s, [id, share]) => s + ((speciesOf(id).height[0] + speciesOf(id).height[1]) / 2) * (share / all), 0);
+  });
+  if (!l.countries.some((c) => c.kind.stand.trees.length && c.kind.stand.close > 0.15)) return { nx, nz, cell, shut, high };
   for (let j = 0, k = 0; j < nz; j++) for (let i = 0; i < nx; i++, k++) {
     const x = g.x0 + i * cell, z = g.z0 + j * cell, q = pointAt(g, x, z);
     if (g.deep[q] > DAMP) continue;
     const c = l.countries[land.kind[q]];
     if (!c.kind.stand.trees.length) continue;
     const s = shutAt(c, groveAt(l, x, z)) * smooth(1.2, 0.7, slopeAt(g, q)) * heightLeaves(l, c, x, z, g.high[q]);
-    if (s > 0.02 && !(land.model.use && isKept(land, x, z, 1))) shut[k] = s;
+    if (s > 0.02 && !(land.model.use && isKept(land, x, z, 1))) (shut[k] = s), (high[k] = tall[land.kind[q]] * smooth(0.12, 0.45, s));
   }
-  return { nx, nz, cell, shut };
+  return { nx, nz, cell, shut, high };
 }
 export const shutBy = (w: Woods, g: Going, x: number, z: number): number => w.shut[clamp(Math.round((z - g.z0) / w.cell), 0, w.nz - 1) * w.nx + clamp(Math.round((x - g.x0) / w.cell), 0, w.nx - 1)];
 /** Open ground with a wood all round it. */
@@ -286,24 +293,26 @@ function clearings(land: Land, g: Going, w: Woods): Found[] {
 
 // ---- what is seen ----
 const WAYS = 40, SECTOR = 5;
-/** How much ground is seen from a place, km², out to `far` metres; the way most of it lies; and how far off that is in the mean, metres. */
-function seenFrom(land: Land, c: Coarse, x: number, z: number, y: number, far: number, ways = WAYS): { much: number; way: V2; reach: number } {
-  const { beyond: b } = land, u0 = (x - c.g.x0) / c.cell, v0 = (z - c.g.z0) / c.cell, by = new Float64Array(ways), long = new Float64Array(ways);
+/** How much there is to see from a place out to `far` metres: ground, km², and more of it what lies deep under the eye or high over it, and water; the way most of it lies; and how far off that is in the mean, metres. A wood hides what is behind it. */
+function seenFrom(land: Land, c: Coarse, w: Woods, x: number, z: number, y: number, far: number, ways = WAYS): { much: number; way: V2; reach: number } {
+  const { beyond: b } = land, depth = Math.max(30, (land.high - land.low) * 0.4), woody = c.cell / w.cell, u0 = (x - c.g.x0) / c.cell, v0 = (z - c.g.z0) / c.cell, by = new Float64Array(ways), long = new Float64Array(ways);
   let much = 0;
   for (let q = 0; q < ways; q++) {
     const dx = cos((q / ways) * TAU), dz = sin((q / ways) * TAU);
     let top = -Infinity;
     for (let r = c.cell * 1.5, step = c.cell; r < far; r += step, step = Math.max(c.cell, r * 0.045)) {
       const u = u0 + (dx * r) / c.cell, v = v0 + (dz * r) / c.cell;
-      let h: number;
-      if (u >= 0 && v >= 0 && u <= c.nx - 1 && v <= c.nz - 1) h = c.h[Math.round(v) * c.nx + Math.round(u)];
-      else if (b) h = linear(b.height, b.nx, b.nz, clamp((x + dx * r) / b.cell + (b.nx - 1) / 2, 0, b.nx - 1), clamp((z + dz * r) / b.cell + (b.nz - 1) / 2, 0, b.nz - 1)), land.model.waters.sea && h < 0 && (h = 0);
+      let h: number, wood = 0, wet = 0;
+      if (u >= 0 && v >= 0 && u <= c.nx - 1 && v <= c.nz - 1) {
+        const k = Math.round(v) * c.nx + Math.round(u);
+        (h = c.h[k]), (wet = c.wet[k]), (wood = w.high[Math.min(w.nz - 1, Math.round(v * woody)) * w.nx + Math.min(w.nx - 1, Math.round(u * woody))]);
+      } else if (b) h = linear(b.height, b.nx, b.nz, clamp((x + dx * r) / b.cell + (b.nx - 1) / 2, 0, b.nx - 1), clamp((z + dz * r) / b.cell + (b.nz - 1) / 2, 0, b.nz - 1)), land.model.waters.sea && h < 0 && ((h = 0), (wet = 1));
       else break;
-      const t = (h - y) / r;
+      const t = (h + wood - y) / r;
       if (t < top) continue;
       top = t;
-      // (what lies far off fills less of the eye than what is near)
-      const e = r * step * smooth(far * 1.3, far * 0.2, r);
+      // (what lies far off fills less of the eye than what is near, and a plain is soon seen)
+      const e = r * step * smooth(far * 1.3, far * 0.2, r) * (wet ? 0.8 : 0.3 + 0.7 * smooth(0, depth, Math.abs(h - y)));
       (by[q] += e), (long[q] += e * r), (much += e);
     }
   }
@@ -327,14 +336,15 @@ function views(land: Land, c: Coarse, w: Woods, marks: readonly Found[]): Found[
   let mid = 0;
   for (const p of at) {
     const k = pointAt(g, ...p);
-    if (g.deep[k] > DAMP || slopeAt(g, k) > 0.7) continue;
-    const { much, way, reach } = seenFrom(land, c, p[0], p[1], g.high[k] + 2.5, Math.min(3500, long * 1.4)), open = much * (1 - 0.6 * shutBy(w, g, ...p));
+    // (nor is a rock that the next tide is over, however far one sees from it)
+    if (g.deep[k] > DAMP || slopeAt(g, k) > 0.7 || (land.model.waters.sea && g.high[k] < Math.min(4, land.high * 0.4)) || waterAt(land, ...p)) continue;
+    const { much, way, reach } = seenFrom(land, c, w, p[0], p[1], g.high[k] + 2.5, Math.min(3500, long * 1.4)), open = much * (1 - 0.6 * shutBy(w, g, ...p));
     (mid += open), list.push({ kind: 'view', at: p, facing: way, size: reach, much: open });
   }
   mid /= list.length || 1;
   const most = list.reduce((m, f) => Math.max(m, f.much), 0);
   // (the best there is, however flat the land, and others that are better than most)
-  return apart(list.filter((f) => f.much === most || f.much > mid * 1.05), (f) => f.much, () => long * 0.16, 5).map(({ much: _, ...f }) => f);
+  return apart(list.filter((f) => f.much === most || f.much > mid * 1.05), (f) => f.much, () => long * 0.16, 10).map(({ much: _, ...f }) => f);
 }
 
 // ---- where one begins ----
@@ -342,7 +352,7 @@ function views(land: Land, c: Coarse, w: Woods, marks: readonly Found[]): Found[
 function begins(land: Land, c: Coarse, w: Woods, marks: readonly Found[]): Found[] {
   const { g } = c, whole = fewer(g, c), { of, sizes } = parts(whole, legsOf({ climb: 35, wade: 0.6 })), main = sizes[0]?.[0] ?? 0, [hx, hz] = [land.model.size[0] / 2, land.model.size[1] / 2], long = Math.max(hx, hz) * 2, step = Math.max(g.cell, long / 128), floor = land.model.waters.sea ? Math.max(0, land.low) : land.low, relief = Math.max(1, land.high - floor), deep = smooth(40, 260, relief);
   let list: { at: V2; worth: number }[] = [];
-  // (asked for less and less until there is somewhere: a rock in the sea has no meadow by a stream)
+  // (asked for less and less until there is somewhere, and more of it than a shelf at the edge of the ice: a rock in the sea has no meadow by a stream)
   for (const [steep, edge, only] of [[0.12 + 0.12 * deep, 0.1, true], [0.3, 0.05, true], [1.2, 0, true], [9, 0, false]] as const) {
     for (let z = -hz * (1 - edge * 2) + step / 2; z < hz * (1 - edge * 2); z += step) for (let x = -hx * (1 - edge * 2) + step / 2; x < hx * (1 - edge * 2); x += step) {
       const k = pointAt(g, x, z), s = slopeAt(g, k), shut = shutBy(w, g, x, z);
@@ -350,12 +360,12 @@ function begins(land: Land, c: Coarse, w: Woods, marks: readonly Found[]): Found
       const near = g.shore[k], wide = smooth(0, 60, near);
       list.push({ at: [x, z], worth: 0.3 * (1 - s / steep) + 0.3 * smooth(700, 90, near) * smooth(6, 30, near) * wide + 0.12 * (1 - len(x / hx, z / hz) / 1.42) + 0.15 * (land.open[k] / 255) - 0.3 * shut - 0.45 * deep * smooth(0.1, 0.6, (g.high[k] - floor) / relief) });
     }
-    if (list.length) break;
+    if (list.length > 12) break;
   }
   if (!list.length) return [];
   list = apart(list, (s) => s.worth, () => long * 0.03, 48);
   const tried = list.map((s) => {
-    const v = seenFrom(land, c, s.at[0], s.at[1], g.high[pointAt(g, ...s.at)] + 2, Math.min(2500, long), 24);
+    const v = seenFrom(land, c, w, s.at[0], s.at[1], g.high[pointAt(g, ...s.at)] + 2, Math.min(2500, long), 24);
     return { ...s, ...v };
   }), most = Math.max(1e-9, ...tried.map((t) => t.much));
   // something with a name within a walk makes a beginning
@@ -371,9 +381,15 @@ const kept = new WeakMap<Float32Array, Wild>();
 function wildMarks(land: Land): Wild {
   let k = kept.get(land.height);
   if (k) return k;
-  const bare: Land = land.laid.length ? { ...land, model: { ...land.model, works: [] }, laid: [] } : land, g = wildGoing(bare), c = coarseOf(g), w = woodsOf(bare, g), { summits, passes } = tops(c, bare), found = [...summits, ...passes, ...rivers(bare, g), ...shores(bare, g), ...clearings(bare, g, w)];
+  const bare: Land = land.laid.length || land.model.gone.length ? { ...land, model: { ...land.model, works: [], gone: [] }, laid: [] } : land, g = wildGoing(bare), c = coarseOf(bare, g), w = woodsOf(bare, g), { summits, passes } = tops(c, bare), found = [...summits, ...passes, ...rivers(bare, g), ...shores(bare, g), ...clearings(bare, g, w)];
   for (const l of bare.lakes) if (l.area > 300) found.push({ id: `lake/${l.id}`, kind: 'lake', at: l.middle, y: l.level, size: Math.sqrt(l.area / 3.1416), of: l.id });
-  found.push(...views(bare, c, w, found));
+  // (five of them; a ledge under a rock face or a thicket is no view, whatever is behind it)
+  let left = 5;
+  for (const v of views(bare, c, w, found)) {
+    const { clear, ...room } = roomAt(bare, v.at, v.facing!, TAU / 10, 4, ['trees', 'under', 'rocks']);
+    if (clear > OPEN / 3) found.push({ ...v, ...room }), left--;
+    if (!left) break;
+  }
   // (what no river, no lake and no way gave a name is numbered, the greatest of its kind first)
   const count = new Map<string, number>();
   for (const m of found) if (!m.id) {
@@ -397,33 +413,49 @@ export function marksOf(land: Land): Mark[] {
     return g.built[k] !== BUILT && g.deep[k] <= DAMP;
   }) ?? list[0];
   if (!spawn) spawn = { kind: 'spawn', at: [0, 0], facing: [0, -1], size: 6 };
-  const room = roomAt(land, spawn.at, spawn.facing ?? [0, -1]), wet = waterAt(land, ...room.at);
-  out.push(stand({ ...spawn, id: 'spawn', ...room, ...(wet ? { y: wet.level } : {}) }));
+  const room = roomAt(land, spawn.at, spawn.facing ?? [0, -1], TAU / 5, 12, ['trees', 'under', 'rocks', 'stones']), wet = waterAt(land, ...room.at);
+  out.push(stand({ ...spawn, id: 'spawn', at: room.at, facing: room.facing, ...(wet ? { y: wet.level } : {}) }));
   return out;
 }
-/** The nearest place to one with two metres clear about it, of trunks, of bushes, of rocks; and the way to look from there, turned no more than it must be for nothing to stand before the eyes. Only what is round it is asked for: to grow every plant of a land takes longer than all the rest of this. */
-function roomAt(land: Land, [x, z]: V2, [fx, fz]: V2): { at: V2; facing: V2 } {
-  const near = (['trees', 'under', 'rocks', 'stones'] as const).flatMap((layer) => thingsNear(land, layer, x, z, layer === 'rocks' || layer === 'trees' ? 26 : 16).map((t) => {
+/** What stands near a place and is higher than a step: how high, and how wide about its middle at the height of an eye. */
+interface Near {
+  x: number;
+  z: number;
+  h: number;
+  r: number;
+}
+/** How far one is to see past what stands near, metres. */
+const OPEN = 16;
+/**
+ * The nearest place to one from which the way ahead is open, with two metres clear about it of trunks, bushes and rocks, level enough and not far up or down from it; and the way to look from there, turned
+ * no more than it must be, and `most` radians at the most, for nothing to stand before the eyes. Where all is shut it is the place, and the way, that sees farthest. `clear` is how far that is, OPEN at the most.
+ * Only what is round it is asked for: to grow every plant of a land takes longer than all the rest of this.
+ */
+function roomAt(land: Land, [x, z]: V2, [fx, fz]: V2, most: number, by: number, layers: readonly Layer[]): { at: V2; facing: V2; clear: number } {
+  const near: Near[] = layers.flatMap((layer) => thingsNear(land, layer, x, z, by + (layer === 'rocks' || layer === 'trees' ? 14 : 4)).flatMap((t) => {
     const r = ROCKS.some((f) => f.id === t.kind) ? rockOf(t.kind, t.variant) : null, p = r ? null : plantOf(t.kind, t.variant), h = (r ? r.size[1] : p!.height) * t.scale;
-    return { x: t.at[0], z: t.at[2], h, r: (r ? len(r.size[0], r.size[2]) / 2 : layer === 'trees' ? p!.trunk : p!.crown) * t.scale };
+    // (a tree whose boughs hang to where an eye is stands in the way as wide as its crown)
+    return h < STEP ? [] : [{ x: t.at[0], z: t.at[2], h, r: (r ? len(r.size[0], r.size[2]) / 2 : layer === 'trees' && p!.clear * t.scale > 2 ? p!.trunk : p!.crown * 0.85) * t.scale }];
   }));
-  let at: V2 = [x, z];
-  find: for (let r = 0; r <= 12; r += 2) for (let a = 0; a < (r ? 12 : 1); a++) {
-    const px = x + r * cos((a * TAU) / 12), pz = z + r * sin((a * TAU) / 12);
-    if (!waterAt(land, px, pz) && near.every((t) => t.h < STEP || len(t.x - px, t.z - pz) > t.r + 2)) {
-      at = [px, pz];
-      break find;
+  const steps = Math.round(most / (TAU / 30)), y = groundAt(land, x, z), steep = (a: number, b: number): number => len(groundAt(land, a + 1.5, b) - groundAt(land, a - 1.5, b), groundAt(land, a, b + 1.5) - groundAt(land, a, b - 1.5)) / 3;
+  let at: V2 = [x, z], facing: V2 = [fx, fz], open = -Infinity, seen = 0;
+  for (let r = 0; r <= by; r += 2) for (let a = 0; a < (r ? 12 : 1); a++) {
+    const px = x + r * cos((a * TAU) / 12), pz = z + r * sin((a * TAU) / 12), h = groundAt(land, px, pz);
+    if (!near.every((t) => len(t.x - px, t.z - pz) > t.r + 2) || Math.abs(h - y) > r * 0.4 || waterAt(land, px, pz)) continue;
+    const less = r * 0.2 + 15 * Math.max(0, steep(px, pz) - 0.25);
+    // (a turn of 12 degrees to one side, to the other, then twice that)
+    for (let i = 0; i <= steps * 2; i++) {
+      const n = (i + 1) >> 1, b = ((i & 1 ? 1 : -1) * n * TAU) / 30, dx = fx * cos(b) - fz * sin(b), dz = fx * sin(b) + fz * cos(b);
+      let clear = OPEN;
+      // (nor is one to stand with a bank before one's face)
+      for (const u of [1.5, 3, 6, 10]) if (u < clear && groundAt(land, px + dx * u, pz + dz * u) > h + 1.4) clear = u;
+      for (const t of near) {
+        const u = (t.x - px) * dx + (t.z - pz) * dz, off = Math.abs((t.x - px) * dz - (t.z - pz) * dx);
+        if (t.h > 1.2 && u > 0 && u - t.r < clear && off < t.r + 0.6 + u * 0.1) clear = Math.max(0, u - t.r);
+      }
+      if (clear - n * 0.7 - less > open) (open = clear - n * 0.7 - less), (at = [px, pz]), (facing = [dx, dz]), (seen = clear);
     }
+    if (open >= OPEN - steps * 0.35 - r * 0.2) break;
   }
-  let facing: V2 = [fx, fz], open = 0;
-  // (a turn of 12 degrees to one side, to the other, then twice that; within 72 of where it was to look)
-  for (let i = 0; i <= 12 && open < 20; i++) {
-    const a = ((i & 1 ? 1 : -1) * ((i + 1) >> 1) * TAU) / 30, dx = fx * cos(a) - fz * sin(a), dz = fx * sin(a) + fz * cos(a);
-    const clear = near.reduce((m, t) => {
-      const u = (t.x - at[0]) * dx + (t.z - at[1]) * dz, off = Math.abs((t.x - at[0]) * dz - (t.z - at[1]) * dx);
-      return t.h > 1.2 && u > 0 && off < t.r + 0.6 + u * 0.1 ? Math.min(m, u) : m;
-    }, 20);
-    if (clear > open + 1) (open = clear), (facing = [dx, dz]);
-  }
-  return { at, facing };
+  return { at, facing, clear: seen };
 }

@@ -142,7 +142,7 @@ describe('a refusal', () => {
     for (const j of junk) if (j !== undefined && !(j && typeof j === 'object' && !Array.isArray(j) && !Object.keys(j).length)) expect(against(j).length, String(j)).toBeGreaterThan(0);
     const good: Request = {
       place: 'coast', world: 'sail', tags: ['sail'], seed: 3, size: [1024, 1024], params: { high: [20, 30], cliffs: 0.4 }, climate: { warmth: 10, wind: { to: [1, 0], speed: 4 } }, country: { biomes: ['grassland'], stand: { close: 0.2, trees: [['oak', 1]] }, stone: 'chalk' },
-      zones: [{ id: 'snow', outline: [[0, 0], [100, 0], [0, 100]], warmth: -20, fade: 30 }], waters: { of: 'water', clear: 3, tint: '#102030', rivers: 0.4, lakes: 0.4 }, beyond: 'sea', heavens: { hours: 20, bodies: [{ id: 'sun', kind: 'sun', size: 0.5, color: '#ffffff', light: 1, lag: 0 }] }, step: 1,
+      zones: [{ id: 'snow', outline: [[0, 0], [100, 0], [0, 100]], warmth: -20, fade: 30 }], waters: { of: 'water', clear: 3, tint: '#102030', rivers: 0.4, lakes: 0.4, said: [{ id: 'brook', line: [[-100, 0], [100, 20]], width: 6, depth: 1 }], held: [{ id: 'pond', at: [60, 90], radius: 20, level: 40 }] }, beyond: 'sea', heavens: { hours: 20, bodies: [{ id: 'sun', kind: 'sun', size: 0.5, color: '#ffffff', light: 1, lag: 0 }] }, step: 1,
       use: { share: 0.4 }, works: [{ id: 'yard', kind: 'level', outline: [[0, 0], [20, 0], [20, 20]], skirt: 3 }], look: { id: 'natural' }, state: { hour: 9, weather: 'fair' },
     };
     expect(against(good)).toEqual([]);
@@ -185,6 +185,37 @@ describe('what is asked for over the place', () => {
     expect(m.grid.step).toBe(2);
     expect(m.tags).toContain('fantasy');
     expect(plan({ place: 'valley', world: 'medieval', use: false }).model.use).toBeUndefined();
+  });
+  it('is this river and that lake, where they are said', () => {
+    const line: [number, number][] = [[-256, -90], [-60, -110], [70, -60], [256, -80]], { model: m } = plan({ place: 'river', seed: 2, size: 512, waters: { rivers: 0, lakes: 0, said: [{ line, width: 9 }], held: [{ id: 'mere', at: [40, 120], radius: 48 }] } }), land = shape(m);
+    expect(m.waters.said).toEqual([{ id: 'said/1', line, width: 9, depth: 1.05 }]), expect(m.waters.held).toEqual([{ id: 'mere', at: [40, 120], radius: 48 }]);
+    const [river, ...more] = land.rivers;
+    expect(more).toEqual([]), expect(river.id).toBe('said/1');
+    for (const [x, z] of [[-200, -96], [-60, -110], [70, -60], [200, -74]]) expect(waterAt(land, x, z)?.of, `${x} ${z}`).toBe('said/1');
+    expect(waterAt(land, 40, 120)?.of).toBe('mere');
+    // (the place's own river stays where only a lake is said)
+    expect(plan({ place: 'river', seed: 2, waters: { held: [{ at: [0, 0], radius: 30 }] } }).model.waters.said).toEqual(plan({ place: 'river', seed: 2 }).model.waters.said);
+  });
+  it('is refused where a river or a lake that is said makes no sense', () => {
+    const said = against({ place: 'hills', size: 512, waters: { said: [{ line: [[0, 0]], width: 4 }, { line: [[900, 0], [990, 0]], width: 4 }, { line: [[-100, 0], [100, 0], [0, 80], [0, -80]], width: 9999, deep: 3 }], held: [{ at: [0, 0], radius: 50 }, { at: [60, 0], radius: 50 }, { at: [400, 0], radius: 9 }, { id: 'a', at: [0, 200], radius: 9 }, { id: 'a', at: [0, -200], radius: 9 }] } });
+    for (const word of ['said[0].line', 'said[1]', 'crosses itself', 'said[2].width', '`deep`', 'over one another', 'held[2].at', 'held[4].id']) expect(said.some((s) => s.includes(word)), word).toBe(true);
+    expect(said.length).toBe(8);
+  });
+  it('has the banks of the country it has, and not those of others', () => {
+    const banks = (q: Request): string[] => plan({ size: 1024, seed: 3, ...q }).model.kinds.map((k) => k.biome).filter((b) => /bank|burnside|riparian|wadi/.test(b));
+    expect(banks({ place: 'moor' })).toContain('burnside'), expect(banks({ place: 'savanna' })).toContain('savannabank'), expect(banks({ place: 'savanna' })).not.toContain('burnside');
+    expect(banks({ place: 'hills', climate: { warmth: 9, rain: 0.6 } })).toEqual(['riparian']);
+  });
+  it('has gums on dry hills of the south, and dragon trees on dry islands', () => {
+    const has = (q: Request): string[] => plan({ seed: 3, ...q }).model.kinds.map((k) => k.biome), dry = { warmth: 17, rain: 0.35 };
+    expect(has({ place: 'hills', climate: { ...dry, latitude: -33 } })).toContain('gumwood'), expect(has({ place: 'hills', climate: { ...dry, latitude: -33 } })).not.toContain('drywood');
+    expect(has({ place: 'hills', climate: { ...dry, latitude: 38 } })).not.toContain('gumwood');
+    expect(has({ place: 'island', climate: { warmth: 19, rain: 0.3, latitude: 28 } })).toContain('dragonheath'), expect(has({ place: 'island', climate: { warmth: 17, rain: 0.3, latitude: 38 } })).not.toContain('dragonheath');
+  });
+  it('has cactuses in the north of one continent alone', () => {
+    const has = (latitude: number): string[] => plan({ place: 'hills', seed: 3, climate: { warmth: 20, rain: 0.12, latitude } }).model.kinds.map((k) => k.biome);
+    expect(has(32)).toContain('semidesert'), expect(has(32)).not.toContain('thornland');
+    for (const latitude of [4, -25]) expect(has(latitude)).toContain('thornland'), expect(has(latitude)).not.toContain('semidesert');
   });
   it('changes a part of the place where it is a zone', () => {
     const outline = box(0, 0, 200), { model: m } = plan({ place: 'hills', seed: 2, zones: [{ id: 'burnt', outline, biomes: ['burnt'] }, { id: 'bare', outline, stand: { close: 0 } }] });

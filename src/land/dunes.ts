@@ -15,7 +15,7 @@ export function dunes(f: Extract<Form, { kind: 'dunes' }>, seed: number, model: 
   const high = f.shape === 'barchan' ? barchans(H, L, seed) : f.shape === 'line' ? lines(H, L, seed) : stars(H, L, seed);
   return {
     ...(f.within ? { box: boxOf(f.within) } : {}),
-    late: true,
+    late: 'sand',
     lay(x, z, s) {
       let share = ring ? 1 - smooth(-fade, 0, ring.off(x, z)) : 1;
       // (no dune goes on under the sea)
@@ -60,7 +60,7 @@ function lines(H: number, L: number, seed: number): (u: number, v: number) => nu
     const p = v / L + bend(u / L / 5, v / L / 2.6) * 0.85, i = Math.floor(p);
     let best = 0;
     for (let k = i - 1; k <= i + 1; k++) {
-      const a = (hash2(seed, k, 5) & 1023) / 1023, wind = snake(u / L / 0.9 + k * 7.3, k * 3.1) * 0.13, d = (p - k - 0.5 - (a - 0.5) * 0.36 - wind) * L, high = H * clamp(0.72 + 0.55 * much(u / L / 2.3 + k * 5.7, k * 1.7), 0.12, 1.15);
+      const a = (hash2(seed, k, 5) & 1023) / 1023, wind = snake(u / L / 0.9 + k * 7.3, k * 3.1) * 0.13, d = (p - k - 0.5 - (a - 0.5) * 0.36 - wind) * L, high = H * clamp(0.82 + 0.5 * much(u / L / 2.3 + k * 5.7, k * 1.7), 0.12, 1.15);
       // the crest leans to the side the wind last came from
       const lean = snake(u / L / 1.8 + k * 2.9, 40) * 1.6, side = d * lean > 0 ? 1 : 0.55 + 0.45 * (1 - Math.min(1, Math.abs(lean))), q = Math.abs(d), run = high / (LEE * side), t = 1 - q / (run * 1.5), y = t <= 0 ? 0 : high * (t > 0.4 ? 1 - (1 - t) * 1.2222 : t * t * 1.6667);
       if (y > best) best = y;
@@ -69,33 +69,30 @@ function lines(H: number, L: number, seed: number): (u: number, v: number) => nu
   };
 }
 
-/** Great heaps with arms, where the wind goes round. */
+/** Great heaps where the wind goes round with the year: three to five crests wind down from each top, steep by them and ever flatter to a broad foot. */
 function stars(H: number, L: number, seed: number): (u: number, v: number) => number {
-  const warp = fbm2(seed, { octaves: 3 }), low = fbm2(seed + 1, { octaves: 3 });
-  const made = new Map<number, { x: number; y: number; high: number; arms: V2[] }>();
+  const warp = fbm2(seed, { octaves: 3 }), snake = noise2(seed + 1), made = new Map<number, { x: number; y: number; high: number; arms: { way: V2; bend: number; long: number }[] }>();
   const star = (i: number, j: number) => {
     const key = (i + 4096) * 8192 + j + 4096, was = made.get(key);
     if (was) return was;
-    const r = rng(hash2(seed, i, j)), many = r.int(3, 5), turn = r() * TAU, one = { x: (i + 0.5 + r.range(-0.24, 0.24)) * L, y: (j + 0.5 + r.range(-0.24, 0.24)) * L, high: H * r.range(0.55, 1), arms: Array.from({ length: many }, (_, k): V2 => {
-      const a = turn + ((k + r.range(-0.25, 0.25)) / many) * TAU;
-      return [cos(a), sin(a)];
+    const r = rng(hash2(seed, i, j)), many = r.int(3, 5), turn = r() * TAU, one = { x: (i + 0.5 + r.range(-0.3, 0.3)) * L, y: (j + 0.5 + r.range(-0.3, 0.3)) * L, high: H * r.range(0.45, 1), arms: Array.from({ length: many }, (_, k) => {
+      const a = turn + ((k + r.range(-0.28, 0.28)) / many) * TAU;
+      return { way: [cos(a), sin(a)] as V2, bend: r.range(-0.55, 0.55), long: L * r.range(0.55, 0.95) };
     }) };
     made.set(key, one);
     return one;
   };
   return (u0, v0) => {
-    const u = u0 + warp(u0 / L / 0.8, v0 / L / 0.8) * L * 0.2, v = v0 + warp(v0 / L / 0.8 + 5, u0 / L / 0.8) * L * 0.2, i = Math.floor(u / L), j = Math.floor(v / L);
+    const u = u0 + warp(u0 / L / 0.9, v0 / L / 0.9) * L * 0.2, v = v0 + warp(v0 / L / 0.9 + 5, u0 / L / 0.9) * L * 0.2, i = Math.floor(u / L), j = Math.floor(v / L);
     let best = 0;
     for (let q = j - 1; q <= j + 1; q++) for (let p = i - 1; p <= i + 1; p++) {
       const s = star(p, q), dx = u - s.x, dz = v - s.y;
-      for (const [ax, az] of s.arms) {
-        // an arm is a ridge that comes down from the top, its sides as steep as sand lies
-        const along = dx * ax + dz * az, off = Math.abs(dx * az - dz * ax), t = Math.max(0, along) / (L * 0.82);
-        if (t >= 1) continue;
-        const y = s.high * (1 - t) * (1 - 0.45 * t) - (along < 0 ? Math.sqrt(off * off + along * along) : off) * LEE * 0.92;
+      for (const { way: [ax, az], bend, long } of s.arms) {
+        const along = dx * ax + dz * az, t = clamp(along / long), side = dx * az - dz * ax - bend * long * t * t - snake(along / (H * 2.2) + p * 3.1 + ax * 9, q * 5.3 + az * 9) * H * 0.55 * smooth(0, 0.25, t), over = Math.max(0, along - long), off = Math.sqrt(side * side + (along < 0 ? along * along : over * over)), top = s.high * (1 - 0.86 * t) * (1 - 0.25 * t);
+        const k = 1 + (off * LEE * 0.5) / Math.max(1e-6, top), y = top / (k * k);
         if (y > best) best = y;
       }
     }
-    return best + Math.max(0, low(u / L / 0.5, v / L / 0.5)) * H * 0.08;
+    return best;
   };
 }

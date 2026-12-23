@@ -9,7 +9,7 @@ import type { MPoly, P3, Ring, V2 } from './geom';
  * Which rules make land of a model. It goes up whenever a change to them would move the ground, a river or a tree of a model
  * that was made before, and `shape` refuses a model of other rules rather than give a saved game other ground.
  */
-export const RULES = 1;
+export const RULES = 2;
 
 /** The weather a place has over the years: what grows there, what lies there and how the sun goes over it. */
 export interface Climate {

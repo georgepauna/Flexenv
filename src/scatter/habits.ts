@@ -11,13 +11,15 @@ export interface Habit {
   lies?: true;
   /** How close two of it stand, beside where their crowns would touch. */
   tight: number;
+  /** It creeps: what stands here is a colony so many times as wide as one plant, and together they cover the ground. */
+  mat?: number;
 }
-const h = (shade: number, drift: number, tight = 0.8, more: Pick<Habit, 'brink' | 'lies'> = {}): Habit => ({ shade, drift, tight, ...more });
+const h = (shade: number, drift: number, tight = 0.8, more: Pick<Habit, 'brink' | 'lies' | 'mat'> = {}): Habit => ({ shade, drift, tight, ...more });
 const PLAIN = h(0, 30);
 const HABITS: Record<string, Habit> = {
   // shrubs and ferns
-  hazel: h(0.25, 34), hawthorn: h(-0.4, 26), holly: h(0.5, 24), juniper: h(-0.3, 26), gorse: h(-0.9, 34, 0.7), broom: h(-0.7, 30, 0.75), sage: h(-0.8, 50, 1.1), heather: h(-0.7, 40, 0.62), bilberry: h(0.4, 30, 0.6), dwarfbirch: h(-0.6, 36, 0.75), dwarfwillow: h(-0.6, 30, 0.75), lavender: h(-0.8, 18, 0.7), creosote: h(-0.9, 70, 1.5),
-  bramble: h(0.1, 24, 0.65), fern: h(0.8, 24, 0.68), bracken: h(0.15, 36, 0.6), banana: h(0.1, 22), elephantear: h(0.6, 20, 0.7), cycadlow: h(0.4, 26), thornbush: h(-0.6, 50, 1), seagrape: h(-0.5, 22, 0.7), oleander: h(-0.4, 18),
+  hazel: h(0.25, 34), hawthorn: h(-0.4, 26), holly: h(0.5, 24), juniper: h(-0.3, 26), gorse: h(-0.9, 34, 0.7), broom: h(-0.7, 30, 0.75), sage: h(-0.8, 50, 1), heather: h(-0.7, 40, 0.58, { mat: 1.4 }), bilberry: h(0.4, 30, 0.56, { mat: 1.25 }), dwarfbirch: h(-0.6, 36, 0.62), dwarfwillow: h(-0.6, 30, 0.6, { mat: 1.1 }), lavender: h(-0.8, 18, 0.7, { mat: 1.2 }), creosote: h(-0.9, 70, 1.5),
+  bramble: h(0.1, 24, 0.65), fern: h(0.8, 24, 0.6, { mat: 1.3 }), bracken: h(0.15, 36, 0.58, { mat: 1.15 }), banana: h(0.1, 22), elephantear: h(0.6, 20, 0.7), cycadlow: h(0.4, 26), thornbush: h(-0.6, 50, 1), seagrape: h(-0.5, 22, 0.7), oleander: h(-0.4, 18),
   log: h(0.5, 0, 1.6, { lies: true }), stump: h(0.35, 0, 2), driftwood: h(-1, 40, 1.4, { lies: true, brink: [0.25, 1.8] }), termites: h(-0.5, 0, 6), baobab: h(0, 0), cherry: h(-0.3, 44), tumbleweed: h(-1, 40, 1.4),
   // with their feet in water
   reeds: h(-0.7, 22, 0.55, { brink: [-0.75, 0.35] }), cattails: h(-0.7, 14, 0.6, { brink: [-0.5, 0.3] }), papyrus: h(-0.7, 18, 0.6, { brink: [-0.8, 0.3] }), sedgeclump: h(-0.4, 18, 0.7, { brink: [-0.12, 0.8] }), marramclump: h(-1, 26, 0.7), lilypads: h(-0.6, 14, 0.8, { brink: [-1.6, -0.25] }), mangrove: h(0, 40, 0.8, { brink: [-1.1, 0.6] }),

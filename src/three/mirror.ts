@@ -7,12 +7,19 @@ import { CLOUDS_SEEN_GLSL } from './clouds';
 import type { Frame, Stage } from './types';
 
 const WIDE = 512, HIGH = 128;
-/** `skySeen(way, blur)`: the sky with its clouds towards a way, `blur` 0 sharp to 1 as wide as a hand held out. */
+/** `skySeen(way, blur)`: the sky with its clouds towards a way, `blur` 0 sharp to 1 as wide as a hand held out. `skyOver(way, dev)` wants `SKIES`, how many places of it are looked at. */
 export const SKY_SEEN_GLSL = /* glsl */ `
 uniform sampler2D uSkySeen;
 vec3 skySeen(vec3 way, float blur) {
   vec3 w = normalize(vec3(way.x, max(way.y, 0.002), way.z)); vec2 at = vec2(atan(w.x, w.z) / 6.283185307, sqrt(w.y));
   return textureLod(uSkySeen, vec2(at.x, clamp(at.y, 0.5 / ${HIGH}.0, 1.0 - 0.5 / ${HIGH}.0)), blur * 6.0).rgb;
+}
+/* the sky as water shows it whose little faces lean by dev this way and that: drawn out up and down, as they throw it, and less to the sides */
+vec3 skyOver(vec3 way, float dev) {
+  if (dev < 0.015) return skySeen(way, 0.0);
+  vec3 sum = vec3(0.0); float all = 0.0, blur = clamp(log2(dev * 34.0), 0.0, 4.0) / 6.0; vec2 to = normalize(way.xz + vec2(1e-5, 0.0)), side = vec2(-to.y, to.x);
+  for (int i = 0; i < SKIES; i++) { float k = (float(i) + 0.5) / float(SKIES) * 2.0 - 1.0, w = exp(-1.6 * k * k); sum += w * skySeen(vec3(way.x, abs(way.y + 2.2 * dev * k), way.z) + vec3(side.x, 0.0, side.y) * dev * 0.55 * sin(float(i) * 2.4 + 0.6), blur); all += w; }
+  return sum / all;
 }`;
 /** `seenFar(uv)`: how far off, along the way the eye looks, the scene is that was drawn already, at a place of the picture; a million metres where nothing is. `uSeen` is one over the picture's size, and in z whether there is one. */
 export const SEEN_FAR_GLSL = /* glsl */ `
@@ -85,8 +92,8 @@ export function mirrorOf(stage: Stage): Mirror {
       const from = r.getRenderTarget();
       const { near, far } = camera as THREE.PerspectiveCamera, { logarithmicDepthBuffer: log, reversedDepthBuffer: turned } = r.capabilities;
       seen.uClip.value.copy(camera.projectionMatrix), seen.uSight.value.set(near, far, turned ? 2 : log ? 1 : 0);
-      // (what goes straight to the screen has its light laid out for it already, and no more is to be had of it)
-      if (!stage.quality.mirror || !from || from.texture.type !== THREE.HalfFloatType || (from as unknown as { isWebGLCubeRenderTarget?: boolean }).isWebGLCubeRenderTarget) return void seen.uSeen.value.set(1, 1, 0, 0);
+      // (what goes straight to the screen has its light laid out for it already, and no more is to be had of it; and an eye that sees all from one side tells how far off things are by another rule)
+      if (!from || !(camera as THREE.PerspectiveCamera).isPerspectiveCamera || from.texture.type !== THREE.HalfFloatType || (from as unknown as { isWebGLCubeRenderTarget?: boolean }).isWebGLCubeRenderTarget) return void seen.uSeen.value.set(1, 1, 0, 0);
       const n = r.info.render.frame;
       if (n === frame) return;
       frame = n;

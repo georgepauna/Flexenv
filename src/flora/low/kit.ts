@@ -123,7 +123,9 @@ function trim(parts: { sink: Sink; paint: PartPaint }[], to: { height: number; c
 /** Every part on the leaves' paint. A season the leaves are dropped in takes the colour of the twigs: a bare bush far off is a brown haze and not nothing. */
 function grown(parts: { name: string; sink: Sink; paint: PartPaint }[]): { name: string; sink: Sink; paint: PartPaint } {
   const main = parts.find((p) => p.name === 'leaves') ?? parts.find((p) => p.sink.idx.length)!, out = main.sink, stem = parts.find((p) => p.name === 'bark')?.paint.color ?? '#6b5a48';
-  const yearOf = (p: PartPaint): string[] => (p.turns ?? [p.color, p.color, p.color, p.color]).map((c) => c ?? blend(stem, p.color, 0.25)), leaf = yearOf(main.paint), shared = parts.filter((p) => p.paint.share);
+  const leaf = (main.paint.turns ?? [0, 1, 2, 3].map(() => main.paint.color)).map((c) => c ?? blend(stem, main.paint.color, 0.25));
+  // (flowers that are not out are leaves)
+  const yearOf = (p: PartPaint): string[] => (p.turns ?? [p.color, p.color, p.color, p.color]).map((c, i) => c ?? (p.share ? leaf[i] : blend(stem, p.color, 0.25))), shared = parts.filter((p) => p.paint.share);
   // the paint is the whole bush's, flowers and all; where its flowers are drawn, each part is tinted back to its own colour, as near as one tint can be in every season
   const all = shared.reduce((y, p) => yearOf(p.paint).map((c, i) => blend(y[i], c, p.paint.share!)), leaf), back = (y: string[]): P3 => y.reduce((k, c, i) => add(k, ratio(c, all[i]), i === 1 ? 0.4 : 0.2), [0, 0, 0] as P3);
   const own = shared.some((p) => p.sink.idx.length) ? back(leaf) : ([1, 1, 1] as P3);

@@ -151,7 +151,7 @@ export const COUNTRY: PlaceDef[] = [{
     const bog = apart(r, 2, anywhere(c, r, 0.16), S * 0.3, (p) => tops.every((t) => Math.abs(t[0] - p[0]) + Math.abs(t[1] - p[1]) > S * 0.22));
     for (const at of bog) forms.push({ kind: 'hollow', at, radius: S * r.range(0.11, 0.17), depth: 5, flat: 0.75 });
     return {
-      forms, age: age(0.42, { loose: 0.85, repose: 32, ice: 0 }), waters: water({ rivers: 0.6, lakes: c.num('wet'), clear: 0.9, tint: '#1c1712' }), stones: [['granite', 3], ['slate', 1], ['sandstone', 1]], never: ['woodland', 'rainwood', 'boreal'],
+      forms, age: age(0.42, { loose: 0.85, repose: 32, ice: 0 }), waters: water({ rivers: 0.6, lakes: c.num('wet'), clear: 0.9, tint: '#1c1712' }), stones: [['granite', 3], ['slate', 1], ['sandstone', 1]], never: ['woodland', 'rainwood', 'boreal', 'grassland', 'coldsteppe', 'alpine'],
       things: tops.slice(0, 4).map((at, i) => ({ kind: 'tor', variant: r.int(0, 5), at, turn: r() * TAU, scale: i ? 0.8 : 1.2 })),
     };
   },

@@ -19,6 +19,8 @@ export interface SurfaceInfo {
   color: string;
   /** Another it varies towards from place to place. */
   varies: string;
+  /** What of it grows turns with the year: its colour in spring, summer, autumn and winter. Its own is its summer's. */
+  year?: [spring: string, summer: string, autumn: string, winter: string];
   /** Metres its picture covers before it repeats. */
   metres: number;
   /** Laid on ground, or on something that stands (bark, leaves). */
@@ -34,12 +36,12 @@ const s = (id: string, label: string, color: string, varies: string, metres: num
 
 export const SURFACE_INFO: SurfaceInfo[] = [
   // what grows or lies on earth
-  s('grass', 'Short grass', '#5d7a38', '#7c8a45', 2.5, 0.92, g('grass')),
-  s('meadow', 'Long grass', '#6f8440', '#96944f', 3, 0.94, g('grass', 1, 0.92, 0.02)),
-  s('drygrass', 'Dry grass', '#a8965a', '#8b8a4e', 3, 0.95, g('grass')),
-  s('litter', 'Fallen leaves', '#6b4e30', '#8a6236', 2.5, 0.93, g('leaves', 0.95, 0.96, 0.02)),
-  s('needles', 'Pine needles', '#5a4028', '#6f5232', 2, 0.94, g('leaves', 0.95, 0.98, 0.01)),
-  s('moss', 'Moss', '#4b6528', '#6a7a35', 1.8, 0.97, g('grass', 0.85, 0.96, 0.02)),
+  s('grass', 'Short grass', '#5d7a38', '#7f8246', 2.5, 0.92, g('grass')),
+  s('meadow', 'Long grass', '#6f8440', '#969250', 3, 0.94, g('grass', 1, 0.92, 0.02)),
+  s('drygrass', 'Dry grass', '#a8965a', '#7f8248', 3, 0.95, g('grass')),
+  s('litter', 'Fallen leaves', '#6b4e30', '#4a3a28', 2.5, 0.93, g('leaves', 0.95, 0.96, 0.02)),
+  s('needles', 'Pine needles', '#5a4028', '#7d5c3a', 2, 0.94, g('leaves', 0.95, 0.98, 0.01)),
+  s('moss', 'Moss', '#4b6528', '#77743a', 1.8, 0.97, g('grass', 0.85, 0.96, 0.02)),
   s('heath', 'Heather and turf', '#5e5238', '#75505a', 2.5, 0.95, g('grass', 1, 0.9, 0.02)),
   s('lichen', 'Tundra: moss, lichen and stones', '#7a7650', '#8c6a48', 2.2, 0.95, g('grass', 0.95, 0.94, 0.02)),
   s('jungle', 'Forest floor of the hot countries', '#4a4526', '#3f5a28', 2.5, 0.85, g('leaves', 0.9, 0.9, 0.03)),
@@ -58,6 +60,19 @@ export const SURFACE_INFO: SurfaceInfo[] = [
   s('gravel', 'Gravel', '#857d70', '#9a9080', 2, 0.9, g('gravel', 0.85, 0.94, 0.01)),
   s('pebbles', 'River pebbles', '#7d7a72', '#968c7c', 1.6, 0.7, g('gravel', 0.8, 0.88, 0.01)),
   s('scree', 'Scree', '#77726a', '#8a857c', 4, 0.92, g('gravel', 0.65, 0.72, 0.03), true),
+  // and the same of red, golden, pale and dark stone (`looseOf` says which lies under which rock)
+  s('redgravel', 'Red gravel', '#955f42', '#ab7555', 2, 0.9, g('gravel', 0.85, 0.94, 0.01)),
+  s('redpebbles', 'Red pebbles', '#8c6350', '#a27a62', 1.6, 0.7, g('gravel', 0.8, 0.88, 0.01)),
+  s('redscree', 'Red scree', '#96553a', '#b0704f', 4, 0.92, g('gravel', 0.65, 0.72, 0.03), true),
+  s('goldgravel', 'Golden gravel', '#ad8c60', '#c2a376', 2, 0.9, g('gravel', 0.85, 0.94, 0.01)),
+  s('goldpebbles', 'Golden pebbles', '#a38968', '#b79f7e', 1.6, 0.7, g('gravel', 0.8, 0.88, 0.01)),
+  s('goldscree', 'Golden scree', '#ab8156', '#c49c6e', 4, 0.92, g('gravel', 0.65, 0.72, 0.03), true),
+  s('palegravel', 'Pale gravel', '#b7af9b', '#ccc5b3', 2, 0.9, g('gravel', 0.85, 0.94, 0.01)),
+  s('palepebbles', 'Pale pebbles', '#aea795', '#c4beae', 1.6, 0.7, g('gravel', 0.8, 0.88, 0.01)),
+  s('palescree', 'Pale scree', '#b3ac99', '#c9c2b1', 4, 0.92, g('gravel', 0.65, 0.72, 0.03), true),
+  s('darkgravel', 'Dark gravel', '#565350', '#686460', 2, 0.9, g('gravel', 0.85, 0.94, 0.01)),
+  s('darkpebbles', 'Dark pebbles', '#55534f', '#696660', 1.6, 0.7, g('gravel', 0.8, 0.88, 0.01)),
+  s('darkscree', 'Dark scree', '#52504d', '#66625d', 4, 0.92, g('gravel', 0.65, 0.72, 0.03), true),
   // rock, by what it is
   s('granite', 'Granite', '#807c77', '#96908a', 6, 0.85, g('rock'), true),
   s('limestone', 'Limestone', '#b5ad98', '#cbc4b0', 6, 0.88, g('rock'), true),
@@ -82,7 +97,7 @@ export const SURFACE_INFO: SurfaceInfo[] = [
   // kept by people
   s('wheat', 'Standing corn', '#c2a14e', '#b18f42', 3, 0.95, g('crop', 1, 0.75)),
   s('plough', 'Ploughed earth', '#5d432c', '#6f5438', 3, 0.95, g('dirt', 0.9, 0.82, 0.05)),
-  s('pasture', 'Grazed grass', '#66853c', '#7a9148', 3, 0.92, g('grass')),
+  s('pasture', 'Grazed grass', '#66853c', '#838a48', 3, 0.92, g('grass')),
   s('paddy', 'Paddy', '#5b7a35', '#4d6a3c', 3, 0.4, g('mud', 0.6, 0.6, 0.15)),
   s('track', 'A trodden way', '#8a7253', '#7a6447', 2.5, 0.93, g('dirt')),
   s('cobbles', 'Cobbles', '#77716a', '#8a837a', 2, 0.75, g('paving')),
@@ -103,7 +118,15 @@ export const SURFACE_INFO: SurfaceInfo[] = [
   s('seabed', 'Sand and weed of the sea bed', '#8d8a6a', '#6a7650', 4, 0.9, g('sand', 0.8, 0.5, 0.05)),
   s('reef', 'Coral reef', '#a08a72', '#b0685c', 3, 0.85, g('rock', 0.8, 0.6), true),
   s('streambed', 'Bed of a stream: stones and silt', '#6d6656', '#575648', 2, 0.7, g('water', 0.6, 0.6)),
+  // stone that has lain in the weather by itself: no joint is left in it. A boulder has it in the colour of its own rock
+  s('fieldstone', 'Worn stone', '#8a8680', '#a09a90', 3, 0.88, g('rock'), true),
+  s('braincoral', 'Skin of a brain coral', '#b5914a', '#c9a04c', 0.8, 0.8),
 ];
+const YEARS: Record<string, [string, string, string, string]> = {
+  grass: ['#648a38', '#5d7a38', '#74763c', '#6d6a42'], meadow: ['#6f913c', '#6f8440', '#8f864a', '#847a50'], pasture: ['#6d9040', '#66853c', '#757c3e', '#6f7044'], drygrass: ['#9d9850', '#a8965a', '#ab915a', '#9c885a'],
+  heath: ['#5e5a3a', '#5e5238', '#684f3a', '#544634'], lichen: ['#74764c', '#7a7650', '#8f6a42', '#786a50'],
+};
+for (const i of SURFACE_INFO) if (YEARS[i.id]) i.year = YEARS[i.id];
 export const SURFACE_IDS: string[] = SURFACE_INFO.map((x) => x.id);
 export const SURFACE_AT: Record<string, number> = Object.fromEntries(SURFACE_IDS.map((id, i) => [id, i]));
 export const surfaceInfo = (id: string): SurfaceInfo => {
@@ -111,3 +134,8 @@ export const surfaceInfo = (id: string): SurfaceInfo => {
   if (i === undefined) throw new Error(`no surface "${id}"`);
   return SURFACE_INFO[i];
 };
+const HUES: Record<string, string> = { redrock: 'red', rust: 'red', redearth: 'red', sandstone: 'gold', limestone: 'pale', chalk: 'pale', salt: 'pale', coral: 'pale', basalt: 'dark', slate: 'dark', lava: 'dark', chitin: 'dark', blacksand: 'dark' };
+/** What breaks off a rock and lies about under it is of that rock's colour: the loose surface that goes with a stone. */
+export const looseOf = (loose: 'gravel' | 'pebbles' | 'scree', stone: string): string => (HUES[stone] ?? '') + loose;
+/** The loose surface that another is a colour of; any other surface is its own. */
+export const uncoloured = (id: string): string => id.replace(/^(red|gold|pale|dark)(?=gravel$|pebbles$|scree$)/, '');

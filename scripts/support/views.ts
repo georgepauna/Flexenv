@@ -11,6 +11,26 @@ interface Views {
   eye: { at: [number, number]; way: number; tilt: number };
 }
 const TURN = Math.PI * 2, top = (l: Land, x: number, z: number): number => Math.max(groundAt(l, x, z), waterAt(l, x, z)?.level ?? -Infinity);
+/** Before the greatest fall of a land, on dry level ground below it with the whole of it in sight; null where there is none worth it. */
+export function beforeFall(l: Land): Views['eye'] | null {
+  const falls = l.rivers.flatMap((r) => r.falls.map((f) => ({ p: r.line[f.at], tall: f.top - f.foot, wide: r.width[f.at], ...f, on: r.line[Math.min(r.line.length - 1, f.at + 6)] }))).sort((a, b) => b.tall * b.wide - a.tall * a.wide), f = falls[0];
+  if (!f || f.tall < 5) return null;
+  const down = Math.atan2(f.on[0] - f.p[0], -(f.on[1] - f.p[1]));
+  let best = -Infinity, eye: Views['eye'] | null = null;
+  for (let a = -9; a <= 9; a++) for (let r = 1.2; r < 5; r *= 1.12) {
+    const far = r * (f.tall + f.wide * 0.6), t = down + a * 0.13, x = f.p[0] + Math.sin(t) * far, z = f.p[1] - Math.cos(t) * far, y = groundAt(l, x, z);
+    if (Math.abs(x) > l.model.size[0] / 2 - 4 || Math.abs(z) > l.model.size[1] / 2 - 4 || (waterAt(l, x, z)?.level ?? -Infinity) > y || y > f.foot + f.tall * 0.5) continue;
+    let seen = 0;
+    for (const h of [0.1, 0.4, 0.7, 1]) {
+      let clear = true;
+      for (let q = 0.04; q < 0.94 && clear; q += 0.03) clear = y + 1.7 + (f.foot + f.tall * h - y - 1.7) * q > top(l, x + (f.p[0] - x) * q, z + (f.p[1] - z) * q);
+      if (clear) seen++;
+    }
+    const score = seen - Math.abs(a) * 0.05 - Math.abs(r - 2.2) * 0.35 - Math.hypot(groundAt(l, x + 4, z) - groundAt(l, x - 4, z), groundAt(l, x, z + 4) - groundAt(l, x, z - 4)) * 0.2;
+    if (score > best) (best = score), (eye = { at: [Math.round(x), Math.round(z)], way: Math.round(((t * 360) / TURN + 540) % 360), tilt: Math.round((Math.atan2(f.foot + f.tall * 0.55 - y - 1.7, far) * 360) / TURN) });
+  }
+  return eye;
+}
 function viewsOf(l: Land): Views {
   const [w, d] = l.model.size, S = Math.min(w, d), inside = (x: number, z: number): boolean => Math.abs(x) < w / 2 - 4 && Math.abs(z) < d / 2 - 4;
   let low: [number, number] = [0, 1], least = Infinity;
@@ -42,7 +62,7 @@ function viewsOf(l: Land): Views {
       if (score > best) (best = score), (eye = { at: [Math.round(x), Math.round(z)], way: a * 22.5, tilt: Math.round(Math.min(12, Math.max(-3, (Math.atan(far) * 360) / TURN / 2.6))) });
     }
   }
-  return { air: { at: [Math.round(low[0] * w * 0.72), Math.round(low[1] * d * 0.72)], up: Math.round(S * 0.3 + (l.high - l.low) * 0.5) }, eye };
+  return { air: { at: [Math.round(low[0] * w * 0.72), Math.round(low[1] * d * 0.72)], up: Math.round(S * 0.3 + (l.high - l.low) * 0.5) }, eye: (l.model.place === 'falls' && beforeFall(l)) || eye };
 }
 if (/views\.ts$/.test(process.argv[1] ?? '')) {
   const seed = Number(process.argv[2] ?? 2), of: Record<string, Views> = {};

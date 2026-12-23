@@ -2,7 +2,7 @@
 const KINDS = {
   'heads of leaves': ['palm', 'datepalm', 'treefern', 'cycad'],
   'canes and candelabra': ['bamboo', 'horsetail', 'saguaro', 'joshua'],
-  'shrubs of the north': ['hazel', 'hawthorn', 'holly', 'juniper'],
+  'shrubs of the north': ['hazel', 'hawthorn', 'elder', 'holly', 'juniper'],
   'moor and tundra': ['gorse', 'broom', 'heather', 'bilberry', 'dwarfbirch', 'dwarfwillow'],
   'dry and southern shrubs': ['oleander', 'creosote', 'thornbush', 'seagrape', 'sage', 'lavender'],
   'bramble, tumbleweed, hedge': ['bramble', 'tumbleweed', 'hedgebush'],
@@ -12,7 +12,7 @@ const KINDS = {
 };
 const inLook = (look) => ({ cols: 3, w: 620, h: 360, cells: Object.entries(KINDS).map(([what, kinds]) => ({ what: `${what}, ${look}`, look, row: { kinds, variants: [0] } })) });
 const levels = (look, rows) => ({ cols: 3, w: 620, h: 340, cells: rows.flatMap((what) => [0, 1, 2].map((lod) => ({ what: `${what}, ${look}, level ${lod}`, look, row: { kinds: KINDS[what], variants: [1], lod } }))) });
-const turning = ['hazel', 'hawthorn', 'broom', 'bracken', 'lavender', 'heather', 'bilberry', 'dwarfbirch'];
+const turning = ['hazel', 'hawthorn', 'elder', 'broom', 'bracken', 'lavender', 'heather', 'bilberry', 'dwarfbirch'];
 module.exports = {
   lowreal: inLook('real'),
   lownatural: inLook('natural'),

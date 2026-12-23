@@ -12,6 +12,7 @@ export * from './sky';
 export * from './look';
 export * from './surface';
 export * from './mesh';
+export { bringOwn, type OwnArt } from './own';
 export * from './game';
 export { answerer, changeFrom, doJob, makeHere, type Answer, type JobKind, type Jobs, type Maker, type Near, type Told } from './make';
 export * from './catalogue/worlds';

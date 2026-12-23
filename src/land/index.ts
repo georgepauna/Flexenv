@@ -12,17 +12,18 @@ import { Flow } from './flow';
 import { firnLine, laidOn, scour, standing, type Standing } from './ice';
 import { formersOf, raise, steepness, type Frame } from './raise';
 import { blur, cubic, grain, linear } from './raster';
+import { carve, clayOf } from './rock';
 import { keepSaid, rivers, runDown } from './rivers';
 import { lay } from './sample';
 import type { Land } from './types';
-import { bodies, hold, openOf, pools } from './waters';
-import { bedsOf, cutBeds, lean, seaOf, wear, type Ground, type WearOptions } from './wear';
+import { bodies, hold, openOf, pools, shut } from './waters';
+import { apron, bedsOf, cutBeds, lean, lift, seaOf, wear, type Ground, type WearOptions } from './wear';
 
 export * from './types';
 export { beyondAt } from './beyond';
 export { firnLine } from './ice';
 export { landFrom, packLand, printOf } from './pack';
-export { bedAt, bodyAt, evenly, groundAt, heightAt, iceAt, LATTICE, levelAt, normalAt, openAt, riverAt, riversAt, squareOpen, stepOf, tileOf, turnTo, wallsOf, waterAt, wildAt, withGone, withWorks, worksFor, type Footprint, type OnRiver, type Placed, type Wall } from './sample';
+export { bedAt, bodyAt, evenly, groundAt, heightAt, iceAt, LATTICE, ledgeAt, levelAt, normalAt, openAt, riverAt, riversAt, squareOpen, stepOf, tileOf, turnTo, wallsOf, waterAt, wildAt, withGone, withWorks, worksFor, type Footprint, type OnRiver, type Placed, type Wall } from './sample';
 export { coverAt, type Cover, type CoverOptions } from './cover';
 
 export interface ShapeOptions {
@@ -37,7 +38,8 @@ const PAST = 8;
 export function shape(model: Model, o: ShapeOptions = {}): Land {
   if (model.rules !== RULES && !o.anyway) throw new Error(`this model was made for rules ${model.rules} and these are rules ${RULES}: its land would not be where it was`);
   const { cell } = model.grid, { size, age } = model, tell = o.tell ?? (() => {}), long = Math.max(...size), formers = formersOf(model), seed = hash(model.seed, 'wear');
-  const much = 3.6 * age.water * Math.sqrt(age.water), how: Omit<WearOptions, 'turns' | 'much' | 'seed' | 'fill' | 'rise'> = { spring: (28 + long / 60) * (28 + long / 60), long, beds: bedsOf(model) };
+  // (soft clay in beds is cut into gullies everywhere; hard rock and turf let the water run on for longer)
+  const clay = clayOf(model), gully = lerp(1, 0.3, clay), much = 3.6 * age.water * Math.sqrt(age.water), how: Omit<WearOptions, 'turns' | 'much' | 'seed' | 'fill' | 'rise' | 'raw'> = { spring: (28 + long / 60) * (28 + long / 60) * gully * gully, long, beds: bedsOf(model), clay };
   type Worn = Ground & { raw: Float32Array };
   const start = (f: Frame): Worn => {
     const r = raise(formers, f), N = f.nx * f.nz;
@@ -62,7 +64,7 @@ export function shape(model: Model, o: ShapeOptions = {}): Land {
     wide = start(wideFrame(model));
     outskirts(model, wide, wide.h), hold(model, wide), settle(wide);
     tell(0.08, 'wearing the country round');
-    if (much > 0) wear(model, wide, { ...how, turns: 14, much, fill: 0.05, rise: 0.95, seed });
+    if (much > 0) wear(model, wide, { ...how, turns: 14, much, fill: 0.05, rise: 0.95, seed, raw: wide.raw });
     // (the ice comes when the valleys are there; the place's own valleys are scoured on a finer raster than this)
     const w = wide, before = { ...wide, h: Float32Array.from(wide.h) }, old = scour(model, wide, []);
     if (old) comes = (g) => comesIn(w, old.flow, old.fed, { ...g, sea: bare(g) });
@@ -84,13 +86,14 @@ export function shape(model: Model, o: ShapeOptions = {}): Land {
     }
     hold(model, g), settle(g, last ?? undefined);
     tell(c > cell ? 0.3 : 0.5, `wearing at ${c} m`);
-    if (much > 0) wear(model, g, { ...how, turns: last ? (c > cell ? 8 : 5) : 14, much: last ? much * 0.25 : much, fill: last ? 0.15 : 0.05, rise: last ? 0.6 : 0.95, seed: hash(seed, `${c}`) });
+    if (much > 0) wear(model, g, { ...how, turns: last ? (c > cell ? 8 : 5) : 14, much: last ? much * 0.25 : much, fill: last ? 0.15 : 0.05, rise: last ? 0.6 : 0.95, seed: hash(seed, `${c}`), raw: g.raw });
     if (!scoured && (c <= long / 256 || c <= cell)) {
       scour(model, g, comes?.(g) ?? []), (scoured = true);
       g.sea = seaOf(g.h, g, model.waters.sea);
       for (let k = 0; k < g.sea.length; k++) if (g.sea[k]) g.open[k] = 1;
-      wear(model, g, { ...how, turns: 4, much: 0.12, fill: 0.1, rise: 0, seed: hash(seed, 'after the ice') });
+      wear(model, g, { ...how, turns: 4, much: 0.12, fill: 0.1, rise: 0, seed: hash(seed, 'after the ice'), raw: g.raw });
     }
+    if (much > 0) lift(g, g.raw, long, 1), apron(g, long, clamp(age.loose * 1.5) * (1 - clay));
     last = g;
     if (c <= cell) break;
   }
@@ -99,13 +102,19 @@ export function shape(model: Model, o: ShapeOptions = {}): Land {
     for (let j = 0; j < nz; j++) p.set(f.subarray((j + PAST) * mx + PAST, (j + PAST) * mx + PAST + nx), j * nx);
     return p;
   };
+  tell(0.72, 'cutting the rock');
+  // (what was drawn up may stand too steep for any rock, but where beds hold it)
+  if (much > 0 && !how.beds) lean(g.h, g, () => steepness(60) * cell);
+  // (loose country has no faces to cut)
+  carve(model, g, (k) => clamp((much > 0 ? 1.6 * (0.95 - age.loose) : 0) + g.rock[k]));
   tell(0.75, 'finding the water');
-  const late = raise(formers, { nx, nz, cell }, true, cut(g.h)), more = (a: Float32Array, b: Float32Array): Float32Array => a.map((v, k) => Math.max(v, b[k]));
+  const late = raise(formers, { nx, nz, cell }, 'rock', cut(g.h)), more = (a: Float32Array, b: Float32Array): Float32Array => a.map((v, k) => Math.max(v, b[k]));
   const place: Worn = { nx, nz, cell, h: late.h, keep: more(late.keep, cut(g.keep)), rock: more(late.rock, cut(g.rock)), raw: g.raw, sea: new Uint8Array(0), open: new Uint8Array(0), own: new Float32Array(N).fill(cell * cell) };
-  const sand = model.forms.some((f) => f.kind === 'dunes') ? Float32Array.from(place.h) : null;
+  const windy = formers.some((f) => f.late === 'sand'), sand = windy ? Float32Array.from(place.h) : null;
   if (sand) {
     // (sand laid over ground slips where the two together stand too steep)
-    const under = cut(g.h), most = steepness(33) * cell;
+    const under = Float32Array.from(place.h), most = steepness(33) * cell;
+    raise(formers, place, 'sand', place.h), sand.set(place.h);
     lean(sand, place, () => most);
     for (let k = 0; k < N; k++) if (place.h[k] > under[k]) place.h[k] = Math.max(under[k], sand[k]);
     for (let k = 0; k < N; k++) sand[k] = Math.max(0, place.h[k] - under[k]);
@@ -119,11 +128,16 @@ export function shape(model: Model, o: ShapeOptions = {}): Land {
   // (water runs over the ice, and what is cut or filled is ground)
   for (let k = 0; k < N; k++) place.h[k] += ice[k];
   settle(place, g);
-  const lying = pools(model, place, ice), found = rivers(model, place, lying, ice), body = bodies(place, lying.lakes, lying.lakeOf);
+  const lying = pools(model, place, ice), found = rivers(model, place, lying, ice);
+  shut(place, lying, found);
+  const body = bodies(place, lying.lakes, lying.lakeOf);
   tell(0.88, 'telling country from country');
   let farIce: Float32Array | undefined;
   if (wide) {
     // (valleys one point wide are too sharp for what is seen from afar)
+    // what is laid last goes on past the edge too, as far as so coarse a raster can hold it
+    raise(formers, wide, 'rock', wide.h);
+    if (windy) raise(formers, wide, 'sand', wide.h);
     const { h } = wide, bed = blur(h, wide.nx, wide.nz, 1), top = wideIce?.top;
     if (top) farIce = top.map((y, k) => Math.max(0, y - h[k]));
     for (let k = 0; k < h.length; k++) h[k] = h[k] > 0 || !model.waters.sea ? lerp(h[k], bed[k], 0.7) + (farIce ? farIce[k] : 0) : h[k];

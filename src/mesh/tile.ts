@@ -4,12 +4,11 @@
 import { LATTICE, NONE, SEA, type Land, type Tile } from '../land';
 import { RIMMED, rimmedOf, wet, wetAt } from '../land/sample';
 import { clamp, smooth } from '../maths';
-import { noise2, type Noise2 } from '../noise';
-import { hash } from '../rng';
 import { treesOver } from '../scatter';
 import { countriesAt, lieOf, pointOf, read } from '../scatter/lie';
-import { roofed, snowLies } from '../sky/lying';
-import { groundMesh, topLevel } from './ground';
+import { BAYS, HOLLOWS, noisesOf, roofed, snowLies } from '../sky/lying';
+import { landAt } from './around';
+import { groundLaid, topLevel } from './ground';
 import type { Mesh } from './types';
 
 /** Metres the snow's line is thrown up or down by where `lies` holds 0 or 255, and what its second number stands for at 255. */
@@ -42,44 +41,55 @@ export interface GroundTile {
 export interface TileOptions {
   /** With the woods on it, for where no tree is drawn. */
   wood?: boolean;
+  /** It goes on over the edge of the place, as far as `aroundOf`. */
+  past?: boolean;
 }
 
-interface Local {
-  ragged: Noise2;
-  puddles: Noise2;
-}
-const kept = new WeakMap<Land, Local>(), CLEAR = { lying: { snow: 1, line: -1e9 } } as Parameters<typeof snowLies>[5];
-const local = (land: Land): Local => {
-  let l = kept.get(land);
-  if (!l) kept.set(land, (l = { ragged: noise2(hash(land.model.seed, 'snowline')), puddles: noise2(hash(land.model.seed, 'puddles')) }));
-  return l;
-};
+const CLEAR = { lying: { snow: 1, line: -1e9 } } as Parameters<typeof snowLies>[5];
 const byte = (v: number): number => (v <= 0 ? 0 : v >= 1 ? 255 : Math.round(v * 255)), short = (v: number): number => Math.round(clamp(v, -1, 1) * 32767);
 
-/** Fills `lies`, `place` and `wood` for places `step` metres apart. What is finer than that is left out of the noises, or far hills would glitter with it. */
-export function lying(land: Land, position: Float32Array, step: number, wood: boolean): Pick<GroundTile, 'lies' | 'place' | 'wood'> {
-  const n = position.length / 3, { ragged: r, puddles: p } = local(land), l = lieOf(land), lies = new Uint8Array(n * 4), place = new Uint8Array(n * 4), woods = wood ? new Uint8Array(n * 4) : undefined, seen = (long: number): number => 1 - smooth(0.45, 1.3, step / long);
-  const a = 55 * seen(61), b = 16 * seen(17), c = 5 * seen(4.3), d = 0.65 * seen(7), e = 0.35 * seen(2.3), covers = land.laid.some((w) => w.work.kind === 'cover');
-  for (let k = 0, q = 0; k < n; k++, q += 4) {
-    const x = position[k * 3], y = position[k * 3 + 1], z = position[k * 3 + 2], dry = covers && roofed(land, x, z, y);
-    lies[q] = byte(0.5 + (r(x / 61, z / 61) * a + r(x / 17, z / 17) * b + (c > 0.3 ? r(x / 4.3, z / 4.3) * c : 0)) / (2 * RAGGED));
-    if (!dry) (lies[q + 1] = Math.max(1, byte(snowLies(land, x, z, y, 1, CLEAR) / FOLD))), (lies[q + 2] = byte(0.5 + 0.5 * (p(x / 7, z / 7) * d + p(x / 2.3, z / 2.3) * e)));
-    lies[q + 3] = byte(smooth(150, 250, read(land, land.damp, x, z)) * 0.6);
-    place[q] = byte(read(land, land.open, x, z) / 255);
-    if (l.near[pointOf(land, x, z)]) {
-      const who = wetAt(land, x, z);
-      if (who === SEA) place[q + 1] = 255;
-      else if (who !== NONE) place[q + 2] = byte(1 - (y - wet.level) / 0.5);
-    }
-    if (woods) {
-      const [shut, high] = treesOver(land, x, z);
-      (place[q + 3] = byte(shut)), (woods[q + 1] = byte(high / 40));
-      const here = countriesAt(l, x, z);
-      let best = 0;
-      for (let m = 1; m < here.n; m++) if (here.share[m] > here.share[best]) best = m;
-      woods[q] = here.at[best];
-    }
+/**
+ * Fills `lies`, `place` and `wood` for places `step` metres apart. What is finer than that is left out of the noises, or far hills would glitter with it.
+ * The first of them are a lattice of `m` by `m`: what changes slowly from place to place is asked for at every second point and is between two what lies between.
+ * The rest hang from one of those before them (`from`) or, at -1, are asked for themselves. `at` is where on the land each lies, `past` whether some lie past its edge.
+ */
+export function lying(land: Land, at: Float32Array, step: number, wood: boolean, m: number, from: readonly number[], past = false): Pick<GroundTile, 'lies' | 'place' | 'wood'> {
+  const n = at.length / 3, M = m * m, { ragged: r, puddles: p } = noisesOf(land), lies = new Uint8Array(n * 4), place = new Uint8Array(n * 4), woods = wood ? new Uint8Array(n * 4) : undefined, seen = (long: number): number => 1 - smooth(0.45, 1.3, step / long);
+  const [[A, a], [B, b], [C, c]] = BAYS.map(([long, by]) => [long, by * seen(long)]), [[D, d], [E, e]] = HOLLOWS.map(([long, by]) => [long, by * seen(long)]), covers = land.laid.some((w) => w.work.kind === 'cover'), fine = step <= land.cell;
+  let on = land, l = lieOf(on);
+  // (how snow is blown about goes by the land's raster, and changes from one of its points to the next)
+  const gathers = (k: number, x: number, y: number, z: number): void => void (lies[k * 4 + 1] = Math.max(1, byte(snowLies(on, x, z, y, 1, CLEAR) / FOLD)));
+  const slow = (k: number, x: number, y: number, z: number): void => {
+    const q = k * 4;
+    fine || gathers(k, x, y, z), (lies[q + 3] = byte(smooth(150, 250, read(on, on.damp, x, z)) * 0.6)), (place[q] = byte(read(on, on.open, x, z) / 255));
+    if (!woods) return;
+    const [shut, high] = treesOver(on, x, z), here = countriesAt(l, x, z);
+    let best = 0;
+    for (let i = 1; i < here.n; i++) if (here.share[i] > here.share[best]) best = i;
+    (place[q + 3] = byte(shut)), (woods[q] = here.at[best]), (woods[q + 1] = byte(high / 40));
+  };
+  for (let k = 0; k < n; k++) {
+    if (k >= M && from[k - M] >= 0) continue;
+    const q = k * 4, x = at[k * 3], y = at[k * 3 + 1], z = at[k * 3 + 2];
+    if (past) ((g) => g !== on && ((on = g), (l = lieOf(g))))(landAt(land, x, z));
+    if (k >= M || (!((k % m) & 1) && !(((k / m) | 0) & 1))) slow(k, x, y, z);
+    if (fine) gathers(k, x, y, z);
+    lies[q] = byte(0.5 + (r(x / A, z / A) * a + r(x / B, z / B) * b + (c > 0.3 ? r(x / C, z / C) * c : 0)) / (2 * RAGGED));
+    if (d > 0) lies[q + 2] = byte(0.5 + 0.5 * (p(x / D, z / D) * d + (e > 0 ? p(x / E, z / E) * e : 0)));
+    if (!l.near[pointOf(on, x, z)]) continue;
+    const who = wetAt(on, x, z);
+    if (who === SEA) place[q + 1] = 255;
+    else if (who !== NONE) place[q + 2] = byte(1 - (y - wet.level) / 0.5);
   }
+  const half = (m + 1) / 2, whole = (c: number): number => (((c / half) | 0) * 2 * m + (c % half) * 2) * 4;
+  between(half, (o, p, q) => {
+    if (p === q) return;
+    const u = whole(p), v = whole(q), w = o * 4;
+    fine || (lies[w + 1] = (lies[u + 1] + lies[v + 1]) >> 1), (lies[w + 3] = (lies[u + 3] + lies[v + 3]) >> 1), (place[w] = (place[u] + place[v]) >> 1), (place[w + 3] = (place[u + 3] + place[v + 3]) >> 1);
+    if (woods) (woods[w] = woods[u]), (woods[w + 1] = (woods[u + 1] + woods[v + 1]) >> 1);
+  });
+  for (let k = M; k < n; k++) if (from[k - M] >= 0) for (let i = 0, q = k * 4, f = from[k - M] * 4; i < 4; i++) (lies[q + i] = lies[f + i]), (place[q + i] = place[f + i]), woods && (woods[q + i] = woods[f + i]);
+  if (covers) for (let k = 0; k < n; k++) if (roofed(land, at[k * 3], at[k * 3 + 2], at[k * 3 + 1])) lies[k * 4 + 1] = lies[k * 4 + 2] = 0;
   return { lies, place, ...(woods ? { wood: woods } : {}) };
 }
 
@@ -120,16 +130,16 @@ export function shorts(normal: Float32Array): Int16Array {
 }
 
 export function groundTile(land: Land, tile: Tile, o: TileOptions = {}): GroundTile {
-  const mesh = groundMesh(land, tile), g = mesh.groups[0], b = g.parts.ground, n = b.position.length / 3, M = (LATTICE + 1) * (LATTICE + 1), above = new Int16Array(n * 2), morph = b.morph!;
+  const { mesh, from } = groundLaid(land, tile, { past: o.past }), g = mesh.groups[0], b = g.parts.ground, n = b.position.length / 3, M = (LATTICE + 1) * (LATTICE + 1), above = new Int16Array(n * 2), morph = b.morph!;
   const own = shorts(b.normal);
   for (let k = 0; k < n; k++) (above[k * 2] = own[k * 4]), (above[k * 2 + 1] = own[k * 4 + 2]);
-  if (tile.level < topLevel(land)) above.set(facing(land, tile));
+  if (tile.level < topLevel(land, o.past)) above.set(facing(land, tile));
   let low = Infinity, high = -Infinity;
   for (let k = 0; k < M; k++) (low = Math.min(low, b.position[k * 3 + 1], morph[k])), (high = Math.max(high, b.position[k * 3 + 1], morph[k]));
   for (let k = M; k < n; k++) low = Math.min(low, b.position[k * 3 + 1]);
   const walls = mesh.groups[1];
   return {
-    position: b.position, index: packed(b.index!, n), normal: own, above, morph, share: b.share!, over: sharesAbove(b.share!, LATTICE + 1), palette: g.palette!, ...lying(land, b.position, land.step * (1 << tile.level), !!o.wood), low, high,
+    position: b.position, index: packed(b.index!, n), normal: own, above, morph, share: b.share!, over: sharesAbove(b.share!, LATTICE + 1), palette: g.palette!, ...lying(land, b.position, land.step * (1 << tile.level), !!o.wood, LATTICE + 1, from, o.past), low, high,
     ...(walls ? { walls: { groups: [walls], paints: Object.fromEntries(Object.keys(walls.parts).map((p) => [p, mesh.paints[p]])), triangles: mesh.triangles - b.index!.length / 3, lod: tile.level } } : {}),
   };
 }

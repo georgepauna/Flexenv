@@ -11,9 +11,9 @@ import type { Sky } from './types';
 const ROUND = 6360, AIR = 8, HAZE = 1.2, TOP = 60, VEIL = 25, LEAN = 0.76, STEPS = 10;
 /** What a kilometre of air at the sea scatters of red, green and blue; what ozone overhead swallows; how bright light scattered many times is under a sun overhead. */
 export const RAY: P3 = [0.005802, 0.013558, 0.0331];
-const OZONE: P3 = [0.00975, 0.0282, 0.0013], MANY: P3 = [0.122, 0.138, 0.185];
+const OZONE: P3 = [0.018, 0.027, 0.0018], MANY: P3 = [0.122, 0.138, 0.185];
 /** An eye, and a camera's film, lift what is dim beside what is bright: at noon a sky as a meter finds it would look like dusk beside a sheet of paper, and paler than anybody remembers it. */
-const LIFT = 1.45, BEND = -0.25, DEEPER = 1.3;
+const LIFT = 1.45, BEND = -0.25, DEEPER = 1.3, PALER = 0.6;
 
 /** `exp` by squaring eight times: good to a few ten thousandths, and four times as fast. A frame asks for hundreds. */
 const quick = (x: number): number => {
@@ -33,15 +33,16 @@ function slant(scale: number, h: number, c: number, thin: number): number {
 /** How many times the ozone overhead a light passes on its way to a place. */
 function veil(h: number, c: number): number {
   const b = ((ROUND + h) * Math.sqrt(Math.max(1 - c * c, 0))) / (ROUND + VEIL), w = Math.min(Math.max((VEIL - h) / 15 + 0.5, 0), 1);
-  return ((c < 0 ? 2 : 0) * (1 - w) + w) / Math.sqrt(Math.max(1 - b * b, 0.004));
+  // (from above it one that comes from under the horizon has been down through it and up again, but for one that never came so low)
+  return (2 * (1 - w) * Math.min(Math.max(-30 * c, 0), 1) * Math.min(Math.max(500 * (1 - b), 0), 1) + w) / Math.sqrt(Math.max(1 - b * b, 0.004));
 }
 /** What comes through to a place `h` km up of a light that stands `c` (a sine) over the horizon there. */
 export function through(sky: Pick<Sky, 'ray' | 'lost' | 'ozone'>, c: number, h = 0): P3 {
   const a = slant(AIR, h, c, exp(-h / AIR)), m = slant(HAZE, h, c, exp(-h / HAZE)), o = veil(h, c) * sky.ozone;
   return a > 1e8 ? [0, 0, 0] : [0, 1, 2].map((q) => exp(-(sky.ray[q] * a + sky.lost[q] * m + OZONE[q] * o))) as P3;
 }
-/** How bright light scattered many times is where a light stands `c` over the horizon. */
-const many = (c: number): number => (c > -0.12 ? ((c + 0.12) * (c + 0.12)) / (c + 0.22) : 0);
+/** How bright light scattered many times is where a light stands `c` over the horizon; and how much bluer it is while that is low, for then most of it comes from high up. */
+const many = (c: number): number => (c > -0.14 ? ((c + 0.14) * (c + 0.14)) / (c + 0.23) : 0), bluer = (c: number): number => Math.max(0, 1 - 25 * (c - 0.07) * (c - 0.07));
 
 /** What the air sends from `way` as a meter would find it. */
 export function scattered(sky: Sky, way: P3): P3 {
@@ -56,14 +57,14 @@ export function scattered(sky: Sky, way: P3): P3 {
     const r0 = ray[0] * da, r1 = ray[1] * da, r2 = ray[2] * da, m0 = mie[0] * dh, m1 = mie[1] * dh, m2 = mie[2] * dh, e0 = r0 + lost[0] * dh + 1e-12, e1 = r1 + lost[1] * dh + 1e-12, e2 = r2 + lost[2] * dh + 1e-12;
     let s0 = 0, s1 = 0, s2 = 0;
     for (let k = 0; k < lights.length; k++) {
-      const { to, light } = lights[k], [cos, pr, pm] = phases[k], c = (to[1] * ROUND + t * cos) / r, x = slant(AIR, h, c, da), e = many(c);
+      const { to, light } = lights[k], [cos, pr, pm] = phases[k], c = (to[1] * ROUND + t * cos) / r, x = slant(AIR, h, c, da), e = many(c), low = bluer(c);
       if (x < 1e8) {
         const y = slant(HAZE, h, c, dh), o = veil(h, c) * ozone;
         s0 += light[0] * quick(-(ray[0] * x + lost[0] * y + OZONE[0] * o)) * (r0 * pr + m0 * pm);
         s1 += light[1] * quick(-(ray[1] * x + lost[1] * y + OZONE[1] * o)) * (r1 * pr + m1 * pm);
         s2 += light[2] * quick(-(ray[2] * x + lost[2] * y + OZONE[2] * o)) * (r2 * pr + m2 * pm);
       }
-      (s0 += light[0] * MANY[0] * e * (r0 + m0)), (s1 += light[1] * MANY[1] * e * (r1 + m1)), (s2 += light[2] * MANY[2] * e * (r2 + m2));
+      (s0 += light[0] * MANY[0] * (1 - 0.5 * low) * e * (r0 + m0)), (s1 += light[1] * MANY[1] * e * (r1 + m1)), (s2 += light[2] * MANY[2] * (1 + 0.8 * low) * e * (r2 + m2));
     }
     const x0 = quick(-e0 * dt), x1 = quick(-e1 * dt), x2 = quick(-e2 * dt);
     (out[0] += (t0 * s0 * (1 - x0)) / e0), (out[1] += (t1 * s1 * (1 - x1)) / e1), (out[2] += (t2 * s2 * (1 - x2)) / e2);
@@ -74,7 +75,14 @@ export function scattered(sky: Sky, way: P3): P3 {
 /** The clear sky towards `way`, a unit vector at the horizon or over it, told as light is in `Daylight`. */
 export function skyAt(sky: Sky, way: P3): P3 {
   const c = scattered(sky, way), up = Math.max(way[1], 0), bright = lumen(c) + 1e-7, k = LIFT * pow(bright, BEND) * sky.gain, e = quick(-5 * up), dark = (q: number): number => sky.night[q] + (sky.edge[q] - sky.night[q]) * e, o = sky.own;
-  if (!o) return capped([0, 1, 2].map((i) => Math.max(0, bright + (c[i] - bright) * DEEPER) * k + dark(i)) as P3, sky.most);
+  if (!o) {
+    // (counted in three colours only, yellow and blue light together come out green, which they are not to an eye)
+    const m = Math.max(c[0], c[2]);
+    c[1] = Math.min(c[1], m + 0.3 * (c[1] - m));
+    // (and where it is blue it is white towards the edge, by light that has been thrown about between land and haze)
+    const deep = DEEPER - PALER * e * Math.min(Math.max((3 * (c[2] - c[0])) / bright, 0), 1);
+    return capped([0, 1, 2].map((i) => Math.max(0, bright + (c[i] - bright) * deep) * k + dark(i)) as P3, sky.most);
+  }
   const to = sky.lights[0]?.to ?? way, near = (1 + to[0] * way[0] + to[1] * way[1] + to[2] * way[2]) / 2, q = o.low * near * near * (0.3 + 0.7 * e);
   return capped([0, 1, 2].map((i) => {
     const plain = o.day[i] + (o.edge[i] - o.day[i]) * e;
@@ -107,7 +115,7 @@ float airSlant(float scale, float h, float c, float thin) {
 }
 float airVeil(float h, float c) {
   float b = (${n(ROUND)} + h) * sqrt(max(1.0 - c * c, 0.0)) / ${n(ROUND + VEIL)}, w = clamp((${n(VEIL)} - h) / 15.0 + 0.5, 0.0, 1.0);
-  return ((c < 0.0 ? 2.0 : 0.0) * (1.0 - w) + w) / sqrt(max(1.0 - b * b, 0.004));
+  return (2.0 * (1.0 - w) * clamp(-30.0 * c, 0.0, 1.0) * clamp(500.0 * (1.0 - b), 0.0, 1.0) + w) / sqrt(max(1.0 - b * b, 0.004));
 }
 void airAlong(vec3 way, vec3 to, vec3 light, out vec3 rayed, out vec3 misted, out vec3 even) {
   rayed = misted = even = vec3(0.0);
@@ -119,7 +127,7 @@ void airAlong(vec3 way, vec3 to, vec3 light, out vec3 rayed, out vec3 misted, ou
     float more = t * t + 2.0 * ${n(ROUND)} * t * up, r = sqrt(${n(ROUND * ROUND)} + more), h = more / (r + ${n(ROUND)}), da = exp(-h / ${n(AIR)}), dh = exp(-h / ${n(HAZE)}), c = (to.y * ${n(ROUND)} + t * cosine) / r, x = airSlant(${n(AIR)}, h, c, da);
     vec3 r0 = uSkyRay * da, m0 = uSkyMie * dh, lost = r0 + uSkyLost * dh + 1e-9, gone = exp(-lost * dt), here = left * (1.0 - gone) / lost;
     if (x < 1e8) { vec3 lit = here * exp(-(uSkyRay * x + uSkyLost * airSlant(${n(HAZE)}, h, c, dh) + ${v3(OZONE)} * airVeil(h, c) * uSkyMore.x)); rayed += lit * r0; misted += lit * m0; }
-    if (c > -0.12) even += here * (r0 + m0) * ${v3(MANY)} * (c + 0.12) * (c + 0.12) / (c + 0.22);
+    if (c > -0.14) { float low = max(0.0, 1.0 - 25.0 * (c - 0.07) * (c - 0.07)); even += here * (r0 + m0) * ${v3(MANY)} * vec3(1.0 - 0.5 * low, 1.0, 1.0 + 0.8 * low) * (c + 0.14) * (c + 0.14) / (c + 0.23); }
     left *= gone;
   }
   rayed *= light; misted *= light; even *= light;
@@ -128,7 +136,7 @@ vec3 airPhase(vec3 rayed, vec3 misted, vec3 even, float c) { float q = ${n(1 + L
 vec3 skyTold(vec3 c, vec3 way, vec3 to) {
   float up = max(way.y, 0.0), bright = dot(c, vec3(0.2126, 0.7152, 0.0722)) + 1e-7, k = ${n(LIFT)} * pow(bright, ${n(BEND)}) * uSkyMore.y, e = exp(-5.0 * up), near = (1.0 + dot(to, way)) * 0.5;
   if (uSkyMore.w > 0.5) c = bright * mix(mix(uOwnDay, uOwnEdge, e), uOwnDusk, uSkyMore.z * near * near * (0.3 + 0.7 * e));
-  else c = max(vec3(0.0), bright + (c - bright) * ${n(DEEPER)});
+  else { float m = max(c.r, c.b); c = vec3(c.r, min(c.g, m + 0.3 * (c.g - m)), c.b); c = max(vec3(0.0), bright + (c - bright) * (${n(DEEPER)} - ${n(PALER)} * e * clamp(3.0 * (c.b - c.r) / bright, 0.0, 1.0))); }
   c = c * k + mix(uSkyNight, uSkyEdge, e);
   float m = max(max(c.r, c.g), c.b), a = 0.6 * uSkyMost;
   return m <= a ? c : c * (a + (uSkyMost - a) * (1.0 - exp((a - m) / (uSkyMost - a)))) / m;

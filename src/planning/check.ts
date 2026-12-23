@@ -114,6 +114,8 @@ const at = point, soft = flag, PINS: Record<string, Check> = {
   river: fields({ place: name, line, width: num(0.5, 400), soft }, 'line'), clearing: fields({ place: name, at, radius: num(2, 1000), soft }, 'at', 'radius'),
 }, forbid = fields({ forbid: words('water', 'trees', 'steep'), within: ring, slope: num(1, 80), soft }, 'forbid', 'within');
 
+/** Looked at where it is laid down (`wrongWaters` of `plan.ts`). */
+const later: Check = () => {};
 const REQUEST = fields({
   place: word(ids(() => PLACES), 'place'), world: word(ids(() => WORLDS), 'world'), tags: list(word(() => [...AGES, ...CULTURES, ...GENRES], 'tag')), seed: num(-9e15, 9e15, 'a whole number'),
   size: either(isNumber, num(1, FAR), pair(num(1, FAR), num(1, FAR), 'metres a side, or [along x, along z]')),
@@ -121,7 +123,7 @@ const REQUEST = fields({
   params: (v, p, say) => void (record(v) || say(`\`${p}\` is a record of the place's parameters, not ${show(v)}`)),
   climate: fields({ warmth: num(-150, 80), swing: num(0, 60), rain: share, latitude: num(-90, 90), wind: fields({ to: wind, speed: num(0, 60) }, 'to', 'speed') }),
   country: fields(country), zones: list(fields({ ...country, id: name, outline: ring, fade: num(0, 5000), warmth: num(-100, 100), rain: num(-1, 1) }, 'id', 'outline'), 0, 'zone', 200),
-  waters: fields({ of: words('water', 'lava', 'tar', 'acid', 'methane'), clear: num(0, 1000), tint: color, rivers: share, lakes: share }), beyond: words('same', 'sea', 'ranges', 'void'),
+  waters: fields({ of: words('water', 'lava', 'tar', 'acid', 'methane'), clear: num(0, 1000), tint: color, rivers: share, lakes: share, said: later, held: later }), beyond: words('same', 'sea', 'ranges', 'void'),
   heavens: either((v) => typeof v === 'string', word(() => Object.keys(HEAVENS), 'sky'), fields({
     air: num(0, 10), day: color, edge: color, dusk: color, tilt: num(0, 90), hours: num(0.1, 1e5), days: num(0.1, 1e6), gravity: num(0, 100),
     bodies: list(fields({ id: name, kind: words('sun', 'moon', 'planet'), size: num(0.001, 120), color, light: num(0, 100), lag: num(-1e5, 1e5), rings: flag, fixed: list(num(-1, 1), 3, 'number', 3) }, 'id', 'kind', 'size', 'color', 'light', 'lag'), 0, 'body', 40),

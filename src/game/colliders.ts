@@ -1,11 +1,11 @@
 // What a physics world takes of a land, and what a climber gets up onto.
 import { inside, type BoxSolid, type CylinderSolid, type Rect, type Ring, type V2 } from '../geom';
-import { openAt, wallsOf } from '../land/sample';
+import { openAt, wallsOf } from '../land';
 import type { Land } from '../land/types';
 import { atan2, len } from '../maths';
 import { rockOf } from '../rocks';
 import { idOf, PLOT, strew } from '../scatter';
-import { bodiesIn, bodiesOf, poseOf, reachIn, worksIn } from './bodies';
+import { bodiesIn, bodiesOf, brims, poseOf, reachIn, worksIn } from './bodies';
 import { floorAt } from './footing';
 import type { Collider, Ledge } from './types';
 
@@ -18,7 +18,7 @@ export interface Plot {
  * What stops a body: trunks, rocks and the taller stones, hedges and field walls, the faces of works, and a floor for each place of
  * a work that a heightfield cannot hold (behind a wall, in a pit). In a box, all that comes into it, each once; of a plot, what has its foot or its
  * middle there, so that plots taken one by one give everything once. All are upright: what leans on a slope is told at the
- * height of a chest, or in strips across the slope no more than 0.3 m one over the next. The same objects each time: not to be written in.
+ * height of a chest, or in strips across the slope no more than 0.3 m one over the next, and with the slope itself in `tops`. The same objects each time: not to be written in.
  */
 export function collidersIn(land: Land, where: Rect | Plot): Collider[] {
   if (Array.isArray(where)) return bodiesIn(land, where).map((b) => b.solid);
@@ -51,7 +51,7 @@ function deepIn(ring: Ring, x: number, z: number, way: V2, most: number, free: (
   while (d < most && inside(ring, x + way[0] * (d + 0.1), z + way[1] * (d + 0.1)) && free(x + way[0] * (d + 0.1), z + way[1] * (d + 0.1))) d += 0.1;
   return d;
 }
-/** The edges somebody can get up onto in a box: of the level tops of rocks, and of what was built with walls. Heights are of the ground outside them as it is, without snow. */
+/** The edges somebody can get up onto in a box: of the level tops of rocks, of what was built with walls, and out of pits. Heights are of the ground outside them as it is, without snow. */
 export function ledgesIn(land: Land, r: Rect): Ledge[] {
   const out: Ledge[] = [], by = reachIn(land), add = (ax: number, ay: number, az: number, bx: number, by2: number, bz: number, inward: V2, depth: number, of: string, before: number): void => {
     const mx = (ax + bx) / 2, mz = (az + bz) / 2, y = (ay + by2) / 2;
@@ -89,5 +89,6 @@ export function ledgesIn(land: Land, r: Rect): Ledge[] {
       i = j;
     }
   }
+  for (const { of, a, b, out: way, top } of brims(land)) add(a[0], top, a[1], b[0], top, b[1], way, 2, of, 0.5);
   return out;
 }

@@ -5,7 +5,7 @@ import { DRESS } from '../src/flora/low/species';
 import { LEAF_SHAPES } from '../src/surface';
 
 const TREES = ['palm', 'datepalm', 'treefern', 'cycad', 'horsetail', 'bamboo', 'saguaro', 'joshua'];
-const SHRUBS = ['hazel', 'hawthorn', 'holly', 'juniper', 'gorse', 'broom', 'sage', 'heather', 'bilberry', 'dwarfbirch', 'dwarfwillow', 'lavender', 'oleander', 'creosote', 'thornbush', 'tumbleweed', 'seagrape', 'bramble', 'hedgebush'];
+const SHRUBS = ['hazel', 'hawthorn', 'elder', 'holly', 'juniper', 'gorse', 'broom', 'sage', 'heather', 'bilberry', 'dwarfbirch', 'dwarfwillow', 'lavender', 'oleander', 'creosote', 'thornbush', 'tumbleweed', 'seagrape', 'bramble', 'hedgebush'];
 const FLESHY = ['banana', 'elephantear', 'fern', 'bracken', 'cycadlow', 'yucca', 'agave', 'aloe', 'pricklypear', 'barrelcactus'];
 const LYING = ['log', 'stump', 'driftwood', 'termites'];
 const ALL = [...TREES, ...SHRUBS, ...FLESHY, ...LYING];
@@ -159,7 +159,7 @@ describe('the low plants', () => {
 describe('through the year', () => {
   const leaves = (id: string, lod: 0 | 1 | 2) => plantMesh(id, 1, { look: LOOKS[1], lod }).paints.leaves;
   it('turn with the seasons near by and far off, or do not', () => {
-    for (const id of ['hazel', 'hawthorn', 'bilberry', 'dwarfbirch', 'dwarfwillow']) {
+    for (const id of ['hazel', 'hawthorn', 'elder', 'bilberry', 'dwarfbirch', 'dwarfwillow']) {
       expect(leaves(id, 0).turns![3], id).toBeNull();
       // (one paint holds the twigs too: a bare bush far off is a haze of them and not nothing)
       for (const lod of [1, 2] as const) expect(leaves(id, lod).turns!.every((c) => c), id).toBe(true);

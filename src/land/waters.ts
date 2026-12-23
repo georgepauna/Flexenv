@@ -4,11 +4,11 @@ import type { V2 } from '../geom';
 import { clamp, cos, len, lerp, sin, smooth, TAU } from '../maths';
 import type { Model } from '../model';
 import { fbm2 } from '../noise';
-import { hash } from '../rng';
+import { hash, roll2 } from '../rng';
 import { DI, DJ, Flow } from './flow';
 import { cubic } from './raster';
 import { runDown } from './rivers';
-import { LAKE, NONE, SEA, type Lake } from './types';
+import { LAKE, NONE, SEA, type Lake, type River } from './types';
 import { edgeOf, type Ground } from './wear';
 
 export interface Lying {
@@ -88,14 +88,16 @@ export function pools(model: Model, g: Ground, ice: Float32Array): Lying {
   lakeOf.fill(-1);
   const kept: number[] = [];
   lakes.splice(0).forEach((l, at) => {
-    const foot = feet[at], n = lakes.length, level = spill[foot] > -1e8 ? Math.min(l.level, spill[foot]) : l.level, all = [foot];
-    if (level - h[foot] < 0.2 || lakeOf[foot] >= 0) return;
+    const foot = feet[at], n = lakes.length, held = waters.held.some((q) => q.id === l.id), level = spill[foot] > -1e8 ? Math.min(l.level, spill[foot]) : l.level, all = [foot];
+    // (one whose lip a cut beside it took away has run out; one that somebody holds keeps to its bed)
+    if (level - h[foot] < 0.2 || lakeOf[foot] >= 0 || (spill[foot] <= -1e8 && !held)) return;
+    const bound = held && spill[foot] < level - 0.01 ? g.still : undefined;
     lakeOf[foot] = n;
     for (const k of all) {
       const i = k % nx, j = (k - i) / nx;
       for (let e = 0; e < 8; e++) {
         const a = i + DI[e], b = j + DJ[e], p = b * nx + a;
-        if (a >= 0 && b >= 0 && a < nx && b < nz && lakeOf[p] < 0 && !sea[p] && h[p] < level) (lakeOf[p] = n), all.push(p);
+        if (a >= 0 && b >= 0 && a < nx && b < nz && lakeOf[p] < 0 && !sea[p] && h[p] < level && (!bound || bound[p] > -1e8)) (lakeOf[p] = n), all.push(p);
       }
     }
     kept.push(foot), lakes.push({ ...l, level, deep: level - h[foot], area: all.length * a2 });
@@ -113,8 +115,9 @@ export function pools(model: Model, g: Ground, ice: Float32Array): Lying {
 /** Makes ground that holds the lakes that were said: a bed under each, and round it a rim no lower than its water. */
 export function hold(model: Model, g: Ground): void {
   const { h, nx, nz, cell, keep } = g, hx = (nx - 1) / 2, hz = (nz - 1) / 2;
+  if (model.waters.held.length) g.still = new Float32Array(nx * nz).fill(-1e9);
   for (const l of model.waters.held) {
-    const [cx, cz] = l.at, R = l.radius, edge = fbm2(hash(model.seed, `held/${l.id}`), { octaves: 3, gain: 0.36 }), off = (x: number, z: number): number => len(x, z) * (1 + 0.45 * edge((x / R) * 0.9 + 3, (z / R) * 0.9)) - R;
+    const [cx, cz] = l.at, R = l.radius, own = hash(model.seed, `held/${l.id}`), edge = fbm2(own, { octaves: 4, gain: 0.45 }), a = roll2(own, 1, 2) * TAU, ca = cos(a), sa = sin(a), fx = roll2(own, 3, 4) * 9, off = (x: number, z: number): number => len(x, z) * (1 + 0.55 * edge(((x * ca + z * sa) / R) * 1.25 + fx, ((z * ca - x * sa) / R) * 1.25 + 0.5)) - R;
     let level = l.level ?? Infinity;
     const at = (x: number, z: number): number => cubic(h, nx, nz, x / cell + hx, z / cell + hz);
     // (no level said: that of the lowest ground round it, which it would run over)
@@ -122,13 +125,41 @@ export function hold(model: Model, g: Ground): void {
     const deep = clamp(R * 0.11, 1.6, 45), far = R * 2.2 + 40;
     for (let j = Math.max(0, Math.ceil((cz - far) / cell + hz)); j <= Math.min(nz - 1, (cz + far) / cell + hz); j++) for (let i = Math.max(0, Math.ceil((cx - far) / cell + hx)); i <= Math.min(nx - 1, (cx + far) / cell + hx); i++) {
       const k = j * nx + i, d = off((i - hx) * cell - cx, (j - hz) * cell - cz);
-      if (d < 0) (h[k] = Math.min(h[k], level - deep * smooth(0, -0.6 * R, d) - Math.min(1.2, -d * 0.09))), (keep[k] = 1);
+      if (d < 0) (h[k] = Math.min(h[k], level - deep * smooth(0, -0.6 * R, d) - Math.min(1.2, -d * 0.09))), (keep[k] = 1), (g.still![k] = level);
       // the shore goes up from the water, and a dam goes down again behind where the country is lower
       else h[k] = Math.max(Math.min(h[k], level + 0.7 + d * 0.3 + (d * d) / R), level + Math.min(0.7, d * 0.12) - Math.max(0, d - R * 0.22 - 8) * 0.25);
     }
   }
 }
 
+/**
+ * Shuts what the cuts of rivers opened: every point beside a lake is of that lake or stands no lower than its water, but where a river
+ * runs in or out; and ground under the sea's level beside the sea is under the sea.
+ */
+export function shut(g: Ground, w: Lying, found: readonly River[]): void {
+  const { h, nx, nz, cell, sea } = g, { lakes, lakeOf } = w, N = nx * nz, free = new Uint8Array(N), hx = (nx - 1) / 2, hz = (nz - 1) / 2, list: number[] = [];
+  const round = (k: number, f: (p: number) => void): void => {
+    const i = k % nx, j = (k - i) / nx;
+    for (let e = 0; e < 8; e++) if (i + DI[e] >= 0 && j + DJ[e] >= 0 && i + DI[e] < nx && j + DJ[e] < nz) f(k + DI[e] + DJ[e] * nx);
+  };
+  for (let k = 0; k < N; k++) if (sea[k] && h[k] < 0) list.push(k);
+  for (const k of list) round(k, (p) => !sea[p] && lakeOf[p] < 0 && h[p] < 0 && ((sea[p] = 1), list.push(p)));
+  // (one that leaves a lake or comes to it keeps the lake's level up to its rim, which stays whole; one that was said goes as it was said)
+  for (const r of found) if (lakes.every((l) => l.id !== r.from)) r.line.forEach(([x, z], i) => {
+    const u = x / cell + hx, v = z / cell + hz, q = (r.width[i] / 2 + r.bank[i]) / cell + 1;
+    for (let b = Math.max(0, Math.ceil(v - q)); b <= Math.min(nz - 1, v + q); b++) for (let a = Math.max(0, Math.ceil(u - q)); a <= Math.min(nx - 1, u + q); a++) free[b * nx + a] = 1;
+  });
+  // (what is raised beside one may still be under another)
+  for (let again = true; again; ) {
+    again = false;
+    for (let k = 0; k < N; k++) if (lakeOf[k] >= 0) {
+      const n = lakeOf[k], { level } = lakes[n];
+      round(k, (p) => {
+        if (lakeOf[p] !== n && h[p] < level && !free[p] && !sea[p]) (h[p] = level + 0.02), (lakeOf[p] = -1), (again = true);
+      });
+    }
+  }
+}
 /**
  * Whose water is over each point, spread some way under the banks: only over ground that stands above the water, so that no
  * low place behind a bank is taken for wet, and where two would meet the lower has it.

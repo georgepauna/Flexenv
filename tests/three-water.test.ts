@@ -9,10 +9,11 @@ import { makeAir } from '../src/three/air';
 import { boltOf, fallView, strokeAt } from '../src/three/fall';
 import { foamMap } from '../src/three/foam';
 import { FROZEN_GLSL, icesOf, RAISED_GLSL } from '../src/three/liquid';
-import { finer, footsOf, lies, openSheet, rectOf, seams, sheetOf, stitch, waterTiles } from '../src/three/sheets';
-import { OFFING, shoreFar } from '../src/three/shore';
+import { finer, footsOf, lies, openSheet, rectOf, seams, sheetOf, stitch, waterTiles } from '../src/mesh/sheets';
+import { OFFING, shoreFar, shoreOf } from '../src/three/shore';
 import { sheetOfFall } from '../src/three/spray';
 import { qualityOf, type Frame, type Piece, type Stage } from '../src/three/types';
+import { wakesOf } from '../src/three/wake';
 import { waterView } from '../src/three/water';
 import { madeLand, shore, vale } from './support/made';
 
@@ -133,9 +134,46 @@ describe('the shore', () => {
     for (const [x, z] of [[0, 10], [-90, 34], [120, 80], [40, -26], [0, -70]]) expect(far[((z + 256) / land.cell) * land.nx + (x + 256) / land.cell]).toBeCloseTo(z, 0);
     expect(Math.max(...far)).toBeLessThanOrEqual(OFFING + land.cell * 2);
   });
+  it('is where a pier stands too, and told anew only round it is the same as told all anew', () => {
+    const land = madeLand({ sea: true, height: (_, z) => -z * 0.1 }), before = shoreOf(land), was = before.far.slice(), pier = withWorks(land, [{ id: 'pier', kind: 'level', outline: rectangle([0, 60], 24, 90), y: 2, skirt: 0.5 }]), all = shoreFar(pier.land), at = (f: Float32Array, x: number, z: number): number => f[((z + 256) / land.cell) * land.nx + (x + 256) / land.cell];
+    before.changed(pier.land, pier.dirty);
+    expect(at(was, 0, 80)).toBeGreaterThan(60), expect(at(before.far, 0, 80)).toBeLessThan(0), expect(at(before.far, 40, 80)).toBeGreaterThan(15), expect(at(before.far, 40, 80)).toBeLessThan(32);
+    expect(at(before.far, -240, 80)).toBe(at(was, -240, 80));
+    for (let k = 0; k < all.length; k++) expect(Math.abs(before.far[k] - all[k])).toBeLessThan(1e-3);
+    before.dispose();
+  });
+});
+
+describe('what moves in water', () => {
+  /** A renderer that only tells of each step it was asked for: where somebody was and is, x of the first. */
+  const steps: [was: number, is: number, fresh: boolean][] = [], renderer = { xr: { enabled: false }, autoClear: true, getRenderTarget: () => null, setRenderTarget: () => {}, getClearColor: (c: THREE.Color) => c, getClearAlpha: () => 1, setClearColor: () => {}, clear: () => {}, render: (card: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>) => { const u = card.material.uniforms; steps.push([u.uThen.value[0].x, u.uNow.value[0].x, u.uThen.value[0].w < 0]); } };
+  const eye = new THREE.PerspectiveCamera(), paint = (w: ReturnType<typeof wakesOf>, dt: number, ...at: THREE.Vector4[]): void => w.paint({ renderer, camera: eye, dt } as never, at);
+  it('is followed step by step by the clock, however long a frame is, and leaves nothing on for ever', () => {
+    for (const fps of [30, 144]) {
+      const w = wakesOf(64);
+      steps.length = 0, eye.position.set(3, 2, 0), eye.updateMatrixWorld();
+      for (let i = 0; i <= fps; i++) paint(w, 1 / fps, new THREE.Vector4((i / fps) * 6, 0, 1, 1));
+      expect(Math.abs(steps.length - 60)).toBeLessThanOrEqual(3), expect(steps[0][2]).toBe(true), expect(steps.slice(1).every((s) => !s[2])).toBe(true);
+      // (each step begins where the last ended)
+      for (let i = 3; i < steps.length; i++) expect(steps[i][0]).toBeCloseTo(steps[i - 1][1], 5);
+      expect(steps.at(-1)![1]).toBeCloseTo(6, 0);
+      expect(w.uniforms.uWakeAt.value.w).toBe(1);
+      for (let i = 0; i < 40; i++) paint(w, 0.5);
+      expect(w.uniforms.uWakeAt.value.w).toBe(0), (steps.length = 0), paint(w, 0.5), expect(steps.length).toBe(0), w.dispose();
+    }
+  });
+  it('costs nothing where nobody is', () => {
+    const w = wakesOf(64);
+    (steps.length = 0), paint(w, 0.1), paint(w, 0.1), expect(steps.length).toBe(0), expect(w.uniforms.uWakeAt.value.w).toBe(0), w.dispose();
+  });
 });
 
 describe('a fall', () => {
+  it('goes on past a ledge that it shoots out over, and stays on one that is wide', () => {
+    const two = (wide: number): Land => ({ ...coast, rivers: [{ ...coast.rivers[0], line: [[0, 0], [2, 0], [wide, 0], [wide + 2, 0], [80, 0]], speed: new Float32Array(5).fill(3), width: new Float32Array(5).fill(8), falls: [{ at: 0, top: 60, foot: 40, pool: 1 }, { at: 2, top: 40, foot: 10, pool: 1 }] }] });
+    const [high, low] = footsOf(two(4)), [stays] = footsOf(two(30));
+    expect(high.y).toBe(10), expect(low.y).toBe(10), expect(high.x).toBeGreaterThan(low.lip[0]), expect(stays.y).toBe(40), expect(stays.x).toBeLessThan(30);
+  });
   it('knows at each point how far it has come down, and where it is beaten to foam', () => {
     const [f] = footsOf(coast), tile = tilesFor(coast, [0, 20, -50], 96).find((t) => doJob(coast, 'water', { tile: t })?.groups[0].parts.fall)!, b = doJob(coast, 'water', { tile })!.groups[0].parts, g = sheetOfFall(coast, b.fall!), fell = g.getAttribute('fell'), p = g.getAttribute('position');
     expect(f.top - f.y).toBeCloseTo(20.8, 0);
@@ -144,6 +182,9 @@ describe('a fall', () => {
     let most = 0;
     for (let k = 0; k < w.depth.length; k++) if (w.of[k * 3 + 2] > 0.5) (most = Math.max(most, w.of[k * 3 + 2])), expect(Math.hypot(w.position[k * 3] - f.x, w.position[k * 3 + 2] - f.z)).toBeLessThan(f.wide * 2.5);
     expect(most).toBeGreaterThan(0.8);
+    // (from its foot the stream may run on steeply down: it is no less white for that)
+    const lower = b.water!.position.map((v, i, all) => (i % 3 === 1 ? v - 0.3 * Math.max(0, (all[i - 1] - f.x) * f.way[0] + (all[i + 1] - f.z) * f.way[1]) : v));
+    expect(sheetOf(coast, tile, { ...b.water!, position: lower }).of).toEqual(w.of);
   });
 });
 
@@ -232,11 +273,14 @@ describe('what falls', () => {
     const strokes = (much: number): Set<number> => new Set(run(60000, (i) => strokeAt(7, much, i * 0.05)?.id ?? -1).filter((i) => i >= 0));
     expect(strokes(0).size).toBe(0), expect(strokes(0.1).size).toBeGreaterThan(20), expect(strokes(0.6).size).toBeGreaterThan(strokes(0.1).size * 3);
     expect(strokeAt(7, 0.6, 1234.5)).toEqual(strokeAt(7, 0.6, 1234.5));
-    const told: [number, number][] = [], p = fallView(stageOf(coast), foamMap(), (far, s) => told.push([far, s])), seen = new Set<number>();
+    const told: [number, number][] = [], stage = stageOf(coast), p = fallView(stage, foamMap(), (far, s) => told.push([far, s])), seen = new Set<number>(), flash = stage.air.uniforms.uFlash.value as THREE.Vector4;
     for (let i = 0; i < 3000; i++) {
       const s = strokeAt(coast.model.seed, 0.6, i / 30);
       if (s) seen.add(s.id);
-      if (s || i % 30 === 0) p.update(frameOf(coast, { weather: 'storm' }, i / 30));
+      if (!s && i % 30) continue;
+      p.update(frameOf(coast, { weather: 'storm' }, i / 30));
+      // (and the sky may light up with it)
+      expect(flash.toArray()).toEqual(s ? [...s.at, s.flash, 0] : [0, 0, 0, 0]);
     }
     expect(seen.size).toBeGreaterThan(5), expect(told.length).toBe(seen.size);
     for (const [far, s] of told) expect(s).toBeCloseTo(far / 343, 6);

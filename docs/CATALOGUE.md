@@ -6,10 +6,10 @@ Written by `npm run catalogue` from the registries: change those, not this. Shar
 | --- | --- | --- |
 | [Places](#places) | 40 | `place`, with `params` |
 | [Worlds](#worlds) | 25 | `world` |
-| [Kinds of country](#kinds-of-country) | 42 | `country.biomes`, `zones[].biomes` |
-| [Plants](#plants) | 128 | `country.stand` |
+| [Kinds of country](#kinds-of-country) | 56 | `country.biomes`, `zones[].biomes` |
+| [Plants](#plants) | 129 | `country.stand` |
 | [Rocks and stones](#rocks-and-stones) | 22 | `country.stand.rocks`, `.stones` |
-| [Surfaces](#surfaces) | 61 | `works[].surface`, `country.stone` |
+| [Surfaces](#surfaces) | 75 | `works[].surface`, `country.stone` |
 | [Looks](#looks) | 6 | `look` |
 | [Weathers](#weathers) | 22 | `state.weather` |
 | [Skies](#skies) | 7 | `heavens`: `HEAVENS.<name>` |
@@ -104,7 +104,7 @@ Steep little hills under a shut forest, a brown river, and a clearing beside it.
 
 ### Meadow: `meadow`
 
-A glade with a brook and one great tree, and the wood all round it. 64 to 1024 m a side, 256 where none is asked. No world goes there of itself.
+A glade with a brook and one great tree, and the wood all round it. 64 to 1024 m a side, 256 where none is asked. Worlds: `stoneage`, `medieval`, `fantasy`, `gothic`, `interwar`, `modern`.
 
 | Parameter | What it is | Drawn from |
 | --- | --- | --- |
@@ -115,7 +115,7 @@ A glade with a brook and one great tree, and the wood all round it. 64 to 1024 m
 
 ### Lakeland: `lakeland`
 
-Lakes with islands in them, low rock and wood between, a stream from each to the next. 512 to 4096 m a side, 2048 where none is asked. Worlds: `stoneage`, `medieval`, `norse`, `fantasy`, `modern`, `alien`.
+Lakes with islands in them, low rock and wood between, a stream from each to the next. 512 to 4096 m a side, 2048 where none is asked. Worlds: `stoneage`, `medieval`, `norse`, `fantasy`, `renaissance`, `modern`, `alien`.
 
 | Parameter | What it is | Drawn from |
 | --- | --- | --- |
@@ -235,7 +235,7 @@ A ring of low sand islands on a reef, a shallow lagoon in it, and one pass to th
 
 ### Reef: `reef`
 
-Shallow bright water over coral, lanes of sand between, a bank that stands dry, and the edge where it drops. 256 to 4096 m a side, 1024 where none is asked. Brings its own weather: 20 to 31 °C. No world goes there of itself.
+Shallow bright water over coral, lanes of sand between, a bank that stands dry, and the edge where it drops. 256 to 4096 m a side, 1024 where none is asked. Brings its own weather: 20 to 31 °C. Worlds: `southseas`, `sail`, `alien`.
 
 | Parameter | What it is | Drawn from |
 | --- | --- | --- |
@@ -268,13 +268,13 @@ A chain of peaks with a pass over it, foothills before it and level ground at it
 
 | Parameter | What it is | Drawn from |
 | --- | --- | --- |
-| `high` | From the foot to the peaks, metres | 700 to 1400 |
+| `high` | From the foot to the peaks, metres | 800 to 1300 |
 | `pass` | How high the pass is, beside the peaks, 0 to 1 | 0.3 to 0.5 |
 | `lie` | How it stands: `wall` one chain from side to side, `massif` one great mountain and its arms, `pair` two chains with a long valley between | `wall`, `massif`, `pair` |
 
 ### Plateau: `plateau`
 
-High level country with a steep edge, and a few ways up through the valleys cut in it. 1024 to 8192 m a side, 4096 where none is asked. No world goes there of itself.
+High level country with a steep edge, and a few ways up through the valleys cut in it. 1024 to 8192 m a side, 4096 where none is asked. Worlds: `classical`, `ironage`, `fantasy`, `southasia`, `africa`, `americas`, `frontier`, `modern`, `scifi`, `alien`.
 
 | Parameter | What it is | Drawn from |
 | --- | --- | --- |
@@ -294,17 +294,17 @@ An arm of the sea between steep walls, falls from the valleys that hang over it,
 
 ### Falls: `falls`
 
-A river over the edge of the high ground into a pool, with green level land before it. 256 to 2048 m a side, 1024 where none is asked. Worlds: `fantasy`, `eastasia`.
+A broad river over the broken edge of the high ground in one leap or two, with a pool under it and green level land before it. 256 to 2048 m a side, 1024 where none is asked. Worlds: `fantasy`, `eastasia`.
 
 | Parameter | What it is | Drawn from |
 | --- | --- | --- |
-| `drop` | How far the water falls, metres | 22 to 60 |
-| `width` | How wide the river is, metres | 8 to 24 |
+| `drop` | How far the water falls, metres | 28 to 64 |
+| `width` | How wide the river is, metres | 30 to 62 |
 | `leaps` | In how many leaps it comes down | 1 to 2 |
 
 ### Gorge: `gorge`
 
-A river far down between two walls, level ground on both rims, and a way in where it opens. 256 to 2048 m a side, 1024 where none is asked. Worlds: `fantasy`.
+A river far down between two walls, level ground on both rims, and a way in where it opens. 256 to 2048 m a side, 1024 where none is asked. Worlds: `fantasy`, `eastasia`, `gothic`.
 
 | Parameter | What it is | Drawn from |
 | --- | --- | --- |
@@ -344,11 +344,11 @@ A cone with an open crater, black streams of old lava down its sides, and green 
 
 ### Dunes: `dunes`
 
-A sea of sand in long waves, hard flat pans between them, and rock that shows through. 256 to 8192 m a side, 2048 where none is asked. Brings its own rain: 0 to 0.2. Worlds: `caravan`.
+A sea of sand: ridges a hundred metres high and kilometres long, small ones on their backs, hard flat pans between, and rock that shows through. 256 to 8192 m a side, 4096 where none is asked. Brings its own rain: 0 to 0.2. Worlds: `caravan`.
 
 | Parameter | What it is | Drawn from |
 | --- | --- | --- |
-| `high` | How high the dunes stand, metres | 18 to 55 |
+| `high` | How high the greatest dunes stand, metres | 42 to 100 |
 | `shape` | What the wind makes of them: `barchan` horned dunes on open ground, `line` long ridges, `star` great heaps | `barchan`, `line`, `star` |
 | `pans` | How many hard flat pans lie between them | 1 to 3 |
 | `rock` | Whether rock stands out of the sand | yes or no (yes 50 in 100) |
@@ -375,7 +375,7 @@ A river far below its rim, benches of rock between, side canyons that lead down,
 
 ### Badlands: `badlands`
 
-Soft striped hills cut into a thousand gullies, with flat pale washes between them that lead everywhere. 256 to 4096 m a side, 1024 where none is asked. Worlds: `scifi`, `wasteland`.
+Soft striped hills cut into a thousand gullies, with flat pale washes between them that lead everywhere. 256 to 4096 m a side, 1024 where none is asked. Worlds: `americas`, `frontier`, `scifi`, `wasteland`.
 
 | Parameter | What it is | Drawn from |
 | --- | --- | --- |
@@ -394,7 +394,7 @@ Towers of limestone, green to their tops, out of flat fields with a slow river b
 
 ### Cratered ground: `craters`
 
-Pits of every age and size on pits, wide old plains between the great ones. 512 to 16384 m a side, 4096 where none is asked. Worlds: `scifi`, `wasteland`, `alien`.
+Pits of every age and size on pits, wide old plains between the great ones. 512 to 16384 m a side, 4096 where none is asked. Worlds: `scifi`, `wasteland`.
 
 | Parameter | What it is | Drawn from |
 | --- | --- | --- |
@@ -404,7 +404,7 @@ Pits of every age and size on pits, wide old plains between the great ones. 512 
 
 ### Crater: `crater`
 
-One great ring wall with level ground inside it, a gap to come in by, and perhaps a lake. 512 to 8192 m a side, 2048 where none is asked. No world goes there of itself.
+One great ring wall with level ground inside it, a gap to come in by, and perhaps a lake. 512 to 8192 m a side, 2048 where none is asked. Worlds: `fantasy`, `africa`, `scifi`, `wasteland`, `alien`.
 
 | Parameter | What it is | Drawn from |
 | --- | --- | --- |
@@ -428,31 +428,31 @@ A world gives the place, the weather, the fields and the tags where a request le
 
 | World |  | Places | Year, °C | Rain | Latitude | Fields | Seen first in |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Stone age: `stoneage` | Before fields: herds on open grass, ice on the skyline, forest nobody has cut | `valley` 27, `steppe` 27, `hills` 18, `lakeland` 18, `glacier` 9 | -2 to 7, summer to winter ± 12 to 18 | 0.35 to 0.6 | 45 to 58 | none | `fair` 50, `clear` 33, `overcast` 17 |
-| Classical antiquity: `classical` | Dry hills over a blue sea: olives, cypresses, pines and pale rock | `coast` 31, `bay` 23, `hills` 23, `island` 15, `cliffs` 8 | 15 to 18, summer to winter ± 7 to 10 | 0.25 to 0.4 | 35 to 42 | 15 to 40 in 100; `wheat` 50, `plough` 33, `pasture` 17; patch or strip; wall or none | `clear` 57, `fair` 43 |
-| Kingdoms of the Nile: `nile` | A green strip along a great river, and the desert on both sides of it | `greatriver` 63, `delta` 25, `oasis` 13 | 21 to 26, summer to winter ± 7 to 10 | 0.02 to 0.08 | 22 to 31 | 50 to 80 in 100; `wheat` 57, `plough` 29, `pasture` 14; strip or square; ditch | `clear` 86, `haze` 14 |
-| The first cities: `firstcities` | Flat silt between two rivers, reeds, palms, ditches and far bare hills | `greatriver` 40, `marsh` 20, `delta` 20, `plains` 20 | 19 to 24, summer to winter ± 10 to 13 | 0.1 to 0.2 | 30 to 36 | 40 to 70 in 100; `wheat` 67, `plough` 33; strip or square; ditch | `clear` 67, `haze` 33 |
-| Iron-age Europe: `ironage` | Oak woods and open downs, small fields round the hill forts | `downs` 36, `hills` 27, `valley` 18, `moor` 18 | 7 to 11, summer to winter ± 7 to 10 | 0.5 to 0.7 | 46 to 56 | 10 to 30 in 100; `pasture` 44, `wheat` 33, `plough` 22; patch; wall or hedge | `fair` 50, `clear` 33, `overcast` 17 |
-| Medieval Europe: `medieval` | Strip fields, hedges, coppice and a river with willows | `valley` 29, `hills` 21, `river` 21, `downs` 14, `lakeland` 7, `highlands` 7 | 7 to 11, summer to winter ± 8 to 11 | 0.45 to 0.65 | 45 to 54 | 25 to 55 in 100; `pasture` 44, `wheat` 33, `plough` 22; strip or patch; hedge or wall | `fair` 50, `clear` 33, `overcast` 17 |
-| The Norse north: `norse` | Fjords, spruce and birch, bare tops with snow on them | `fjord` 56, `coast` 11, `valley` 11, `range` 11, `lakeland` 11 | 1 to 5, summer to winter ± 9 to 13 | 0.55 to 0.75 | 58 to 67 | 5 to 15 in 100; `pasture` 80, `wheat` 20; patch; wall or none | `overcast` 43, `fair` 29, `snow` 14, `clear` 14 |
-| Fantasy realm: `fantasy` | Everything a little more so: steep green mountains, falls, great old trees | `valley` 27, `falls` 27, `range` 18, `lakeland` 18, `gorge` 9 | 9 to 13, summer to winter ± 6 to 9 | 0.55 to 0.8 | 42 to 50 | 5 to 25 in 100; `pasture` 44, `wheat` 33, `plough` 22; patch or strip; hedge or wall | `fair` 50, `clear` 33, `overcast` 17 |
+| Stone age: `stoneage` | Before fields: herds on open grass, ice on the skyline, forest nobody has cut | `valley` 25, `steppe` 25, `hills` 17, `lakeland` 17, `glacier` 8, `meadow` 8 | -2 to 7, summer to winter ± 12 to 18 | 0.35 to 0.6 | 45 to 58 | none | `fair` 50, `clear` 33, `overcast` 17 |
+| Classical antiquity: `classical` | Dry hills over a blue sea: olives, cypresses, pines and pale rock | `coast` 29, `bay` 21, `hills` 21, `island` 14, `cliffs` 7, `plateau` 7 | 15 to 18, summer to winter ± 7 to 10 | 0.25 to 0.4 | 35 to 42 | 15 to 40 in 100; `wheat` 32, `olive` 32, `vines` 21, `plough` 11, `fig` 4; patch or strip; wall or none | `clear` 57, `fair` 43 |
+| Kingdoms of the Nile: `nile` | A green strip along a great river, and the desert on both sides of it | `greatriver` 63, `delta` 25, `oasis` 13 | 21 to 26, summer to winter ± 7 to 10 | 0.02 to 0.08 | 22 to 31 | 50 to 80 in 100; `wheat` 47, `barley` 23, `plough` 12, `datepalm` 12, `cabbages` 7; strip or square; ditch | `clear` 86, `haze` 14 |
+| The first cities: `firstcities` | Flat silt between two rivers, reeds, palms, ditches and far bare hills | `greatriver` 40, `marsh` 20, `delta` 20, `plains` 20 | 19 to 24, summer to winter ± 10 to 13 | 0.1 to 0.2 | 30 to 36 | 40 to 70 in 100; `barley` 44, `wheat` 22, `datepalm` 16, `plough` 11, `cabbages` 7; strip or square; ditch | `clear` 67, `haze` 33 |
+| Iron-age Europe: `ironage` | Oak woods and open downs, small fields round the hill forts | `downs` 33, `hills` 25, `valley` 17, `moor` 17, `plateau` 8 | 7 to 11, summer to winter ± 7 to 10 | 0.5 to 0.7 | 46 to 56 | 10 to 30 in 100; `pasture` 50, `barley` 25, `wheat` 13, `plough` 13; patch; wall or hedge | `fair` 50, `clear` 33, `overcast` 17 |
+| Medieval Europe: `medieval` | Strip fields, hedges, coppice and a river with willows | `valley` 27, `hills` 20, `river` 20, `downs` 13, `lakeland` 7, `highlands` 7, `meadow` 7 | 7 to 11, summer to winter ± 8 to 11 | 0.45 to 0.65 | 45 to 54 | 25 to 55 in 100; `pasture` 33, `wheat` 25, `barley` 16, `plough` 16, `apple` 7, `cabbages` 3; strip or patch; hedge or wall | `fair` 50, `clear` 33, `overcast` 17 |
+| The Norse north: `norse` | Fjords, spruce and birch, bare tops with snow on them | `fjord` 56, `coast` 11, `valley` 11, `range` 11, `lakeland` 11 | 1 to 5, summer to winter ± 9 to 13 | 0.55 to 0.75 | 58 to 67 | 5 to 15 in 100; `pasture` 54, `meadow` 27, `barley` 19; patch; wall or none | `overcast` 43, `fair` 29, `snow` 14, `clear` 14 |
+| Fantasy realm: `fantasy` | Everything a little more so: steep green mountains, falls, great old trees | `valley` 21, `falls` 21, `range` 14, `lakeland` 14, `meadow` 10, `gorge` 7, `plateau` 7, `crater` 4 | 9 to 13, summer to winter ± 6 to 9 | 0.55 to 0.8 | 42 to 50 | 5 to 25 in 100; `pasture` 44, `wheat` 33, `plough` 22; patch or strip; hedge or wall | `fair` 50, `clear` 33, `overcast` 17 |
 | Desert cities and caravans: `caravan` | Dunes, bare rock and palms where there is water | `dunes` 40, `oasis` 40, `mesa` 10, `canyon` 10 | 20 to 27, summer to winter ± 9 to 12 | 0.01 to 0.08 | 22 to 34 | none | `clear` 75, `sandstorm` 13, `haze` 13 |
 | Riders of the steppe: `steppe` | Grass to the skyline, a cold river, snow on mountains far off | `steppe` 63, `plains` 25, `valley` 13 | 0 to 6, summer to winter ± 16 to 22 | 0.2 to 0.32 | 43 to 51 | none | `clear` 43, `fair` 43, `storm` 14 |
-| Feudal East Asia: `eastasia` | Steep wooded hills in mist, terraced paddies, bamboo, cherry and pine | `valley` 30, `karst` 20, `hills` 20, `coast` 10, `volcano` 10, `falls` 10 | 12 to 17, summer to winter ± 10 to 13 | 0.6 to 0.85 | 31 to 38 | 20 to 45 in 100; `paddy` 83, `plough` 17; terrace; none or ditch | `mist` 50, `fair` 33, `rain` 17 |
-| Kingdoms of South Asia: `southasia` | Red earth and great trees, a broad river, hills under forest | `greatriver` 33, `plains` 22, `jungle` 22, `hills` 22 | 24 to 28, summer to winter ± 4 to 7 | 0.45 to 0.8 | 9 to 26 | 30 to 55 in 100; `paddy` 43, `wheat` 29, `plough` 29; patch or square; trees or none | `fair` 50, `haze` 33, `rain` 17 |
-| The south seas: `southseas` | Reefs, lagoons, palms, and green mountains straight out of the sea | `island` 36, `atoll` 27, `archipelago` 27, `volcano` 9 | 25 to 28, summer to winter ± 1 to 3 | 0.7 to 0.95 | -18 to 12 | none | `fair` 63, `clear` 25, `storm` 13 |
-| Kingdoms south of the desert: `africa` | Tall grass, flat-topped thorns, baobabs and red termite earth | `savanna` 67, `plains` 11, `greatriver` 11, `jungle` 11 | 23 to 28, summer to winter ± 3 to 6 | 0.25 to 0.45 | -15 to 15 | none | `fair` 33, `clear` 33, `haze` 22, `storm` 11 |
-| First peoples of the Americas: `americas` | Mesas, canyons and pine ridges; prairie; forest that has no end | `mesa` 30, `canyon` 30, `plains` 20, `range` 10, `jungle` 10 | 10 to 20, summer to winter ± 9 to 13 | 0.12 to 0.4 | 28 to 45 | none | `clear` 50, `fair` 38, `storm` 13 |
-| Renaissance cities: `renaissance` | Vines, cypress avenues and mild hills with a town on each | `hills` 50, `valley` 20, `river` 20, `coast` 10 | 11 to 15, summer to winter ± 8 to 10 | 0.35 to 0.55 | 41 to 47 | 35 to 60 in 100; `pasture` 44, `wheat` 33, `plough` 22; patch or square; trees or hedge | `fair` 50, `clear` 33, `overcast` 17 |
-| Age of sail: `sail` | Chalk cliffs, coves, anchorages and wind | `bay` 31, `coast` 23, `cliffs` 23, `island` 15, `ocean` 8 | 9 to 14, summer to winter ± 6 to 8 | 0.45 to 0.65 | 44 to 53 | 20 to 45 in 100; `pasture` 44, `wheat` 33, `plough` 22; patch or strip; hedge or wall | `fair` 57, `overcast` 29, `storm` 14 |
-| Frontier: `frontier` | Dry grass, sage and red rock under a great sky | `mesa` 40, `plains` 30, `canyon` 20, `range` 10 | 10 to 18, summer to winter ± 11 to 15 | 0.12 to 0.3 | 32 to 44 | none | `clear` 50, `fair` 38, `dust` 13 |
-| Gaslight and industry: `gaslight` | Moor, slag and smoke; a brown river; walled fields on the hill | `moor` 30, `valley` 30, `river` 20, `hills` 20 | 7 to 10, summer to winter ± 6 to 9 | 0.6 to 0.8 | 50 to 56 | 25 to 55 in 100; `pasture` 44, `wheat` 33, `plough` 22; patch or square; wall | `smog` 43, `overcast` 43, `rain` 14 |
-| Gothic horror: `gothic` | Bare trees, black water, mist that does not lift | `moor` 33, `marsh` 33, `highlands` 22, `cliffs` 11 | 4 to 8, summer to winter ± 7 to 10 | 0.6 to 0.85 | 50 to 58 | none | `mist` 50, `overcast` 25, `storm` 25 |
-| Between the wars: `interwar` | Hedged farmland, poplars along the road, a wide river | `downs` 30, `river` 30, `plains` 20, `coast` 10, `range` 10 | 8 to 12, summer to winter ± 8 to 11 | 0.4 to 0.6 | 43 to 53 | 40 to 65 in 100; `pasture` 44, `wheat` 33, `plough` 22; patch or square; hedge or trees | `fair` 50, `clear` 33, `overcast` 17 |
-| Present day: `modern` | Any country as it is now | `valley` 17, `coast` 17, `hills` 17, `range` 17, `lakeland` 8, `plains` 8, `river` 8, `island` 8 | 6 to 16, summer to winter ± 6 to 12 | 0.35 to 0.7 | 30 to 52 | 30 to 60 in 100; `pasture` 44, `wheat` 33, `plough` 22; square or patch; hedge or none or trees | `fair` 50, `clear` 33, `overcast` 17 |
-| Sci-fi: `scifi` | Another planet that people have come to: bare rock, thin air, a strange sky | `craters` 30, `badlands` 20, `icefield` 20, `mesa` 10, `volcano` 10, `canyon` 10 | -40 to 5, summer to winter ± 10 to 25 | 0 to 0.1 | 0 to 60 | none | `clear` 60, `dust` 40 |
-| Wasteland: `wasteland` | Dead trees, dust, cracked beds of lakes, craters and foul pools | `badlands` 30, `plains` 30, `craters` 20, `valley` 10, `coast` 10 | 12 to 22, summer to winter ± 10 to 14 | 0.04 to 0.2 | 28 to 48 | none | `haze` 43, `dust` 29, `overcast` 14, `ashfall` 14 |
-| Alien: `alien` | Country that something else grew: caps, bulbs, tendrils and spires under another sun | `spires` 40, `lakeland` 20, `valley` 20, `archipelago` 10, `craters` 10 | 8 to 28, summer to winter ± 2 to 8 | 0.4 to 0.9 | 0 to 40 | none | `clear` 33, `mist` 33, `spores` 33 |
+| Feudal East Asia: `eastasia` | Steep wooded hills in mist, terraced paddies, bamboo, cherry and pine | `valley` 27, `karst` 18, `hills` 18, `coast` 9, `volcano` 9, `falls` 9, `gorge` 9 | 12 to 17, summer to winter ± 10 to 13 | 0.6 to 0.85 | 31 to 38 | 20 to 45 in 100; `paddy` 81, `plough` 9, `cabbages` 9; terrace; none or ditch | `mist` 50, `fair` 33, `rain` 17 |
+| Kingdoms of South Asia: `southasia` | Red earth and great trees, a broad river, hills under forest | `greatriver` 30, `plains` 20, `jungle` 20, `hills` 20, `plateau` 10 | 24 to 28, summer to winter ± 4 to 7 | 0.45 to 0.8 | 9 to 26 | 30 to 55 in 100; `paddy` 54, `wheat` 27, `plough` 19; patch or square; trees or none | `fair` 50, `haze` 33, `rain` 17 |
+| The south seas: `southseas` | Reefs, lagoons, palms, and green mountains straight out of the sea | `island` 31, `atoll` 23, `archipelago` 23, `reef` 15, `volcano` 8 | 25 to 28, summer to winter ± 1 to 3 | 0.7 to 0.95 | -18 to 12 | none | `fair` 63, `clear` 25, `storm` 13 |
+| Kingdoms south of the desert: `africa` | Tall grass, flat-topped thorns, baobabs and red termite earth | `savanna` 55, `plains` 9, `greatriver` 9, `jungle` 9, `crater` 9, `plateau` 9 | 23 to 28, summer to winter ± 3 to 6 | 0.25 to 0.45 | -15 to 15 | none | `fair` 33, `clear` 33, `haze` 22, `storm` 11 |
+| First peoples of the Americas: `americas` | Mesas, canyons and pine ridges; prairie; forest that has no end | `mesa` 25, `canyon` 25, `plains` 17, `range` 8, `jungle` 8, `badlands` 8, `plateau` 8 | 10 to 20, summer to winter ± 9 to 13 | 0.12 to 0.4 | 28 to 45 | none | `clear` 50, `fair` 38, `storm` 13 |
+| Renaissance cities: `renaissance` | Vines, cypress avenues and mild hills with a town on each | `hills` 45, `valley` 18, `river` 18, `coast` 9, `lakeland` 9 | 11 to 15, summer to winter ± 8 to 10 | 0.35 to 0.55 | 41 to 47 | 35 to 60 in 100; `vines` 27, `wheat` 27, `pasture` 18, `olive` 14, `plough` 9, `cherry` 5; patch or square; trees or hedge | `fair` 50, `clear` 33, `overcast` 17 |
+| Age of sail: `sail` | Chalk cliffs, coves, anchorages and wind | `bay` 30, `coast` 22, `cliffs` 22, `island` 15, `ocean` 7, `reef` 4 | 9 to 14, summer to winter ± 6 to 8 | 0.45 to 0.65 | 44 to 53 | 20 to 45 in 100; `pasture` 45, `wheat` 27, `plough` 12, `barley` 9, `apple` 7; patch or strip; hedge or wall | `fair` 57, `overcast` 29, `storm` 14 |
+| Frontier: `frontier` | Dry grass, sage and red rock under a great sky | `mesa` 31, `plains` 23, `canyon` 15, `badlands` 15, `range` 8, `plateau` 8 | 10 to 18, summer to winter ± 11 to 15 | 0.12 to 0.3 | 32 to 44 | none | `clear` 50, `fair` 38, `dust` 13 |
+| Gaslight and industry: `gaslight` | Moor, slag and smoke; a brown river; walled fields on the hill | `moor` 30, `valley` 30, `river` 20, `hills` 20 | 7 to 10, summer to winter ± 6 to 9 | 0.6 to 0.8 | 50 to 56 | 25 to 55 in 100; `pasture` 63, `meadow` 13, `barley` 13, `plough` 13; patch or square; wall | `smog` 43, `overcast` 43, `rain` 14 |
+| Gothic horror: `gothic` | Bare trees, black water, mist that does not lift | `moor` 28, `marsh` 28, `highlands` 19, `cliffs` 9, `gorge` 9, `meadow` 6 | 4 to 8, summer to winter ± 7 to 10 | 0.6 to 0.85 | 50 to 58 | none | `mist` 50, `overcast` 25, `storm` 25 |
+| Between the wars: `interwar` | Hedged farmland, poplars along the road, a wide river | `downs` 27, `river` 27, `plains` 18, `coast` 9, `range` 9, `meadow` 9 | 8 to 12, summer to winter ± 8 to 11 | 0.4 to 0.6 | 43 to 53 | 40 to 65 in 100; `pasture` 34, `wheat` 26, `plough` 17, `maize` 9, `apple` 9, `cabbages` 6; patch or square; hedge or trees | `fair` 50, `clear` 33, `overcast` 17 |
+| Present day: `modern` | Any country as it is now | `valley` 15, `coast` 15, `hills` 15, `range` 15, `lakeland` 7, `plains` 7, `river` 7, `island` 7, `meadow` 7, `plateau` 4 | 6 to 16, summer to winter ± 6 to 12 | 0.35 to 0.7 | 30 to 52 | 30 to 60 in 100; `wheat` 28, `pasture` 28, `maize` 19, `plough` 13, `meadow` 9, `apple` 4; square or patch; hedge or none or trees | `fair` 50, `clear` 33, `overcast` 17 |
+| Sci-fi: `scifi` | Another planet that people have come to: bare rock, thin air, a strange sky | `craters` 23, `crater` 15, `badlands` 15, `icefield` 15, `plateau` 8, `mesa` 8, `volcano` 8, `canyon` 8 | -40 to 5, summer to winter ± 10 to 25 | 0 to 0.1 | 0 to 60 | none | `clear` 60, `dust` 40 |
+| Wasteland: `wasteland` | Dead trees, dust, cracked beds of lakes, craters and foul pools | `badlands` 27, `plains` 27, `craters` 18, `crater` 9, `valley` 9, `coast` 9 | 12 to 22, summer to winter ± 10 to 14 | 0.04 to 0.2 | 28 to 48 | none | `haze` 43, `dust` 29, `overcast` 14, `ashfall` 14 |
+| Alien: `alien` | Country that something else grew: caps, bulbs, tendrils and spires under another sun | `spires` 33, `lakeland` 17, `valley` 17, `archipelago` 8, `crater` 8, `reef` 8, `plateau` 8 | 8 to 28, summer to winter ± 2 to 8 | 0.4 to 0.9 | 0 to 40 | none | `clear` 33, `mist` 33, `spores` 33 |
 
 | World | Ages | Cultures | Genres |
 | --- | --- | --- | --- |
@@ -484,7 +484,7 @@ A world gives the place, the weather, the fields and the tags where a request le
 
 ## Kinds of country
 
-Every point of a land is of the kind whose weather is nearest its own. 24 are never there by weather alone: *made* ones lie where water or a shore makes them or where a place has them, *asked* ones only where a place or a request names them.
+Every point of a land is of the kind whose weather is nearest its own. 37 are never there by weather alone: *made* ones lie where water or a shore makes them or where a place has them, *asked* ones only where a place or a request names them.
 
 ### Ice: `icecap`
 
@@ -492,8 +492,8 @@ Every point of a land is of the kind whose weather is nearest its own. 24 are ne
 
 |  | How much | Of |
 | --- | --- | --- |
-| Rocks | 0.04 | `drift` 50, `iceblock` 25, `serac` 17, `boulder` 8 |
-| Stones | 0.02 | `iceshard` 67, `shard` 33 |
+| Rocks | 0.06 | `drift` 46, `iceblock` 23, `serac` 15, `boulder` 15 |
+| Stones | 0.03 | `iceshard` 67, `shard` 33 |
 
 ### Lasting snow: `snowfield`
 
@@ -518,39 +518,39 @@ Every point of a land is of the kind whose weather is nearest its own. 24 are ne
 
 ### Tundra: `tundra`
 
--6 °C, damp 0.5. On its ground: `lichen` 69, `moss` 17, `gravel` 14.
+-6 °C, damp 0.5. On its ground: `lichen` 58, `heath` 17, `moss` 14, `gravel` 10.
 
 |  | How much | Of |
 | --- | --- | --- |
-| Under them | 0.3 | `dwarfbirch` 40, `dwarfwillow` 30, `bilberry` 20, `heather` 10 |
-| Flowers | 0.4 | `cottongrass` 60, `fireweed` 20, `clubmoss` 20 |
+| Under them | 0.42 | `dwarfbirch` 40, `dwarfwillow` 30, `bilberry` 20, `heather` 10 |
+| Flowers | 0.4 | `cottongrass` 67, `fireweed` 17, `buttercups` 17 |
 | Grass | 0.4 | `sedge` 75, `tussock` 25 |
 | Rocks | 0.16 | `boulder` 61, `slab` 30, `outcrop` 9 |
 | Stones | 0.25 | `cobble` 60, `shard` 20, `rubble` 20 |
 
 ### Mountain grass: `alpine`
 
--2 °C, damp 0.55. On its ground: `grass` 71, `lichen` 18, `gravel` 11.
+-2 °C, damp 0.55. On its ground: `grass` 62, `meadow` 18, `lichen` 12, `gravel` 8.
 
 |  | How much | Of |
 | --- | --- | --- |
 | Trees | 0.02 | `larch` 67, `pine` 33 |
 | Under them | 0.14 | `juniper` 38, `bilberry` 38, `heather` 25 |
-| Flowers | 0.85 | `buttercups` 43, `edelweiss` 29, `lupin` 14, `clover` 14 |
-| Grass | 0.85 | `turf` 80, `tussock` 20 |
+| Flowers | 0.85 | `buttercups` 38, `lupin` 25, `edelweiss` 13, `clover` 13, `fireweed` 13 |
+| Grass | 0.85 | `turf` 60, `meadowgrass` 20, `tussock` 20 |
 | Rocks | 0.2 | `boulder` 40, `crag` 27, `slab` 20, `outcrop` 13 |
 | Stones | 0.25 | `cobble` 40, `shard` 40, `rubble` 20 |
 
 ### Northern forest: `boreal`
 
-1 °C, damp 0.6. On its ground: `needles` 44, `moss` 44, `lichen` 7, `dirt` 4.
+1 °C, damp 0.6. On its ground: `needles` 42, `moss` 42, `lichen` 8, `grass` 7.
 
 |  | How much | Of |
 | --- | --- | --- |
 | Trees | 0.9 | `spruce` 50, `pine` 25, `birch` 13, `larch` 7, `rowan` 3, `snag` 2 |
-| Under them | 0.3 | `bilberry` 62, `fern` 21, `juniper` 10, `log` 6, `stump` 1 |
-| Flowers | 0.12 | `clubmoss` 50, `mushrooms` 25, `fireweed` 25 |
-| Grass | 0.12 | `sedge` 50, `turf` 50 |
+| Under them | 0.46 | `bilberry` 62, `fern` 21, `juniper` 10, `log` 6, `stump` 1 |
+| Flowers | 0.16 | `clubmoss` 50, `mushrooms` 25, `fireweed` 25 |
+| Grass | 0.16 | `sedge` 50, `turf` 50 |
 | Rocks | 0.16 | `boulder` 77, `slab` 15, `outcrop` 8 |
 | Stones | 0.12 | `cobble` 86, `rubble` 14 |
 
@@ -560,47 +560,47 @@ Every point of a land is of the kind whose weather is nearest its own. 24 are ne
 
 |  | How much | Of |
 | --- | --- | --- |
-| Trees | 0.01 | `larch` 67, `birch` 33 |
-| Under them | 0.06 | `sage` 80, `juniper` 20 |
-| Flowers | 0.8 | `yarrow` 56, `lupin` 28, `edelweiss` 17 |
-| Grass | 0.8 | `drytuft` 67, `tussock` 17, `turf` 17 |
+| Trees | 0.01 | `birch` 67, `pine` 33 |
+| Under them | 0.06 | `sage` 87, `juniper` 13 |
+| Flowers | 0.8 | `yarrow` 55, `lupin` 28, `buttercups` 17 |
+| Grass | 0.8 | `drytuft` 56, `tussock` 22, `meadowgrass` 14, `turf` 8 |
 | Rocks | 0.05 | `boulder` 63, `slab` 21, `outcrop` 17 |
 | Stones | 0.07 | `cobble` 50, `shard` 50 |
 
 ### Broadleaf woods: `woodland`
 
-9 °C, damp 0.55. On its ground: `litter` 62, `grass` 23, `moss` 11, `dirt` 5.
+9 °C, damp 0.55. On its ground: `litter` 48, `grass` 26, `moss` 18, `dirt` 8.
 
 |  | How much | Of |
 | --- | --- | --- |
 | Trees | 0.82 | `beech` 39, `oak` 31, `ash` 8, `maple` 8, `linden` 6, `birch` 6, `rowan` 2 |
-| Under them | 0.13 | `bracken` 32, `hazel` 24, `fern` 13, `bramble` 11, `holly` 10, `hawthorn` 5, `log` 4, `stump` 1 |
-| Flowers | 0.4 | `bluebells` 57, `foxglove` 14, `mushrooms` 14, `buttercups` 14 |
-| Grass | 0.4 | `turf` 67, `meadowgrass` 33 |
+| Under them | 0.24 | `bracken` 27, `hazel` 21, `fern` 16, `bramble` 12, `holly` 8, `hawthorn` 7, `elder` 4, `log` 3, `stump` 0 |
+| Flowers | 0.42 | `bluebells` 57, `foxglove` 14, `mushrooms` 14, `buttercups` 14 |
+| Grass | 0.42 | `turf` 67, `meadowgrass` 33 |
 | Rocks | 0.05 | `boulder` |
 | Stones | 0.05 | `cobble` |
 
 ### Meadows: `grassland`
 
-9 °C, damp 0.42. On its ground: `grass` 49, `meadow` 49, `dirt` 2. Under its trees: `litter`.
+9 °C, damp 0.42. On its ground: `meadow` 56, `grass` 42, `dirt` 1. Under its trees: `litter`.
 
 |  | How much | Of |
 | --- | --- | --- |
-| Trees | 0.08 | `oak` 43, `ash` 22, `maple` 11, `linden` 11, `beech` 11, `poplar` 3 |
-| Under them | 0.03 | `hawthorn` 50, `bramble` 25, `gorse` 13, `hazel` 13 |
+| Trees | 0.08 | `oak` 44, `ash` 22, `maple` 11, `linden` 11, `beech` 11 |
+| Under them | 0.03 | `hawthorn` 48, `bramble` 24, `gorse` 12, `hazel` 12, `elder` 4 |
 | Flowers | 0.92 | `daisies` 30, `buttercups` 30, `clover` 22, `poppies` 11, `yarrow` 7 |
-| Grass | 0.92 | `turf` 50, `meadowgrass` 50 |
+| Grass | 0.92 | `meadowgrass` 56, `turf` 44 |
 | Rocks | 0.02 | `boulder` |
 | Stones | 0.02 | `cobble` |
 
 ### Moor and heath: `heathland`
 
-7 °C, damp 0.72. On its ground: `heath` 72, `grass` 17, `peat` 10.
+7 °C, damp 0.72. On its ground: `heath` 78, `peat` 11, `grass` 11.
 
 |  | How much | Of |
 | --- | --- | --- |
 | Trees | 0.01 | `birch` 45, `pine` 32, `rowan` 23 |
-| Under them | 0.42 | `heather` 73, `bilberry` 13, `bracken` 7, `gorse` 4, `juniper` 3 |
+| Under them | 0.66 | `heather` 81, `bilberry` 9, `bracken` 5, `gorse` 3, `juniper` 2 |
 | Flowers | 0.45 | `cottongrass` 75, `clubmoss` 25 |
 | Grass | 0.45 | `tussock` 55, `sedge` 27, `turf` 18 |
 | Rocks | 0.12 | `boulder` 68, `slab` 20, `outcrop` 8, `tor` 3 |
@@ -625,29 +625,42 @@ Every point of a land is of the kind whose weather is nearest its own. 24 are ne
 
 |  | How much | Of |
 | --- | --- | --- |
-| Trees | 0.26 | `olive` 36, `stonepine` 29, `oak` 24, `cypress` 7, `cedar` 5 |
-| Under them | 0.2 | `broom` 30, `lavender` 24, `juniper` 20, `sage` 15, `oleander` 8, `agave` 3 |
-| Flowers | 0.6 | `poppies` 60, `yarrow` 20, `daisies` 20 |
+| Trees | 0.26 | `olive` 37, `stonepine` 30, `oak` 25, `cedar` 5, `cypress` 3 |
+| Under them | 0.2 | `broom` 34, `lavender` 27, `juniper` 22, `sage` 17 |
+| Flowers | 0.6 | `poppies` 63, `daisies` 22, `yarrow` 16 |
 | Grass | 0.6 | `drytuft` 87, `turf` 13 |
 | Rocks | 0.18 | `boulder` 38, `slab` 38, `outcrop` 23 |
 | Stones | 0.24 | `shard` 45, `cobble` 32, `rubble` 23 |
 
 ### Dry prairie: `prairie`
 
-14 °C, damp 0.22. On its ground: `drygrass` 89, `dirt` 11.
+14 °C, damp 0.26. On its ground: `drygrass` 78, `meadow` 16, `dirt` 6.
 
 |  | How much | Of |
 | --- | --- | --- |
-| Trees | 0.01 | `oak` 50, `poplar` 25, `pine` 25 |
-| Under them | 0.08 | `sage` 78, `yucca` 16, `tumbleweed` 6 |
-| Flowers | 0.85 | `sunflowers` 41, `yarrow` 29, `lupin` 29 |
-| Grass | 0.85 | `drytuft` 83, `meadowgrass` 17 |
+| Trees | 0.01 | `oak` 67, `pine` 33 |
+| Under them | 0.08 | `sage` 70, `yucca` 23, `tumbleweed` 7 |
+| Flowers | 0.85 | `yarrow` 54, `sunflowers` 18, `clover` 18, `lupin` 11 |
+| Grass | 0.85 | `drytuft` 71, `meadowgrass` 29 |
 | Rocks | 0.03 | `boulder` 67, `slab` 33 |
 | Stones | 0.05 | `shard` 50, `cobble` 50 |
 
+### Sagebrush desert: `sagebrush`
+
+8 °C, damp 0.13. On its ground: `dirt` 52, `drygrass` 28, `gravel` 21.
+
+|  | How much | Of |
+| --- | --- | --- |
+| Trees | 0.01 | `pine` |
+| Under them | 0.17 | `sage` 82, `juniper` 10, `yucca` 5, `tumbleweed` 3 |
+| Flowers | 0.3 | `yarrow` 50, `desertbloom` 50 |
+| Grass | 0.3 | `drytuft` |
+| Rocks | 0.12 | `boulder` 57, `slab` 29, `outcrop` 14 |
+| Stones | 0.2 | `shard` 60, `cobble` 20, `rubble` 20 |
+
 ### Scrub desert: `semidesert`
 
-19 °C, damp 0.12. On its ground: `dirt` 33, `gravel` 33, `redearth` 25, `drygrass` 10.
+20 °C, damp 0.1. On its ground: `dirt` 57, `gravel` 33, `drygrass` 10.
 
 |  | How much | Of |
 | --- | --- | --- |
@@ -660,11 +673,11 @@ Every point of a land is of the kind whose weather is nearest its own. 24 are ne
 
 ### Sand and stone desert: `desert`
 
-24 °C, damp 0.03. On its ground: `dune` 85, `gravel` 15.
+24 °C, damp 0.03. On its ground: `dune` 83, `gravel` 17.
 
 |  | How much | Of |
 | --- | --- | --- |
-| Under them | 0.01 | `creosote` 56, `tumbleweed` 28, `thornbush` 17 |
+| Under them | 0.01 | `thornbush` 56, `creosote` 28, `tumbleweed` 17 |
 | Grass | 0.02 | `drytuft` |
 | Rocks | 0.04 | `boulder` 40, `slab` 40, `outcrop` 20, `arch` 1 |
 | Stones | 0.05 | `shard` 75, `cobble` 25 |
@@ -676,7 +689,7 @@ Every point of a land is of the kind whose weather is nearest its own. 24 are ne
 |  | How much | Of |
 | --- | --- | --- |
 | Trees | 0.06 | `acacia` 90, `baobab` 5, `fig` 5 |
-| Under them | 0.05 | `thornbush` 91, `aloe` 6, `termites` 2, `tumbleweed` 1 |
+| Under them | 0.05 | `thornbush` 91, `aloe` 6, `termites` 2 |
 | Flowers | 0.85 | `yarrow` |
 | Grass | 0.85 | `drytuft` 75, `meadowgrass` 25 |
 | Rocks | 0.05 | `boulder` 78, `outcrop` 16, `tor` 6 |
@@ -697,14 +710,14 @@ Every point of a land is of the kind whose weather is nearest its own. 24 are ne
 
 ### Rain forest: `jungle`
 
-25 °C, damp 0.85. On its ground: `jungle` 83, `moss` 11, `mud` 6.
+25 °C, damp 0.85. On its ground: `jungle` 68, `grass` 20, `moss` 9, `mud` 2.
 
 |  | How much | Of |
 | --- | --- | --- |
 | Trees | 0.97 | `palm` 27, `fig` 21, `teak` 21, `treefern` 19, `kapok` 6, `bamboo` 5 |
 | Under them | 0.7 | `elephantear` 36, `fern` 36, `banana` 24, `log` 4 |
-| Flowers | 0.05 | `mushrooms` 50, `clubmoss` 50 |
-| Grass | 0.05 | `sedge` |
+| Flowers | 0.25 | `mushrooms` 50, `clubmoss` 50 |
+| Grass | 0.25 | `meadowgrass` 67, `sedge` 33 |
 | Rocks | 0.05 | `boulder` |
 | Stones | 0.03 | `cobble` |
 
@@ -733,27 +746,144 @@ Made. 26 °C, damp 0.45. On its ground: `coral` 89, `sand` 11.
 
 ### River banks: `riparian`
 
-Made. 10 °C, damp 0.8. On its ground: `grass` 55, `meadow` 25, `mud` 11, `pebbles` 9.
+Made. 10 °C, damp 0.8. On its ground: `grass` 52, `meadow` 41, `mud` 7.
 
 |  | How much | Of |
 | --- | --- | --- |
-| Trees | 0.42 | `willow` 26, `alder` 26, `poplar` 10, `fig` 9, `birch` 6, `acacia` 6, `datepalm` 6, `plane` 5, `bamboo` 5 |
-| Under them | 0.3 | `reeds` 37, `sedgeclump` 22, `cattails` 15, `bramble` 7, `fern` 7, `papyrus` 7, `oleander` 4 |
-| Flowers | 0.8 | `buttercups` 43, `lilypads` 43, `fireweed` 14 |
-| Grass | 0.8 | `meadowgrass` 40, `turf` 40, `sedge` 20 |
+| Trees | 0.36 | `willow` 42, `alder` 42, `ash` 10, `birch` 5 |
+| Under them | 0.3 | `reeds` 33, `sedgeclump` 26, `cattails` 13, `bramble` 9, `elder` 7, `hawthorn` 4, `hazel` 4, `fern` 4 |
+| Flowers | 0.85 | `buttercups` 44, `lilypads` 33, `fireweed` 11, `clover` 11 |
+| Grass | 0.85 | `meadowgrass` 40, `turf` 40, `sedge` 20 |
+| Rocks | 0.05 | `boulder` |
+| Stones | 0.1 | `cobble` 67, `shingle` 33 |
+
+### Banks of a moor's burn: `burnside`
+
+Made. 7 °C, damp 0.8. On its ground: `grass` 39, `heath` 33, `moss` 16, `peat` 11.
+
+|  | How much | Of |
+| --- | --- | --- |
+| Trees | 0.05 | `rowan` 50, `birch` 33, `alder` 17 |
+| Under them | 0.42 | `sedgeclump` 57, `heather` 25, `bracken` 13, `fern` 5 |
+| Flowers | 0.75 | `cottongrass` 75, `buttercups` 25 |
+| Grass | 0.75 | `tussock` 50, `sedge` 33, `turf` 17 |
+| Rocks | 0.14 | `boulder` 80, `slab` 20 |
+| Stones | 0.16 | `cobble` |
+
+### Banks of a northern river: `northbank`
+
+Made. 0 °C, damp 0.8. On its ground: `grass` 40, `moss` 40, `needles` 10, `lichen` 10.
+
+|  | How much | Of |
+| --- | --- | --- |
+| Trees | 0.36 | `alder` 38, `birch` 38, `spruce` 15, `willow` 9 |
+| Under them | 0.36 | `sedgeclump` 32, `dwarfwillow` 24, `dwarfbirch` 16, `reeds` 11, `fern` 8, `bilberry` 8 |
+| Flowers | 0.6 | `fireweed` 43, `buttercups` 29, `cottongrass` 14, `lilypads` 14 |
+| Grass | 0.6 | `sedge` 40, `turf` 40, `tussock` 20 |
+| Rocks | 0.12 | `boulder` |
+| Stones | 0.18 | `cobble` |
+
+### Banks of a river through dry grass: `steppebank`
+
+Made. 6 °C, damp 0.6. On its ground: `grass` 46, `drygrass` 32, `meadow` 18, `mud` 5.
+
+|  | How much | Of |
+| --- | --- | --- |
+| Trees | 0.36 | `willow` 86, `plane` 7, `birch` 4, `ash` 3 |
+| Under them | 0.26 | `reeds` 55, `sedgeclump` 27, `cattails` 9, `hawthorn` 5, `sage` 5 |
+| Flowers | 0.9 | `yarrow` 43, `buttercups` 43, `fireweed` 13 |
+| Grass | 0.9 | `meadowgrass` 56, `drytuft` 26, `sedge` 19 |
+| Rocks | 0.02 | `boulder` |
+| Stones | 0.05 | `cobble` |
+
+### Banks of a river through dry hills: `drybank`
+
+Made. 16 °C, damp 0.6. On its ground: `grass` 39, `drygrass` 35, `dirt` 14, `meadow` 12.
+
+|  | How much | Of |
+| --- | --- | --- |
+| Trees | 0.3 | `plane` 45, `willow` 27, `alder` 16, `olive` 7, `stonepine` 5 |
+| Under them | 0.32 | `reeds` 40, `oleander` 30, `sedgeclump` 14, `bramble` 10, `broom` 6 |
+| Flowers | 0.7 | `poppies` 41, `buttercups` 29, `clover` 29 |
+| Grass | 0.7 | `meadowgrass` 41, `drytuft` 29, `turf` 29 |
+| Rocks | 0.1 | `boulder` 67, `slab` 33 |
+| Stones | 0.22 | `cobble` 75, `shingle` 25 |
+
+### Banks of a river through desert: `wadi`
+
+Made. 20 °C, damp 0.35. On its ground: `dirt` 29, `gravel` 29, `sand` 25, `drygrass` 18.
+
+|  | How much | Of |
+| --- | --- | --- |
+| Trees | 0.09 | `acacia` 69, `plane` 19, `datepalm` 11 |
+| Under them | 0.2 | `thornbush` 30, `reeds` 30, `oleander` 20, `sage` 10, `creosote` 10 |
+| Flowers | 0.3 | `desertbloom` |
+| Grass | 0.3 | `drytuft` 67, `sedge` 33 |
+| Rocks | 0.1 | `boulder` 75, `slab` 25 |
+| Stones | 0.26 | `cobble` 75, `shingle` 25 |
+
+### Banks of a savanna's river: `savannabank`
+
+Made. 25 °C, damp 0.55. On its ground: `drygrass` 43, `grass` 34, `redearth` 15, `mud` 9. Under its trees: `dirt`.
+
+|  | How much | Of |
+| --- | --- | --- |
+| Trees | 0.34 | `acacia` 50, `fig` 50, `palm` 1 |
+| Under them | 0.2 | `papyrus` 35, `reeds` 26, `thornbush` 21, `sedgeclump` 18 |
+| Flowers | 0.75 | `lilypads` 67, `clover` 33 |
+| Grass | 0.75 | `meadowgrass` 53, `drytuft` 47 |
+| Rocks | 0.05 | `boulder` |
+| Stones | 0.05 | `cobble` |
+
+### Banks of a forest river: `junglebank`
+
+Made. 25 °C, damp 0.9. On its ground: `jungle` 55, `mud` 18, `moss` 15, `grass` 13.
+
+|  | How much | Of |
+| --- | --- | --- |
+| Trees | 0.76 | `fig` 30, `palm` 30, `treefern` 20, `bamboo` 16, `kapok` 3 |
+| Under them | 0.6 | `elephantear` 32, `fern` 24, `banana` 19, `papyrus` 16, `reeds` 8 |
+| Flowers | 0.3 | `lilypads` 75, `mushrooms` 25 |
+| Grass | 0.3 | `sedge` 50, `meadowgrass` 50 |
+| Rocks | 0.05 | `boulder` |
+| Stones | 0.04 | `cobble` |
+
+### Banks under bamboo: `bamboobank`
+
+Made. 17 °C, damp 0.8. On its ground: `grass` 56, `meadow` 19, `moss` 19, `mud` 7.
+
+|  | How much | Of |
+| --- | --- | --- |
+| Trees | 0.4 | `bamboo` 57, `willow` 28, `redmaple` 9, `fig` 6 |
+| Under them | 0.28 | `reeds` 38, `fern` 28, `sedgeclump` 19, `cattails` 9, `elephantear` 6 |
+| Flowers | 0.75 | `lilypads` 67, `clover` 17, `buttercups` 17 |
+| Grass | 0.75 | `meadowgrass` 40, `turf` 40, `sedge` 20 |
+| Rocks | 0.1 | `boulder` 75, `slab` 25 |
+| Stones | 0.1 | `cobble` |
+
+### Banks of black water: `blackbank`
+
+Made. 6 °C, damp 0.9. On its ground: `peat` 30, `grass` 30, `litter` 22, `mud` 17.
+
+|  | How much | Of |
+| --- | --- | --- |
+| Trees | 0.28 | `deadtree` 36, `alder` 29, `willow` 24, `snag` 12 |
+| Under them | 0.36 | `reeds` 45, `sedgeclump` 27, `bramble` 18, `bracken` 9 |
+| Flowers | 0.6 | `mushrooms` 50, `cottongrass` 50 |
+| Grass | 0.6 | `sedge` 67, `tussock` 33 |
 | Rocks | 0.08 | `boulder` |
-| Stones | 0.14 | `cobble` 67, `shingle` 33 |
+| Stones | 0.06 | `cobble` |
 
 ### Marsh: `marsh`
 
-Made. 10 °C, damp 0.95. On its ground: `mud` 31, `moss` 31, `peat` 20, `meadow` 18.
+Made. 10 °C, damp 0.95. On its ground: `mud` 36, `moss` 24, `peat` 24, `meadow` 15.
 
 |  | How much | Of |
 | --- | --- | --- |
-| Trees | 0.05 | `willow` 36, `alder` 36, `deadtree` 17, `birch` 12 |
-| Under them | 0.5 | `reeds` 46, `sedgeclump` 31, `cattails` 23, `log` 1 |
-| Flowers | 0.5 | `cottongrass` 43, `lilypads` 43, `buttercups` 14 |
-| Grass | 0.5 | `sedge` 75, `tussock` 25 |
+| Trees | 0.08 | `deadtree` 33, `alder` 25, `willow` 17, `snag` 17, `birch` 8 |
+| Under them | 0.56 | `reeds` 40, `sedgeclump` 40, `cattails` 20, `log` 1 |
+| Flowers | 0.62 | `cottongrass` 43, `lilypads` 43, `buttercups` 14 |
+| Grass | 0.62 | `sedge` 60, `tussock` 40 |
 | Rocks | 0.01 | `boulder` |
 | Stones | 0.01 | `cobble` |
 
@@ -788,7 +918,7 @@ Made. 23 °C, damp 0.7. On its ground: `grass` 48, `dirt` 33, `sand` 19.
 |  | How much | Of |
 | --- | --- | --- |
 | Trees | 0.5 | `datepalm` 83, `acacia` 8, `fig` 8 |
-| Under them | 0.22 | `reeds` 38, `papyrus` 25, `oleander` 25, `sedgeclump` 13 |
+| Under them | 0.22 | `reeds` 36, `papyrus` 24, `oleander` 17, `thornbush` 12, `sedgeclump` 12 |
 | Flowers | 0.6 | `lilypads` |
 | Grass | 0.6 | `turf` 67, `sedge` 33 |
 | Rocks | 0.04 | `boulder` |
@@ -819,7 +949,7 @@ Made. -12 °C, damp 1. On its ground: `seabed`.
 
 |  | How much | Of |
 | --- | --- | --- |
-| Rocks | 0.3 | `floe` 83, `iceblock` 10, `iceberg` 6 |
+| Rocks | 0.3 | `floe` 93, `iceberg` 7 |
 
 ### Coral reef: `reef`
 
@@ -827,7 +957,7 @@ Made. 26 °C, damp 1. On its ground: `reef` 54, `coral` 36, `seabed` 11.
 
 |  | How much | Of |
 | --- | --- | --- |
-| Under them | 0.42 | `coralbranch` 39, `coralhead` 31, `coralfan` 19, `seagrass` 11 |
+| Under them | 0.42 | `coralbranch` 48, `coralfan` 24, `coralhead` 16, `seagrass` 11 |
 | Rocks | 0.2 | `coralrock` |
 | Stones | 0.06 | `shingle` |
 
@@ -872,7 +1002,7 @@ Asked. 10 °C, damp 0.52. On its ground: `meadow` 50, `pasture` 33, `grass` 17.
 
 ### Cherry and pine hills: `cherrywood`
 
-Asked. 13 °C, damp 0.66. On its ground: `moss` 32, `grass` 32, `needles` 23, `litter` 13.
+Asked. 13 °C, damp 0.66. On its ground: `moss` 34, `grass` 28, `needles` 24, `litter` 14.
 
 |  | How much | Of |
 | --- | --- | --- |
@@ -895,6 +1025,58 @@ Asked. 25.5 °C, damp 0.72. On its ground: `jungle` 63, `grass` 22, `moss` 9, `r
 | Grass | 0.4 | `meadowgrass` 50, `turf` 50 |
 | Rocks | 0.12 | `boulder` 67, `crag` 33 |
 | Stones | 0.06 | `cobble` |
+
+### Thorn country: `thornland`
+
+Asked. 22 °C, damp 0.12. On its ground: `redearth` 44, `drygrass` 29, `dirt` 15, `gravel` 12.
+
+|  | How much | Of |
+| --- | --- | --- |
+| Trees | 0.04 | `acacia` 96, `baobab` 4 |
+| Under them | 0.12 | `thornbush` 82, `aloe` 16, `termites` 2 |
+| Flowers | 0.34 | `desertbloom` 71, `yarrow` 29 |
+| Grass | 0.34 | `drytuft` |
+| Rocks | 0.12 | `boulder` 61, `slab` 21, `outcrop` 15, `tor` 3 |
+| Stones | 0.16 | `shard` 50, `cobble` 50 |
+
+### Gum woodland: `gumwood`
+
+Asked. 17 °C, damp 0.36. On its ground: `drygrass` 48, `litter` 25, `dirt` 19, `redearth` 8. Under its trees: `litter`.
+
+|  | How much | Of |
+| --- | --- | --- |
+| Trees | 0.34 | `eucalyptus` 89, `acacia` 10, `snag` 1 |
+| Under them | 0.12 | `bracken` 34, `broom` 34, `thornbush` 17, `log` 14, `termites` 1 |
+| Flowers | 0.6 | `yarrow` 50, `daisies` 50 |
+| Grass | 0.6 | `drytuft` 75, `meadowgrass` 25 |
+| Rocks | 0.1 | `boulder` 71, `slab` 24, `tor` 5 |
+| Stones | 0.1 | `cobble` 50, `shard` 50 |
+
+### Dry island heights: `dragonheath`
+
+Asked. 19 °C, damp 0.27. On its ground: `drygrass` 52, `dirt` 28, `gravel` 21.
+
+|  | How much | Of |
+| --- | --- | --- |
+| Trees | 0.12 | `dragontree` 86, `stonepine` 14 |
+| Under them | 0.13 | `aloe` 38, `broom` 38, `lavender` 13, `juniper` 13 |
+| Flowers | 0.5 | `poppies` 50, `yarrow` 50 |
+| Grass | 0.5 | `drytuft` 83, `turf` 17 |
+| Rocks | 0.2 | `boulder` 60, `crag` 20, `slab` 20 |
+| Stones | 0.26 | `shard` 50, `rubble` 25, `cobble` 25 |
+
+### Green stone towers: `karstwood`
+
+Asked. 20 °C, damp 0.68. On its ground: `jungle` 30, `grass` 30, `moss` 24, `litter` 15.
+
+|  | How much | Of |
+| --- | --- | --- |
+| Trees | 0.6 | `bamboo` 43, `fig` 26, `pine` 14, `redmaple` 9, `palm` 5, `ginkgo` 3 |
+| Under them | 0.42 | `fern` 60, `banana` 17, `elephantear` 17, `hazel` 7 |
+| Flowers | 0.6 | `clover` 33, `clubmoss` 33, `buttercups` 33 |
+| Grass | 0.6 | `meadowgrass` 50, `turf` 50 |
+| Rocks | 0.14 | `boulder` 56, `crag` 26, `slab` 19 |
+| Stones | 0.08 | `cobble` 50, `rubble` 50 |
 
 ### Burnt land: `burnt`
 
@@ -962,7 +1144,7 @@ Asked. 15 °C, damp 0.15. On its ground: `cracked` 38, `dirt` 38, `ash` 25.
 
 ### Bare world: `barren`
 
-Asked. -10 °C, damp 0. On its ground: `regolith` 71, `gravel` 14, `rust` 14.
+Asked. -10 °C, damp 0. On its ground: `regolith` 81, `rust` 13, `gravel` 6.
 
 |  | How much | Of |
 | --- | --- | --- |
@@ -1031,7 +1213,7 @@ Asked. 16 °C, damp 0.6. On its ground: `mycelium` 76, `chitin` 15, `dirt` 9.
 | Giant sequoia: `sequoia` | A red tower thicker than a house, with a crown that begins where other trees end | 55 to 82 | 5 to 15 | 0.4 to 1 | 0.3 to 0.9 | 34° | any |
 | Yew: `yew` | Dark, broad and older than the church beside it, on a trunk like many grown together | 8 to 14 | 4 to 16 | 0.4 to 0.95 | 0.3 to 0.7 | 38° | any |
 | Araucaria: `araucaria` | A candelabrum: bare boughs in rings, turned up at the ends, each with its own tuft | 20 to 34 | 9 to 23 | 0.35 to 0.95 | 0.25 to 0.75 | 34° | any |
-| Elder oak: `greatoak` | As old as the hills round it: limbs like oaks themselves, deep in moss, and a hollow one can stand in | 22 to 32 | 5 to 18 | 0.4 to 1 | 0.3 to 0.85 | 26° | `enchanted` |
+| Elder oak: `greatoak` | As old as the hills round it: limbs like oaks themselves, deep in moss, and a hollow one can stand in | 22 to 32 | 5 to 18 | 0.4 to 1 | 0.3 to 0.85 | 26° | `fantasy` |
 | Dead tree: `deadtree` | Silver and leafless, its limbs like hands | 8 to 15 | -30 to 45 | 0 to 1 | 0 to 1 | 40° | any |
 | Snag: `snag` | What a storm left standing: a broken bole with a few stubs | 4.5 to 9.5 | -30 to 45 | 0 to 1 | 0 to 1 | 40° | any |
 | Burnt tree: `burnttree` | A black pole with the stumps of its boughs, after the fire | 9 to 18 | -30 to 45 | 0 to 1 | 0 to 1 | 42° | any |
@@ -1055,6 +1237,7 @@ Asked. 16 °C, damp 0.6. On its ground: `mycelium` 76, `chitin` 15, `dirt` 9.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Hazel: `hazel` | Many straight grey-brown stems out of one foot, fanning into a round leafy top. | 3 to 5.5 | 2 to 17 | 0.35 to 0.9 | 0.3 to 0.8 | 45° | any |
 | Hawthorn: `hawthorn` | A dense crooked thorn, white with blossom in spring and red with haws in autumn. | 3 to 6 | 2 to 17 | 0.3 to 0.85 | 0.2 to 0.75 | 45° | any |
+| Elder: `elder` | A loose arching bush with corky stems, held over with flat cream plates of flowers in June and hung with black berries in September. | 2.4 to 4.8 | 3 to 18 | 0.35 to 0.95 | 0.35 to 0.85 | 45° | any |
 | Holly: `holly` | A dark shining cone, leafy to the ground, with red berries in the cold months. | 3 to 8 | 4 to 18 | 0.4 to 1 | 0.3 to 0.8 | 45° | any |
 | Juniper: `juniper` | Blue-green and prickly, several blunt flames from one foot. | 1.3 to 3.4 | -6 to 17 | 0.1 to 0.8 | 0.05 to 0.6 | 55° | any |
 | Gorse: `gorse` | A green cushion of spines, on fire with yellow flowers. | 1 to 2.2 | 4 to 15 | 0.4 to 0.95 | 0.15 to 0.7 | 55° | any |
@@ -1095,7 +1278,7 @@ Asked. 16 °C, damp 0.6. On its ground: `mycelium` 76, `chitin` 15, `dirt` 9.
 | Kelp: `kelp` | A forest that stands in cold water and streams with it | 3.4 to 6 | -2 to 17 | 0 to 1 | 0 to 1 | 35°; in water 7.5 to 24 m deep | any |
 | Sea grass: `seagrass` | Meadows under shallow water, combed by the tide | 0.35 to 0.75 | 4 to 30 | 0 to 1 | 0 to 1 | 35°; in water 1 to 9 m deep | any |
 | Fan coral: `coralfan` | A purple lattice as wide as a man's arms, set across the current | 0.55 to 1.15 | 19 to 32 | 0 to 1 | 0 to 1 | 60°; in water 2 to 20 m deep | any |
-| Brain coral: `coralhead` | A dome with a maze over it, a hand's breadth for every ten years | 0.45 to 1.3 | 19 to 32 | 0 to 1 | 0 to 1 | 50°; in water 1.6 to 18 m deep | any |
+| Brain coral: `coralhead` | A dome with a maze over it, a hand's breadth for every ten years | 0.3 to 1.05 | 19 to 32 | 0 to 1 | 0 to 1 | 50°; in water 1.6 to 18 m deep | any |
 | Antler coral: `coralbranch` | Thickets of blunt horns, pale where they grow | 0.4 to 0.85 | 20 to 32 | 0 to 1 | 0 to 1 | 50°; in water 1.2 to 12 m deep | any |
 | Pods: `pods` | A clutch of ribbed eggs; the ripe ones have come open and shine | 0.7 to 1.5 | 2 to 32 | 0.15 to 1 | 0.1 to 1 | 40° | `scifi`, `alien` |
 | Coil fern: `coilfern` | Fronds that never quite unroll, with a light in the heart of each coil | 0.8 to 1.7 | 2 to 32 | 0.15 to 1 | 0.1 to 1 | 40° | `scifi`, `alien` |
@@ -1176,12 +1359,12 @@ What ground is made of, and what a game is told of it: how it holds a foot, how 
 
 | Surface | Colour, and towards | Repeats, m | Dull | Grip | Pace | Sinks, m | Sound |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Short grass: `grass` | `#5d7a38`, `#7c8a45` | 2.5 | 0.92 | 1 | 1 | 0 | grass |
-| Long grass: `meadow` | `#6f8440`, `#96944f` | 3 | 0.94 | 1 | 0.92 | 0.02 | grass |
-| Dry grass: `drygrass` | `#a8965a`, `#8b8a4e` | 3 | 0.95 | 1 | 1 | 0 | grass |
-| Fallen leaves: `litter` | `#6b4e30`, `#8a6236` | 2.5 | 0.93 | 0.95 | 0.96 | 0.02 | leaves |
-| Pine needles: `needles` | `#5a4028`, `#6f5232` | 2 | 0.94 | 0.95 | 0.98 | 0.01 | leaves |
-| Moss: `moss` | `#4b6528`, `#6a7a35` | 1.8 | 0.97 | 0.85 | 0.96 | 0.02 | grass |
+| Short grass: `grass` | `#5d7a38`, `#7f8246` | 2.5 | 0.92 | 1 | 1 | 0 | grass |
+| Long grass: `meadow` | `#6f8440`, `#969250` | 3 | 0.94 | 1 | 0.92 | 0.02 | grass |
+| Dry grass: `drygrass` | `#a8965a`, `#7f8248` | 3 | 0.95 | 1 | 1 | 0 | grass |
+| Fallen leaves: `litter` | `#6b4e30`, `#4a3a28` | 2.5 | 0.93 | 0.95 | 0.96 | 0.02 | leaves |
+| Pine needles: `needles` | `#5a4028`, `#7d5c3a` | 2 | 0.94 | 0.95 | 0.98 | 0.01 | leaves |
+| Moss: `moss` | `#4b6528`, `#77743a` | 1.8 | 0.97 | 0.85 | 0.96 | 0.02 | grass |
 | Heather and turf: `heath` | `#5e5238`, `#75505a` | 2.5 | 0.95 | 1 | 0.9 | 0.02 | grass |
 | Tundra: moss, lichen and stones: `lichen` | `#7a7650`, `#8c6a48` | 2.2 | 0.95 | 0.95 | 0.94 | 0.02 | grass |
 | Forest floor of the hot countries: `jungle` | `#4a4526`, `#3f5a28` | 2.5 | 0.85 | 0.9 | 0.9 | 0.03 | leaves |
@@ -1198,6 +1381,18 @@ What ground is made of, and what a game is told of it: how it holds a foot, how 
 | Gravel: `gravel` | `#857d70`, `#9a9080` | 2 | 0.9 | 0.85 | 0.94 | 0.01 | gravel |
 | River pebbles: `pebbles` | `#7d7a72`, `#968c7c` | 1.6 | 0.7 | 0.8 | 0.88 | 0.01 | gravel |
 | Scree: `scree` (rock) | `#77726a`, `#8a857c` | 4 | 0.92 | 0.65 | 0.72 | 0.03 | gravel |
+| Red gravel: `redgravel` | `#955f42`, `#ab7555` | 2 | 0.9 | 0.85 | 0.94 | 0.01 | gravel |
+| Red pebbles: `redpebbles` | `#8c6350`, `#a27a62` | 1.6 | 0.7 | 0.8 | 0.88 | 0.01 | gravel |
+| Red scree: `redscree` (rock) | `#96553a`, `#b0704f` | 4 | 0.92 | 0.65 | 0.72 | 0.03 | gravel |
+| Golden gravel: `goldgravel` | `#ad8c60`, `#c2a376` | 2 | 0.9 | 0.85 | 0.94 | 0.01 | gravel |
+| Golden pebbles: `goldpebbles` | `#a38968`, `#b79f7e` | 1.6 | 0.7 | 0.8 | 0.88 | 0.01 | gravel |
+| Golden scree: `goldscree` (rock) | `#ab8156`, `#c49c6e` | 4 | 0.92 | 0.65 | 0.72 | 0.03 | gravel |
+| Pale gravel: `palegravel` | `#b7af9b`, `#ccc5b3` | 2 | 0.9 | 0.85 | 0.94 | 0.01 | gravel |
+| Pale pebbles: `palepebbles` | `#aea795`, `#c4beae` | 1.6 | 0.7 | 0.8 | 0.88 | 0.01 | gravel |
+| Pale scree: `palescree` (rock) | `#b3ac99`, `#c9c2b1` | 4 | 0.92 | 0.65 | 0.72 | 0.03 | gravel |
+| Dark gravel: `darkgravel` | `#565350`, `#686460` | 2 | 0.9 | 0.85 | 0.94 | 0.01 | gravel |
+| Dark pebbles: `darkpebbles` | `#55534f`, `#696660` | 1.6 | 0.7 | 0.8 | 0.88 | 0.01 | gravel |
+| Dark scree: `darkscree` (rock) | `#52504d`, `#66625d` | 4 | 0.92 | 0.65 | 0.72 | 0.03 | gravel |
 | Granite: `granite` (rock) | `#807c77`, `#96908a` | 6 | 0.85 | 1 | 1 | 0 | rock |
 | Limestone: `limestone` (rock) | `#b5ad98`, `#cbc4b0` | 6 | 0.88 | 1 | 1 | 0 | rock |
 | Sandstone: `sandstone` (rock) | `#b77b4d`, `#cf9a68` | 6 | 0.9 | 1 | 1 | 0 | rock |
@@ -1218,7 +1413,7 @@ What ground is made of, and what a game is told of it: how it holds a foot, how 
 | Something that hardened: `chitin` (rock) | `#3f3a4d`, `#5c4a63` | 5 | 0.45 | 1 | 1 | 0 | rock |
 | Standing corn: `wheat` | `#c2a14e`, `#b18f42` | 3 | 0.95 | 1 | 0.75 | 0 | crop |
 | Ploughed earth: `plough` | `#5d432c`, `#6f5438` | 3 | 0.95 | 0.9 | 0.82 | 0.05 | dirt |
-| Grazed grass: `pasture` | `#66853c`, `#7a9148` | 3 | 0.92 | 1 | 1 | 0 | grass |
+| Grazed grass: `pasture` | `#66853c`, `#838a48` | 3 | 0.92 | 1 | 1 | 0 | grass |
 | Paddy: `paddy` | `#5b7a35`, `#4d6a3c` | 3 | 0.4 | 0.6 | 0.6 | 0.15 | mud |
 | A trodden way: `track` | `#8a7253`, `#7a6447` | 2.5 | 0.93 | 1 | 1 | 0 | dirt |
 | Cobbles: `cobbles` | `#77716a`, `#8a837a` | 2 | 0.75 | 1 | 1 | 0 | paving |
@@ -1227,6 +1422,7 @@ What ground is made of, and what a game is told of it: how it holds a foot, how 
 | Sand and weed of the sea bed: `seabed` | `#8d8a6a`, `#6a7650` | 4 | 0.9 | 0.8 | 0.5 | 0.05 | sand |
 | Coral reef: `reef` (rock) | `#a08a72`, `#b0685c` | 3 | 0.85 | 0.8 | 0.6 | 0 | rock |
 | Bed of a stream: stones and silt: `streambed` | `#6d6656`, `#575648` | 2 | 0.7 | 0.6 | 0.6 | 0 | water |
+| Worn stone: `fieldstone` (rock) | `#8a8680`, `#a09a90` | 3 | 0.88 | 1 | 1 | 0 | rock |
 
 On what stands:
 
@@ -1242,6 +1438,7 @@ On what stands:
 | Skin of a cactus: `succulent` | `#5f7d4a`, `#74915a` | 0.8 | 0.7 |
 | Skin of a cap: `fungus` | `#a4563f`, `#c98a5a` | 1.5 | 0.55 |
 | Leaves: `leaf` | `#4f7030`, `#6f8a3c` | 1 | 0.75 |
+| Skin of a brain coral: `braincoral` | `#b5914a`, `#c9a04c` | 0.8 | 0.8 |
 
 ## Looks
 
@@ -1260,28 +1457,28 @@ How a place is drawn; every number is a slider (`look: { id, set }`). The land i
 
 | Weather | Cloud | Sees, m | What falls | Wind, beside the place’s own | Thunder |
 | --- | --- | --- | --- | --- | --- |
-| `clear` | 0.04 | 24000 | nothing | 0.8 | none |
-| `fair` | 0.34 | 16000 | nothing | 1 | none |
-| `cloudy` | 0.66 | 13000 | nothing | 1.1 | none |
-| `overcast` | 1 | 9000 | nothing | 1 | none |
-| `drizzle` | 1 | 4500 | rain, 0.25 | 0.9 | none |
-| `rain` | 1 | 2600 | rain, 0.6 | 1.4 | none |
-| `downpour` | 1 | 900 | rain, 1 | 1.3 | 0.1 |
-| `storm` | 1 | 2400 | rain, 0.9 | 3 | 0.6 |
-| `gale` | 0.72 | 9000 | nothing | 3.4 | none |
-| `hail` | 0.95 | 2600 | hail, 0.7 | 2 | 0.25 |
-| `flurries` | 0.8 | 4500 | snow, 0.2 | 0.9 | none |
-| `snow` | 1 | 1100 | snow, 0.55 | 0.8 | none |
+| `clear` | 0.04 | 70000 | nothing | 0.8 | none |
+| `fair` | 0.34 | 45000 | nothing | 1 | none |
+| `cloudy` | 0.66 | 32000 | nothing | 1.1 | none |
+| `overcast` | 1 | 20000 | nothing | 1 | none |
+| `drizzle` | 1 | 7000 | rain, 0.25 | 0.9 | none |
+| `rain` | 1 | 4500 | rain, 0.6 | 1.4 | none |
+| `downpour` | 1 | 1300 | rain, 1 | 1.3 | 0.1 |
+| `storm` | 1 | 4000 | rain, 0.9 | 3 | 0.6 |
+| `gale` | 0.72 | 20000 | nothing | 3.4 | none |
+| `hail` | 0.95 | 4000 | hail, 0.7 | 2 | 0.25 |
+| `flurries` | 0.8 | 7000 | snow, 0.2 | 0.9 | none |
+| `snow` | 1 | 1500 | snow, 0.55 | 0.8 | none |
 | `blizzard` | 1 | 130 | snow, 1 | 3.4 | none |
-| `mist` | 0.55 | 480 | nothing | 0.3 | none |
-| `fog` | 0.9 | 110 | nothing | 0.2 | none |
-| `haze` | 0.12 | 3600 | nothing | 0.7 | none |
-| `dust` | 0.25 | 1100 | dust, 0.4 | 2 | none |
+| `mist` | 0.55 | 1000 | nothing | 0.3 | none |
+| `fog` | 0.9 | 100 | nothing | 0.2 | none |
+| `haze` | 0.12 | 10000 | nothing | 0.7 | none |
+| `dust` | 0.25 | 2200 | dust, 0.4 | 2 | none |
 | `sandstorm` | 0.5 | 170 | dust, 1 | 4 | none |
-| `smog` | 0.75 | 850 | nothing | 0.4 | none |
-| `ashfall` | 1 | 1300 | ash, 0.5 | 0.8 | none |
-| `embers` | 0.8 | 1500 | embers, 0.5 | 1.8 | none |
-| `spores` | 0.3 | 2600 | spores, 0.5 | 0.5 | none |
+| `smog` | 0.75 | 1600 | nothing | 0.4 | none |
+| `ashfall` | 1 | 1500 | ash, 0.5 | 0.8 | none |
+| `embers` | 0.8 | 2000 | embers, 0.5 | 1.8 | none |
+| `spores` | 0.3 | 4000 | spores, 0.5 | 0.5 | none |
 
 ## Skies
 

@@ -35,7 +35,13 @@ export interface Request {
   country?: Country;
   /** Parts of the place that are other country, later ones over earlier. `warmth` and `rain` are added to the place's. */
   zones?: (Country & { id: string; outline: Ring; fade?: number; warmth?: number; rain?: number })[];
-  waters?: { of?: Liquid; clear?: number; tint?: string; rivers?: number; lakes?: number };
+  /**
+   * What its water is, how far one sees into it, and how readily streams and lakes are found (`Waters`). `said` are rivers whose
+   * way you say, from where each begins (outside the place, if it comes in) to where it ends, and `held` lakes whose place you
+   * say: they stand in place of the place's own, and are laid as they are. Where one cannot be, or may move the land about it
+   * to be there at all, ask for it as a constraint, which is tried and refused with the reason.
+   */
+  waters?: { of?: Liquid; clear?: number; tint?: string; rivers?: number; lakes?: number; said?: { id?: string; line: V2[]; width: number; depth?: number }[]; held?: { id?: string; at: V2; radius: number; level?: number }[] };
   beyond?: Model['beyond'];
   /** The sky of another world: one of `HEAVENS` by name, or what differs from Earth's. Left out, that of the world asked for. */
   heavens?: string | Partial<Heavens>;

@@ -7,7 +7,7 @@ import { speciesOf } from '../flora';
 import { LATTICE, stepOf, type Land, type Tile } from '../land';
 import type { Mesh } from '../mesh/types';
 import { countryTiles } from '../mesh/country';
-import { tileRect, tilesFor, topLevel } from '../mesh/ground';
+import { aroundOf, tileRect, tilesFor, topLevel } from '../mesh/ground';
 import type { GroundTile } from '../mesh/tile';
 import type { Now } from '../sky';
 import { SURFACE_AT, surfaceInfo } from '../surface';
@@ -15,8 +15,8 @@ import { dress } from './air';
 import { toGeometry } from './geometry';
 import { groundMore, groundShape, noises, type GroundLook, type GroundUniforms } from './groundshader';
 import { materialOf } from './materials';
-import { makeSurfaces } from './surfaces';
-import type { Frame, Piece, Stage } from './types';
+import { makeSurfaces, seasonOf } from './surfaces';
+import { eyeOf, type Frame, type Piece, type Stage } from './types';
 
 /** Metres across a facet, where a look has them. */
 const FACET = 4;
@@ -55,7 +55,7 @@ export function groundView(stage: Stage): Piece {
   const object = new THREE.Group(), made = new Map<string, Made>(), asked = new Map<string, Want>(), arrived: { want: Want; tile: GroundTile | null }[] = [], surfaces = makeSurfaces(stage), eye = new THREE.Vector3(), way = new THREE.Vector3(), told = new THREE.Vector3(Infinity, 0, 0);
   object.name = 'ground';
   const { blots, crowns } = noises(), woods = new THREE.DataTexture(new Float32Array(64 * 4), 64, 1, THREE.RGBAFormat, THREE.FloatType), facets = facetsOf(stage), own: GroundUniforms = {
-    uEye: { value: new THREE.Vector4(0, 0, 0, 1) }, uFarWood: { value: new THREE.Vector2(1e9, 2e9) }, uWoods: { value: woods }, uGround: { value: new THREE.Vector4() }, uShore: { value: new THREE.Vector3(-1e3, 1, 0) }, uSnowLayer: { value: 0 }, uBlots: { value: blots }, uCrowns: { value: crowns }, uFacets: { value: facets.texture },
+    uEye: { value: new THREE.Vector4(0, 0, 0, 1) }, uFrom: { value: new THREE.Vector3() }, uFarWood: { value: new THREE.Vector2(1e9, 2e9) }, uPlace: { value: new THREE.Vector2(...aroundOf(stage.land)) }, uWoods: { value: woods }, uGround: { value: new THREE.Vector4() }, uShore: { value: new THREE.Vector3(-1e3, 1, 0) }, uSnowLayer: { value: 0 }, uBlots: { value: blots }, uCrowns: { value: crowns }, uFacets: { value: facets.texture },
   };
   const uniforms = { ...own, ...surfaces.uniforms };
   let want: Want[] = [], frame = 0, year = -1, fresh = true, dirty = true, left = 1, top = 0, high = 0, rim: THREE.Mesh | null = null, rimAsked = false, plainIndex: THREE.BufferAttribute | null = null, coarseIndex: THREE.BufferAttribute | null = null, gone = false;
@@ -148,7 +148,7 @@ export function groundView(stage: Stage): Piece {
   /** How much a tile is wanted: by how far it is, and those in sight before those behind the eye. */
   const nearOf = (w: Want): number => {
     const dx = w.x - eye.x, dz = w.z - eye.z, far = Math.max(0, Math.hypot(dx, dz) - w.half * 1.4);
-    return w.tile.level === topLevel(stage.land) && !w.country ? 0 : (dx * way.x + dz * way.z < -w.half * 1.5 ? 4 : 1) * (far + 1);
+    return w.tile.level === topLevel(stage.land, true) && !w.country ? 0 : (dx * way.x + dz * way.z < -w.half * 1.5 ? 4 : 1) * (far + 1);
   };
   const ask = (w: Want): void => {
     if (asked.has(w.key)) return;
@@ -158,7 +158,7 @@ export function groundView(stage: Stage): Piece {
       // (it stays on the list of what is asked for until it is built, or it would be asked for again meanwhile)
       arrived.push({ want: w, tile });
     };
-    void (w.country ? stage.make.ask('country', { tile: w.tile }, near) : stage.make.ask('ground', { tile: w.tile, wood: w.wood }, near)).then(got, (e) => (asked.delete(w.key), console.error(e)));
+    void (w.country ? stage.make.ask('country', { tile: w.tile, past: true }, near) : stage.make.ask('ground', { tile: w.tile, wood: w.wood, past: true }, near)).then(got, (e) => (asked.delete(w.key), console.error(e)));
   };
   const put = (country: boolean) => (t: Tile): Want => {
     const { land, quality: q } = stage, [x0, z0, x1, z1] = tileRect(land, t), half = (x1 - x0) / 2, x = (x0 + x1) / 2, z = (z0 + z1) / 2;
@@ -167,13 +167,13 @@ export function groundView(stage: Stage): Piece {
   /** Which tiles are wanted from where the eye is now. */
   const choose = (): void => {
     const { land, quality: q } = stage, at: [number, number, number] = [eye.x, eye.y, eye.z];
-    want = [...tilesFor(land, at, q.ground).map(put(false)), ...countryTiles(land, at, q.ground, Math.max(PAST, Math.max(...land.model.size) * TIMES)).map(put(true))], (top = 0);
+    want = [...tilesFor(land, at, q.ground, true).map(put(false)), ...countryTiles(land, at, q.ground, Math.max(PAST, Math.max(...land.model.size) * TIMES), true).map(put(true))], (top = 0);
     for (const w of want) top = Math.max(top, w.tile.level);
     told.copy(eye), (fresh = false), (dirty = true);
   };
   /** Whether a tile has no ground of its kind on it at all: past the place, or for the country's within it. */
   const nowhere = (country: boolean, t: Tile): boolean => {
-    const [x0, z0, x1, z1] = tileRect(stage.land, t), [hx, hz] = [stage.land.model.size[0] / 2, stage.land.model.size[1] / 2];
+    const [x0, z0, x1, z1] = tileRect(stage.land, t), [hx, hz] = aroundOf(stage.land);
     return country ? x0 >= -hx && z0 >= -hz && x1 <= hx && z1 <= hz : x0 >= hx || z0 >= hz || x1 <= -hx || z1 <= -hz;
   };
   const four = ({ level, i, j }: Tile): Tile[] => [0, 1, 2, 3].map((q) => ({ level: level - 1, i: i * 2 + (q & 1), j: j * 2 + (q >> 1) }));
@@ -193,7 +193,7 @@ export function groundView(stage: Stage): Piece {
    * the coarser one. So there is never a hole once there was ground, nor two tiles in one place; and one that is missing makes only its own neighbourhood coarse.
    */
   const settle = (): void => {
-    const names = new Map(want.map((w) => [w.key, w])), within = new Set<string>(), show = new Set<Made>(), most = topLevel(stage.land);
+    const names = new Map(want.map((w) => [w.key, w])), within = new Set<string>(), show = new Set<Made>(), most = topLevel(stage.land, true);
     const cover = (country: boolean, t: Tile): { list: Made[]; whole: boolean } => {
       const k = keyOf(country, t.level, t.i, t.j), m = made.get(k), w = names.get(k);
       if (w) {
@@ -233,7 +233,7 @@ export function groundView(stage: Stage): Piece {
   };
   const seasons = (n: Now): void => {
     if (Math.abs(n.lying.year - year) < 0.01) return;
-    year = n.lying.year, woodColors(stage.land, year, woods.image.data as unknown as Float32Array), (woods.needsUpdate = true);
+    year = n.lying.year, surfaces.turn(year), woodColors(stage.land, year, woods.image.data as unknown as Float32Array), (woods.needsUpdate = true);
   };
   const edge = (): void => {
     if (stage.land.model.beyond !== 'void' || rimAsked) return;
@@ -248,9 +248,9 @@ export function groundView(stage: Stage): Piece {
   return {
     object, busy: () => fresh || dirty || left > 0 || arrived.length > 0 || surfaces.busy() || (stage.land.model.beyond === 'void' && !rim),
     update(f: Frame) {
-      frame++, f.camera.getWorldPosition(eye), f.camera.getWorldDirection(way);
+      frame++, eyeOf(f, eye), f.camera.getWorldDirection(way);
       const { land, quality: q } = stage, { now: n } = f;
-      own.uEye.value.set(eye.x, Math.max(land.low - eye.y, 0, eye.y - land.high), eye.z, q.ground);
+      own.uFrom.value.copy(eye), own.uEye.value.set(eye.x, Math.max(land.low - eye.y, 0, eye.y - land.high), eye.z, q.ground);
       let swell = 0;
       for (const h of n.swell.high) swell += h * h;
       const reach = 0.2 + 1.4 * Math.sqrt(swell);
@@ -299,7 +299,7 @@ const everySecond = (): THREE.BufferAttribute => {
 
 /** What each country's woods look like from afar at a time of the year: the colour of their leaves, and how much hides the ground. */
 function woodColors(land: Land, year: number, out: Float32Array): void {
-  const y = year - 0.5 - Math.floor((year - 0.5) / 4) * 4, a = Math.min(3, Math.floor(y)), b = (a + 1) % 4, t = THREE.MathUtils.smoothstep(y - a, 0.22, 0.78), c = new THREE.Color(), sum = new THREE.Vector3();
+  const { a, b, t } = seasonOf(year), c = new THREE.Color(), sum = new THREE.Vector3();
   land.model.kinds.slice(0, 64).forEach((k, n) => {
     let all = 0, leafy = 0;
     sum.set(0, 0, 0);

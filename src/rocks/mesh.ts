@@ -40,7 +40,11 @@ function skinArea(b: Bones): number {
   // (as many as it has with its joints in, which is what counts)
   return Math.max(1.15 * (cut[0] * step[1] * step[2] + cut[1] * step[0] * step[2] + cut[2] * step[0] * step[1]), step[0] * step[2] * N);
 }
-/** Drawn in or out to be exactly as wide over the ground as the rock says it is, and as high: what is over its highest level top, if it has one, for that one is to stay where it is. */
+/**
+ * Drawn in or out to be exactly as wide over the ground as the rock says it is, and as high: what is over its highest level
+ * top, if it has one, for that one is to stay where it is. It is the rim that gives and not the middle, so that what is
+ * seen stays where the bones have it, and with it what stops one and what is drawn from farther off.
+ */
 function sized(s: Skin, b: Bones): void {
   const { at, tri } = s, lo = [Infinity, 0, Infinity], hi = [-Infinity, 0, -Infinity], see = (x: number, y: number, z: number): void => {
     (lo[0] = Math.min(lo[0], x)), (hi[0] = Math.max(hi[0], x)), (lo[2] = Math.min(lo[2], z)), (hi[2] = Math.max(hi[2], z)), (hi[1] = Math.max(hi[1], y));
@@ -50,8 +54,15 @@ function sized(s: Skin, b: Bones): void {
     if (u >= 0) see(at[p], u, at[p + 2]);
     if (u < 0 !== v < 0) see(at[p] + ((at[q] - at[p]) * u) / (u - v), 0, at[p + 2] + ((at[q + 2] - at[p + 2]) * u) / (u - v));
   }
-  const kx = b.size[0] / (hi[0] - lo[0]), kz = b.size[2] / (hi[2] - lo[2]), base = Math.max(0, ...b.tops.map((t) => t.y)), give = base ? 0.04 / b.size[1] : 1, k0 = clamp(b.size[1] / hi[1], 1 - give, 1 + give), over = b.size[1] - base, ky = over < 0.05 * b.size[1] ? 1 : clamp(over / (hi[1] * k0 - base), 0.4, 3), cx = (lo[0] + hi[0]) / 2, cz = (lo[2] + hi[2]) / 2;
-  for (let p = 0; p < at.length; p += 3) (at[p] = (at[p] - cx) * kx), (at[p + 2] = (at[p + 2] - cz) * kz), at[p + 1] > 0 && (at[p + 1] *= k0), at[p + 1] > base && (at[p + 1] = base + (at[p + 1] - base) * ky);
+  const base = Math.max(0, ...b.tops.map((t) => t.y)), give = 0.04 / b.size[1], k0 = clamp(b.size[1] / hi[1], 1 - give, 1 + give), over = b.size[1] - base, ky = over < 0.05 * b.size[1] ? 1 : clamp(over / (hi[1] * k0 - base), 0.4, 3);
+  // (what is far from its size, a pebble cut too coarsely, is drawn in as a whole, or its rim would be folded)
+  const to = (v: number, out: number, size: number): number => (Math.abs(size / out - 1) < 0.25 ? v + (size - out) * (v / out) * (v / out) * (v / out) : (v * size) / out);
+  for (let p = 0; p < at.length; p += 3) {
+    for (const a of [0, 2]) at[p + a] = at[p + a] < 0 ? to(at[p + a], lo[a], -b.size[a] / 2) : to(at[p + a], hi[a], b.size[a] / 2);
+    if (at[p + 1] <= 0) continue;
+    if (!base) at[p + 1] = to(at[p + 1], hi[1], b.size[1]);
+    else if ((at[p + 1] *= k0) > base) at[p + 1] = base + (at[p + 1] - base) * ky;
+  }
 }
 /** What was meant to be level drawn back to its level, where a skin of few triangles had sagged into a crack beside it. */
 function levelled(s: Skin, b: Bones, reach: number): void {
@@ -94,13 +105,15 @@ function bevels(c: ReturnType<typeof cutBy>, p: Planes, by: number): Planes {
   return out;
 }
 
-const paintOf = (form: RockForm, stone: string): Paint => {
+/** Stone that keeps nothing of its beds and joints once it has lain about by itself. (Slate still splits, and lava has its holes.) */
+const WORN = new Set(['granite', 'limestone', 'sandstone', 'redrock', 'basalt', 'chalk']);
+const paintOf = (form: RockForm, stone: string, loose: boolean): Paint => {
   if (form.of === 'crystal') return { color: '#8ecfe0', varies: '#b59be2', kind: 'glass' };
   const id = form.of ?? stone, s = surfaceInfo(id);
-  return { color: s.color, varies: s.varies, kind: id === 'ice' || id === 'glacier' ? 'ice' : 'matte', surface: id };
+  return { color: s.color, varies: s.varies, kind: id === 'ice' || id === 'glacier' ? 'ice' : 'matte', surface: loose && WORN.has(id) ? 'fieldstone' : id };
 };
 export function meshOf(id: string, variant: number, stone: string, o: RockOptions): Mesh {
-  const lod = o.lod ?? 0, form = rockForm(id), b = bonesOf(id, variant), paint = paintOf(form, stone), k = natureOf(form.of ?? stone), budget = most(form.like ?? id, o.look, lod), seed = hash(variant, `${id}/stone`), [X, H, Z] = b.size;
+  const lod = o.lod ?? 0, form = rockForm(id), b = bonesOf(id, variant), paint = paintOf(form, stone, !!b.loose), k = natureOf(form.of ?? stone), budget = most(form.like ?? id, o.look, lod), seed = hash(variant, `${id}/stone`), [X, H, Z] = b.size;
   let skin: Skin, bed: Field = () => 0, d: Field;
   // cells for more triangles than are to be left; its joints lie where they do near by at every level
   const raw = Math.max(1.25 * most(form.like ?? id, o.look, 0), (BUDGET[form.like ?? id] ?? GREAT)[0] * 0.9, 3000), fine = Math.sqrt((skinArea(b) * 2) / raw), cell = fine * [1, 1.4, 1.5][lod];

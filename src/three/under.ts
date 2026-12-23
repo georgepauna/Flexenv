@@ -14,6 +14,7 @@ uniform mat4 uClip;
 void main() {
   if (uSeen.z < 0.5) discard;
   vec2 uv = gl_FragCoord.xy * uSeen.xy; float z = seenFar(uv); vec3 way = (vec4((uv * 2.0 - 1.0 + vec2(uClip[2][0], uClip[2][1])) / vec2(uClip[0][0], uClip[1][1]) * z, -z, 0.0) * viewMatrix).xyz; float far = length(way), level = uUnder.y; vec3 at = cameraPosition + way, on = way / far, down = refract(-uSunTo, vec3(0.0, 1.0, 0.0), 0.75); float steep = max(-down.y, 0.3), sunny = smoothstep(0.0, 0.25, uSunTo.y), deep = level - at.y, net = 1.0;
+#ifdef NET
   if (deep > 0.02 && z < 9e5) {
     float c = caustics(at.xz - down.xz * deep / steep, deep);
 #if MANNER == 2
@@ -22,6 +23,7 @@ void main() {
     // (what the water between has taken of the thing it has taken of the light on it)
     net = 1.0 + (c - 1.0) * exp(-deep * 0.07) * (1.0 - airGone(at)) * sunny * 0.8;
   }
+#endif
   // the shafts. They all run one way, so the picture has them meet where the sun is: how bright one is goes by which side of the eye it is on
   // and how far off it goes by, and four such distances are enough. A walk down the ray would even them all out
   if (on.y > 0.0) far = min(far, (level - cameraPosition.y) / on.y);
@@ -39,10 +41,10 @@ void main() {
   vec3 beams = uUnderColor * sum * (MANNER == 2 ? 0.16 : 0.6) * (0.3 + 0.9 * pow(max(-ahead, 0.0), 2.0)) * sunny * smoothstep(0.0, 1.5, level - cameraPosition.y + 0.5);
   gl_FragColor = vec4(beams, net);
 }`;
-/** The card, which is to be shown only while the eye is under water. */
-export function shaftsOf(uniforms: Record<string, THREE.IUniform>, look: Look, mirror: Mirror): THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> {
+/** The card, which is to be shown only while the eye is under water. `net`: with the net of light too, where the materials of the place do not lay it (`uNet` of `Air`). */
+export function shaftsOf(uniforms: Record<string, THREE.IUniform>, look: Look, mirror: Mirror, net: boolean): THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> {
   const g = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3)), mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({
-    uniforms: { ...uniforms }, defines: { MANNER: { real: 0, painted: 1, toon: 2 }[look.water] }, vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: SHAFTS, transparent: true, depthTest: false, depthWrite: false,
+    uniforms: { ...uniforms }, defines: { MANNER: { real: 0, painted: 1, toon: 2 }[look.water], ...(net ? { NET: 1 } : {}) }, vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: SHAFTS, transparent: true, depthTest: false, depthWrite: false,
     // (its colour is added, and by its fourth number what is there is made lighter or darker)
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.SrcAlphaFactor,
   }));

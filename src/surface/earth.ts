@@ -196,6 +196,14 @@ function tuft(s: Sheet, x: number, y: number, r: Rng, o: { blades: number; long:
   }
 }
 
+/** Loose stone by what it broke from: fresh, worn by water (which brings some from elsewhere), and the finer stuff it lies in. */
+const BROKEN: Record<string, { stone: readonly Rgb[]; worn: readonly Rgb[]; vein: Rgb; bed: readonly Rgb[] }> = {
+  '': { stone: row('#857f73', '#968f82', '#726c62', '#a69e8f', '#645f57', '#8b7e6c', '#7f7970'), worn: row('#8b8880', '#6c6a66', '#a39c8c', '#77695a', '#94806c', '#5a5c5c', '#b3aca0', '#7f7466', '#6f7672'), vein: [172, 166, 154], bed: row('#3a3630', '#514a40', '#6a6152') },
+  red: { stone: row('#8e4e34', '#a7664a', '#7a4230', '#b57c5c', '#6c3c2e', '#9a5f48', '#bd8c6e'), worn: row('#945a42', '#7a4c3c', '#ae7c60', '#86685a', '#a4694c', '#66504a', '#bd9a80', '#8f7a6c'), vein: [206, 170, 146], bed: row('#4a2a1e', '#633a28', '#7a4c35') },
+  gold: { stone: row('#a98456', '#c29c6c', '#8f6d48', '#d0b184', '#7d5f42', '#b38d62', '#9c7a54'), worn: row('#a88a62', '#8d7454', '#c4a982', '#94806a', '#b59468', '#7c6c58', '#d2bf9e', '#9c8a70'), vein: [224, 206, 174], bed: row('#5c4630', '#77603f', '#927650') },
+  pale: { stone: row('#b8b19e', '#cbc5b4', '#a39c88', '#d9d4c6', '#918a78', '#bfb6a0', '#aca592'), worn: row('#b4ae9e', '#9a9484', '#cec8ba', '#a89c86', '#c0b49c', '#8a8880', '#dedace', '#a6a094'), vein: [236, 232, 222], bed: row('#6a6353', '#857d6a', '#a0977f') },
+  dark: { stone: row('#54514e', '#65615c', '#43413f', '#75706a', '#393735', '#5e574f', '#4d4b4a'), worn: row('#565452', '#434242', '#6e6a65', '#5c5248', '#67605a', '#3b3d3f', '#807a72', '#4e4b48'), vein: [150, 146, 138], bed: row('#262422', '#33302d', '#423e39') },
+};
 const GREEN = row('#2e4b20', '#46692c', '#60863c', '#789c4b', '#98b565'), STRAW = row('#a89a62', '#8f7f4c', '#c0b27c', '#7a6a42'), LOAM = row('#2c2418', '#3d3222', '#54462f');
 export const EARTH: Record<string, Recipe> = {
   grass: (s) => sward(s, { long: 0.1, wide: 0.0085, tuft: 0.075, blades: 11, layers: 3, tones: GREEN, dry: STRAW, dead: 0.09, ground: LOAM }),
@@ -215,18 +223,23 @@ export const EARTH: Record<string, Recipe> = {
     soil(s, LOAM, { crumbs: 0.5 });
     straws(s, 'twig', 0.3, { long: [0.1, 0.3], wide: 0.006, colors: row('#4a3a2a', '#6a5842', '#3a2c20'), layers: 1 });
     fallen(s, { every: 0.092, long: [0.085, 0.14], wide: [0.042, 0.075], forms: [0, 0, 1, 1, 0, 2], colors: row('#8a5a2e', '#6b4526', '#a3763f', '#7d4a24', '#94683c', '#5c4430', '#b08a52', '#7a5c40', '#9a5228'), layers: 4 });
+    // (wet and rotting where they lie deep, bleached where they are dry: what is left of them from a few paces off)
+    const damp = s.noise('damp', 0.9, 3);
+    s.tint((i) => smooth(0, 0.45, damp[i]) * 0.55, [52, 38, 27]), s.tint((i) => smooth(-0.05, -0.5, damp[i]) * 0.3, [176, 146, 102]);
   },
   needles(s) {
     soil(s, row('#2a1d12', '#3d2b1c', '#513a26'), { crumbs: 0.6 });
     s.hollow = [0.008, 0.03], s.bake = 0.6;
     straws(s, 'needle', 0.024, { long: [0.06, 0.1], wide: 0.0048, colors: row('#7a5232', '#8f6540', '#5a3c26', '#a87e54', '#6f4a2e', '#46301f', '#8a6a4a', '#94582e'), layers: 3, pairs: true });
     straws(s, 'twig', 0.3, { long: [0.08, 0.28], wide: 0.0085, colors: row('#6a5644', '#7f6b56', '#94826c'), layers: 1, lift: 0.045 });
+    const thin = s.noise('thin', 0.7, 3), green = s.noise('green', 0.5, 3);
+    s.tint((i) => smooth(0, 0.45, thin[i]) * 0.55, [40, 28, 19]), s.tint((i) => smooth(-0.05, -0.5, thin[i]) * 0.35, [168, 124, 84]), s.tint((i) => smooth(0.2, 0.5, green[i]) * 0.55, [70, 84, 34]);
   },
   moss(s) {
     const a = s.noise('swell', 0.5, 3), wx = s.noise('wx', 0.14, 3), wy = s.noise('wy', 0.14, 3), big = s.flakes('cushion', 0.2, { tip: 0.2, cup: -0.6, bend: [wx, wy, 0.06] }), small = s.flakes('head', 0.055, { tip: 0.25, cup: -0.6, bend: [wy, wx, 0.02] }), f = s.noise('fuzz', 0.02, 2, 0.7), dry = s.noise('dry', 0.4, 3);
-    s.raise((i) => big[i] * 0.62 + small[i] * 0.55 + a[i] * 0.012 + f[i] * 0.004);
-    s.wash((i) => 0.52 + big[i] * 5.5 + small[i] * 11 + a[i] * 0.2 + f[i] * 0.25, row('#25300f', '#3b4d1a', '#506726', '#6b8135', '#8d9a4c'));
-    s.tint((i) => smooth(0.1, 0.6, dry[i]) * 0.4, [128, 116, 58]);
+    s.raise((i) => Math.max(-0.02, big[i]) * 0.4 + small[i] * 0.5 + a[i] * 0.012 + f[i] * 0.004);
+    s.wash((i) => Math.max(0.26, 0.54 + big[i] * 3.4 + small[i] * 9 + a[i] * 0.2) + f[i] * 0.25, row('#2f3c14', '#42541e', '#556b28', '#6f8436', '#929c4c'));
+    s.tint((i) => smooth(0.05, 0.5, dry[i]) * 0.5, [140, 124, 60]);
     // each stem a small star of leaves
     s.scatter('star', 0.016, (x, y, r) => {
       const i = s.pixel(x, y), t = r() * TAU, z = s.h[i], c = lit([s.r[i], s.g[i], s.b[i]], r.range(0.9, 1.5), 0.03);
@@ -237,11 +250,11 @@ export const EARTH: Record<string, Recipe> = {
   heath(s) {
     sward(s, { long: 0.09, wide: 0.007, tuft: 0.09, blades: 9, layers: 2, tones: row('#3a3220', '#5a4c2e', '#74683c', '#8a7f4c'), dry: row('#a08c5c', '#7a5c3a'), dead: 0.25, ground: row('#2a2118', '#3c3022', '#4e3f2c') });
     // heather: stems with scales of leaves, and here and there its flowers
-    const patch = s.noise('heather', 0.55, 2);
+    const patch = s.noise('heather', 0.36, 5, 0.75);
     for (let l = 0; l < 2; l++) s.scatter(`heather${l}`, 0.055, (x, y, r) => {
       const p = patch[s.pixel(x, y)];
-      if (p < -0.12) return;
-      const t = r() * TAU, n = 5, bloom = p > 0.05 && r() < 0.6;
+      if (p < r.range(-0.4, 0)) return;
+      const t = r() * TAU, n = 5, bloom = r() < 0.16 + p * 1.1;
       for (let q = 0; q < n; q++) {
         const a = t + (q / n) * TAU + r.range(-0.4, 0.4), long = r.range(0.03, 0.06), c = lit(rgb('#4c4a2a'), r.range(0.8, 1.3));
         s.blade(x, y, COS(a) * long, SIN(a) * long, r.range(-0.2, 0.2), 0.009, 0.6, 0.03, 0.055, lit(c, 0.6), c);
@@ -407,9 +420,11 @@ export const EARTH: Record<string, Recipe> = {
     });
     wet(s, 0.42, { dark: 0.8, rough: 0.07, flat: 0.75 });
   },
-  gravel: (s) => stones(s, { great: 0.034, small: 0.008, colors: row('#8d8576', '#a09787', '#776f63', '#b0a792', '#6a645b', '#93806a', '#857d74'), bed: row('#3e382e', '#544c3f', '#6b6252'), layers: 2, flat: 0.8, sides: 6 }),
-  pebbles: (s) => stones(s, { great: 0.062, small: 0.011, colors: row('#8b8880', '#6c6a66', '#a39c8c', '#77695a', '#94806c', '#5a5c5c', '#b3aca0', '#7f7466', '#6f7672'), bed: row('#3a3630', '#514a40', '#6a6152'), layers: 2, flat: 0.62, sides: 7, vein: [172, 166, 154], close: 0.9 }),
-  scree: (s) => stones(s, { great: 0.2, small: 0.028, colors: row('#7d786f', '#8e8980', '#6b665f', '#9b958a', '#5f5b55', '#857a6c', '#77726a'), bed: row('#3a3732', '#4e4a43', '#625d54'), worn: false, layers: 2, flat: 0.62, sides: 6, close: 0.8, speck: 0.1 }),
+  ...Object.fromEntries(Object.entries(BROKEN).flatMap(([hue, c]) => [
+    [`${hue}gravel`, (s: Sheet) => stones(s, { great: 0.034, small: 0.008, colors: c.stone, bed: c.bed, layers: 2, flat: 0.8, sides: 6 })],
+    [`${hue}pebbles`, (s: Sheet) => stones(s, { great: 0.062, small: 0.011, colors: c.worn, bed: c.bed, layers: 2, flat: 0.62, sides: 7, vein: c.vein, close: 0.9 })],
+    [`${hue}scree`, (s: Sheet) => stones(s, { great: 0.2, small: 0.028, colors: c.stone, bed: c.bed, worn: false, layers: 2, flat: 0.62, sides: 6, close: 0.8, speck: 0.1 })],
+  ])),
   streambed(s) {
     stones(s, { great: 0.085, small: 0.012, colors: row('#77705e', '#5f5b4e', '#8a8270', '#6b6048', '#4f5046', '#948a74'), bed: row('#3a362b', '#4f4a3a', '#665f4a'), layers: 1, flat: 0.55, sides: 7, close: 0.95 });
     const silt = s.noise('silt', 0.4, 3), slime = s.noise('slime', 0.3, 3), top = s.blur(s.h, 0.05);

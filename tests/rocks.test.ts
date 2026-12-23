@@ -4,6 +4,7 @@ import { inside, type P3, type Solid } from '../src/geom';
 import { LOOKS, type Look } from '../src/look';
 import type { Buffers } from '../src/mesh/types';
 import { registerRock, ROCK_VARIANTS, rockForm, rockMesh, rockOf, ROCKS, type RockForm } from '../src/rocks';
+import { surfaceInfo } from '../src/surface';
 
 const FORMS = [...ROCKS], STONES = ['granite', 'limestone', 'sandstone', 'slate', 'basalt', 'lava', 'chalk'], VARIANTS = [...Array(ROCK_VARIANTS).keys()], LEVELS = [0, 1, 2] as const;
 const stoneOf = (v: number, l: number): string => STONES[(v * 2 + l) % STONES.length];
@@ -135,6 +136,23 @@ describe.each(FORMS.map((f) => [f.id, f] as const))('%s', (id, f) => {
       expect(both / solid, `${id} ${v}: how much of what stops one is stone`).toBeGreaterThan(0.6);
     }
   });
+  it('stops one where it is seen to, if it is small enough to be climbed', () => {
+    if (!['boulder', 'slab', 'outcrop', 'iceblock', 'coralrock'].includes(id)) return;
+    for (const v of VARIANTS) {
+      const { size, solids } = rockOf(id, v), look = LOOKS[v % LOOKS.length], { b } = drawn(id, v, stoneOf(v, 5), look, 0), over = (x: number, z: number): number => Math.max(0, ...solids.filter((s) => stopped([s], x, topOf(s) - 0.01, z)).map(topOf)), N = 26;
+      let seen = 0, off = 0, high = [0, 0, 0];
+      for (let i = 0; i < N * N; i++) {
+        const x = (((i % N) + 0.5) / N - 0.5) * size[0], z = ((Math.floor(i / N) + 0.5) / N - 0.5) * size[2], y = through(b, x, z)[0]?.[0] ?? 0;
+        if (y > high[1]) high = [x, y, z];
+        if (y < 0.35) continue;
+        // (as high as somewhere a hand's length about it: a sheer side may stand a little to one side of where it is seen)
+        const near = [0, 0.12, 0.25].flatMap((r) => [0, 1, 2, 3, 4, 5, 6, 7].map((k) => over(x + r * Math.cos((k * Math.PI) / 4), z + r * Math.sin((k * Math.PI) / 4))));
+        seen++, (off += y < Math.min(...near) - 0.25 || y > Math.max(...near) + 0.25 ? 1 : 0);
+      }
+      expect(off / seen, `${id} ${v}, ${look.id}: how much of it is seen more than 0.25 m from what stops one`).toBeLessThan(0.03);
+      expect(high[1] - over(high[0], high[2]), `${id} ${v}, ${look.id}: how far one falls on its highest place`).toBeLessThan(0.35);
+    }
+  });
   it('keeps its outline from level to level', () => {
     for (const v of VARIANTS) {
       const look = LOOKS[(v + 1) % LOOKS.length], stone = stoneOf(v, 3), big = Math.max(...rockOf(id, v).size) * 1.02, [near, ...far] = LEVELS.map((lod) => ([0, 2] as const).map((a) => outline(drawn(id, v, stone, look, lod).b, a, big)));
@@ -166,6 +184,13 @@ describe('rocks', () => {
   it('are drawn otherwise by another look and in another stone', () => {
     const at = (look: number, stone: string): string => String(drawn('crag', 0, stone, LOOKS[look], 1).b.position.slice(0, 60));
     expect(new Set([at(0, 'granite'), at(0, 'slate'), at(0, 'basalt'), at(4, 'granite'), at(5, 'granite')]).size).toBe(5);
+  });
+  it('lose their beds and joints once they lie about, and keep their colour', () => {
+    for (const stone of STONES) for (const id of ['boulder', 'slab', 'crag']) {
+      const { stone: paint } = rockMesh(id, 0, stone, { look: LOOKS[0], lod: 2 }).paints;
+      expect(paint.color).toBe(surfaceInfo(stone).color);
+      expect(paint.surface).toBe(id === 'crag' || stone === 'slate' || stone === 'lava' ? stone : 'fieldstone');
+    }
   });
   it('let a man through an arch', () => {
     for (const v of VARIANTS) {

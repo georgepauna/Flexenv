@@ -59,9 +59,9 @@ loose, seeded      a few kB of JSON     rasters,  ├─ derive()   colliders, s
 ## Where the realism ends
 
 Rules make the large shape of country very well, and light, air and water as well as an engine allows. What a photograph
-of a rock's face holds they do not make: up close, `real` is as real as code gets and no more. So every surface, species
-and rock is an entry that a project can give its own authored version (a scanned texture, a sculpted tree) and the rest
-of the pipeline places and lights it like any other.
+of a rock's face holds they do not make: up close, `real` is as real as code gets and no more. So a project can bring its
+own version of any surface, leaf, species and rock with `bringOwn` (a scanned texture, a sculpted tree), and the rest of
+the pipeline places, blends, wets and lights it like any other.
 
 ## What a heightfield cannot do
 

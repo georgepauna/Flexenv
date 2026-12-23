@@ -13,7 +13,8 @@ import { hash } from '../rng';
 import { frozenAt } from '../sky/lying';
 import type { Now } from '../sky/types';
 import { beyondAt } from './beyond';
-import { cubic, linear } from './raster';
+import { blur, cubic, linear } from './raster';
+import { clayOf, rockAt, rockworkOf, treadAt, type Rockwork } from './rock';
 import { DRY, LAKE, NONE, SEA, type Changed, type Laid, type Land, type River, type Tile, type Water } from './types';
 import { boxesOf, cutAt, evenly, floorOf, heighten, offFlat, ready, settle, wetIn, type Before, type Done, type Piece } from './works';
 
@@ -55,13 +56,16 @@ interface Near {
 }
 interface Wild {
   land: Land;
-  /** The small unevenness: its octaves, how many swells of each to a metre, and how high they are over soft ground and over bare rock (a raster of each). */
+  /** The small unevenness of soft ground: its octaves, and how many swells of each to a metre. */
   octaves: Noise2[];
   fine: number[];
-  soft: Float32Array;
-  hard: Float32Array;
+  /** What the bare rock is cut into, and four numbers to each point of the raster: how high soft ground swells there, how much of it is rock, and how the ground rises along x and z, evened a little. */
+  rock: Rockwork;
+  lie: Float32Array;
   icy: boolean;
   body: Uint16Array;
+  /** The water each point stands over, farther up the rock beside it than `Land.body` goes. */
+  over: Uint16Array;
   streams: Stream[];
   near: Map<number, Near[]>;
   /** The least tide at which the sea comes to a point of the raster, made when a tide is first asked about. */
@@ -71,20 +75,26 @@ interface Wild {
 /** How uneven ground of a surface is beside turf: sand is laid smooth by wind and water, fields by the plough. */
 const UNEVEN: Record<string, number> = { sand: 0.15, wetsand: 0.05, dune: 0.15, coral: 0.15, blacksand: 0.2, salt: 0.03, cracked: 0.2, mud: 0.3, paddy: 0, plough: 0.2, wheat: 0.2, pasture: 0.5, snow: 0.4, firn: 0.4, glacier: 0.6, ash: 0.6, regolith: 0.8, rust: 0.6, seabed: 0.4, gravel: 0.6, lichen: 1.3, heath: 1.3, peat: 1.2, scree: 1.6 };
 
-function rough(land: Land, w: Pick<Wild, 'soft' | 'hard'>): void {
-  const { nx, nz, cell, height: h, soil, body, kind } = land, of = land.model.kinds.map((k) => {
+function lieOf(land: Land): Float32Array {
+  const { nx, nz, cell, height: h, soil, body, kind, ice } = land, even = blur(h, nx, nz, 1, 1), out = new Float32Array(nx * nz * 4), of = land.model.kinds.map((k) => {
     let s = 0, t = 0;
     for (const [id, share] of biomeOf(k.biome).floor) (s += (UNEVEN[id] ?? 1) * share), (t += share);
     return t ? s / t : 1;
   }), kept = land.model.use?.share ?? 0;
   for (let j = 0, k = 0; j < nz; j++)
     for (let i = 0; i < nx; i++, k++) {
-      const dx = (h[k + (i < nx - 1 ? 1 : 0)] - h[k - (i > 0 ? 1 : 0)]) / (2 * cell), dz = (h[k + (j < nz - 1 ? nx : 0)] - h[k - (j > 0 ? nx : 0)]) / (2 * cell), slope = Math.sqrt(dx * dx + dz * dz), rock = 1 - clamp(soil[k] / 0.8), level = body[k] === NONE ? DRY : body[k] === SEA ? 0 : land.lakes[body[k] - LAKE].level;
+      const dx = (even[k + (i < nx - 1 ? 1 : 0)] - even[k - (i > 0 ? 1 : 0)]) / (2 * cell), dz = (even[k + (j < nz - 1 ? nx : 0)] - even[k - (j > 0 ? nx : 0)]) / (2 * cell), slope = Math.sqrt(dx * dx + dz * dz), bare = 1 - clamp(soil[k] / 0.8), level = body[k] === NONE ? DRY : body[k] === SEA ? 0 : land.lakes[body[k] - LAKE].level;
       // (still where the water's edge runs, so that a shore is a line and not a string of puddles)
       const shore = level === DRY ? 1 : smooth(0.1, 1.6, Math.abs(h[k] - level)), tame = (of[kind[k]] ?? 1) * (1 - 0.7 * kept * (1 - smooth(0.06, 0.2, slope)));
-      w.soft[k] = 0.012 * tame * shore * (1 - rock);
-      w.hard[k] = 0.045 * Math.min(1, 0.4 + tame) * (0.3 + 0.7 * shore) * rock * (0.6 + 0.4 * Math.min(2, slope));
+      // (the brink of a wall is as level as what lies behind it: the least of the ways it goes down or up says how much of a face it is)
+      const y = h[k], w = i > 0 ? Math.abs(y - h[k - 1]) : 1e9, e = i < nx - 1 ? Math.abs(y - h[k + 1]) : 1e9, n = j > 0 ? Math.abs(y - h[k - nx]) : 1e9, m = j < nz - 1 ? Math.abs(y - h[k + nx]) : 1e9, a = Math.min(w, e), b = Math.min(n, m), face = Math.sqrt(a * a + b * b) / cell;
+      (out[k * 4 + 2] = dx), (out[k * 4 + 3] = dz);
+      // (ice is as smooth as it lies, whatever is under it)
+      if (ice[k] > 0) continue;
+      out[k * 4] = 0.012 * tame * shore * (1 - bare);
+      out[k * 4 + 1] = Math.min(1, 0.5 + tame) * (0.2 + 0.8 * shore) * bare * Math.max(smooth(0.02, 0.45, face), 0.5 * smooth(0.4, 0.1, slope));
     }
+  return out;
 }
 /**
  * The raster of bodies with what is no part of them left out: `Land.body` goes on under the banks, and past a thin bank, below
@@ -120,6 +130,33 @@ function joined(land: Land): Uint16Array {
   for (let k = 0; k < N; k++) if (steps[k] === 255) seed(k);
   flood();
   for (let k = 0; k < N; k++) if (!hang[k] && under(k)) out[k] = NONE;
+  // and a rim that goes down on its other side has the water on this side only (a square with wet ground at a corner is the water's all
+  // the same, and what lies between points of a rim by a cliff dips under them)
+  for (let k = 0; k < N; k++) {
+    if (body[k] !== NONE && hang[k]) continue;
+    const i = k % nx, j = (k - i) / nx;
+    for (let b = Math.max(0, j - 2); b <= Math.min(nz - 1, j + 2); b++) for (let a = Math.max(0, i - 2); a <= Math.min(nx - 1, i + 2); a++) {
+      const q = b * nx + a;
+      if (out[q] !== NONE && !hang[q] && h[k] < level(body[q])) out[q] = NONE;
+    }
+  }
+  return out;
+}
+function overOf(land: Land): Uint16Array {
+  const { nx, nz, cell, body, height: h, lakes } = land, out = Uint16Array.from(body), level = (b: number): number => (b === SEA ? 0 : lakes[b - LAKE].level);
+  let front: number[] = [];
+  for (let k = 0; k < out.length; k++) if (out[k] !== NONE && h[k] >= level(out[k])) front.push(k);
+  for (let pass = Math.ceil(56 / cell); pass > 0 && front.length; pass--) {
+    const next: number[] = [];
+    for (const k of front) {
+      const i = k % nx, j = (k - i) / nx, y = level(out[k]);
+      for (let b = Math.max(0, j - 1); b <= Math.min(nz - 1, j + 1); b++) for (let a = Math.max(0, i - 1); a <= Math.min(nx - 1, i + 1); a++) {
+        const q = b * nx + a;
+        if (out[q] === NONE && h[q] >= y && h[q] < y + 60) (out[q] = out[k]), next.push(q);
+      }
+    }
+    front = next;
+  }
   return out;
 }
 function streamOf(land: Land, r: River): Stream {
@@ -135,20 +172,29 @@ function streamOf(land: Land, r: River): Stream {
     const wide = s.half[f.at], long = wide * 2 + f.pool * 2;
     for (let i = f.at + 1; i < n && s.at[i] - s.at[f.at + 1] < long; i++) {
       const k = 1 - smooth(long * 0.4, long, s.at[i] - s.at[f.at + 1]);
-      (s.depth[i] = Math.max(s.depth[i], f.pool * k)), (s.half[i] = Math.max(s.half[i], wide * lerp(1, 1.35, k)));
+      (s.depth[i] = Math.max(s.depth[i], f.pool * k)), (s.half[i] = Math.max(s.half[i], wide * lerp(1, 1.5, k)));
     }
   }
   return s;
+}
+/** The stone most of its bare rock is of. */
+function stoneOf(land: Land): string {
+  const { kinds } = land.model, many = new Float64Array(kinds.length);
+  for (let k = 0; k < land.kind.length; k += 3) if (land.soil[k] < 0.4 && many.length) many[land.kind[k]]++;
+  const all = new Map<string, number>();
+  kinds.forEach((k, i) => all.set(k.stone, (all.get(k.stone) ?? 0) + many[i]));
+  let best = kinds[0]?.stone ?? '', most = 0;
+  for (const [id, n] of all) if (n > most) (most = n), (best = id);
+  return best;
 }
 const wilds = new WeakMap<Float32Array, Wild>();
 function wildOf(land: Land): Wild {
   // (the same rasters and rivers under another list of works give the same)
   const known = wilds.get(land.height), was = known?.land;
   if (known && was && was.rivers === land.rivers && was.lakes === land.lakes && was.body === land.body && was.ice === land.ice && was.soil === land.soil && was.kind === land.kind && was.beyond === land.beyond && was.step === land.step && was.model.seed === land.model.seed) return known;
-  const { cell, step } = land, N = land.nx * land.nz, w: Wild = { land, octaves: [], fine: [], soft: new Float32Array(N), hard: new Float32Array(N), icy: land.ice.some((v) => v > 0), body: joined(land), streams: [], near: new Map() }, seed = hash(land.model.seed, 'bumps');
+  const { cell, step } = land, w: Wild = { land, octaves: [], fine: [], rock: rockworkOf(land.model.seed, stoneOf(land), cell, step, clayOf(land.model)), lie: lieOf(land), icy: land.ice.some((v) => v > 0), body: joined(land), over: overOf(land), streams: [], near: new Map() }, seed = hash(land.model.seed, 'bumps');
   // from the lengths the raster leaves out down to what the lattice can carry
   for (let l = Math.max(10, cell * 3), k = 0; k < 5 && (k < 1 || l > step * 3.5); l /= 2.03, k++) w.octaves.push(noise2(seed + k * 7919)), w.fine.push(1 / l);
-  rough(land, w);
   w.streams = land.rivers.filter((r) => r.line.length > 1).map((r) => streamOf(land, r));
   const number = new Map(w.streams.map((s, n) => [s.river.id, n]));
   w.streams.forEach((s, n) => {
@@ -242,15 +288,15 @@ export function riversAt(land: Land, x: number, z: number): OnRiver[] {
 }
 export const riverAt = (land: Land, x: number, z: number): OnRiver | null => riversAt(land, x, z)[0] ?? null;
 
-function bodyOf(w: Wild, x: number, z: number): number {
+function bodyOf(w: Wild, x: number, z: number, b: Uint16Array = w.body): number {
   const { nx, nz, cell, model } = w.land, u = (x + model.size[0] / 2) / cell, v = (z + model.size[1] / 2) / cell;
   if (u < 0 || v < 0 || u > nx - 1 || v > nz - 1) {
-    const b = w.land.beyond;
-    if (!b) return model.waters.sea ? SEA : NONE;
-    const i = clamp(Math.round((x / b.cell) + (b.nx - 1) / 2), 0, b.nx - 1), j = clamp(Math.round((z / b.cell) + (b.nz - 1) / 2), 0, b.nz - 1);
-    return b.body[j * b.nx + i];
+    const o = w.land.beyond;
+    if (!o) return model.waters.sea ? SEA : NONE;
+    const i = clamp(Math.round((x / o.cell) + (o.nx - 1) / 2), 0, o.nx - 1), j = clamp(Math.round((z / o.cell) + (o.nz - 1) / 2), 0, o.nz - 1);
+    return o.body[j * o.nx + i];
   }
-  const i = Math.min(Math.floor(u), nx - 2), j = Math.min(Math.floor(v), nz - 2), k = j * nx + i, s = u - i, t = v - j, b = w.body, a = b[k], c = b[k + 1], d = b[k + nx], e = b[k + nx + 1];
+  const i = Math.min(Math.floor(u), nx - 2), j = Math.min(Math.floor(v), nz - 2), k = j * nx + i, s = u - i, t = v - j, a = b[k], c = b[k + 1], d = b[k + nx], e = b[k + nx + 1];
   // (the same at all four points, as nearly everywhere)
   if (a === c && a === d && a === e) return a;
   let best: number = NONE, far = Infinity;
@@ -260,6 +306,11 @@ function bodyOf(w: Wild, x: number, z: number): number {
   }
   return best;
 }
+/** The same for a place by a river: past the edge that is what it is at the edge, so that the bed of a river that leaves goes on as it was. */
+const nearBody = (w: Wild, x: number, z: number): number => {
+  const [a, b] = w.land.model.size;
+  return bodyOf(w, clamp(x, -a / 2, a / 2), clamp(z, -b / 2, b / 2));
+};
 /** Whose water is over a place, by the nearest raster point that has any: `NONE`, `SEA` or `LAKE + n`. */
 export const bodyAt = (land: Land, x: number, z: number): number => bodyOf(indexOf(land).wild, x, z);
 const levelOf = (land: Land, body: number): number => (body === NONE ? DRY : body === SEA ? 0 : (land.lakes[body - LAKE]?.level ?? DRY));
@@ -268,19 +319,33 @@ const levelOf = (land: Land, body: number): number => (body === NONE ? DRY : bod
 const FREE = 0.2, CREST = 1.6;
 /** How far below a lake a river that leaves it runs, before the lake is behind it. */
 const LEFT = 0.1;
+/** How thick the ice is at a place in points of the raster. */
+const iceWithin = ({ ice, nx, nz }: Land, u: number, v: number): number => (linear(ice, nx, nz, u, v) <= 0 ? 0 : Math.max(0, cubic(ice, nx, nz, u, v)));
 /** The raster with its small unevenness, before any river. */
 function bare(w: Wild, x: number, z: number): number {
-  const { land } = w, { nx, nz, cell } = land, u = (x + land.model.size[0] / 2) / cell, v = (z + land.model.size[1] / 2) / cell;
-  let h = u < 0 || v < 0 || u > nx - 1 || v > nz - 1 ? beyondAt(land, x, z) : cubic(land.height, nx, nz, u, v);
-  const soft = linear(w.soft, nx, nz, u, v), hard = linear(w.hard, nx, nz, u, v);
-  if (soft + hard > 1e-4)
-    for (let q = 0; q < w.octaves.length; q++) {
-      // turf swells; bare rock stands in ribs, with creases between
-      const f = w.fine[q], n = w.octaves[q](x * f, z * f);
-      h += (n * soft + (0.45 - 1.8 * (n < 0 ? -n : n)) * hard) / f;
-    }
-  return h;
+  const { land, lie } = w, { nx, nz, cell } = land, u = (x + land.model.size[0] / 2) / cell, v = (z + land.model.size[1] / 2) / cell, off = u < 0 || v < 0 || u > nx - 1 || v > nz - 1;
+  let h = off ? beyondAt(land, x, z) : cubic(land.height, nx, nz, u, v), under = 0, near = 1;
+  // (past the edge the ice is in the height, and the rock is soon as smooth as so coarse a raster has it)
+  if (off) (under = w.icy ? iceWithin(land, clamp(u, 0, nx - 1), clamp(v, 0, nz - 1)) : 0), (near = 1 - smooth(0, 90, len(u - clamp(u, 0, nx - 1), v - clamp(v, 0, nz - 1)) * cell));
+  const i = clamp(Math.floor(u), 0, nx - 2), j = clamp(Math.floor(v), 0, nz - 2), s = clamp(u - i), t = clamp(v - j), a = (1 - s) * (1 - t), b = s * (1 - t), c = (1 - s) * t, d = s * t, k = (j * nx + i) * 4, q = k + nx * 4;
+  const soft = lie[k] * a + lie[k + 4] * b + lie[q] * c + lie[q + 4] * d, hard = (lie[k + 1] * a + lie[k + 5] * b + lie[q + 1] * c + lie[q + 5] * d) * near;
+  // turf swells, and bare rock stands in steps and ribs
+  const up = hard > 0.01 ? rockAt(w.rock, h - under, x, z, lie[k + 2] * a + lie[k + 6] * b + lie[q + 2] * c + lie[q + 6] * d, lie[k + 3] * a + lie[k + 7] * b + lie[q + 3] * c + lie[q + 7] * d, hard) : 0;
+  if (soft > 1e-4) for (let o = 0; o < w.octaves.length; o++) h += (w.octaves[o](x * w.fine[o], z * w.fine[o]) * soft) / w.fine[o];
+  if (up > -0.1) return h + up;
+  // (no cleft of a face goes down below the water beside it: it would be a well in the rock)
+  const still = levelOf(land, bodyOf(w, x, z, w.over));
+  return h > still && still > DRY / 2 ? Math.max(h + up, still + Math.min(h - still, 0.4)) : h + up;
 }
+/** Where a place lies on a face of rock: 1 on a ledge, where earth, stones and snow come to lie, 0 on the wall between two; and 1 wherever there is no such face. */
+export function ledgeAt(land: Land, x: number, z: number): number {
+  const { rock, lie } = indexOf(land).wild, { nx, nz, cell } = land, u = clamp((x + land.model.size[0] / 2) / cell, 0, nx - 1), v = clamp((z + land.model.size[1] / 2) / cell, 0, nz - 1), k = Math.round(v) * nx + Math.round(u), slope = len(lie[k * 4 + 2], lie[k * 4 + 3]), on = lie[k * 4 + 1] * smooth(0.3, 0.75, slope);
+  return on < 0.05 ? 1 : lerp(1, treadAt(rock, cubic(land.height, nx, nz, u, v), x, z), on);
+}
+const iceOf = (w: Wild, x: number, z: number): number => {
+  const { nx, nz, cell, model } = w.land, u = (x + model.size[0] / 2) / cell, v = (z + model.size[1] / 2) / cell;
+  return u < 0 || v < 0 || u > nx - 1 || v > nz - 1 ? 0 : iceWithin(w.land, u, v);
+};
 /** Rivers come down to a lake or the sea with the shore: over its last metre of height their level goes over into that of what they come to. */
 function meet(n: number, still: number, dry: number): void {
   if (still < DRY / 2) return;
@@ -289,14 +354,22 @@ function meet(n: number, still: number, dry: number): void {
 }
 /** How much a bank of what is built may change the place `wildest` was last asked about: nothing in a river and to the crest of its own bank, then more and more. */
 let room = Infinity;
+/** And how much ice was there: none in a river, which has melted its way through, and less on its banks. */
+let frost = 0;
 /** The rock and earth as they were before anything was done to them: the raster, its small unevenness, and the beds of rivers. */
 function wildest(w: Wild, x: number, z: number): number {
-  const dry = bare(w, x, z), n = hitsAt(w, x, z);
-  room = Infinity;
+  const dry = bare(w, x, z), n = hitsAt(w, x, z), over = w.icy ? iceOf(w, x, z) : 0;
+  (room = Infinity), (frost = over);
   if (n === 0) return dry;
-  const { land } = w, still = levelOf(land, bodyOf(w, x, z)), step = land.step;
+  const still = levelOf(w.land, nearBody(w, x, z)), { step } = w.land;
+  meet(n, still, dry + over);
+  const h = banked(n, still, dry, step);
+  if (over > 0) frost = Math.max(0, banked(n, still, dry + over, step) - h);
+  return h;
+}
+/** A height by the rivers of the last question: under them their beds, beside them their banks. */
+function banked(n: number, still: number, dry: number, step: number): number {
   let h = dry;
-  meet(n, still, dry);
   for (let q = 0; q < n; q++) {
     // a bank comes down to the water, steepest at its edge
     const { off, bank, level } = HITS[q];
@@ -321,13 +394,8 @@ function wildest(w: Wild, x: number, z: number): number {
   return h;
 }
 export const wildAt = (land: Land, x: number, z: number): number => wildest(indexOf(land).wild, x, z);
-const iceOf = (w: Wild, x: number, z: number): number => {
-  if (!w.icy) return 0;
-  const { nx, nz, cell, ice, model } = w.land, u = (x + model.size[0] / 2) / cell, v = (z + model.size[1] / 2) / cell;
-  return u < 0 || v < 0 || u > nx - 1 || v > nz - 1 || linear(ice, nx, nz, u, v) <= 0 ? 0 : Math.max(0, cubic(ice, nx, nz, u, v));
-};
 /** Ice that lies there the year round, metres thick. */
-export const iceAt = (land: Land, x: number, z: number): number => iceOf(indexOf(land).wild, x, z);
+export const iceAt = (land: Land, x: number, z: number): number => (wildAt(land, x, z), frost);
 
 // ---- with the works on it -------------------------------------------------------------------------------------
 interface Index {
@@ -393,7 +461,7 @@ export function bedAt(land: Land, x: number, z: number): number {
 /** How high the ground is, metres over the sea: the earth, or the ice on it. Snow and frozen water are the moment's and not in it. */
 export function heightAt(land: Land, x: number, z: number): number {
   const ix = indexOf(land), c = cutOf(ix, x, z);
-  return walled(c) ? floorOf(c) : uncut(ix, x, z) + iceOf(ix.wild, x, z);
+  return walled(c) ? floorOf(c) : uncut(ix, x, z) + frost;
 }
 
 // ---- the lattice ----------------------------------------------------------------------------------------------
@@ -413,7 +481,7 @@ export function latticeOf(land: Land, level: number, i0: number, j0: number, mi:
     for (let i = 0; i < mi; i++, k++) {
       const px = (i0 + i) * s, pz = (j0 + j) * s, c = cutOf(x, px, pz);
       // (well inside a wall it is the floor; near one, the ground outside, which the wall's own line cuts)
-      out[k] = walled(c) && offFlat(c.ring, px, pz) < -1.5 * s ? floorOf(c) : uncut(x, px, pz) + iceOf(x.wild, px, pz);
+      out[k] = walled(c) && offFlat(c.ring, px, pz) < -1.5 * s ? floorOf(c) : uncut(x, px, pz) + frost;
     }
   if (level) press(x, s, i0, j0, mi, mj, out), hold(x, s, i0, j0, mi, mj, out);
   return out;
@@ -539,7 +607,7 @@ function lattice(land: Land, x: Index, px: number, pz: number): number {
       if (n < 256) {
         const g = (a: number, b: number): number => {
           const qx = (i + a) * s, qz = (j + b) * s, c = cutOf(x, qx, qz);
-          return Math.fround(walled(c) && offFlat(c.ring, qx, qz) < -1.5 * s ? floorOf(c) : uncut(x, qx, qz) + iceOf(x.wild, qx, qz));
+          return Math.fround(walled(c) && offFlat(c.ring, qx, qz) < -1.5 * s ? floorOf(c) : uncut(x, qx, qz) + frost);
         }, b = g(1, 0), c = g(0, 1);
         x.asked.set(k, n);
         if (u + v < 1) {
@@ -723,7 +791,7 @@ export function waterAt(land: Land, x: number, z: number, now?: Now): Water | nu
 function before(x: Index): Before {
   const w = x.wild, height = (px: number, pz: number): number => {
     const c = cutOf(x, px, pz);
-    return walled(c) ? floorOf(c) : uncut(x, px, pz) + iceOf(w, px, pz);
+    return walled(c) ? floorOf(c) : uncut(x, px, pz) + frost;
   }, land = w.land;
   return {
     step: land.step, height, water(px, pz) {

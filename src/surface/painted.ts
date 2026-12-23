@@ -5,6 +5,7 @@
 import { clamp, lerp } from '../maths';
 import { luma, meanOf, mix, tonesOf, type Rgb } from './colour';
 import type { Recipe } from './earth';
+import { uncoloured } from './ids';
 import { COS, SIN, Sheet } from './sheet';
 
 const STUDY = 128;
@@ -17,7 +18,7 @@ const LARGER: Record<string, number> = {
 const OWN: Record<string, number> = { litter: 0.75, pebbles: 0.7, reef: 0.8, lichen: 0.7, heath: 0.75, jungle: 0.65, mycelium: 0.7, seabed: 0.7, succulent: 0.75, fungus: 0.85, birchbark: 0.8, ice: 0.7, glacier: 0.6, slate: 0.5, streambed: 0.6, paving: 0.6, cobbles: 0.55 };
 
 export function painted(id: string, recipe: Recipe, s: Sheet, rough: number): void {
-  const small = new Sheet(STUDY, s.metres / (LARGER[id] ?? 1.9), s.seed, rough), tones = tonesOf(id), own = OWN[id] ?? 0.42, mean = meanOf(id), { count: sc, m: sm } = small;
+  const plain = uncoloured(id), small = new Sheet(STUDY, s.metres / (LARGER[plain] ?? 1.9), s.seed, rough), tones = tonesOf(id), own = OWN[plain] ?? 0.42, mean = meanOf(id), { count: sc, m: sm } = small;
   recipe(small), small.level(0.6);
   // ---- the study: how light each place is, and of what colour
   const open = small.open(), h = small.h, light = new Float32Array(sc), r = new Float32Array(sc), g = new Float32Array(sc), b = new Float32Array(sc);

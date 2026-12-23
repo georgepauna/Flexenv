@@ -4,8 +4,9 @@
 import type { P3, V2 } from '../../geom';
 import { clamp, cos, lerp, pow, sin, smooth, tan, TAU } from '../../maths';
 import { unit } from '../../mesh/build';
+import { noise3 } from '../../noise';
 import { hash, roll2, stream, type Rng } from '../../rng';
-import type { Species } from '../types';
+import { grewClose, type Species } from '../types';
 import { dot, less, long, mixed, plus, square, swung, times } from './wood';
 
 export const GOLDEN = 2.399963229728653;
@@ -33,6 +34,8 @@ export const PLAIN = {
   whip: 1, airy: 0.3,
   // from afar: how many limbs show
   arms: 0,
+  // how much one that stood among others all its life is drawn up: a narrower crown that begins higher, on a trunk that goes on as one
+  close: 0,
 };
 export type Numbers = typeof PLAIN;
 
@@ -93,6 +96,8 @@ export interface Tree extends Frame {
   sites: Site[];
   /** Square metres of crown the sites stand for. */
   skin: number;
+  /** How far a gale moves its top, metres. */
+  bends: number;
 }
 
 /** The side of a crown between its foot and its top as points (width, height), both 0 to 1. */
@@ -140,8 +145,9 @@ export function frameOf(s: Species, variant: number): Frame {
   if (!of) frames.set(s, (of = new Map()));
   let f = of.get(variant);
   if (f) return f;
-  const p: Numbers = { ...PLAIN, ...s.p }, seed = hash(variant + 1, s.id), r = stream(seed, 'size'), grown = r(), height = lerp(s.height[0], s.height[1], (variant * 0.38196601 + grown * 0.3) % 1);
-  const trunk = (height * s.girth * r.range(0.9, 1.1)) / 2, crown = (height * s.spread * r.range(0.9, 1.1)) / 2, clear = height * s.clear * r.range(0.88, 1.12), way = r() * TAU, lean = p.lean * r.range(0.3, 1), w1 = r() * TAU, w2 = r() * TAU, wander = p.crook * height * 0.02;
+  const p: Numbers = { ...PLAIN, ...s.p }, close = grewClose(variant) ? p.close : 0, seed = hash(variant + 1, s.id), r = stream(seed, 'size'), grown = r(), height = lerp(s.height[0], s.height[1], (variant * 0.38196601 + grown * 0.3) % 1);
+  const trunk = (height * s.girth * r.range(0.9, 1.1) * (1 - 0.2 * close)) / 2, crown = (height * s.spread * r.range(0.9, 1.1) * (1 - 0.5 * close)) / 2, clear = height * lerp(s.clear, 0.62, close) * r.range(0.88, 1.12), way = r() * TAU, lean = p.lean * r.range(0.3, 1), w1 = r() * TAU, w2 = r() * TAU, wander = p.crook * height * 0.02;
+  (p.lead = lerp(p.lead, 0.9, close)), (p.angle *= 1 - 0.35 * close), (p.crook *= 1 - 0.4 * close);
   const axis = (y: number): P3 => {
     const t = y / height, u = t * 7.3;
     return [cos(way) * lean * y + (sin(u + w1) - sin(w1)) * wander * smooth(0, 0.3, t), y, sin(way) * lean * y + (sin(u * 0.83 + w2) - sin(w2)) * wander * smooth(0, 0.3, t)];
@@ -255,14 +261,15 @@ function boughs(f: Frame): Grown {
     if (long(less(to, n.at(best))) > step * 0.6) reach(n, best, to, p.arch, p.crook, step, i, r);
   }
   // twigs: places that want one, over the skins of the lumps; each draws the nearest wood towards it until it is reached
-  const ax: number[] = [], ay: number[] = [], az: number[] = [], outs: P3[] = [], heart: P3 = [axis(height * 0.6)[0], lerp(clear, height, 0.3), axis(height * 0.6)[2]], sizes = lobes.map((l) => l.wide * (l.wide + 2 * l.high)), all = sizes.reduce((a, b) => a + b, 0), q = stream(seed, 'twigs');
+  const ax: number[] = [], ay: number[] = [], az: number[] = [], outs: P3[] = [], heart: P3 = [axis(height * 0.6)[0], lerp(clear, height, 0.3), axis(height * 0.6)[2]], sizes = lobes.map((l) => l.wide * (l.wide + 2 * l.high)), all = sizes.reduce((a, b) => a + b, 0), q = stream(seed, 'twigs'), knob = noise3(hash(seed, 'knobs'));
   let skin = 0;
   lobes.forEach((l, i) => {
     const many = Math.max(6, Math.round((p.twigs * 1.75 * sizes[i]) / all)), turn = q() * TAU, share = (sizes[i] * 4.18879) / many;
     for (let k = 0; k < many; k++) {
-      const h = 1 - (2 * (k + 0.5)) / many, w = Math.sqrt(1 - h * h), a = turn + k * GOLDEN + q.range(-0.3, 0.3), d: P3 = [cos(a) * w, h, sin(a) * w], in_ = q.range(0.72, 0.97), at: P3 = [l.at[0] + d[0] * l.wide * in_, l.at[1] + d[1] * l.high * in_, l.at[2] + d[2] * l.wide * in_], drop = q();
+      const h = 1 - (2 * (k + 0.5)) / many, w = Math.sqrt(1 - h * h), a = turn + k * GOLDEN + q.range(-0.3, 0.3), d: P3 = [cos(a) * w, h, sin(a) * w], in_ = clamp(q.range(0.8, 0.92) + 0.2 * knob(d[0] * 2.1 + i * 7, d[1] * 2.1, d[2] * 2.1), 0.6, 1), at: P3 = [l.at[0] + d[0] * l.wide * in_, l.at[1] + d[1] * l.high * in_, l.at[2] + d[2] * l.wide * in_], drop = q();
       const away = unit(less(at, heart)), face = unit([d[0] / l.wide, d[1] / l.high, d[2] / l.wide]);
-      if (dot(face, away) < -0.35 || (d[1] < -0.45 && drop < 0.6)) continue;
+      // (a bough bears its leaves on top and round its rim: from below one looks into it)
+      if (dot(face, away) < -0.45 || (d[1] < -0.3 && drop < 0.8)) continue;
       if (lobes.some((o) => o !== l && long([(at[0] - o.at[0]) / o.wide, (at[1] - o.at[1]) / o.high, (at[2] - o.at[2]) / o.wide]) < 0.72)) continue;
       skin += share, ax.push(at[0]), ay.push(at[1]), az.push(at[2]), outs.push(unit(plus(times(face, 0.85), away, 0.35)));
     }
@@ -453,7 +460,10 @@ export function treeOf(s: Species, variant: number): Tree {
     const head = open.pop()!, nodes = n.up[head] < 0 ? [head] : [n.up[head], head];
     if (gone[head]) continue;
     for (let at = head; kids[at].length; ) {
-      const next = kids[at].reduce((b, k) => ((n.bough[k] < 0 ? 1e6 : 0) + flow[k] > (n.bough[b] < 0 ? 1e6 : 0) + flow[b] ? k : b));
+      // (a hanging twig is no end of the bough it hangs from: a bough does not turn so sharply)
+      const on = head < thin ? kids[at].filter((k) => k < thin) : kids[at];
+      if (!on.length) { open.push(...kids[at]); break; }
+      const next = on.reduce((b, k) => ((n.bough[k] < 0 ? 1e6 : 0) + flow[k] > (n.bough[b] < 0 ? 1e6 : 0) + flow[b] ? k : b));
       for (const k of kids[at]) if (k !== next) open.push(k);
       nodes.push((at = next));
     }
@@ -469,20 +479,23 @@ export function treeOf(s: Species, variant: number): Tree {
   const kept = limbs.filter((l) => !gone[l.nodes[1]]);
   kept.sort((a, b) => +b.root - +a.root || r[b.nodes[1]] - r[a.nodes[1]]);
   // how far a gale moves each part: the trunk as a rod that bends, a limb by how long and thin it is
-  const sway: number[] = new Array(N), phase: number[] = new Array(N);
+  const most = height * 0.105, sway: number[] = new Array(N), phase: number[] = new Array(N);
   for (let i = 0; i < N; i++) {
     const u = n.up[i], t = n.y[i] / height;
-    if (u < 0 || n.bough[i] < 0) sway[i] = t * t * height * 0.016 * p.whip * clamp(0.03 / s.girth, 0.25, 1.6);
-    else sway[i] = sway[u] + long(less(n.at(i), n.at(u))) * 0.035 * p.whip * clamp(0.05 / r[i], 0.15, 1.5);
-    phase[i] = n.bough[i] < 0 ? 0.5 : (n.bough[i] * 0.381966 + 0.5) % 1;
+    if (u < 0 || n.bough[i] < 0) sway[i] = t * t * height * 0.03 * p.whip * clamp(0.03 / s.girth, 0.3, 1.5);
+    // (what hangs is moved by its foot, and swings in one piece)
+    else sway[i] = sway[u] + long(less(n.at(i), n.at(u))) * (i >= thin ? 0.016 : 0.085) * p.whip * clamp(0.05 / r[i], 0.15, 1.5);
+    sway[i] = Math.min(sway[i], most), phase[i] = n.bough[i] < 0 ? 0.5 : (n.bough[i] * 0.381966 + 0.5) % 1;
   }
   const sites = spread((s.leaf === 'bare' ? [] : buds).map((b): Site => {
     const way = b.way ?? unit(plus(plus(unit(less(b.at, n.at(b.node))), n.way(b.node), 0.4), b.out, 0.5)), h = clamp((b.at[1] - clear) / Math.max(height - clear, 1e-6)), axis = f.axis(b.at[1]);
     const dark = f.lobes.length ? depth(f.lobes, b.at) : 0.75 * clamp(1 - long([b.at[0] - axis[0], 0, b.at[2] - axis[2]]) / Math.max(crown * f.outline(h), 0.3));
-    return { at: b.at, way, out: unit([b.out[0], b.out[1] + 0.3, b.out[2]]), light: clamp(0.72 + 0.22 * b.out[1] + 0.2 * h - 0.55 * dark, 0.5, 1.1), long: b.long, sway: sway[b.node], phase: phase[b.node], ...(b.face ? { face: b.face } : {}) };
+    return { at: b.at, way, out: unit([b.out[0], b.out[1] + 0.3, b.out[2]]), light: clamp(0.7 + 0.25 * b.out[1] + 0.2 * h - 0.6 * dark, 0.44, 1.12), long: b.long, sway: sway[b.node], phase: phase[b.node], ...(b.face ? { face: b.face } : {}) };
   }), hash(seed, 'order'));
   if (p.tuft) for (const b of buds.filter((_, i) => i % 2 === 0 || s.form === 'tiers')) if (!f.lobes.some((l) => long(less(l.at, b.at)) < l.wide * 0.8)) f.lobes.push({ at: b.at, wide: crown * p.tuft, high: crown * p.tuft * p.flat });
-  const t: Tree = { ...f, x: n.x, y: n.y, z: n.z, up: n.up, r, sway, phase, limbs: kept, sites, skin };
+  // (as near as one number for the whole crown comes to what its leaves do)
+  const square2 = (y: number): number => (y / height) * (y / height), full = sites.reduce((q, { at }) => q + square2(at[1]) * square2(at[1]), 0), bends = full ? sites.reduce((q, l) => q + l.sway * square2(l.at[1]), 0) / full : sway[kept[0].nodes[kept[0].nodes.length - 1]];
+  const t: Tree = { ...f, x: n.x, y: n.y, z: n.z, up: n.up, r, sway, phase, limbs: kept, sites, skin, bends: Math.min(bends, most) };
   of.set(variant, t);
   return t;
 }

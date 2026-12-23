@@ -1,7 +1,7 @@
 // The paper a picture for a card is drawn on: leaves, stalks and petals laid one over another, each covering what is under it
 // and throwing a little shade on it. What is not covered is cut away. Colours are told beside the paint that will be laid
 // over them: 1 is the paint's own colour, less is darker. Places go from 0 to 1 across, and 0 to 1 up.
-import { clamp, pow, smooth, TAU } from '../maths';
+import { clamp, lerp, pow, smooth, TAU } from '../maths';
 import { hash, roll2 } from '../rng';
 import { LIGHT, shown } from './colour';
 import { COS, SIN } from './sheet';
@@ -14,6 +14,8 @@ export const times = (c: Tone, k: number): Tone => [c[0] * k, c[1] * k, c[2] * k
 export const between = (a: Tone, b: Tone, t: number): Tone => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 /** Where every picture that has a stalk is white and whole: what is to be plain on the same paint (a trunk far off) is laid there. */
 export const PLAIN: readonly [number, number] = [0.5, 0.035];
+/** A place beside that on the same white spot, for the dark hearts of crowns: so what is of wood and what is of leaves can still be told apart where both are of one paint. */
+export const HEART: readonly [number, number] = [PLAIN[0] + 0.006, PLAIN[1]];
 
 /** How one leaf is cut. */
 export interface Leaf {
@@ -195,8 +197,8 @@ export class Card {
       this.over(j * n + i, a, c[0] + (INK[0] - c[0]) * m, c[1] + (INK[1] - c[1]) * m, c[2] + (INK[2] - c[2]) * m, put.nx, put.ny);
     }
   }
-  /** The two pictures. What is cut away takes the colour of the nearest leaf, so that no dark rim shows when the picture is shrunk. */
-  finish(stalk: boolean): { color: Uint8Array; ways: Uint8Array } {
+  /** The two pictures. What is cut away takes the colour of the nearest leaf, so that no dark rim shows when the picture is shrunk. `dull`: how little of it shines, 0 to 1. */
+  finish(stalk: boolean, dull: number): { color: Uint8Array; ways: Uint8Array } {
     const { n, r, g, b, a, nx, ny } = this, c = n * n, color = new Uint8Array(c * 4), ways = new Uint8Array(c * 4);
     if (stalk) {
       const cx = PLAIN[0] * n - 0.5, cy = PLAIN[1] * n - 0.5, half = Math.max(1.5, n * 0.0095);
@@ -226,7 +228,7 @@ export class Card {
     for (let i = 0; i < c; i++) {
       for (let e = 0; e < 3; e++) color[i * 4 + e] = clamp(fill[e][i]) * 255 + 0.5;
       const s = a[i] > 0.02 ? 1 / a[i] : 0, x = nx[i] * s, y = ny[i] * s, l = 127 / Math.sqrt(1 + x * x + y * y);
-      (color[i * 4 + 3] = clamp(a[i]) * 255 + 0.5), (ways[i * 4] = 128.5 + x * l), (ways[i * 4 + 1] = 128.5 + y * l), (ways[i * 4 + 2] = 184), (ways[i * 4 + 3] = 255);
+      (color[i * 4 + 3] = clamp(a[i]) * 255 + 0.5), (ways[i * 4] = 128.5 + x * l), (ways[i * 4 + 1] = 128.5 + y * l), (ways[i * 4 + 2] = dull * 255), (ways[i * 4 + 3] = 255);
     }
     return { color, ways };
   }
@@ -242,6 +244,8 @@ interface Picture {
   size: number;
   color: Uint8Array;
   ways: Uint8Array;
+  /** How much of a crowd of small leaves it is, 0 to 1. */
+  rough?: number;
 }
 /** How much of a picture is left when all that is covered less than `cut` is thrown away, 0 to 1. */
 export function coverage(p: Picture, cut = 0.4): number {
@@ -250,27 +254,31 @@ export function coverage(p: Picture, cut = 0.4): number {
   for (let i = 3; i < p.color.length; i += 4) if (p.color[i] >= least) s++;
   return (s * 4) / p.color.length;
 }
-/** A picture and its halves down to one pixel, each as full of leaves as the first: a plain average grows thinner with each step, and trees far off go bald. */
+/** A picture and its halves down to one pixel, each as full of leaves as the first: a plain average grows thinner with each step, and trees far off go bald.
+ * Where it is a crowd of small leaves its light and its holes are kept as well: as a plain mean it would run together to one smooth patch with a lobed rim, which the eye takes for one enormous leaf. */
 export function leafMips<P extends Picture>(p: P, cut = 0.4): P[] {
-  const out = [p], want = coverage(p, cut), soft = Float32Array.from({ length: p.size * p.size }, (_, i) => p.color[i * 4 + 3]);
+  const out = [p], want = coverage(p, cut), rough = p.rough ?? 0, soft = Float32Array.from({ length: p.size * p.size }, (_, i) => p.color[i * 4 + 3]);
   let last = soft;
   for (let n = p.size >> 1; n >= 1; n >>= 1) {
-    const from = out[out.length - 1], w = from.size, color = new Uint8Array(n * n * 4), ways = new Uint8Array(n * n * 4), a = new Float32Array(n * n);
+    const from = out[out.length - 1], w = from.size, color = new Uint8Array(n * n * 4), ways = new Uint8Array(n * n * 4), a = new Float32Array(n * n), holes = rough * (n > 100 ? 0 : n > 50 ? 0.6 : 1.1), keep = rough * (n > 100 ? 0.3 : 0.65);
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
       const at = [(j * 2 * w + i * 2), (j * 2 * w + i * 2 + 1), ((j * 2 + 1) * w + i * 2), ((j * 2 + 1) * w + i * 2 + 1)], k = j * n + i;
       let sum = 0;
       for (const q of at) sum += last[q];
       a[k] = sum / 4;
+      // (one of the four, by lot, has more of a say than the rest)
+      const one = at[Math.floor(roll2(n, k, 1) * 4)];
       for (let c = 0; c < 3; c++) {
         let s = 0, d = 0;
         for (const q of at) (s += LIGHT[from.color[q * 4 + c]] * (last[q] + 1)), (d += from.ways[q * 4 + c]);
-        (color[k * 4 + c] = shown(s / (sum + 4)) + 0.5), (ways[k * 4 + c] = d / 4 + 0.5);
+        (color[k * 4 + c] = shown(lerp(s / (sum + 4), LIGHT[from.color[one * 4 + c]], keep)) + 0.5), (ways[k * 4 + c] = d / 4 + 0.5);
       }
       ways[k * 4 + 3] = 255;
     }
     // the covering that leaves as much standing as there was
-    const order = Float32Array.from(a).sort(), line = order[Math.min(order.length - 1, Math.max(0, Math.round(order.length * (1 - want))))], gain = line > 0 ? Math.min(8, (cut * 255 + 0.5) / line) : 1;
-    for (let k = 0; k < a.length; k++) color[k * 4 + 3] = Math.min(255, a[k] * gain + 0.5);
+    const score = holes ? a.map((v, k) => v * (1 + (roll2(n, k, 3) - 0.5) * holes)) : a, order = Float32Array.from(score).sort(), line = order[Math.min(order.length - 1, Math.max(0, Math.round(order.length * (1 - want))))], gain = line > 0 ? Math.min(8, (cut * 255 + 0.5) / line) : 1;
+    // (between two pixels it is told by both: a hole must be as far below the cut as a leaf is above it, or it closes)
+    for (let k = 0; k < a.length; k++) color[k * 4 + 3] = holes ? clamp(cut + ((score[k] - line) / 255) * 3) * 255 + 0.5 : Math.min(255, a[k] * gain + 0.5);
     out.push({ ...p, size: n, color, ways }), (last = a);
   }
   return out;

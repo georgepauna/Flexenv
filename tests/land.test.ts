@@ -1,9 +1,11 @@
 // The land as it is made: the same everywhere, its rivers run down to what they say they run into, its lakes hold their water,
 // and each form and each kind of wear does what is said of it.
 import { beforeAll, describe, expect, it } from 'vitest';
-import { beyondAt, firnLine, landFrom, packLand, printOf, shape, LAKE, NONE, SEA, type Land } from '../src/land';
+import { beyondAt, firnLine, groundAt, landFrom, packLand, printOf, shape, waterAt, LAKE, NONE, SEA, type Land } from '../src/land';
 import { cubic } from '../src/land/raster';
+import { formersOf, raise } from '../src/land/raise';
 import type { Model } from '../src/model';
+import { plan } from '../src/plan';
 import { BONES, modelOf } from './support/bones';
 
 const made = new Map<string, Land>();
@@ -171,6 +173,41 @@ describe('lakes', () => {
     }
     expect(n).toBeGreaterThan(8);
   });
+  it('and the sea have no lower ground beside them that is not theirs, but where a river runs', () => {
+    const all = [...WET.map((name) => bones(name)), bones('coast'), bones('lakeland', 3)];
+    for (const [place, seed] of [['island', 3], ['hills', 3], ['glacier', 2]] as const) {
+      const { model: m } = plan({ place, seed });
+      all.push(shape({ ...m, grid: { ...m.grid, cell: Math.max(...m.size) / 256 } }));
+    }
+    for (const l of all) {
+      const y = (k: number): number => l.height[k] + l.ice[k], by = new Uint8Array(l.body.length), [w, d] = l.model.size;
+      for (const r of l.rivers) r.line.forEach(([x, z], i) => {
+        const u = (x + w / 2) / l.cell, v = (z + d / 2) / l.cell, far = (r.width[i] / 2 + r.bank[i]) / l.cell + 1.5;
+        for (let b = Math.max(0, Math.ceil(v - far)); b <= Math.min(l.nz - 1, v + far); b++) for (let a = Math.max(0, Math.ceil(u - far)); a <= Math.min(l.nx - 1, u + far); a++) by[b * l.nx + a] = 1;
+      });
+      for (let k = 0; k < l.body.length; k++) if (l.body[k] !== NONE && inner(l, k, 1)) {
+        const level = l.body[k] === SEA ? 0 : l.lakes[l.body[k] - LAKE].level;
+        if (y(k) >= level) continue;
+        for (const e of [1, -1, l.nx, -l.nx]) if (l.body[k + e] !== l.body[k] && y(k + e) < level - 0.02 && !by[k + e]) throw new Error(`${l.model.place ?? ''} ${l.model.seed}: water at ${level} beside ground at ${y(k + e)}, point ${k + e}`);
+      }
+    }
+  }, 120000);
+  it('end at a shore and never in the air, also on the rim of a crater and over a cliff', () => {
+    for (const [place, size] of [['gorge', 1024], ['volcano', 1536], ['fjord', 2048]] as const) {
+      const l = shape(plan({ place, seed: 2, size }).model), over: string[] = [];
+      let wet = 0;
+      for (const q of l.lakes) {
+        const R = Math.min(200, Math.sqrt(q.area) * 1.5 + 30), [cx, cz] = q.middle;
+        for (let z = cz - R; z < cz + R; z += 1.5) for (let x = cx - R; x < cx + R; x += 1.5) {
+          if (Math.abs(x) > l.model.size[0] / 2 - 9 || Math.abs(z) > l.model.size[1] / 2 - 9 || waterAt(l, x, z)?.of !== q.id) continue;
+          wet++;
+          for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (!waterAt(l, x + a, z + b) && groundAt(l, x + a, z + b) < q.level - 1.2) over.push(`${q.id} ${Math.round(x)} ${Math.round(z)}`);
+        }
+      }
+      expect(wet, place).toBeGreaterThan(500);
+      expect(over.length / wet, `${place}: ${over.slice(0, 5).join(', ')}`).toBeLessThan(0.0004);
+    }
+  }, 120_000);
   it('that were said are there, and stand where they were said to', () => {
     const l = shape(coarse(modelOf(4, { forms: BONES.hills(4).forms, waters: { held: [{ id: 'tarn', at: [120, -80], radius: 90, level: 92 }, { id: 'mere', at: [-250, 240], radius: 70 }] } })));
     const [tarn, mere] = ['tarn', 'mere'].map((id) => l.lakes.find((q) => q.id === id)!);
@@ -220,6 +257,28 @@ describe('forms and ages', () => {
     const steep = [...Array(d.height.length).keys()].filter((k) => inner(d, k)).map((k) => slopeAt(d, k)).sort((a, b) => a - b);
     expect(steep[Math.floor(steep.length * 0.985)]).toBeGreaterThan(0.5);
     expect(steep[Math.floor(steep.length * 0.9995)]).toBeLessThan(0.75);
+  });
+  it('a mountain stands as high as was asked for, however it is worn', () => {
+    for (const seed of [1, 2]) {
+      const l = bones('range', seed), asked = raise(formersOf(l.model), l).h.reduce((a, v) => Math.max(a, v), -Infinity);
+      expect(Math.abs(l.high / asked - 1)).toBeLessThan(0.05);
+    }
+    const horn = shape(coarse(modelOf(3, { size: 2048, forms: [{ kind: 'base', height: 200 }, { kind: 'peak', at: [0, 0], radius: 800, height: 600, shape: 'horn', rough: 0.6 }] })));
+    expect(Math.abs((horn.high - 200) / 600 - 1)).toBeLessThan(0.1);
+  });
+  it('a mesa has a level top, a wall all round it and fallen stone at its foot', () => {
+    const l = bones('mesa'), at = (x: number, z: number): number => l.height[near(l, x, z)], [x0, z0] = [420, 200], R = 330, H = 150, tops = [], n = 24;
+    for (let x = -120; x <= 120; x += 24) for (let z = -120; z <= 120; z += 24) if (Math.hypot(x, z) < 0.35 * R) tops.push(at(x0 + x, z0 + z));
+    expect(Math.max(...tops) - Math.min(...tops)).toBeLessThan(0.08 * H);
+    let walls = 0, skirts = 0;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2, y = Array.from({ length: Math.ceil((1.5 * R) / l.cell) }, (_, k) => at(x0 + Math.cos(a) * k * l.cell, z0 + Math.sin(a) * k * l.cell)), falls = y.slice(1).map((v, k) => y[k] - v), most = Math.max(...falls), edge = falls.indexOf(most);
+      if (most > 1.7 * l.cell) walls++;
+      // (from the foot of the wall it goes on down no steeper than stones lie)
+      if (y[edge + 2] - Math.min(...y.slice(edge + 2)) > 0.12 * H) skirts++;
+    }
+    expect(walls).toBeGreaterThan(n * 0.85);
+    expect(skirts).toBeGreaterThan(n * 0.7);
   });
   it('a range keeps most of its height, and water cuts it into valleys', () => {
     const l = bones('range'), worn = l.high - l.low;

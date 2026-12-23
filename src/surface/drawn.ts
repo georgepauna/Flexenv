@@ -3,7 +3,8 @@
 // soft shapes in a tone beside its own. Both are drawn from one list of what each surface is made up of.
 import { clamp, lerp, smooth, TAU } from '../maths';
 import { hash, roll2, type Rng } from '../rng';
-import { lit, luma, meanOf, mix, tonesOf, type Rgb } from './colour';
+import { lit, luma, meanOf, mix, rgb, tonesOf, type Rgb } from './colour';
+import { uncoloured } from './ids';
 import { COS, SIN, type Sheet } from './sheet';
 
 /** What a surface is made up of, for a pen. Sizes are fractions of the square's side. */
@@ -21,6 +22,8 @@ type Mark =
   | { is: 'pits'; every: number; size: number }
   | { is: 'stars'; every: number; size: number; points: number }
   | { is: 'scales'; every: number }
+  /** Rock in its beds, `rows` of them up the square, cut by `many` upright joints at which they slip: no line of it runs right across. */
+  | { is: 'beds'; rows: number; many: number; slip?: number; hatch?: number }
   /** Round heads that stand up out of the rest. */
   | { is: 'humps'; every: number; size: number };
 
@@ -35,9 +38,9 @@ const MADE: Record<string, Mark[]> = {
   sand: [{ is: 'lines', every: 0.125, wave: 0.035, keep: 0.5 }, { is: 'dots', every: 0.05, size: 0.004, keep: 0.45 }], wetsand: [{ is: 'lines', every: 0.11, wave: 0.03, keep: 0.42 }, { is: 'pits', every: 0.4, size: 0.022 }], dune: [{ is: 'lines', every: 0.09, wave: 0.04, keep: 0.62 }],
   coral: [{ is: 'dots', every: 0.05, size: 0.005, keep: 0.5 }, { is: 'dashes', every: 0.13, long: 0.03, keep: 0.4 }, { is: 'stones', great: 0.016, small: 0.01, share: 0.1 }], blacksand: [{ is: 'dots', every: 0.042, size: 0.005, keep: 0.6 }, { is: 'lines', every: 0.17, wave: 0.04, keep: 0.4 }],
   gravel: [{ is: 'stones', great: 0.042, small: 0.014, share: 0.62 }], pebbles: [{ is: 'stones', great: 0.07, small: 0.022, share: 0.85, colors: ['#8b8880', '#77695a', '#a39c8c', '#6c6a66', '#94806c', '#6f7672'] }], scree: [{ is: 'stones', great: 0.09, small: 0.026, sharp: true, share: 0.75 }],
-  granite: [{ is: 'cracks', many: 6, long: 0.42 }, { is: 'dots', every: 0.045, size: 0.005, keep: 0.4 }, { is: 'plates', every: 0.45, bend: 0.07, gap: 0.6 }], limestone: [{ is: 'lines', every: 0.17, wave: 0.03, keep: 0.6, hatch: 0.3 }, { is: 'cracks', many: 7, long: 0.16 }, { is: 'pits', every: 0.25, size: 0.018 }],
-  sandstone: [{ is: 'lines', every: 0.1, wave: 0.022, keep: 0.72, hatch: 0.32 }, { is: 'cracks', many: 4, long: 0.12 }], redrock: [{ is: 'lines', every: 0.1, wave: 0.022, keep: 0.72, hatch: 0.4 }, { is: 'cracks', many: 6, long: 0.14 }],
-  basalt: [{ is: 'plates', every: 0.2, tall: 0.42, bend: 0.02, gap: 0.2 }], slate: [{ is: 'lines', every: 0.062, wave: 0.02, keep: 0.62, hatch: 0.12 }, { is: 'cracks', many: 5, long: 0.1 }], chalk: ROCKS, lava: [{ is: 'lines', every: 0.075, wave: 0.13, keep: 0.66 }, { is: 'cracks', many: 5, long: 0.3, wide: 1.8 }],
+  granite: [{ is: 'cracks', many: 6, long: 0.42 }, { is: 'dots', every: 0.045, size: 0.005, keep: 0.4 }, { is: 'plates', every: 0.45, bend: 0.07, gap: 0.6 }], limestone: [{ is: 'beds', rows: 5, many: 3 }, { is: 'cracks', many: 5, long: 0.14 }, { is: 'pits', every: 0.36, size: 0.013 }],
+  sandstone: [{ is: 'beds', rows: 5, many: 2, slip: 0.25 }, { is: 'cracks', many: 3, long: 0.12 }], redrock: [{ is: 'beds', rows: 6, many: 2, slip: 0.25, hatch: 0.6 }, { is: 'cracks', many: 4, long: 0.14 }],
+  basalt: [{ is: 'beds', rows: 2.4, many: 7, slip: 1, hatch: 0 }], slate: [{ is: 'beds', rows: 11, many: 2, slip: 0.5, hatch: 0.25 }, { is: 'cracks', many: 5, long: 0.1 }], chalk: ROCKS, fieldstone: [{ is: 'cracks', many: 4, long: 0.22 }, { is: 'dots', every: 0.07, size: 0.006, keep: 0.35 }], lava: [{ is: 'lines', every: 0.075, wave: 0.13, keep: 0.66 }, { is: 'cracks', many: 5, long: 0.3, wide: 1.8 }],
   snow: [{ is: 'lines', every: 0.34, wave: 0.07, keep: 0.34 }, { is: 'stars', every: 0.3, size: 0.013, points: 4 }], firn: [{ is: 'plates', every: 0.2, tall: 0.15, bend: 0.03, gap: 0.78 }], glacier: [{ is: 'cracks', many: 8, long: 0.36 }, { is: 'lines', every: 0.22, wave: 0.08, keep: 0.5, hatch: 0.25 }], ice: [{ is: 'cracks', many: 7, long: 0.5 }, { is: 'dots', every: 0.12, size: 0.011, keep: 0.35, ring: true }, { is: 'dashes', every: 0.17, long: 0.06, turn: 0.9, keep: 0.45 }],
   ash: [{ is: 'dots', every: 0.05, size: 0.006, keep: 0.45 }, { is: 'dashes', every: 0.2, long: 0.04, keep: 0.4 }], salt: [{ is: 'plates', every: 0.24, bend: 0.03, gap: 0.12 }, { is: 'dots', every: 0.08, size: 0.004, keep: 0.4 }], regolith: [{ is: 'pits', every: 0.22, size: 0.045 }, { is: 'dots', every: 0.06, size: 0.0045, keep: 0.4 }], rust: [{ is: 'lines', every: 0.17, wave: 0.05, keep: 0.45 }, { is: 'stones', great: 0.026, small: 0.012, sharp: true, share: 0.14 }],
   mycelium: [{ is: 'plates', every: 0.25, bend: 0.08, gap: 0.15 }, { is: 'dots', every: 0.12, size: 0.016, keep: 0.45, ring: true }], chitin: [{ is: 'scales', every: 0.2 }],
@@ -134,7 +137,7 @@ const leafLine = (x: number, y: number, long: number, turn: number, lobed: boole
 };
 
 export function drawn(id: string, s: Sheet, inked: boolean): void {
-  const tones = tonesOf(id), mean = meanOf(id), base = tones[3], light = inked ? tones[4] : mix(tones[3], tones[4], 0.62), dark = inked ? tones[2] : mix(tones[3], tones[2], 0.5), ink = mix([22, 19, 16], lit(tones[0], 0.45), 0.35), hand = new Hand(s, ink, inked), M = s.metres;
+  const plain = uncoloured(id), grey = meanOf(plain), tones = tonesOf(id), mean = meanOf(id), base = tones[3], light = inked ? tones[4] : mix(tones[3], tones[4], 0.62), dark = inked ? tones[2] : mix(tones[3], tones[2], 0.5), ink = mix([22, 19, 16], lit(tones[0], 0.45), 0.35), hand = new Hand(s, ink, inked), M = s.metres;
   // black hardly shows on what is nearly black: what is only a line there is scratched in light
   const loose = luma(mean) < 74 ? mix(tones[5], tones[6], 0.6) : ink;
   // ---- the ground coat: two flat tones with a clean edge between
@@ -144,7 +147,7 @@ export function drawn(id: string, s: Sheet, inked: boolean): void {
   const crowd = s.noise('crowd', M / 3, 2), few = (x: number, y: number) => 0.55 + 0.9 * crowd[s.pixel(x, y)];
   // (a cartoon has fewer marks, and larger)
   const wide = inked ? 1 : 1.55;
-  for (const [at, k] of (MADE[id] ?? ROCKS).entries()) {
+  for (const [at, k] of (MADE[plain] ?? ROCKS).entries()) {
     if (!inked && at > 0 && k.is !== 'tufts' && k.is !== 'stones') continue;
     const name = `${k.is}${at}`, r = s.rng(name);
     if (k.is === 'tufts') s.scatter(name, k.every * M * wide, (x, y) => {
@@ -175,7 +178,7 @@ export function drawn(id: string, s: Sheet, inked: boolean): void {
       }
     });
     else if (k.is === 'stones') {
-      const share = k.share ?? 0.6, set = k.colors?.map((h) => mix(meanOf(id), [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)], inked ? 1 : 0.45));
+      const share = k.share ?? 0.6, set = k.colors?.map(rgb).map((c) => mix(mean, [(c[0] * mean[0]) / grey[0], (c[1] * mean[1]) / grey[1], (c[2] * mean[2]) / grey[2]], inked ? 1 : 0.45));
       for (const c of s.pack(name, k.great * M * wide, k.small * M * wide, { grow: 0.62, close: 1.12, tries: 1.6 })) {
         if (r() > share * (0.45 + few(c.x, c.y))) continue;
         const p = round(c.x, c.y, c.r, r.range(1, 1.3), r() * TAU, 0.07, !!k.sharp, r), q = set ? lit(r.pick(set), r.range(0.92, 1.12)) : r.pick(inked ? [tones[4], tones[5], mix(tones[3], tones[4], 0.5)] : [light, mix(base, light, 0.5), dark]);
@@ -261,6 +264,33 @@ export function drawn(id: string, s: Sheet, inked: boolean): void {
             if (r() < 0.4) hand.hatch(cx + hw * 0.55, cy - hh * 0.4, tall * 0.4, 4, r);
           }
           x += w;
+        }
+      }
+    } else if (k.is === 'beds') {
+      const upright = k.many > k.rows, sx = s.noise('bedx', M / 2.4, 4, 0.5), sy = s.noise('bedy', M / 2.4, 4, 0.5), wx = M * (upright ? 0.06 : 0.2), wy = M * 0.13, cutsOf = (many: number): number[] => {
+        const list = [0];
+        for (let q = 0; q < many; q++) list.push(list[q] + (r() < 0.3 ? 0.4 : r.range(0.75, 1.5)));
+        return list.map((v) => (v / list[list.length - 1]) * M);
+      };
+      const side = (x0: number, y0: number, x1: number, y1: number): number[] => Array.from({ length: 9 }, (_, e) => {
+        const x = lerp(x0, x1, e / 8), y = lerp(y0, y1, e / 8), i = s.pixel(x, y);
+        return [x + sx[i] * wx, y + sy[i] * wy];
+      }).flat();
+      const xs = cutsOf(inked ? k.many : Math.max(2, Math.round(k.many / 1.4))), ys = cutsOf(Math.max(2, Math.round(k.rows / (inked ? 1 : 1.4)))).slice(0, -1), high = M / ys.length, off = r() * M;
+      for (let c = 0; c + 1 < xs.length; c++) {
+        const own = ys.filter(() => r() > 0.18), slip = r.range(-1, 1) * high * (k.slip ?? 0.4), up = (own.length ? own : ys).map((v) => v + slip);
+        for (let q = 0; q < up.length; q++) {
+          const x0 = off + xs[c], x1 = off + xs[c + 1], y0 = up[q], y1 = q + 1 < up.length ? up[q + 1] : up[0] + M, foot = side(x0, y0, x1, y0), right = side(x1, y0, x1, y1), head = side(x1, y1, x0, y1), left = side(x0, y1, x0, y0), p = [...foot, ...right, ...head, ...left], t = r();
+          if (inked) {
+            if (t > 0.72 || t < 0.2) hand.fill(p, t > 0.72 ? mix(base, tones[4], 0.7) : mix(base, tones[2], 0.4));
+            // (a pen says where one stands out over the next, and leaves the rest to be guessed)
+            const from = r() < 0.5 ? 0 : r.int(0, 4) * 2, w = r.range(0.8, 1.9);
+            hand.stroke(foot.slice(from, from + 10 + r.int(0, 4) * 2), w, w * 0.45, 1, loose), r() < 0.7 && hand.stroke(right.slice(0, 6 + r.int(0, 6) * 2), 0.6, 1.3, 1, loose);
+            if (r() < (k.hatch ?? 0.4)) for (let e = from / 2, m = Math.min(8, e + r.int(3, 6)); e < m; e++) for (const f of [0.1, 0.43, 0.77]) {
+              const hx = lerp(foot[e * 2], foot[e * 2 + 2], f), hy = lerp(foot[e * 2 + 1], foot[e * 2 + 3], f), l = Math.min(high, y1 - y0) * r.range(0.22, 0.4);
+              hand.stroke([hx, hy, hx - l * 0.35, hy - l], 0.75, 0.25, 1, loose);
+            }
+          } else hand.fill(p, t > 0.5 ? mix(base, light, (t - 0.5) * 2) : mix(base, dark, (0.5 - t) * 1.6)), hand.stroke(foot, 5, 2.5, 0.85, dark), hand.stroke(right, 3, 1.5, 0.6, dark), hand.stroke(head.map((v, i) => v - (i % 2 ? hand.line * 3 : 0)), 1.5, 4, 0.55, tones[4]);
         }
       }
     } else if (k.is === 'pits') s.scatter(name, k.every * M * wide, (x, y) => {

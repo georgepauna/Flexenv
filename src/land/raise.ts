@@ -30,8 +30,10 @@ export interface Spot {
 export interface Former {
   /** All it reaches; left out, everything. */
   box?: Rect;
-  /** Laid when the wear is done: sand that lies where the wind left it yesterday. */
-  late?: boolean;
+  /** Laid when the wear is done: rock that is what the wear of ages left, and sand that lies where the wind put it yesterday. */
+  late?: 'rock' | 'sand';
+  /** It is a valley. */
+  cuts?: boolean;
   /** Shown the ground it will be laid on, where it must know more of that than the one place. */
   look?(at: (x: number, z: number) => number): void;
   lay(x: number, z: number, s: Spot): void;
@@ -46,15 +48,15 @@ export interface Raised extends Frame {
 export function formersOf(model: Model): Former[] {
   const all: Former[] = [], spot: Spot = { h: 0, up: 0, keep: 0, rock: 0 };
   // the ground at a place as it is before a form is laid: what a valley is cut into, what a crater was struck in
-  const under = (many: number) => (x: number, z: number): number => {
+  const under = (many: number, uncut = false) => (x: number, z: number): number => {
     (spot.h = 0), (spot.up = 0);
-    for (let i = 0; i < many; i++) if (!all[i].late && meets(all[i].box, x, z)) all[i].lay(x, z, spot);
+    for (let i = 0; i < many; i++) if (!all[i].late && !(uncut && all[i].cuts) && meets(all[i].box, x, z)) all[i].lay(x, z, spot);
     return spot.h;
   };
   model.forms.forEach((f, k) => {
     const seed = hash(model.seed, `form/${k}/${f.kind}`);
     if (f.kind === 'craters') craters(f, seed, model, (g) => all.push(g(under(all.length))));
-    else if (f.kind !== 'beds') all.push(former(f, seed, model, under(all.length)));
+    else if (f.kind !== 'beds') all.push(former(f, seed, model, under(all.length), under(all.length, true)));
     if (f.kind === 'peak' && f.shape === 'volcano' && f.crater) all.push(pit(f, seed));
   });
   // no country is dead level: enough of a swell for water to know which way to go
@@ -65,11 +67,13 @@ export function formersOf(model: Model): Former[] {
 const meets = (b: Rect | undefined, x: number, z: number): boolean => !b || (x >= b[0] && x <= b[2] && z >= b[1] && z <= b[3]);
 
 /** Lays forms on a raster. `h` given, over what is there. */
-export function raise(formers: readonly Former[], frame: Frame, late = false, from?: Float32Array): Raised {
+export function raise(formers: readonly Former[], frame: Frame, late?: Former['late'], from?: Float32Array): Raised {
   const { nx, nz, cell } = frame, N = nx * nz, hx = ((nx - 1) * cell) / 2, hz = ((nz - 1) * cell) / 2, h = from ?? new Float32Array(N), up = new Float32Array(N), keep = new Float32Array(N), rock = new Float32Array(N), s: Spot = { h: 0, up: 0, keep: 0, rock: 0 };
+  // (tables of rock are what is left of one country: each is told from the plain, and none stands on another)
+  const plain = late === 'rock' ? Float32Array.from(h) : h;
   for (const g of formers) {
-    if (!!g.late !== late) continue;
-    g.look?.((x, z) => cubic(h, nx, nz, (x + hx) / cell, (z + hz) / cell));
+    if (g.late !== late) continue;
+    g.look?.((x, z) => cubic(plain, nx, nz, (x + hx) / cell, (z + hz) / cell));
     const b = g.box ?? [-Infinity, -Infinity, Infinity, Infinity], i0 = Math.max(0, Math.ceil((b[0] + hx) / cell)), i1 = Math.min(nx - 1, Math.floor((b[2] + hx) / cell)), j0 = Math.max(0, Math.ceil((b[1] + hz) / cell)), j1 = Math.min(nz - 1, Math.floor((b[3] + hz) / cell));
     for (let j = j0; j <= j1; j++) for (let i = i0, k = j * nx + i0; i <= i1; i++, k++) {
       (s.h = h[k]), (s.up = up[k]), (s.keep = keep[k]), (s.rock = rock[k]);
@@ -101,7 +105,7 @@ const over = (s: Spot, y: number): void => {
 /** 1 on whole numbers, 0 half way between them. */
 const fold = (p: number): number => Math.abs(2 * (p - Math.floor(p)) - 1);
 
-function former(f: Exclude<Form, { kind: 'craters' | 'beds' }>, seed: number, model: Model, under: (x: number, z: number) => number): Former {
+function former(f: Exclude<Form, { kind: 'craters' | 'beds' }>, seed: number, model: Model, under: (x: number, z: number) => number, uncut: (x: number, z: number) => number): Former {
   const r = rng(seed), ox = r.range(-50, 50), oz = r.range(-50, 50);
   switch (f.kind) {
     case 'base':
@@ -124,24 +128,31 @@ function former(f: Exclude<Form, { kind: 'craters' | 'beds' }>, seed: number, mo
     }
     case 'range': {
       const way = goingOn(f.line, model.size), more = way.length > f.line.length && way[1][0] === f.line[0][0] && way[1][1] === f.line[0][1] ? 1 : 0, tall = way.map((_, i) => f.heights[clamp(i - more, 0, f.heights.length - 1)]), line = new Line(way), W = f.width, wob = fbm2(seed + 9, { octaves: 3 }), crag = ridged2(seed, { octaves: 5, gain: 0.55 }), run = noise2(seed + 5), bend = noise2(seed + 6), apart = W * 0.62;
+      // along the crest summits and saddles, and how rough it is there
+      const crest = (a: number): number => 1 - f.rough * 0.42 * (1 - fold(a * 0.8 + run(a * 0.7, 3.3) * 0.5)) + f.rough * 0.1 * run(a * 2.3, 9.1), broken = (x: number, z: number, q: number): number => lerp(1, 0.66 + 0.5 * crag((x / W) * 2.1 + oz, (z / W) * 2.1 + ox), f.rough * smooth(1, 0.7, q));
+      // (what is asked for is how high its highest summit in the place stands, and not what is left of that by chance)
+      let most = 1, asked = 1;
+      for (let i = 0; i + 1 < way.length; i++) for (let n = 0; n < 24; n++) {
+        const t = n / 24, x = lerp(way[i][0], way[i + 1][0], t), z = lerp(way[i][1], way[i + 1][1], t), high = lerp(tall[i], tall[i + 1], smooth(0, 1, t));
+        if (Math.abs(x) < model.size[0] / 2 && Math.abs(z) < model.size[1] / 2) (asked = Math.max(asked, high)), (most = Math.max(most, high * crest((line.gone[i] + (line.gone[i + 1] - line.gone[i]) * t) / W) * broken(x, z, 0)));
+      }
+      const whole = clamp(asked / most, 1, 1.7);
       return {
         box: grown(boxOf(way), W * 1.35),
         lay(x, z, s) {
           const wx = x + wob(x / W + ox, z / W + oz) * W * 0.34, wz = z + wob(z / W + ox + 40, x / W + oz) * W * 0.34, q = line.near(wx, wz) / W;
           if (q >= 1) return;
           const at = line.at, a = line.along / W, t = smooth(0, 1, line.t), high = lerp(tall[at], tall[at + 1], t);
-          // along the crest summits and saddles; down each side spurs, those of one side between those of the other
-          const crest = 1 - f.rough * 0.42 * (1 - fold(a * 0.8 + run(a * 0.7, 3.3) * 0.5)) + f.rough * 0.1 * run(a * 2.3, 9.1);
+          // down each side spurs, those of one side between those of the other
           const spur = smooth(0, 1, fold((line.along / apart) + (line.side > 0 ? 0 : 0.5) + bend(a * 1.3 + ox, line.side * 3.7) * 0.55)), ends = smooth(0, 0.6, Math.min(line.along, line.long - line.along) / W);
           // (drawn no steeper than country stands, or the first slip would take its top away)
-          const most = Math.max(1.02, (0.86 * W) / Math.max(1, high)), steep = pow(1 - q, Math.min(most, lerp(1.9, lerp(2.5, 1.12, spur), ends))), old = (1 - smoother(0, 1, q)) * lerp(0.72, 1, spur), body = lerp(old, steep, f.sharp);
-          const rough = crag((x / W) * 2.1 + oz, (z / W) * 2.1 + ox);
-          over(s, high * crest * body * lerp(1, 0.66 + 0.5 * rough, f.rough * smooth(1, 0.7, q)));
+          const steepest = Math.max(1.02, (0.86 * W) / Math.max(1, high)), steep = pow(1 - q, Math.min(steepest, lerp(1.9, lerp(2.5, 1.12, spur), ends))), old = (1 - smoother(0, 1, q)) * lerp(0.72, 1, spur), body = lerp(old, steep, f.sharp);
+          over(s, high * whole * crest(a) * body * broken(x, z, q));
         },
       };
     }
     case 'peak':
-      return peak(f, seed);
+      return f.shape === 'mesa' || f.shape === 'butte' ? table(f, seed) : peak(f, seed);
     case 'hollow': {
       const at = f.at, R = f.radius, edge = fbm2(seed, { octaves: 3 }), level = under(at[0], at[1]), flat = f.flat ?? 0.3, rim = f.rim ?? 0;
       return {
@@ -173,10 +184,12 @@ function former(f: Exclude<Form, { kind: 'craters' | 'beds' }>, seed: number, mo
     }
     case 'valley': {
       // its floor is graded: the ground along the line, evened and never rising the way it falls, less the depth
-      const way = goingOn(f.line, model.size), line = new Line(way), n = Math.max(8, Math.min(240, Math.round(line.long / Math.max(8, f.floor + f.sides * 0.25)))), raw = Array.from({ length: n + 1 }, (_, i) => under(...line.place((line.long * i) / n))), span = Math.max(1, Math.round((n * Math.min(line.long, Math.max(...model.size))) / line.long / 7));
-      const even = raw.map((_, i) => {
+      const way = goingOn(f.line, model.size), line = new Line(way), n = Math.max(8, Math.min(240, Math.round(line.long / Math.max(8, f.floor + f.sides * 0.25)))), along = Array.from({ length: n + 1 }, (_, i) => line.place((line.long * i) / n)), raw = along.map((p) => under(...p)), was = along.map((p, i) => uncut(...p) - raw[i]), usual = [...was].sort((a, b) => a - b)[n >> 2];
+      // (where it joins another as deep it comes in on the floor of that, and digs no pit there)
+      const joined = raw.map((y, i) => (was[i] > usual + 1 ? y + Math.min(was[i] - usual, f.depth) * smooth(0.4, 0.75, f.depth / (was[i] - usual)) : y)), span = Math.max(1, Math.round((n * Math.min(line.long, Math.max(...model.size))) / line.long / 7));
+      const even = joined.map((_, i) => {
         let t = 0, m = 0;
-        for (let k = Math.max(0, i - span); k <= Math.min(n, i + span); k++) (t += raw[k]), m++;
+        for (let k = Math.max(0, i - span); k <= Math.min(n, i + span); k++) (t += joined[k]), m++;
         return t / m;
       });
       const down = even[0] >= even[n];
@@ -186,7 +199,7 @@ function former(f: Exclude<Form, { kind: 'craters' | 'beds' }>, seed: number, mo
       }
       const sway = fbm2(seed, { octaves: 3 }), side = fbm2(seed + 1, { octaves: 4, gain: 0.55 }), half = f.floor / 2, wide = half + f.sides, W = Math.max(f.floor, f.sides), sways = Math.min(f.floor * 0.3, f.sides * 0.18);
       return {
-        box: grown(boxOf(way), wide * 1.35),
+        cuts: true, box: grown(boxOf(way), wide * 1.35),
         lay(x, z, s) {
           const d = line.near(x + sway(x / W / 2 + ox, z / W / 2) * sways, z + sway(z / W / 2 + oz, x / W / 2 + 7) * sways);
           let q = (d - half) / f.sides;
@@ -233,7 +246,7 @@ function pit(f: Extract<Form, { kind: 'peak' }>, seed: number): Former {
   const R = f.radius * f.crater!, [cx, cz] = f.at, deep = Math.min(lipOf(f) * 0.6 * f.height, 0.75 * R), lobe = fbm2(seed + 6, { octaves: 4 }), n = fbm2(seed + 7, { octaves: 4 });
   let floor = 0;
   return {
-    late: true, box: [cx - R * 1.8, cz - R * 1.8, cx + R * 1.8, cz + R * 1.8],
+    late: 'rock', box: [cx - R * 1.8, cz - R * 1.8, cx + R * 1.8, cz + R * 1.8],
     look(at) {
       // (the lowest of its rim says how high its floor lies)
       floor = Infinity;
@@ -254,7 +267,7 @@ function peak(f: Extract<Form, { kind: 'peak' }>, seed: number): Former {
     const a = turn + ((i + r.range(-0.22, 0.22)) / many) * TAU;
     return [cos(a), sin(a)];
   });
-  const table = f.shape === 'mesa' ? 0.66 : 0.34, crater = f.crater ?? 0, slim = slimOf(f), foot = exp(-slim), lip = lipOf(f);
+  const crater = f.crater ?? 0, slim = slimOf(f), foot = exp(-slim), lip = lipOf(f);
   return {
     box: [cx - R * 1.5, cz - R * 1.5, cx + R * 1.5, cz + R * 1.5],
     lay(x, z, s) {
@@ -278,14 +291,50 @@ function peak(f: Extract<Form, { kind: 'peak' }>, seed: number): Former {
         y = ((exp(-slim * q) - foot) / (1 - foot)) * (1 + f.rough * (0.2 * flow * smooth(crater, crater + 0.3, q) + 0.08 * n));
         // (no stream has worked back as far as its top yet)
         if (crater > 0) (y = Math.min(y, lip)), (s.keep = Math.max(s.keep, 0.9 * (1 - smooth(1.2, 3, q / crater))));
-      } else {
-        // a flat top, a wall, and what fell from it lying against its foot
-        const e = q - table - 0.05 * n * f.rough, wall = 0.045, below = f.shape === 'mesa' ? 0.46 : 0.36, out = clamp((q - table) / (1 - table));
-        y = e <= 0 ? 1 + 0.02 * n : lerp(1, below * (1 - out) * (1 - out) * (1 + 0.3 * f.rough * n), smooth(0, wall, e));
-        rock = smooth(-0.03, 0, e) * smooth(wall * 1.6, wall, e);
       }
       over(s, H * y);
       s.rock = Math.max(s.rock, rock);
+    },
+  };
+}
+
+/**
+ * A table or a tower of rock: a flat top, a sheer wall that goes in and out in bays and buttresses, a ledge where softer rock lies under
+ * the hard, and what fell from it lying against its foot as steep as it can. The wear would make a hill of it: it is what the wear left.
+ */
+function table(f: Extract<Form, { kind: 'peak' }>, seed: number): Former {
+  const r = rng(seed), R = f.radius, H = f.height, [cx, cz] = f.at, ox = r.range(-50, 50), oz = r.range(-50, 50), butte = f.shape === 'butte', lobe = fbm2(seed + 1, { octaves: 3, gain: 0.55 }), bay = fbm2(seed + 2, { octaves: 4, gain: 0.4 }), top = fbm2(seed + 3, { octaves: 3 });
+  // how much of its height is fallen stone, how far that reaches, and the ledge over it
+  const heap = Math.min(H * r.range(0.26, 0.38) * (butte ? 1.1 : 1), R * 0.34), reach = heap / 0.6, ledge = H > 60 ? H * r.range(0.1, 0.2) : 0, shelf = ledge > 0 ? Math.min(R * 0.12, ledge * r.range(0.6, 1.3)) : 0, T = Math.max(R * 0.16, R - reach - shelf), wall = Math.max(0.8, H * 0.05), long = clamp(T * 0.45, 14, 160);
+  // (rough ones have had their edges eaten off, and are round over their walls)
+  const head = 0.42 * smooth(0.78, 0.9, f.rough);
+  let level = 0;
+  return {
+    late: 'rock', box: [cx - R * 1.6, cz - R * 1.6, cx + R * 1.6, cz + R * 1.6],
+    look(at) {
+      // (from the lower ground about it: another may stand against its side)
+      const foot = Array.from({ length: 20 }, (_, i) => at(cx + R * 1.05 * cos((i / 20) * TAU), cz + R * 1.05 * sin((i / 20) * TAU))).sort((a, b) => a - b);
+      level = H + (foot[0] + foot[1] + foot[2] + foot[3]) / 4;
+    },
+    lay(x, z, s) {
+      const dx = x - cx, dz = z - cz, d = len(dx, dz), ux = d > 0 ? dx / d : 0, uz = d > 0 ? dz / d : 0;
+      if (level <= s.h) return;
+      // metres outside the edge of its top; the outline goes in and out by the way one looks from the middle, and by the place
+      const wild = 0.25 + f.rough, e = d * (1 - 0.34 * wild * lobe(ux * 0.9 + ox, uz * 0.9 + oz)) - T + bay(x / long + oz, z / long + ox) * long * 0.5 * wild * smooth(0, 0.5 * T, d);
+      let y = 0, rock = 1;
+      if (e <= 0) (y = 1 - head * (1 + e / T) * (1 + e / T) + (0.012 * top(x / 70 + ox, z / 70 + oz) * Math.min(120, H)) / H), (rock = 0.35 + 0.65 * smooth(-10, 0, e));
+      else {
+        const low = heap / H, high = (heap + ledge) / H, gully = 1 + 0.4 * f.rough * bay(ux * 3.7 + oz, uz * 3.7 + ox);
+        if (e < wall) y = lerp(1 - head, high, e / wall);
+        else if (e < wall + shelf) y = lerp(high, low + 0.4 * (high - low), (e - wall) / shelf);
+        else {
+          const t = (e - wall - shelf) / (reach * gully), foot = shelf > 0 ? smooth(0, 0.06, t) : 1;
+          if (t >= 1) return;
+          (y = lerp(low + 0.4 * (high - low), low * (1 - t) * (1.12 - 0.12 * t), foot)), (rock = 0.9 * (1 - smooth(0, 0.14, t)));
+        }
+      }
+      const up = s.h + (level - s.h) * y;
+      if (up > s.h) (s.h = up), (s.rock = Math.max(s.rock, rock));
     },
   };
 }

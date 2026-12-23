@@ -1,13 +1,13 @@
 // A request made into a model: what the world, the place and the seed leave open is drawn, what was pinned is kept, and
 // what cannot be is refused with the reason. No land is made here, but where something was pinned to the map: then a
 // coarse one is tried, and what fails is rolled again.
-import { biomeOf, BIOMES } from './catalogue/biomes';
+import { bankOf, biomeOf, BIOMES } from './catalogue/biomes';
 import { PLACES, placeOf, placesFor, type Bones, type ParamDef, type PlaceContext, type PlaceDef, type Weathers } from './catalogue/places';
 import { tagsOf, worldOf, type World } from './catalogue/worlds';
 import type { V2 } from './geom';
 import { lookOf } from './look';
-import { clamp, cos, pow, sin, TAU } from './maths';
-import { RULES, type Climate, type Heavens, type Kind, type Liquid, type Model, type Stand, type Use, type Waters, type Work, type Zone } from './model';
+import { clamp, cos, len, pow, sin, TAU } from './maths';
+import { RULES, type Climate, type Form, type Heavens, type Kind, type Liquid, type Model, type Stand, type Use, type Waters, type Work, type Zone } from './model';
 import { record, show, wrongWith } from './planning/check';
 import { LIQUIDS, ownOf, type Own } from './planning/own';
 import { clashes, tryPins } from './planning/pins';
@@ -43,6 +43,7 @@ export function plan(request: Request): Planned {
   // a whole number of tiles a side, and a raster fine enough for the place and coarse enough for the machine
   const size = ask.map((s) => Math.max(64, Math.round(s / 64) * 64)) as V2, long = Math.max(...size), cell = long <= 256 ? 1 : long <= 1024 ? 2 : long <= 2048 ? 4 : long <= 4096 ? 8 : 16;
   const settled: Settled = { request, seed, world, own: request.world === undefined ? (place.own ?? {}) : ownOf(request.world), place, size, grid: { cell, step: request.step ?? (long <= 4096 ? 1 : 2) } };
+  if (record(request.waters as unknown)) conflicts.push(...wrongWaters(request.waters!, size));
   if (record(request.params as unknown)) conflicts.push(...wrongParams(place, request.params!, size));
   if (whole && request.look !== undefined) try {
     lookOf(request.look);
@@ -108,6 +109,45 @@ function wrongParams(place: PlaceDef, given: Record<string, unknown>, size: V2):
   }
   return out;
 }
+/** What is wrong with the rivers and lakes that are said. Whether the ground takes them is not asked: `constraints` are for that. */
+function wrongWaters(w: NonNullable<Request['waters']>, size: V2): string[] {
+  const out: string[] = [], names = new Set<string>(), point = (p: unknown): p is V2 => Array.isArray(p) && p.length === 2 && p.every((v) => typeof v === 'number' && Math.abs(v) <= 1e6), within = ([x, z]: V2): boolean => Math.abs(x) <= size[0] / 2 && Math.abs(z) <= size[1] / 2;
+  const each = (list: unknown, key: string, fields: string[], f: (v: Record<string, unknown>, at: string) => void): void => {
+    if (list === undefined) return;
+    if (!Array.isArray(list) || list.length > 60) return void out.push(`\`waters.${key}\` is a list of 60 at the most, not ${show(list)}`);
+    list.forEach((v: unknown, i) => {
+      const at = `waters.${key}[${i}]`;
+      if (!record(v)) return void out.push(`\`${at}\` is a record of ${fields.join(', ')}, not ${show(v)}`);
+      for (const k of Object.keys(v)) if (!fields.includes(k)) out.push(`\`${at}\` has no \`${k}\`: it has ${fields.join(', ')}`);
+      if (v.id !== undefined && (typeof v.id !== 'string' || !v.id.trim() || names.has(v.id))) out.push(`\`${at}.id\` is a name of its own, not ${show(v.id)}`);
+      names.add(String(v.id)), f(v, at);
+    });
+  }, number = (v: unknown, at: string, lo: number, hi: number): boolean => (typeof v === 'number' && v >= lo && v <= hi) || (out.push(`\`${at}\` is a number of metres from ${lo} to ${hi}, not ${show(v)}`), false);
+  each(w.said, 'said', ['id', 'line', 'width', 'depth'], (v, at) => {
+    number(v.width, `${at}.width`, 0.5, 400), v.depth === undefined || number(v.depth, `${at}.depth`, 0.1, 40);
+    const line = v.line;
+    if (!Array.isArray(line) || line.length < 2 || line.length > 4000 || !line.every(point)) return void out.push(`\`${at}.line\` is two points [x, z] or more, not ${show(line)}`);
+    if (!line.some(within)) out.push(`\`${at}\` is all outside the place, which is ${size.join(' x ')} m about its middle`);
+    const twice = line.findIndex(([ax, az], i) => i + 1 < line.length && line.some((c, j) => j > i + 1 && j + 1 < line.length && across([ax, az], line[i + 1], c, line[j + 1])));
+    if (twice >= 0) out.push(`\`${at}\` crosses itself after its point ${twice}, and water does not`);
+  });
+  const lakes: { at: V2; radius: number; name: string }[] = [];
+  each(w.held, 'held', ['id', 'at', 'radius', 'level'], (v, at) => {
+    const fine = number(v.radius, `${at}.radius`, 3, Math.min(...size) / 2);
+    v.level === undefined || number(v.level, `${at}.level`, -500, 9000);
+    if (!point(v.at) || !within(v.at)) return void out.push(`\`${at}.at\` is a point [x, z] of the place, not ${show(v.at)}`);
+    if (!fine) return;
+    const here = { at: v.at, radius: v.radius as number, name: at }, other = lakes.find((l) => len(l.at[0] - here.at[0], l.at[1] - here.at[1]) < l.radius + here.radius);
+    if (other) out.push(`\`${at}\` and \`${other.name}\` lie over one another: two lakes are one`);
+    lakes.push(here);
+  });
+  return out;
+}
+/** Whether two stretches of line cross. */
+const across = (a: V2, b: V2, c: V2, d: V2): boolean => {
+  const side = (p: V2, q: V2, r: V2): number => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+  return side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0;
+};
 function paramsOf({ place, request, size }: Settled, seed: number): Record<string, Param> {
   const out: Record<string, Param> = {};
   for (const [name, d] of Object.entries(place.params)) {
@@ -137,17 +177,34 @@ function skyOf({ request, own, place }: Settled, seed: number): { name?: string;
 
 /** Biomes that live by water: nothing of the kind lives by lava, or where nothing lives. */
 const BY_WATER = ['riparian', 'marsh', 'swampwood', 'mangrove', 'oasis'], BARE: Partial<Stand> = { close: 0, trees: [], under: [], thick: 0, small: [], grass: [], sward: 0 };
+/** No ground of a drawing stands higher than this. */
+const topOf = (forms: readonly Form[]): number => forms.reduce((s, f) => s + (f.kind === 'range' ? Math.max(...f.heights) : 'height' in f ? Math.max(0, f.height) : 0), 0);
 /** Which kinds of country it has. */
 function kindsOf(s: Settled, bones: Bones, climate: Climate, waters: Waters, stone: string): Kind[] {
   const { request, own } = s, wanted = request.country?.biomes, warm = climate.warmth > 21, { rain } = climate, never = new Set([...(bones.never ?? []), ...(own.never ?? [])]), has = new Set([...(bones.has ?? []), ...(own.has ?? [])]);
-  const made: Record<string, boolean> = { beach: waters.sea && !warm, palmshore: waters.sea && warm, riparian: rain > 0.12, marsh: rain > 0.35, mangrove: waters.sea && warm && rain > 0.35, oasis: rain < 0.25 && climate.warmth > 14 };
+  // (the dry hills of the south have gums where those of the north have olives, and dry islands of low latitudes dragon trees on their heights)
+  const gums = !own.only && climate.latitude < -15 && climate.warmth > 11, dragons = !own.only && bones.beyond === 'sea' && climate.warmth > 15 && rain < 0.45 && Math.abs(climate.latitude) < 34;
+  // (cactuses and Joshua trees are of one continent: scrub near the equator and south of it is thorn and aloe)
+  const thorns = !own.only && climate.latitude < 22 && climate.warmth > 15 && !never.has('semidesert');
+  if (gums) never.add('drywood');
+  if (thorns) never.add('semidesert');
+  const made: Record<string, boolean> = { gumwood: gums, dragonheath: dragons, thornland: thorns, beach: waters.sea && !warm, palmshore: waters.sea && warm, riparian: rain > 0.12, marsh: rain > 0.35, mangrove: waters.sea && warm && rain > 0.35, oasis: rain < 0.25 && climate.warmth > 14 };
   const natural = (id: string, only?: string): boolean => {
     if (BY_WATER.includes(id) && (waters.of !== 'water' || own.only)) return false;
     if (own.only) return own.only.includes(id) || (only !== undefined && (has.has(id) || made[id]));
     return !never.has(id) && (only === undefined || has.has(id) || !!made[id]);
   };
-  return BIOMES.filter((b) => (wanted ? wanted.includes(b.id) : natural(b.id, b.only))).map((b) => ({ biome: b.id, stand: { ...b.stand, ...bones.stand, ...own.stand, ...(own.only && !own.only.includes(b.id) ? BARE : {}), ...given(request.country?.stand) }, stone }));
+  const all = BIOMES.filter((b) => (wanted ? wanted.includes(b.id) : natural(b.id, b.only))), ids = new Set(all.map((b) => b.id));
+  // (where rivers have banks, those of every country a river could run through, as high as this place goes)
+  if (ids.has('riparian')) for (let y = 0, top = topOf(bones.forms); y <= top; y += 25) ids.add(bankOf(all.filter((b) => b.only !== 'made'), climate.warmth, rain, y));
+  return BIOMES.filter((b) => ids.has(b.id)).map((b) => ({ biome: b.id, stand: { ...b.stand, ...bones.stand, ...own.stand, ...(own.only && !own.only.includes(b.id) ? BARE : {}), ...given(request.country?.stand) }, stone }));
 }
+/** What a request says of the water: each river and lake with a name, and a river with a depth. */
+const watersOf = (w: Request['waters'] = {}): Partial<Waters> => ({
+  ...w,
+  said: w.said?.map((r, i) => ({ id: r.id ?? `said/${i + 1}`, line: r.line, width: r.width, depth: r.depth ?? tidy(clamp(0.35 * Math.sqrt(r.width), 0.3, 8)) })),
+  held: w.held?.map((l, i) => ({ id: l.id ?? `held/${i + 1}`, at: l.at, radius: l.radius, ...(l.level === undefined ? {} : { level: l.level }) })),
+});
 /** What a request says of something, without what it names and leaves undefined. */
 const given = <T extends object>(v: T | undefined): Partial<T> => Object.fromEntries(Object.entries(v ?? {}).filter(([, x]) => x !== undefined)) as Partial<T>;
 /** What a drawing draws needs no more digits than a millimetre, and a kept model is read by people. */
@@ -159,8 +216,8 @@ function modelOf(s: Settled, seed: number, chose: Report['chose']): Model {
   const c: PlaceContext = { size, least: Math.min(...size), seed, climate, dry, rng: (name) => stream(seed, `place/${name}`), num: (n) => params[n] as number, yes: (n) => params[n] as boolean, word: (n) => params[n] as string }, bones = rounded(place.bones(c));
   const stone = request.country?.stone ?? stream(seed, 'stone').weighted(own.stones ?? bones.stones ?? [['granite', 3], ['limestone', 2], ['sandstone', 1], ['slate', 1]]);
   const of: Liquid = request.waters?.of ?? (own.of && !bones.waters.sea ? stream(seed, 'liquid').weighted(own.of) : bones.waters.of);
-  const waters: Waters = { ...bones.waters, ...own.water, ...(dry ? { rivers: 0, lakes: 0, said: [], held: [] } : {}), of, ...(of === 'water' ? {} : LIQUIDS[of]), ...given(request.waters) };
-  const kinds = kindsOf(s, bones, climate, waters, stone), zones: Zone[] = [], patch = own.patch && !request.country?.biomes ? stream(seed, 'patch').weighted(own.patch) : '', wild = kinds.filter((k) => biomeOf(k.biome).only !== 'made');
+  const waters: Waters = { ...bones.waters, ...own.water, ...(dry ? { rivers: 0, lakes: 0, said: [], held: [] } : {}), of, ...(of === 'water' ? {} : LIQUIDS[of]), ...given(watersOf(request.waters)) };
+  const kinds = kindsOf(s, bones, climate, waters, stone), zones: Zone[] = [], patches = own.patch ?? (bones.wild || bones.forms.some((f) => f.kind === 'range') ? undefined : world?.patch), patch = patches && !request.country?.biomes ? stream(seed, 'patch').weighted(patches) : '', wild = kinds.filter((k) => biomeOf(k.biome).only !== 'made');
   for (const q of [...(patch ? [patchOf(c, patch)] : []), ...(bones.zones ?? []), ...(request.zones ?? [])]) {
     zones.push({ id: q.id, outline: q.outline, fade: q.fade ?? 24, ...(q.warmth === undefined ? {} : { warmth: q.warmth }), ...(q.rain === undefined ? {} : { rain: q.rain }) });
     // (a zone that names no country but changes something of it has the country of the place, changed)

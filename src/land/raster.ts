@@ -2,19 +2,24 @@
 import { clamp } from '../maths';
 import { hash2 } from '../rng';
 
-/** A raster read as a smooth surface through its points (Catmull-Rom), at a place given in points. Outside it, the edge goes on. */
+/**
+ * A raster read as a smooth surface through its points (Catmull-Rom), at a place given in points. Outside it, the edge goes on.
+ * Between two points it goes no more than some decimetres over the higher or under the lower: beside a wall it would swing by a
+ * tenth of the wall's height, and every table of rock would have a rim of teeth. (Asked for by the million: written out, and
+ * held by `min` and `max`, as a branch taken now and then costs more than all the rest.)
+ */
 export function cubic(f: ArrayLike<number>, nx: number, nz: number, u: number, v: number): number {
   const i = clamp(Math.floor(u), 0, nx - 2), j = clamp(Math.floor(v), 0, nz - 2), s = clamp(u - i, 0, 1), t = clamp(v - j, 0, 1);
   const s2 = s * s, s3 = s2 * s, t2 = t * t, t3 = t2 * t;
   const a0 = -0.5 * s3 + s2 - 0.5 * s, a1 = 1.5 * s3 - 2.5 * s2 + 1, a2 = -1.5 * s3 + 2 * s2 + 0.5 * s, a3 = 0.5 * s3 - 0.5 * s2;
-  const i0 = i > 0 ? i - 1 : 0, i2 = i + 1, i3 = i + 2 < nx ? i + 2 : nx - 1;
-  let r = 0;
-  for (let k = -1; k <= 2; k++) {
-    const row = clamp(j + k, 0, nz - 1) * nx, w = k === -1 ? -0.5 * t3 + t2 - 0.5 * t : k === 0 ? 1.5 * t3 - 2.5 * t2 + 1 : k === 1 ? -1.5 * t3 + 2 * t2 + 0.5 * t : 0.5 * t3 - 0.5 * t2;
-    r += w * (f[row + i0] * a0 + f[row + i] * a1 + f[row + i2] * a2 + f[row + i3] * a3);
-  }
-  return r;
+  const b = j * nx + i, l = i > 0 ? 1 : 0, r = i + 2 < nx ? 2 : 1, a = j > 0 ? b - nx : b, c = b + nx, d = j + 2 < nz ? c + nx : c;
+  const b1 = f[b], b2 = f[b + 1], c1 = f[c], c2 = f[c + 1], p = SWING * (s - s2), q = SWING * (t - t2);
+  const B = Math.max(Math.min(b1, b2) - p, Math.min(Math.max(b1, b2) + p, f[b - l] * a0 + b1 * a1 + b2 * a2 + f[b + r] * a3)), C = Math.max(Math.min(c1, c2) - p, Math.min(Math.max(c1, c2) + p, f[c - l] * a0 + c1 * a1 + c2 * a2 + f[c + r] * a3));
+  const A = f[a - l] * a0 + f[a] * a1 + f[a + 1] * a2 + f[a + r] * a3, D = f[d - l] * a0 + f[d] * a1 + f[d + 1] * a2 + f[d + r] * a3;
+  return Math.max(Math.min(B, C) - q, Math.min(Math.max(B, C) + q, A * (-0.5 * t3 + t2 - 0.5 * t) + B * (1.5 * t3 - 2.5 * t2 + 1) + C * (-1.5 * t3 + 2 * t2 + 0.5 * t) + D * (0.5 * t3 - 0.5 * t2)));
 }
+/** Four times how far, metres. */
+const SWING = 2.4;
 /** The same read straight between its four nearest points. */
 export function linear(f: ArrayLike<number>, nx: number, nz: number, u: number, v: number): number {
   const i = clamp(Math.floor(u), 0, nx - 2), j = clamp(Math.floor(v), 0, nz - 2), s = clamp(u - i, 0, 1), t = clamp(v - j, 0, 1), k = j * nx + i;

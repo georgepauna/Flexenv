@@ -64,3 +64,8 @@ export interface Grower {
 /** How many different plants there are of each species, and how many of them are told apart at each level: far off, two oaks are one oak turned. */
 export const VARIANTS = 5;
 export const VARIANTS_AT = [5, 3, 1] as const;
+/** Which of a species' trees grew in a wood, narrow under a high crown (`close` in the numbers of its grower), and which had the light to themselves: one of the three that are told apart across a clearing, so that none changes its shape as one walks up to it. */
+export const grewClose = (variant: number): boolean => variant % VARIANTS_AT[1] === 1;
+const CLOSE = Array.from({ length: VARIANTS }, (_, v) => v).filter(grewClose), ALONE = Array.from({ length: VARIANTS }, (_, v) => v).filter((v) => !grewClose(v));
+/** Which of a tree's kinds a whole number picks (0 and up): one that grew in a wood, or one that stood alone. */
+export const treeVariant = (n: number, close: boolean): number => ((of) => of[n % of.length])(close ? CLOSE : ALONE);

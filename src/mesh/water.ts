@@ -39,7 +39,7 @@ export function waterMesh(land: Land, tile: Tile, o: WaterOptions = {}): Mesh | 
   const ground = (k: number): number => rim[(((k / m) | 0) + 1) * RIMMED + (k % m) + 1], mark = cuts.length ? new Uint8Array(LATTICE * LATTICE) : null, flat = (w: number): number => (w >= DUG ? 3 : w >= RIVER ? 2 : w === SEA ? 0 : 1);
   if (mark) for (const d of cuts) squaresOn(d.ring, x0, z0, s, mark);
   if (any) {
-    const own = new Int32Array(M).fill(-1), beyond = new Map<number, number>(), at = [0, 0, 0, 0], corner = [0, 1, m, m + 1], done = [false, false, false, false], has = [false, false, false, false];
+    const own = new Int32Array(M).fill(-1), beyond = new Map<number, number>(), at = [0, 0, 0, 0], corner = [0, 1, m, m + 1], done = [false, false, false, false], has = [false, false, false, false], hangs = [false, false, false, false];
     for (let j = 0; j < LATTICE; j++)
       for (let i = 0; i < LATTICE; i++) {
         const a = j * m + i;
@@ -61,7 +61,10 @@ export function waterMesh(land: Land, tile: Tile, o: WaterOptions = {}): Mesh | 
           if (!wetted) continue;
           for (let e = 0; e < 4; e++) {
             // (a corner that is not this water's own has a point of its own there, as this one would go on under the bank)
-            const q = a + corner[e], name = w * 8192 + q, was = has[e] ? own[q] : (beyond.get(name) ?? -1);
+            const q = a + corner[e], name = w * 8192 + q;
+            // (in the wide squares of what is far off a lake by a drop would stand out over it)
+            hangs[e] = slim > 0 && w < RIVER && w !== SEA && !has[e] && ground(q) < level[k] - 1;
+            const was = has[e] ? own[q] : (beyond.get(name) ?? -1);
             if (was >= 0) {
               at[e] = was;
               continue;
@@ -73,11 +76,13 @@ export function waterMesh(land: Land, tile: Tile, o: WaterOptions = {}): Mesh | 
           }
           const ends = slim && w >= RIVER && w < DUG ? startOf(land, w, s) : null, edge = split && w >= RIVER && w < DUG ? lipOf(land, w, x0 + (i + 0.5) * s, z0 + (j + 0.5) * s) : null, cut = mark !== null && mark[j * LATTICE + i] === 1;
           if (!cut && mark && cutAt(cuts, x0 + (i + 0.5) * s, z0 + (j + 0.5) * s)) continue;
+          const one = !(hangs[0] || hangs[1] || hangs[2]), two = !(hangs[1] || hangs[2] || hangs[3]);
           if (!cut && !edge && !ends) {
-            sink.index.push(at[0], at[2], at[1], at[1], at[2], at[3]);
+            if (one) sink.index.push(at[0], at[2], at[1]);
+            if (two) sink.index.push(at[1], at[2], at[3]);
             continue;
           }
-          for (const t of [[at[0], at[2], at[1]], [at[1], at[2], at[3]]]) {
+          for (const t of [...(one ? [[at[0], at[2], at[1]]] : []), ...(two ? [[at[1], at[2], at[3]]] : [])]) {
             let p = t.flatMap((v) => sink.at.slice(v * W, v * W + W));
             if (edge) p = clipped(p, edge[0], edge[1], edge[2], W);
             if (ends) p = clipped(p, ends[0], ends[1], ends[2], W);

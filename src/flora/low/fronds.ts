@@ -1,5 +1,6 @@
 // Great leaves that come straight from the ground, or near it: ferns, bracken, arums and bananas.
 import type { P3 } from '../../geom';
+import type { Look } from '../../look';
 import { clamp, lerp, pow, smooth, TAU } from '../../maths';
 import { unit, type Sink } from '../../mesh/build';
 import { hash, roll2, stream } from '../../rng';
@@ -24,13 +25,15 @@ const drawnOut = (a: Arc, kx: number, ky: number): Arc => {
 /** A leaf's outline as a shape: a stalk, then a blade widest at `at` that runs out to a point. */
 const bladed = (wide: number, stalk: number, at: number, point = 1) => (t: number): number => (t <= stalk ? wide * 0.03 : wide * (t < at ? pow((t - stalk) / (at - stalk), 0.55) : pow(Math.max(0, 1 - pow((t - at) / (1 - at), 1.7)), 0.8 * point)));
 
+/** A pen draws round every leaflet, and small as those of a fern are, half of it is line: what lies between is the lighter for it. */
+const inked = (look: Look): number => (look.surface === 'ink' ? 1.9 : 1);
 const FERN: Whorl = { rise: [1.42, 0.75], bend: [1, 1.55], long: [0.92, 1], late: 1.35 };
 const fern: Grower = {
   plant: sized,
   mesh(s, variant, { look, lod }) {
     const p = sized(s, variant), k = new Kit(s, variant, look, lod), leaves = k.leaves(), reach = reachOf(whorl(1, 24, FERN).map((l) => ({ ...l.bent, veer: 0 }))), n = Math.round(k.at(k.by(14, 6.6), k.by(11, 6), 4)), wide = p.crown * k.by(0.42, k.drawn ? 0.55 : 0.68) * k.at(1, 1.12, 1.5);
     whorl(k.seed, n, FERN).forEach((l) => {
-      const a = drawnOut(arc({ ...l.bent, at: add([0, 0, 0], way(l.bent.turn), 0.02) }, k.at(look.facet ? 4 : 5, 3, 2)), p.crown / reach.wide, p.height / reach.high), tone = lerp(1.08, 0.75, l.age) * (0.9 + 0.2 * l.roll);
+      const a = drawnOut(arc({ ...l.bent, at: add([0, 0, 0], way(l.bent.turn), 0.02) }, k.at(look.facet ? 4 : 5, 3, 2)), p.crown / reach.wide, p.height / reach.high), tone = lerp(1.08, 0.75, l.age) * (0.9 + 0.2 * l.roll) * inked(look);
       const o: Along = { wide: () => wide, fold: () => 0.25, hang: (t) => 0.25 * t, strips: k.at(1, 0, 0), tint: (t) => grey(tone * lerp(0.4, 1, smooth(0, 0.5, t))), moves: (t) => [p.height * 0.09 * t * t, 0.02 * t, l.roll] };
       k.drawn || lod === 2 ? leafAlong(leaves, a, k.drawn ? o : { ...o, wide: bladed(wide, 0, 0.4) }) : combAlong(leaves, a, lod ? 3 : 6, { ...o, wide: bladed(wide, 0.02, 0.38), cut: 0.5 });
     });
@@ -58,7 +61,7 @@ const bracken: Grower = {
     const p = sized(s, variant), k = new Kit(s, variant, look, lod), leaves = k.leaves(), stalks = k.part('bark', { color: '#7d8a45', kind: 'matte' }), n = Math.round(k.at(k.by(6, 4), k.by(5, 4), 3)), long = p.crown * 0.92;
     for (let i = 0; i < n; i++) {
       const r = (q: number) => roll2(k.seed, i, q), turn = (i * TAU) / n + r(1) * 0.8, high = p.height * (i ? lerp(0.6, 0.92, r(2)) : 1), foot = add([0, 0, 0], way(turn + 0.4), p.crown * 0.12), a = arc({ at: foot, turn, rise: 1.5, bend: 1.55, late: 1.9, long: 1 }, 10), top = a.line.reduce((m, q) => Math.max(m, q[1]), 0);
-      const reach = Math.max(...a.line.map((q) => Math.sqrt((q[0] - foot[0]) * (q[0] - foot[0]) + (q[2] - foot[2]) * (q[2] - foot[2])))), b: Arc = { ...a, line: a.line.map((q): P3 => [foot[0] + ((q[0] - foot[0]) / reach) * long * 0.88, (q[1] / top) * high, foot[2] + ((q[2] - foot[2]) / reach) * long * 0.88]) }, tone = lerp(0.88, 1.1, r(3)) * lerp(0.8, 1.05, high / p.height), sway = p.height * 0.06, moves = (t: number): P3 => [sway * t, 0.02 * t, r(4)];
+      const reach = Math.max(...a.line.map((q) => Math.sqrt((q[0] - foot[0]) * (q[0] - foot[0]) + (q[2] - foot[2]) * (q[2] - foot[2])))), b: Arc = { ...a, line: a.line.map((q): P3 => [foot[0] + ((q[0] - foot[0]) / reach) * long * 0.88, (q[1] / top) * high, foot[2] + ((q[2] - foot[2]) / reach) * long * 0.88]) }, tone = lerp(0.88, 1.1, r(3)) * lerp(0.8, 1.05, high / p.height) * inked(look), sway = p.height * 0.06, moves = (t: number): P3 => [sway * t, 0.02 * t, r(4)];
       // the stalk stands bare, then opens into a leaf of three: one on, and pairs to its sides, each a small bracken itself
       const from = 4, cutAt = (j: number): Arc => ({ line: b.line.slice(j), side: b.side.slice(j), up: b.up.slice(j), gone: b.gone.slice(j).map((g) => g - b.gone[j]) }), main = cutAt(from), few = k.at(main, { line: [0, 2, 4, 6].map((q) => main.line[q]), side: [0, 2, 4, 6].map((q) => main.side[q]), up: [0, 2, 4, 6].map((q) => main.up[q]), gone: [0, 2, 4, 6].map((q) => main.gone[q]) }, { line: [0, 3, 6].map((q) => main.line[q]), side: [0, 3, 6].map((q) => main.side[q]), up: [0, 3, 6].map((q) => main.up[q]), gone: [0, 3, 6].map((q) => main.gone[q]) });
       if (lod < 2) stalks.tube(lod ? [b.line[0], b.line[5]] : [b.line[0], b.line[3], b.line[7]], (lod ? [1, 0.7] : [1.1, 0.95, 0.4]).map((v) => v * p.height * k.by(0.007, 0.017)), 3, (q) => moves(q / 3), (q) => grey(0.6 + 0.16 * q));

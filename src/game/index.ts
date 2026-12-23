@@ -11,7 +11,8 @@ export * from './types';
 export { STEP } from './bodies';
 export { boxed, collidersIn, ledgesIn, type Plot } from './colliders';
 export { BEARS, floorAt, footing, keepOut } from './footing';
-export { heightfield, type Heightfield } from './heightfield';
+export { groundTriangles, heightfield, type Heightfield } from './heightfield';
+export { prepare } from './prepare';
 export { rayGround, rayThings, sees, type Met, type MetThing } from './rays';
 export { reach, type Reached, type ReachOptions } from './reach';
 export { routeFor, type Route, type RouteOptions, type Way } from './route';
@@ -30,7 +31,7 @@ function mapped(r: River): GameData['rivers'][number] {
       if (k < i && i === n - 1) keep.push(i);
     }
   }
-  return { id: r.id, line: keep.map((i) => [r.line[i][0], r.level[i], r.line[i][1]]), width: keep.map((i) => r.width[i]), into: r.into };
+  return { id: r.id, from: r.from, line: keep.map((i) => [r.line[i][0], r.level[i], r.line[i][1]]), width: keep.map((i) => r.width[i]), into: r.into };
 }
 /** What a game is given once of a place, as plain data: what a map shows and what is worth a name. Asked again after a change, it costs only what changed. */
 export function derive(land: Land): GameData {

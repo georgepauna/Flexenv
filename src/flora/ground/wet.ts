@@ -74,17 +74,17 @@ form('kelp', (b) => {
   for (const s of stalks(b, n, b.size.crown * 0.3, 0.66)) {
     const g = give(bend, h, s.phase), w = p.stem * fat, line: P3[] = Array.from({ length: segs + 1 }, (_, i) => {
       const t = i / segs, wave = b.size.crown * 0.22 * t;
-      return [s.at[0] + sin(t * 5 + s.phase * 6) * wave + cos(s.yaw) * t * b.size.crown * 0.25, s.high * 0.86 * t, s.at[2] + cos(t * 4 + s.phase * 6) * wave + sin(s.yaw) * t * b.size.crown * 0.25];
+      return [s.at[0] + sin(t * 5 + s.phase * 6) * wave + cos(s.yaw) * t * b.size.crown * 0.25, s.high * (b.lod === 2 ? 0.92 : 0.88) * t, s.at[2] + cos(t * 4 + s.phase * 6) * wave + sin(s.yaw) * t * b.size.crown * 0.25];
     });
     if (b.lod) ribbon(k, line, sideOf(s.yaw), { wide: line.map((_, i) => (i === segs ? 0 : w * (b.lod === 2 ? 9 : 4))), tint: (t) => shade(0.1 + 0.8 * t), give: g, up: 0.4 });
     else stem(k, line, line.map((_, i) => (i === segs ? 0 : w * (1.4 - 0.7 * (i / segs)))), 3, { give: g, tint: (t) => shade(0.1 + 0.8 * t) });
     const m = b.lod === 2 ? 3 : b.lod ? 7 : few(p.blades, 11, b.c);
     for (let j = 0; j < m; j++) {
-      const t = lerp(0.1, 1, (j + 0.6) / m), at = along(line, t).at, a = lee + (j % 2 ? 1 : -1) * 0.75 + (r() - 0.5) * 1.1, l = h * p.leaf * lerp(0.75, 1.15, t) * lerp(0.8, 1.15, r()), wide = l * p.leafwide * lerp(1, 1.5, b.c) * [1, 1.3, 1.7][b.lod], k1 = 0.8 + 0.4 * r(), wavy = r() * 6;
-      if (b.lod) ribbon(k, arc(at, a, { long: l }, 0.35, 1.5, b.lod === 2 ? 1 : 2), sideOf(a), { wide: b.lod === 2 ? [wide, 0] : [0, wide, 0], tint: (v) => dim(shade(0.3 + 0.35 * t + 0.35 * v), k1), give: g, flutter: 0.08, up: 0.45 });
+      const t = lerp(0.1, 1, (j + 0.6) / m), at = along(line, t).at, a = lee + (j % 2 ? 1 : -1) * 0.6 + (r() - 0.5) * 1.2, l = h * p.leaf * lerp(0.75, 1.15, t) * lerp(0.8, 1.15, r()), wide = l * p.leafwide * lerp(1, 1.5, b.c) * [1, 1.3, 1.7][b.lod], k1 = 0.8 + 0.4 * r(), wavy = r() * 6;
+      if (b.lod) ribbon(k, arc(at, a, { long: l }, 0.7, 1.95, b.lod === 2 ? 1 : 2), sideOf(a), { wide: b.lod === 2 ? [wide, 0] : [0, wide, 0], tint: (v) => dim(shade(0.3 + 0.35 * t + 0.35 * v), k1), give: g, flutter: 0.08, up: 0.45 });
       else {
         // a blade is puckered along its edges, and hangs by a float full of air
-        const leafline = arc(at, a, { long: l }, 0.55, 1.45, 3, 0.8).map((q, i) => add(q, sideOf(a), sin(i * 2.1 + wavy) * wide * 0.55));
+        const leafline = arc(at, a, { long: l }, 0.85, 2.05, 3, 0.9).map((q, i) => add(q, sideOf(a), sin(i * 2.1 + wavy) * wide * 0.8));
         ribbon(k, leafline, sideOf(a), { wide: [wide * 0.35, wide, wide * 0.8, 0], tint: (v) => dim(shade(0.3 + 0.35 * t + 0.4 * v), k1), give: g, flutter: 0.09, up: 0.4 });
         if (j % 2 === 0) dome(k, add(at, way(a, 0.6), wide * 0.1), way(a, 0.6), wide * 0.2, wide * 0.5, 4, 1, { give: g, tint: () => [1.5, 1.3, 0.9] });
       }
@@ -183,9 +183,9 @@ form('coralfan', (b) => {
 
 // A boulder that grew: a dome whose skin is one long winding ridge and the groove beside it.
 form('coralhead', (b) => {
-  const { p } = b.s, h = b.size.height, R = b.size.crown, k = b.part('coral', { color: b.s.leaves[1], varies: b.s.leaves[0], kind: 'matte' }), groove = over(linear(p.groove), linear(b.s.leaves[1])), lump = fbm3(hash(b.variant, 'coralhead'), { octaves: 2 }), warp = fbm3(hash(b.variant, 'coralmaze'), { octaves: 1 }), fine = b.c < 0.7 && !b.look.facet;
+  const { p } = b.s, h = b.size.height, R = b.size.crown, drawnOn = b.look.grain > 0 && b.look.surface !== 'ink' && b.look.surface !== 'flat', k = b.part('coral', { color: b.s.leaves[1], varies: b.s.leaves[0], kind: 'matte', ...(drawnOn && { surface: 'braincoral' }) }), groove = over(linear(p.groove), linear(b.s.leaves[1])), lump = fbm3(hash(b.variant, 'coralhead'), { octaves: 2 }), warp = fbm3(hash(b.variant, 'coralmaze'), { octaves: 1 });
   b.whole = 'first';
-  const still: Give = () => [0, 0, 0], lit = (y: number): number => lerp(0.5, 1.06, clamp(y / h)), plain = mix(groove, tone(1), 0.72);
+  const still: Give = () => [0, 0, 0], lit = (y: number): number => lerp(0.5, 1.06, clamp(y / h)), plain = drawnOn ? tone(1) : mix(groove, tone(1), 0.72);
   if (b.lod === 2) return lathe(k, [0, 0, 0], UP, [[R * 0.94, 0], [R * 0.82, h * 0.62], [0, h]], 5, { give: still, tint: (t) => dim(plain, lit(t * h)) });
   // what is under its middle goes straight down into the ground
   const top = 0.3 + 0.7 * 1.01, on = (w: P3): P3 => {
@@ -199,19 +199,21 @@ form('coralhead', (b) => {
     }
     // (what is under the ground belongs to no face, and is left out)
     const made = new Map<number, number>(), put = (i: number): number => {
-      const q = at[i];
-      if (!made.has(i)) made.set(i, k.vertex(q, unit(nor[i]), [q[0] + q[2], q[1]], dim(b.lod ? plain : tone(1.05), lit(q[1])), [0, 0, 0]));
+      const q = at[i], w = ways[i], far = Math.sqrt(w[0] * w[0] + w[2] * w[2]), round = far > 1e-6 ? (R * (1.57 - w[1] * (1 + 0.57 * w[1] * w[1]))) / far : 0;
+      // (its skin is laid over it from the top down)
+      if (!made.has(i)) made.set(i, k.vertex(q, unit(nor[i]), [w[0] * round, w[2] * round], dim(b.lod ? plain : tone(1.05), lit(q[1])), [0, 0, 0]));
       return made.get(i)!;
     };
     for (const f of seen) k.tri(put(f[0]), put(f[1]), put(f[2]));
   };
   skinOf(b.lod ? 1 : 2);
-  if (b.lod) return;
+  // (a look that draws no grain has the maze as shape)
+  if (b.lod || drawnOn) return;
   // the groove winds where a wandering field is nothing: a line to each small face it goes over
-  const size = fine ? 12 : 6.5, field = (w: P3): number => {
+  const size = 6.5, field = (w: P3): number => {
     const d = 0.5 * warp(w[0] * 1.8 + 5, w[1] * 1.8, w[2] * 1.8), e = 0.5 * warp(w[2] * 1.8, w[0] * 1.8 + 9, w[1] * 1.8);
     return sin((w[0] + d) * size) + sin((w[1] + e) * size) + sin((w[2] + d - e) * size);
-  }, { ways, faces } = ball(fine ? 3 : 2), m = ways.map(field), wide = R * (fine ? 0.042 : 0.085);
+  }, { ways, faces } = ball(2), m = ways.map(field), wide = R * 0.085;
   for (const f of faces) {
     const x = [0, 1, 2].findIndex((i) => m[f[i]] > 0 !== m[f[(i + 1) % 3]] > 0 && m[f[i]] > 0 !== m[f[(i + 2) % 3]] > 0);
     if (x < 0) continue;
@@ -226,9 +228,9 @@ grow('under',
   { id: 'sedgeclump', label: 'Sedge clump', says: 'A fountain of dark green blades out of black mud', form: 'clump', height: [0.65, 1.05], spread: 1.6, warmth: [-8, 24], rain: [0.35, 1], damp: [0.72, 1], leaves: ['#5f7d38', '#5f7636', '#93803e', '#867646'], leaf: 'sedge', p: { blades: 44, wide: 0.02, foot: 0.26, from: 0.05, to: 1.7, lean: 0.45, ease: 1.5, least: 0.55, bend: 0.3, sward: 0.92, seeds: 5, ear: 0x54391f, kind: 4, long: 0.18, nod: 0.6 } },
   { id: 'papyrus', label: 'Papyrus', says: 'Green mops on stems taller than a man, along slow rivers of the hot countries', form: 'papyrus', height: [2.1, 3.4], spread: 0.85, girth: 0.01, warmth: [15, 32], rain: [0, 1], damp: [0.78, 1], leaves: ['#7aa040', '#6f963a', '#7f963e', '#83933f'], leaf: 'papyrus', p: { stems: 8, r: 0.13, stem: 0.014, bend: 0.16 } },
   { id: 'marramclump', label: 'Marram clump', says: 'A great stiff tuft on the crest of a dune', form: 'clump', height: [0.65, 1.1], spread: 1.15, warmth: [2, 28], rain: [0, 0.9], damp: [0, 0.45], steep: 42, leaves: ['#8c9c68', '#8f9a66', '#a09a68', '#9c946c'], leaf: 'drygrass', p: { blades: 46, wide: 0.012, foot: 0.4, from: 0.02, to: 0.85, lean: 0.38, ease: 1.8, least: 0.5, bend: 0.32, sward: 0.93, seeds: 4, ear: 0xd2bf8c, kind: 2, long: 0.17, nod: 0.06 } },
-  { id: 'kelp', label: 'Kelp', says: 'A forest that stands in cold water and streams with it', form: 'kelp', height: [3.4, 6], spread: 0.78, girth: 0.008, warmth: [-2, 17], rain: [0, 1], damp: [0, 1], under: [7.5, 24], leaves: ['#7a7430', '#6f6a2a', '#6a6028', '#665c2a'], leaf: 'kelp', p: { stems: 3, blades: 16, stem: 0.017, leaf: 0.31, leafwide: 0.13, bend: 0.22 } },
+  { id: 'kelp', label: 'Kelp', says: 'A forest that stands in cold water and streams with it', form: 'kelp', height: [3.4, 6], spread: 0.78, girth: 0.008, warmth: [-2, 17], rain: [0, 1], damp: [0, 1], under: [7.5, 24], leaves: ['#7a7430', '#6f6a2a', '#6a6028', '#665c2a'], leaf: 'kelp', p: { stems: 3, blades: 16, stem: 0.017, leaf: 0.29, leafwide: 0.14, bend: 0.22 } },
   { id: 'seagrass', label: 'Sea grass', says: 'Meadows under shallow water, combed by the tide', form: 'clump', height: [0.35, 0.75], spread: 1.25, warmth: [4, 30], rain: [0, 1], damp: [0, 1], under: [1, 9], leaves: ['#4f8a4a', '#4a7f46', '#5a7a40', '#55703e'], leaf: 'seagrass', p: { blades: 34, wide: 0.018, foot: 0.5, from: 0.03, to: 0.95, lean: 0.25, ease: 1.2, least: 0.5, bend: 0.4 } },
   { id: 'coralfan', label: 'Fan coral', says: 'A purple lattice as wide as a man\'s arms, set across the current', form: 'coralfan', height: [0.55, 1.15], spread: 1.75, warmth: [19, 32], rain: [0, 1], damp: [0, 1], under: [2, 20], steep: 60, leaves: ['#b8509a', '#8a3f9c', '#8a3f9c', '#8a3f9c'], leaf: 'veil', p: { thick: 0.04, tip: 0xe0a0d0, bend: 0.12 } },
-  { id: 'coralhead', label: 'Brain coral', says: 'A dome with a maze over it, a hand\'s breadth for every ten years', form: 'coralhead', height: [0.45, 1.3], spread: 1.35, girth: 1.2, warmth: [19, 32], rain: [0, 1], damp: [0, 1], under: [1.6, 18], steep: 50, leaves: ['#c9a04c', '#b5914a', '#b5914a', '#b5914a'], leaf: 'round', p: { groove: 0x5a6a38 } },
+  { id: 'coralhead', label: 'Brain coral', says: 'A dome with a maze over it, a hand\'s breadth for every ten years', form: 'coralhead', height: [0.3, 1.05], spread: 1.75, girth: 1.55, warmth: [19, 32], rain: [0, 1], damp: [0, 1], under: [1.6, 18], steep: 50, leaves: ['#8f9468', '#b5914a', '#b5914a', '#b5914a'], leaf: 'round', p: { groove: 0x5a6a38 } },
   { id: 'coralbranch', label: 'Antler coral', says: 'Thickets of blunt horns, pale where they grow', form: 'coralbranch', height: [0.4, 0.85], spread: 1.7, warmth: [20, 32], rain: [0, 1], damp: [0, 1], under: [1.2, 12], steep: 50, leaves: ['#e0a03c', '#d97f3e', '#d97f3e', '#d97f3e'], leaf: 'bare', p: { stems: 6, thick: 0.052, tip: 0xfae6c8 } },
 );

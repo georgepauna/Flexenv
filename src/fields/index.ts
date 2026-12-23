@@ -4,7 +4,7 @@
 import pc from 'polygon-clipping';
 import { boxOf, grown, inside, type MPoly, type Poly, type Rect, type Ring, type V2 } from '../geom';
 import { cubic, blur } from '../land/raster';
-import { bodyAt, riversAt } from '../land/sample';
+import { bodyAt, riversAt, wildAt } from '../land/sample';
 import { LAKE, NONE, SEA, type Laid, type Land } from '../land/types';
 import { atan2, clamp, len, lerp, PI, smooth } from '../maths';
 import type { Use } from '../model';
@@ -52,7 +52,7 @@ function goodness(l: Lie, use: Use): Uint8Array {
   const ni = Math.min(nx, Math.floor(land.model.size[0] / land.cell) + 1), nj = Math.min(nz, Math.floor(land.model.size[1] / land.cell) + 1);
   for (let k = 0; k < out.length; k++) {
     if (k % nx >= ni || k >= nj * nx) continue;
-    const c = l.countries[land.kind[k]], b = body[k], y = height[k], wet = damp[k] / 255;
+    const c = l.countries[l.kind[k]], b = body[k], y = height[k], wet = damp[k] / 255;
     if (NOBODY.has(c.biome.id) || (b !== NONE && y < (b === SEA ? 1.6 : lakes[b - LAKE].level + 0.7)) || land.ice[k] > 0 || l.slope[k] > steep) continue;
     const warm = c.line === Infinity ? 1 : smooth(60, 240, c.line - y);
     out[k] = 255 * smooth(steep, steep * 0.45, l.slope[k]) * smooth(0.14, 0.27, wet) * (paddies ? 1 : smooth(0.98, 0.86, wet)) * smooth(0.15, 0.5, soil[k]) * warm;
@@ -251,7 +251,8 @@ function stepAt(l: Lie, s: Steps, x: number, z: number, out: Step): number {
   (out.b = b), (out.p = p), (out.q = q);
   // (a step ends where the ground itself leaves the evened-out hill the steps are drawn on, as it does into a gully, at the edge of the place, and short of any water)
   const y = cubic(land.height, nx, nz, u, v), [wx, wz] = land.model.size, off = Math.min((2 - Math.abs(y - h * s.rise)) * 2, wx / 2 - Math.abs(x) - 1, wz / 2 - Math.abs(z) - 1, ((h - b) * s.rise) / fall, ((b + 1 - h) * s.rise) / fall, (pu - p) * s.long, (p + 1 - pu) * s.long, (pv - q) * s.long, (q + 1 - pv) * s.long);
-  return off > 0 && l.near[pointOf(land, x, z)] ? Math.min(off, offWater(land, x, z, y)) : off;
+  // (by a river the ground falls away to its bed in less than the raster shows)
+  return off > 0 && l.near[pointOf(land, x, z)] ? Math.min(off, offWater(land, x, z, y), (1.1 - Math.abs(wildAt(land, x, z) - h * s.rise)) * 1.4) : off;
 }
 /** How far off any water and its banks a place is, metres or thereabouts; below 0 in it. */
 function offWater(land: Land, x: number, z: number, y: number): number {
@@ -263,16 +264,17 @@ function offWater(land: Land, x: number, z: number, y: number): number {
 const named = (s: Step): string => `${s.b}.${s.p}.${s.q}`;
 function terraces(l: Lie, use: Use, k: Kept, want: number, rate: (x: number, z: number, wide: number) => number, settled: (x: number, z: number, r: number) => number): void {
   const { land } = l, { seed, size } = land.model, s: Steps = { rise: clamp(use.parcel * 0.06, 0.8, 2.5), smooth: blur(land.height, land.nx, land.nz, Math.max(1, Math.round(9 / land.cell))), kept: new Map(), seed: hash(seed, 'fields/steps'), long: use.parcel * 1.8 };
-  const near = Math.max(3, use.parcel / 6), pieces = new Map<string, { step: Step; n: number; g: number; x: number; y: number; z: number; box: Rect }>(), at: Step = { b: 0, p: 0, q: 0 };
+  const near = Math.max(3, use.parcel / 6), pieces = new Map<string, { step: Step; n: number; g: number; x: number; y: number; z: number; low: number; high: number; box: Rect }>(), at: Step = { b: 0, p: 0, q: 0 };
   for (let z = -size[1] / 2 + near; z < size[1] / 2; z += near) for (let x = -size[0] / 2 + near; x < size[0] / 2; x += near) {
     const g = rate(x, z, 1);
     if (g < 0.1) continue;
     if (stepAt(l, s, x, z, at) <= 0) continue;
     const id = named(at), e = pieces.get(id), y = cubic(land.height, land.nx, land.nz, (x + size[0] / 2) / land.cell, (z + size[1] / 2) / land.cell);
-    if (e) e.n++, (e.g += g), (e.x += x), (e.y += y), (e.z += z), (e.box = [Math.min(e.box[0], x), Math.min(e.box[1], z), Math.max(e.box[2], x), Math.max(e.box[3], z)]);
-    else pieces.set(id, { step: { ...at }, n: 1, g, x, y, z, box: [x, z, x, z] });
+    if (e) e.n++, (e.g += g), (e.x += x), (e.y += y), (e.z += z), (e.low = Math.min(e.low, y)), (e.high = Math.max(e.high, y)), (e.box = [Math.min(e.box[0], x), Math.min(e.box[1], z), Math.max(e.box[2], x), Math.max(e.box[3], z)]);
+    else pieces.set(id, { step: { ...at }, n: 1, g, x, y, z, low: y, high: y, box: [x, z, x, z] });
   }
-  const cropSeed = hash(seed, 'fields/crops'), rated = [...pieces].filter(([, e]) => e.g / e.n > 0.3 && e.n > 2).map(([id, e]) => ({ id, e, rank: settled(e.x / e.n, e.z / e.n, 0) + (e.g / e.n) * 0.3 })).sort((a, b) => b.rank - a.rank || (a.id < b.id ? -1 : 1));
+  // (over broken ground no step is level)
+  const cropSeed = hash(seed, 'fields/crops'), rated = [...pieces].filter(([, e]) => e.g / e.n > 0.3 && e.n > 2 && e.high - e.low < s.rise * 2.5).map(([id, e]) => ({ id, e, rank: settled(e.x / e.n, e.z / e.n, 0) + (e.g / e.n) * 0.3 })).sort((a, b) => b.rank - a.rank || (a.id < b.id ? -1 : 1));
   let has = 0;
   for (const { id, e } of rated) {
     if (has >= want) break;

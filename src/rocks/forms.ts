@@ -44,7 +44,7 @@ export interface Bones {
   round: number;
   /** How much its joints gape, 0 to 1. */
   open: number;
-  /** A block that came from somewhere, so that no columns stand in it. */
+  /** A block that came from somewhere: no columns stand in it, and its skin is worn. */
   loose?: boolean;
   /** Swells of its faces, metres. */
   swell: number;
@@ -143,18 +143,31 @@ const heightOver = (p: Planes, x: number, z: number, top: number): number => {
   for (let i = 0; i < p.length; i += 4) if (p[i + 1] > 0.05) y = Math.min(y, (p[i + 3] - p[i] * x - p[i + 2] * z) / p[i + 1]);
   return y;
 };
-/** A slab for each of `steps` heights of a part, each the outline half way up its stretch: a leaning side becomes steps. */
-function solidsOf(p: Part, steps: number): Solid[] {
-  const planes = planesOf(p), top = Math.min(p.top, highest(planes)), out: Solid[] = [], h = top / steps;
-  for (let i = 0; i < steps; i++) {
-    const outline = sectionAt(planes, h * (i + 0.5));
-    let y = h * (i + 1);
-    // (a slope over it is met half way, not at its ridge)
-    if (i === steps - 1 && p.top === Infinity) while (y > h * (i + 0.5) && areaOf(sectionAt(planes, y)) < areaOf(outline) * 0.35) y -= h * 0.05;
-    if (areaOf(outline) > 1e-3) out.push({ shape: 'prism', outline: [[outline]], y, thick: y - h * i });
+/** How far the sides of two outlines lie apart, at the most. */
+const apart = (a: Ring, b: Ring): number => {
+  let far = 0;
+  for (let i = 0; i < 12; i++) {
+    const c = cos((i * TAU) / 12), s = sin((i * TAU) / 12), out = (r: Ring): number => r.reduce((m, p) => Math.max(m, p[0] * c + p[1] * s), -Infinity);
+    far = Math.max(far, Math.abs(out(a) - out(b)));
+  }
+  return far;
+};
+/** A part as level slabs one on another, each the outline half way up its stretch: as tall as its sides stay upright, and where they slope no taller than `step`, so that what is seen is nowhere more than half of that from what stops one. */
+function solidsOf(p: Part, step: number): Solid[] {
+  // (a hand wider than it is, or a foot set on its very rim would come down beside it)
+  const planes = planesOf(p), wider = moved(planes, Math.min(0.04, p.thick * 0.05)), top = Math.min(p.top, highest(planes)), n = Math.max(1, Math.ceil(top / step - 0.2)), h = top / n, out: Solid[] = [], at = (y: number): Ring => sectionAt(wider, y);
+  for (let i = 0, j; i < n; i = j) {
+    const first = at(h * i);
+    for (j = i + 1; j < n && apart(first, at(h * (j + 1))) < step; ) j++;
+    const outline = at((h * (i + j)) / 2);
+    // (what comes to a ridge or a point is met half way up to it)
+    const y = j < n || p.top < Infinity ? h * j : h * (j - (j - i > 1 ? 0.1 : 0.25));
+    if (areaOf(outline) > 0.02) out.push({ shape: 'prism', outline: [[outline]], y, thick: y - h * i });
   }
   return out;
 }
+/** How tall the slabs are that stop a body on a rock so high: what one can step up, where it is small enough to be climbed. */
+const stepOf = (H: number): number => clamp(H * 0.075, 0.3, 1.2);
 /** The level tops of parts, in from their edges by as much as those may be worn, less what a higher part stands on. */
 function topsOf(parts: Part[], inset: number, least: number): Rock['tops'] {
   const out: Rock['tops'] = [];
@@ -187,32 +200,26 @@ const FORMS: Record<string, Make> = {
     // (it lies on its broadest side: what faces down is kept out from under it)
     for (const n of ways(r, r.int(10, 14), 0.55)) planes.push(...plane(n, lerp(Math.sqrt(n[0] * n[0] * X * X * 0.27 + n[1] * n[1] * half * half * 1.05 + n[2] * n[2] * Z * Z * 0.27), (Math.abs(n[0]) * X + Math.abs(n[2]) * Z) * 0.42 + Math.abs(n[1]) * half * 0.9, boxy) * r.range(0.82, 1.03) * (n[1] < 0 ? 1 - 0.35 * n[1] : 1) + n[1] * (H - half)));
     const top = flat ? H * r.range(0.9, 0.97) : Infinity, f = fitted([cutPart(planes, top, Math.min(X, Z) / 2)], [X, H, Z]);
-    return { ...f, low: -deep, solids: solidsOf(f.parts[0], 2), inset: 0.13 * Math.min(X, Z) + 0.04, least: 0.12, unit: Math.min(X, Z) * 0.8, bite: Math.min(X, H, Z) * 0.07, wear: 0.5, round: 0.06, swell: 0.022 * Math.min(X, H, Z), open: 0.5, loose: true };
+    return { ...f, low: -deep, solids: solidsOf(f.parts[0], stepOf(H)), inset: 0.13 * Math.min(X, Z) + 0.04, least: 0.12, unit: Math.min(X, Z) * 0.8, bite: 0, wear: 0.62, round: 0.07, swell: 0.04 * Math.min(X, H, Z), open: 0, loose: true };
   },
   cobble(r, [X, H, Z], form) {
     const deep = H * form.sunk, half = (H + deep) / 2, planes: Planes = [];
     for (const n of ways(r, r.int(12, 15), 0.4)) planes.push(...plane(n, Math.sqrt(n[0] * n[0] * X * X * 0.26 + n[1] * n[1] * half * half + n[2] * n[2] * Z * Z * 0.26) * r.range(0.86, 1) + n[1] * (H - half)));
     const f = fitted([cutPart(planes, Infinity, Math.min(X, Z) / 2)], [X, H, Z]);
-    return { ...f, low: -deep, solids: solidsOf(f.parts[0], 1), tops: [], unit: X, bite: 0, wear: 0.3, round: 0.45, swell: 0.035 * H };
+    return { ...f, low: -deep, solids: solidsOf(f.parts[0], H), tops: [], unit: X, bite: 0, wear: 0.3, round: 0.45, swell: 0.035 * H, loose: true };
   },
   slab(r, [X, H, Z]) {
     // a plate that lies on its low end, the other propped up on a lump of its own stone
     const thick = H * r.range(0.4, 0.55), way = r.chance(0.5) ? 0 : TAU / 2, slope = (H - thick * 0.9) / X, tilt = slope / Math.sqrt(1 + slope * slope), n: P3 = [tilt * cos(way + TAU / 2), Math.sqrt(1 - tilt * tilt), 0], planes: Planes = round(r, r.int(6, 8), [0, 0], X * 0.52, Z * 0.52, () => r.range(-0.12, 0.2), 0.18, H / 2);
     planes.push(...through(n, [0, H - (X / 2) * slope, 0]), ...through([-n[0] + (r() - 0.5) * 0.08, -n[1], (r() - 0.5) * 0.08], [0, H - (X / 2) * slope - thick, 0]));
     const e = cos(way), prop: Planes = [...block(r, [e * X * r.range(0.16, 0.24), (r() - 0.5) * Z * 0.2], X * 0.11, Z * r.range(0.2, 0.28), (r() - 0.5) * 0.6, () => r.range(0.05, 0.25), 2), ...roof(way + TAU / 2, slope, [e * X * 0.2, H * 0.62, 0])];
-    const f = fitted([cutPart(planes, Infinity, thick / 2), cutPart(prop, Infinity, X * 0.11)], [X, H, Z]), P = planesOf(f.parts[0]), solids: Solid[] = [], tops: Rock['tops'] = [];
-    // three steps up its length
-    const all = sectionAt(P.slice(0, -8), H / 2);
-    for (let i = 0; i < 3; i++) {
-      const a = -X / 2 + (X * i) / 3, part = clipped(clipped(all, 1, 0, a + X / 3), -1, 0, -a), y = heightOver(P, a + X / 6, 0, H);
-      if (part.length) solids.push({ shape: 'prism', outline: [[part]], y, thick });
-    }
+    const f = fitted([cutPart(planes, Infinity, thick / 2), cutPart(prop, Infinity, X * 0.11)], [X, H, Z]), P = planesOf(f.parts[0]), tops: Rock['tops'] = [];
     const wide = 0.13 / slope;
     if (wide > 0.35) {
       const x = e * X * 0.22, part = clipped(clipped(sectionAt(moved(P.slice(0, -8), -0.32), H * 0.8), 1, 0, x + wide / 2), -1, 0, -(x - wide / 2));
       if (areaOf(part) > 0.25) tops.push({ outline: part, y: heightOver(P, x, 0, H) });
     }
-    return { ...f, low: -H * 0.35, solids: [...solids, ...solidsOf(f.parts[1], 1)], tops, unit: Z * 0.5, bite: thick * 0.2, wear: 0.35, round: 0.02, swell: 0.02 * H, turn: 0 };
+    return { ...f, low: -H * 0.35, solids: f.parts.flatMap((p) => solidsOf(p, 0.3)), tops, unit: Z * 0.5, bite: thick * 0.12, wear: 0.4, round: 0.02, swell: 0.03 * H, turn: 0, loose: true };
   },
   crag(r, [X, H, Z], form) {
     const yaw = (r() - 0.5) * 0.7, count = r.int(3, 5), fall = r() * TAU, slope = r.range(0.12, 0.45), first = r.range(-0.14, 0.14), side = r.chance(0.5) ? 1 : -1, lean = (): number => r.range(-0.03, 0.13), parts: Part[] = [];
@@ -230,7 +237,7 @@ const FORMS: Record<string, Make> = {
       parts.push(fallenBlock(r, r() * TAU, X * 0.42, Z * 0.42, w, w * 0.4));
     }
     const f = fitted(parts, [X, H, Z]);
-    return { ...f, low: -H * form.sunk, turn: -yaw, solids: f.parts.flatMap((p, i) => solidsOf(p, i === 0 ? 2 : 1)), inset: 0.45, unit: clamp(H * 0.27, 0.7, 2), bite: clamp(Math.min(X, Z) * 0.05, 0.12, 0.35), wear: 0.35, round: 0.01, swell: 0.02 * H };
+    return { ...f, low: -H * form.sunk, turn: -yaw, solids: f.parts.flatMap((p) => solidsOf(p, stepOf(H))), inset: 0.45, unit: clamp(H * 0.27, 0.7, 2), bite: clamp(Math.min(X, Z) * 0.05, 0.12, 0.35), wear: 0.35, round: 0.01, swell: 0.02 * H };
   },
   outcrop(r, [X, H, Z], form, variant) {
     // beds one on another, broken off along the side they face; behind it their backs go down into the turf, and in every other one they all dip that way
@@ -248,7 +255,7 @@ const FORMS: Record<string, Make> = {
       (cx += side * hx * (1 - less) * r.range(0.4, 1.15)), (face -= Z * r.range(0.04, 0.17)), (hx *= less), (hz *= r.range(0.62, 0.8));
     }
     const f = fitted(parts, [X, H, Z]);
-    return { ...f, low: -Math.max(0.6, H * form.sunk), turn: yaw - TAU / 4, solids: f.parts.flatMap((p) => solidsOf(p, 1)), inset: 0.45, unit: clamp(H * 0.8, 0.9, 2), bite: clamp(H * 0.09, 0.08, 0.25), wear: 0.35, round: 0.01, swell: 0.012 * H };
+    return { ...f, low: -Math.max(0.6, H * form.sunk), turn: yaw - TAU / 4, solids: f.parts.flatMap((p) => solidsOf(p, 0.3)), inset: 0.45, unit: clamp(H * 0.8, 0.9, 2), bite: clamp(H * 0.09, 0.08, 0.25), wear: 0.35, round: 0.01, swell: 0.012 * H };
   },
   tor(r, [X, H, Z], form) {
     // piles of blocks between joints that weather has opened, each block worn round where it stands
@@ -283,7 +290,7 @@ const FORMS: Record<string, Make> = {
     parts.push(cutPart([...round(r, 8, [0, 0], X * 0.5, Z * 0.5, () => r.range(0.6, 0.9), 0.16), ...roof(r() * TAU, 0.12, [0, H * 0.07, 0])], Infinity, X * 0.3));
     for (let i = r.int(3, 6); i > 0; i--) parts.push(fallenBlock(r, r() * TAU, X * 0.4, Z * 0.4, X * r.range(0.03, 0.075), X * 0.03));
     const f = fitted(parts, [X, H, Z]);
-    return { ...f, low: -H * form.sunk, turn: yaw, solids: f.parts.slice(0, count + 1).flatMap((p, i) => solidsOf(p, i === 0 ? 4 : i === count ? 1 : 2)), tops: [], unit: X * 0.26, bite: X * 0.04, open: 0.35, wear: 0.3, round: 0.01, swell: X * 0.012 };
+    return { ...f, low: -H * form.sunk, turn: yaw, solids: f.parts.slice(0, count + 1).flatMap((p) => solidsOf(p, stepOf(H))), tops: [], unit: X * 0.26, bite: X * 0.04, open: 0.35, wear: 0.3, round: 0.01, swell: X * 0.012 };
   },
   stack(r, [X, H, Z], form, variant) {
     // a tower the sea has cut off: sheer, its head sloped with turf, eaten in at its foot, on the shelf that is left of the cliff
@@ -297,7 +304,7 @@ const FORMS: Record<string, Make> = {
     const shelf = [...round(r, 8, [0, 0], X * 0.5, Z * 0.5, () => r.range(0.25, 0.5), 0.2), ...roof(r() * TAU, 0.03, [0, H * 0.028, 0])], fallen = Array.from({ length: r.int(3, 5) }, () => fallenBlock(r, r() * TAU, X * 0.42, Z * 0.42, X * r.range(0.035, 0.07), H * 0.03));
     const f = fitted([...cuts.map((p, i) => cutPart(p, tops[i], Math.min(X, Z) * (i ? 0.2 : Math.min(slim, deep)))), cutPart(shelf, Infinity, X * 0.3), ...fallen], [X, H, Z]), eaten = Math.min(X, Z) * r.range(0.05, 0.085), up = H * r.range(0.13, 0.2), towers = f.parts.slice(0, cuts.length), base = f.parts[cuts.length];
     const notch: Field = (_x, y) => eaten * (1 - smooth(up * 0.35, up, y));
-    return { ...f, parts: [...towers.map((p) => ({ ...p, eaten: notch })), ...f.parts.slice(cuts.length)], low: -H * form.sunk, turn: tilt, solids: [...towers.flatMap((p, i) => solidsOf(p, i ? 2 : 4)), ...solidsOf(base, 1)], inset: X * 0.07, least: 1, unit: clamp(H * 0.16, 1.8, 5.5), bite: X * 0.035, open: 0.7, wear: 0.35, round: 0.01, swell: X * 0.01 };
+    return { ...f, parts: [...towers.map((p) => ({ ...p, eaten: notch })), ...f.parts.slice(cuts.length)], low: -H * form.sunk, turn: tilt, solids: [...towers.flatMap((p) => solidsOf(p, stepOf(H))), ...solidsOf(base, 0.5)], inset: X * 0.07, least: 1, unit: clamp(H * 0.16, 1.8, 5.5), bite: X * 0.035, open: 0.7, wear: 0.35, round: 0.01, swell: X * 0.01 };
   },
   serac(r, [X, H, Z], form) {
     // fins of ice between crevasses, all leaning the way the glacier goes over its edge, on what they have not yet parted from
@@ -314,14 +321,14 @@ const FORMS: Record<string, Make> = {
     }
     parts.push(cutPart([...round(r, 7, [0, 0], X * 0.5, Z * 0.46, () => r.range(0.08, 0.3), 0.12), ...roof(r() * TAU, 0.2, [0, H * 0.24, 0])], Infinity, Math.min(X, Z) * 0.4), fallenBlock(r, r() * TAU, X * 0.44, Z * 0.46, X * 0.07, H * 0.02), fallenBlock(r, r() * TAU, X * 0.44, Z * 0.46, X * 0.05, H * 0.02));
     const f = fitted(parts, [X, H, Z]);
-    return { ...f, low: -H * form.sunk, turn: -yaw, solids: f.parts.slice(0, count + 1).flatMap((p, i) => solidsOf(p, i === count ? 1 : 3)), tops: [], unit: X * 0.3, bite: X * 0.025, open: 0.5, wear: 0.25, round: 0.01, swell: 0.014 * X };
+    return { ...f, low: -H * form.sunk, turn: -yaw, solids: f.parts.slice(0, count + 1).flatMap((p) => solidsOf(p, stepOf(H))), tops: [], unit: X * 0.3, bite: X * 0.025, open: 0.5, wear: 0.25, round: 0.01, swell: 0.014 * X };
   },
   iceblock(r, [X, H, Z], form) {
     const yaw = (r() - 0.5) * 0.6, tilt = r.range(0, 0.22), way = r() * TAU, level = tilt < 0.11, planes = block(r, [0, 0], X * 0.45, Z * 0.45, yaw, () => r.range(-0.12, 0.16), 2, H / 2);
     if (!level) planes.push(...roof(way, tilt, [0, H * 0.94, 0]));
     planes.push(...roof(r() * TAU, r.range(0.5, 0.9), [0, H * 1.18, 0]), ...ways(r, 4, 0.8).flatMap((n) => plane(n, Math.sqrt(n[0] * n[0] * X * X * 0.25 + n[1] * n[1] * H * H * 0.36 + n[2] * n[2] * Z * Z * 0.25) * 1.12 + n[1] * H * 0.5)));
     const f = fitted([cutPart(planes, level ? H : Infinity, Math.min(X, Z) * 0.45)], [X, H, Z]);
-    return { ...f, low: -H * form.sunk, turn: -yaw, solids: solidsOf(f.parts[0], 1), inset: 0.08 * Math.min(X, Z) + 0.08, least: 0.2, unit: X * 0.7, bite: 0.05 * Math.min(X, Z), wear: 0.35, round: 0.03, swell: 0.025 * X };
+    return { ...f, low: -H * form.sunk, turn: -yaw, solids: solidsOf(f.parts[0], stepOf(H)), inset: 0.08 * Math.min(X, Z) + 0.08, least: 0.2, unit: X * 0.7, bite: 0.05 * Math.min(X, Z), wear: 0.35, round: 0.03, swell: 0.025 * X };
   },
   iceberg(r, [X, H0, Z], _form, variant) {
     // seven parts in eight are under water, whatever it looks like over it
@@ -345,7 +352,7 @@ const FORMS: Record<string, Make> = {
       volumeOf([...under(y), 0, 1, 0, 0]) > over * 6 ? (least = y) : (most = y);
     }
     const low = most, base = cutPart([...under(low), ...roof(a, 0.02, [0, -H * 0.03 - X * 0.012, 0])], Infinity, X * 0.4), worn: Field = (_x, y) => (y > 0 ? H * 0.05 * (1 - smooth(H * 0.02, H * 0.1, y)) : 0);
-    return { size: [X, H, Z], parts: [...f.parts.map((p, i) => (table || i < f.parts.length - 1 ? { ...p, eaten: worn } : p)), base], low, reach: [-X * 0.64, -Z * 0.64, X * 0.64, Z * 0.64], turn: a, solids: [...f.parts.flatMap((p) => solidsOf(p, table ? 1 : 3)), { shape: 'prism', outline: [[sectionAt(planesOf(base), low * 0.35)]], y: 0, thick: -low }], inset: X * 0.07, least: 4, unit: X * 0.16, bite: X * 0.014, open: 0.4, wear: 0.2, round: 0.005, swell: X * 0.006, melt: X * 0.01 };
+    return { size: [X, H, Z], parts: [...f.parts.map((p, i) => (table || i < f.parts.length - 1 ? { ...p, eaten: worn } : p)), base], low, reach: [-X * 0.64, -Z * 0.64, X * 0.64, Z * 0.64], turn: a, solids: [...f.parts.flatMap((p) => solidsOf(p, table ? H : H * 0.12)), { shape: 'prism', outline: [[sectionAt(planesOf(base), low * 0.35)]], y: 0, thick: -low }], inset: X * 0.07, least: 4, unit: X * 0.16, bite: X * 0.014, open: 0.4, wear: 0.2, round: 0.005, swell: X * 0.006, melt: X * 0.01 };
   },
   floe(r, [X, H, Z]) {
     const f = fitted([cutPart(round(r, r.int(8, 11), [0, 0], X / 2, Z / 2, () => r.range(-0.05, 0.05), 0.26), H, Math.min(X, Z) * 0.12)], [X, H, Z]), low = -H * 6;
@@ -355,11 +362,11 @@ const FORMS: Record<string, Make> = {
     // an old reef the sea has let go of: gnawed in at its foot, a lid of spikes and holes
     const lean = (): number => r.range(-0.1, 0.12), f = fitted([cutPart(round(r, r.int(8, 10), [0, 0], X / 2, Z / 2, lean, 0.24, H * 0.6), H * 0.97, Math.min(X, Z) / 2), cutPart([...round(r, 8, [(r() - 0.5) * X * 0.2, (r() - 0.5) * Z * 0.2], X * 0.3, Z * 0.3, lean, 0.2, H * 0.6), ...roof(r() * TAU, 0.2, [0, H, 0])], Infinity, X * 0.3)], [X, H, Z]), eaten = Math.min(X, Z) * r.range(0.1, 0.17);
     const p = f.parts[0], worn: Part = { ...p, eaten: (x, y, z) => eaten * (1 - smooth(H * 0.18, H * 0.5, y)) * (0.75 + 0.5 * lump(x / X * 3, 3, z / Z * 3)) };
-    return { ...f, parts: [worn, f.parts[1]], low: -H * form.sunk, solids: [{ shape: 'prism', outline: [[sectionAt(planesOf(p), H * 0.7)]], y: H * 0.97, thick: H * 0.62 }, { shape: 'prism', outline: [[sectionAt(moved(planesOf(p), -eaten), H * 0.2)]], y: H * 0.35, thick: H * 0.35 }], inset: Math.max(0.25, X * 0.08), unit: X * 0.3, bite: 0, wear: 0.3, round: 0.02, swell: 0.05 * Math.min(X, H) };
+    return { ...f, parts: [worn, f.parts[1]], low: -H * form.sunk, solids: [{ shape: 'prism', outline: [[sectionAt(planesOf(p), H * 0.7)]], y: p.top, thick: p.top - H * 0.35 }, { shape: 'prism', outline: [[sectionAt(moved(planesOf(p), -eaten), H * 0.2)]], y: H * 0.35, thick: H * 0.35 }, ...solidsOf(f.parts[1], 0.3).slice(-1)], inset: Math.max(0.25, X * 0.08), unit: X * 0.3, bite: 0, wear: 0.3, round: 0.02, swell: 0.05 * Math.min(X, H) };
   },
   shard(r, [X, H, Z], form) {
     const planes: Planes = [...round(r, r.int(4, 6), [0, 0], X / 2, Z / 2, () => r.range(-0.4, 0.5), 0.3, H * 0.4), ...roof(r() * TAU, r.range(0.05, 0.3), [0, H * 0.9, 0]), ...roof(r() * TAU, r.range(0.4, 0.9), [0, H * 0.95, 0])], f = fitted([cutPart(planes, Infinity, Math.min(X, Z) / 2)], [X, H, Z]);
-    return { ...f, low: -H * form.sunk, solids: solidsOf(f.parts[0], 1), tops: [], unit: X * 0.4, bite: H * 0.1, wear: 0.08, round: 0, swell: 0.02 * H };
+    return { ...f, low: -H * form.sunk, solids: solidsOf(f.parts[0], H), tops: [], unit: X * 0.4, bite: H * 0.1, wear: 0.08, round: 0, swell: 0.02 * H };
   },
   hoodoo(r, [X, H, Z]) {
     // soft beds worn to a neck under a lid of hard rock that keeps the rain off them
@@ -424,7 +431,7 @@ const FORMS: Record<string, Make> = {
     const high = (x0: number, z0: number): number => {
       const x = mid[0] + x0 * wide[0], z = mid[1] + z0 * wide[1], v = z / (Z / 2), u = (s * x) / (X / 2), q = 1 - v * v;
       if (q <= 0 || u < -1 || u > 1) return -0.4 * H * Math.max(1, Math.abs(u), Math.abs(v));
-      const c = crest - curl * v * v, up = u < c ? smooth(-1, c + 0.12, u) : 0, down = u >= c ? (1 - smooth(c - 0.15, lerp(c, 1, 0.75), u)) * smooth(-1, c + 0.12, c) : 0;
+      const c = crest - curl * v * v, up = u < c ? smooth(-1, c + 0.12, u) : 0, down = u >= c ? ((1 - smooth(c - 0.15, lerp(c, 1, 0.75), u)) / (1 - smooth(c - 0.15, lerp(c, 1, 0.75), c))) * smooth(-1, c + 0.12, c) : 0;
       const h = H * 1.06 * q * Math.sqrt(q) * (u < c ? up : down) * (1 + 0.1 * lump(x / X * 4 + seed, 1, z / Z * 3)) - 0.06 * H;
       // (where it runs out it goes into the ground, not along it)
       return h < 0 ? h * 6 : h;
@@ -444,7 +451,7 @@ const FORMS: Record<string, Make> = {
         for (let d = 0; d < 1; d += 0.02) if (high(mx + cos(a) * d * X, mz + sin(a) * d * Z) > (t - 0.15) * H) far = d;
         ring.push([mx + cos(a) * far * X, mz + sin(a) * far * Z]);
       }
-      return { shape: 'prism', outline: [[ring]], y: H * t, thick: H * (i ? 0.3 : 0.25) };
+      return { shape: 'prism', outline: [[hullOf(ring)]], y: H * t, thick: H * (i ? 0.3 : 0.25) };
     });
     return { parts: [{ walls: [], roof: [], faces: [{ along: (x) => x, d: (x, y, z) => (y - high(x, z)) * 0.8 }], top: Infinity, thick: H, box: [-X, -H, -Z, X, H * 1.2, Z] }], low: -0.25 * H - 0.05, reach: [-X * 0.52, -Z * 0.52, X * 0.52, Z * 0.52], solids, tops: [], unit: X, bite: 0, wear: 1, round: 0, swell: 0 };
   },
@@ -465,8 +472,9 @@ const FORMS: Record<string, Make> = {
     const solids: Solid[] = [], tops = f.parts.slice(0, 5).map((p) => ({ outline: sectionAt(moved(planesOf(p), -wide * 0.12), 0), y: p.top })), low = -H * form.sunk;
     const over = (t: number): Ring => hullOf(outlines.filter((_, i) => high[i] >= H * t).flat());
     let from = 0;
-    for (const t of [0.25, 0.5, 0.75, 1]) {
-      const ring = over(t - 0.06);
+    const rows = Math.ceil(H / 0.55);
+    for (let i = 1; i <= rows; i++) {
+      const t = i / rows, ring = over(t - 0.5 / rows);
       if (ring.length > 2) solids.push({ shape: 'prism', outline: [[ring]], y: H * t, thick: H * t - from }), (from = H * t);
     }
     for (const t of tops) solids.push({ shape: 'prism', outline: [[t.outline]], y: t.y, thick: Math.min(t.y, H * 0.3) });
@@ -486,7 +494,7 @@ const FORMS: Record<string, Make> = {
       list.push(planes);
     }
     const f = fitted(list.map((p) => cutPart(p, Infinity, H * 0.08)), [X, H, Z]);
-    return { ...f, low, solids: f.parts.slice(0, 5).flatMap((p) => solidsOf(p, p === f.parts[0] ? 2 : 3)), tops: [], unit: H, bite: 0, wear: 0, round: 0, swell: 0, pieces: f.parts.map((p) => planesOf(p)) };
+    return { ...f, low, solids: f.parts.slice(0, 5).flatMap((p) => solidsOf(p, stepOf(H))), tops: [], unit: H, bite: 0, wear: 0, round: 0, swell: 0, pieces: f.parts.map((p) => planesOf(p)) };
   },
   iceshard(r, [X, H, Z], form) {
     const n = r.int(2, 4), a0 = r() * TAU, low = -H * form.sunk, list: Planes[] = [];
@@ -495,7 +503,7 @@ const FORMS: Record<string, Make> = {
       list.push([...round(r, r.int(4, 5), at, X * w * (i ? 1 : 1.2), Z * w, () => r.range(0.1, 0.4), 0.2), ...roof(a, r.range(0.6, 1), [at[0], h * 0.9, at[1]]), ...roof(a + r.range(2, 4), r.range(0.8, 1.2), [at[0], h * 0.95, at[1]]), ...floorAt(low)]);
     }
     const f = fitted(list.map((p) => cutPart(p, Infinity, X * 0.2)), [X, H, Z]), pieces = f.parts.map((p) => planesOf(p)).sort((a, b) => volumeOf(b) - volumeOf(a));
-    return { ...f, low, solids: f.parts.flatMap((p) => solidsOf(p, 2)), tops: [], unit: X, bite: 0, wear: 0, round: 0, swell: 0, pieces, fewer: [undefined, pieces.slice(0, 3)] };
+    return { ...f, low, solids: f.parts.flatMap((p) => solidsOf(p, 0.3)), tops: [], unit: X, bite: 0, wear: 0, round: 0, swell: 0, pieces, fewer: [undefined, pieces.slice(0, 3)] };
   },
   rubble(r, [X, H, Z], form) {
     // the greatest under the rest, and each a little into those it lies on

@@ -1,7 +1,7 @@
 // A maker that has its jobs done in workers, so that a frame's time goes to nothing but drawing. Whoever asks cannot tell
 // it from the one that does them here, but for the time it takes.
 import { packLand, type Land } from '../land';
-import { changeFrom, goesByLand, makeHere, Queue, type Answer, type Job, type Maker } from '../make';
+import { changeFrom, goesByLand, isOwn, makeHere, Queue, type Answer, type Job, type Maker } from '../make';
 
 /** What of a worker is needed here: a browser's own has it, and one of node's put behind the same names. */
 export interface WorkerLike {
@@ -22,6 +22,8 @@ const HELD = 2;
 export function makeAway(worker: WorkerLike | (() => WorkerLike), land: Land, o: AwayOptions = {}): Maker {
   type Sent = Job & { age: number; id: number };
   const queue = new Queue(), spare = Math.max(1, Math.min(4, (globalThis.navigator?.hardwareConcurrency ?? 4) - 2)), hands: { w: WorkerLike; has: Map<number, Sent> }[] = [];
+  // (what a project draws itself no worker knows of)
+  const mine = makeHere(land, () => performance.now());
   let number = 0, age = 0, here: Maker | null = null, over = false, called = false, telling = 0;
   const send = (h: (typeof hands)[number], j: Job): void => {
     const s: Sent = { ...j, age, id: number++ };
@@ -74,9 +76,11 @@ export function makeAway(worker: WorkerLike | (() => WorkerLike), land: Land, o:
   return {
     ask(kind, ask, near) {
       if (here) return here.ask(kind, ask, near);
+      if (isOwn(kind, ask)) return mine.ask(kind, ask, near);
       return new Promise((give, fail) => (queue.add({ kind, ask, near, give, fail }), soon()));
     },
     run(until) {
+      mine.run(until);
       if (here) here.run(until);
       else queue.sort(), feed();
     },
@@ -88,10 +92,10 @@ export function makeAway(worker: WorkerLike | (() => WorkerLike), land: Land, o:
       else for (const h of hands) h.w.postMessage(told);
     },
     get waiting() {
-      return here ? here.waiting : hands.reduce((s, h) => s + h.has.size, queue.length + telling);
+      return mine.waiting + (here ? here.waiting : hands.reduce((s, h) => s + h.has.size, queue.length + telling));
     },
     dispose() {
-      (over = true), here?.dispose(), queue.clear(), hands.forEach((h) => (h.w.terminate(), h.has.clear())), (hands.length = 0);
+      (over = true), mine.dispose(), here?.dispose(), queue.clear(), hands.forEach((h) => (h.w.terminate(), h.has.clear())), (hands.length = 0);
     },
   };
 }

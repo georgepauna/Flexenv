@@ -3,9 +3,9 @@
 // squares they are found by: what stops a body, what it stands on and what a ray meets are all asked of one list.
 import pc from 'polygon-clipping';
 import { boxOf, grown, meets, type MPoly, type P3, type Rect, type Ring, type Solid, type V2 } from '../geom';
-import { floorOf, type Done } from '../land/works';
-import { cutsIn, openAt, wallsOf, type Wall } from '../land/sample';
-import { evenly, groundAt } from '../land';
+import { floorOf } from '../land/works';
+import { evenly, groundAt, openAt, wallsOf, type Wall } from '../land';
+import { cutsIn } from '../land/sample';
 import type { Laid, Land } from '../land/types';
 import { atan2, clamp, cos, len, sin } from '../maths';
 import type { Model, Use } from '../model';
@@ -21,8 +21,9 @@ export const STEP = 0.35;
 /** A collider with what is asked of it a thousand times a frame worked out. */
 export interface Body {
   solid: Collider;
-  /** The kind of thing it is of: a species, a form of rock; none for a work. */
+  /** The kind of thing it is of: a species, a form of rock; none for a work. And what stone a rock is. */
   kind: string;
+  stone?: string;
   box: Rect;
   foot: number;
   /** The height of its top at (x, z), and how much that rises in a metre along x and along z: a rock that lies on a slope is told as steps, and stood on as the slope it is. */
@@ -71,6 +72,7 @@ function standing(s: Strewn, i: number, out: Body[]): void {
   const rock = isRock(kind), n = s.number[i], edge = kind === 'hedgebush' || (s.layer === 'stones' && n >= EDGES && n < PUT), k = s.scale[i], of = idOf(s, i), pose = poseOf(s, i), lx = s.lean[i * 2], lz = s.lean[i * 2 + 1], lean = len(lx, lz), floats = rock && ROCKS.some((f) => f.id === kind && f.floats);
   // (what lies about and is no higher than a step is stepped over, but a wall of such stones is a wall)
   if (s.layer === 'stones' && !edge && solids.every((q) => (q.shape === 'prism' ? q.y : q.at[1] + (q.shape === 'box' ? q.size[1] : q.height)) * k < STEP)) return;
+  const had = out.length;
   for (const q of solids) {
     const y1 = q.shape === 'prism' ? q.y : q.at[1] + (q.shape === 'box' ? q.size[1] : q.height), y0 = q.shape === 'prism' ? q.y - q.thick : q.at[1], over = y0 * k > 1.6;
     const role: Role = edge ? 'rail' : s.layer === 'trees' ? 'post' : over ? 'floor' : 'prop', bears = rock || (s.layer === 'under' && kind !== 'hedgebush');
@@ -78,7 +80,7 @@ function standing(s: Strewn, i: number, out: Body[]): void {
     const sunk = floats || y0 > 0.02 ? 0 : 0.2 + (q.shape === 'cylinder' ? q.radius : q.shape === 'box' ? Math.min(q.size[0], q.size[2]) : 0.6) * k * 0.4, tag = { role, of, storey: 0 as const };
     if (q.shape === 'cylinder') {
       const [x, , z] = pose(q.at[0], Math.min(y0 + q.height / 2, y0 + 1.2 / k), q.at[2]), foot = pose(q.at[0], y0, q.at[2])[1] - sunk, top = pose(q.at[0], y1, q.at[2])[1], r = q.radius * k;
-      out.push(bodyOf({ shape: 'cylinder', at: [x, foot, z], radius: r, height: top - foot, ...tag }, kind, bears, foot, top, [x, z], [-lx, -lz], [x - r, z - r, x + r, z + r]));
+      out.push(bodyOf({ shape: 'cylinder', at: [x, foot, z], radius: r, height: top - foot, ...tag }, kind, bears, foot, top, [x, z], [0, 0], [x - r, z - r, x + r, z + r]));
       continue;
     }
     const hx = q.shape === 'box' ? q.size[0] / 2 : 0, hz = q.shape === 'box' ? q.size[2] / 2 : 0, c = q.shape === 'box' ? cos(q.yaw) : 1, n2 = q.shape === 'box' ? sin(q.yaw) : 0;
@@ -94,7 +96,7 @@ function standing(s: Strewn, i: number, out: Body[]): void {
     const strips = clamp(Math.ceil((hi - lo) / TREAD), 1, 8);
     if (strips === 1) {
       const p: V2 = [ring.reduce((a, v) => a + v[0], 0) / ring.length, ring.reduce((a, v) => a + v[1], 0) / ring.length], top = topAt(...p), foot = footAt(...p) - sunk - (hi - lo) / 2;
-      const solid: Collider = q.shape === 'box' ? { shape: 'box', at: [p[0], foot, p[1]], size: [q.size[0] * k, top - foot, q.size[2] * k], yaw: q.yaw + s.turn[i], ...tag } : { shape: 'prism', outline: [[ring]], y: top, thick: top - foot, ...tag };
+      const solid: Collider = q.shape === 'box' && lean < 0.01 ? { shape: 'box', at: [p[0], foot, p[1]], size: [q.size[0] * k, top - foot, q.size[2] * k], yaw: q.yaw + s.turn[i], ...tag } : { shape: 'prism', outline: [[ring]], y: top, thick: top - foot, ...tag, ...(lean > 1e-3 && { tops: ring.map(([x, z]) => topAt(x, z)) }) };
       out.push(bodyOf(solid, kind, bears, foot, top, p, [-lx, -lz], boxOf(ring)));
       continue;
     }
@@ -102,12 +104,14 @@ function standing(s: Strewn, i: number, out: Body[]): void {
       const from = lo + ((hi - lo) * e) / strips, to = lo + ((hi - lo) * (e + 1)) / strips, part = clipped(clipped(ring, lx, lz, to), -lx, -lz, -from);
       if (part.length < 3) continue;
       const m = (from + to) / 2 / (lean * lean), p: V2 = [lx * m, lz * m], top = topAt(...p), foot = footAt(...p) - sunk - (to - from) / 2;
-      out.push(bodyOf({ shape: 'prism', outline: [[part]], y: top, thick: top - foot, ...tag }, kind, bears, foot, top, p, [-lx, -lz], boxOf(part)));
+      out.push(bodyOf({ shape: 'prism', outline: [[part]], y: top, thick: top - foot, ...tag, tops: part.map(([x, z]) => topAt(x, z)) }, kind, bears, foot, top, p, [-lx, -lz], boxOf(part)));
     }
   }
+  if (s.stones) for (let j = had; j < out.length; j++) out[j].stone = s.stones[s.stone![i]];
 }
 
 // ---- works ----
+const EVERYWHERE: Rect = [-Infinity, -Infinity, Infinity, Infinity];
 /** How thick a face of a work is told, metres: into what it holds. */
 const FACE = 0.3;
 /** Boxes along a wall, longer than its points are apart wherever it runs straight and level. */
@@ -132,20 +136,33 @@ function face(of: string, x: number, z: number, long: number, foot: number, top:
   const r = len(long, FACE) / 2;
   out.push(bodyOf({ shape: 'box', at: [x, foot, z], size: [long, top - foot, FACE], yaw, role: 'wall', of, storey: 0 }, '', false, foot, top, [x, z], [0, 0], [x - r, z - r, x + r, z + r]));
 }
-/** The sides of a pit, from its floor to the ground at its edge: none where another pit opens into it. */
-function sides(land: Land, d: Done, out: Body[]): void {
-  const w = d.laid.work;
-  if (w.kind !== 'pit') return;
-  const floor = floorOf(d);
-  let area = 0;
-  w.outline.forEach(([ax, az], i) => ((area += ax * w.outline[(i + 1) % w.outline.length][1] - w.outline[(i + 1) % w.outline.length][0] * az)));
-  const ring = area > 0 ? [...w.outline].reverse() : w.outline, line = evenly([...ring, ring[0]], 2);
-  for (let i = 0; i + 1 < line.length; i++) {
-    const [ax, az] = line[i], [bx, bz] = line[i + 1], l = len(bx - ax, bz - az), ux = (bx - ax) / (l || 1), uz = (bz - az) / (l || 1), mx = (ax + bx) / 2, mz = (az + bz) / 2, ox = -uz, oz = ux;
-    if (l < 1e-6 || openAt(land, mx + ox * 0.2, mz + oz * 0.2)) continue;
-    const top = Math.min(groundAt(land, ax + ox * 0.05, az + oz * 0.05), groundAt(land, mx + ox * 0.05, mz + oz * 0.05), groundAt(land, bx + ox * 0.05, bz + oz * 0.05));
-    if (top - floor > 0.05) face(w.id, mx + ox * (FACE / 2), mz + oz * (FACE / 2), l, floor - 0.3, top, atan2(-uz, ux), out);
+/** A length of the edge of a pit: the level way out of it, how high the ground at it is, and its floor. */
+export interface Brim {
+  of: string;
+  a: V2;
+  b: V2;
+  out: V2;
+  top: number;
+  floor: number;
+}
+/** The edges of every pit, but where another opens into it. */
+export function brims(land: Land): Brim[] {
+  const all: Brim[] = [];
+  for (const d of land.laid.some((l) => l.work.kind === 'pit') ? cutsIn(land, EVERYWHERE) : []) {
+    const w = d.laid.work;
+    if (w.kind !== 'pit') continue;
+    const floor = floorOf(d);
+    let area = 0;
+    w.outline.forEach(([ax, az], i) => ((area += ax * w.outline[(i + 1) % w.outline.length][1] - w.outline[(i + 1) % w.outline.length][0] * az)));
+    const ring = area > 0 ? [...w.outline].reverse() : w.outline, line = evenly([...ring, ring[0]], 2);
+    for (let i = 0; i + 1 < line.length; i++) {
+      const [ax, az] = line[i], [bx, bz] = line[i + 1], l = len(bx - ax, bz - az), mx = (ax + bx) / 2, mz = (az + bz) / 2, ox = -(bz - az) / (l || 1), oz = (bx - ax) / (l || 1);
+      if (l < 1e-6 || openAt(land, mx + ox * 0.2, mz + oz * 0.2)) continue;
+      const top = Math.min(groundAt(land, ax + ox * 0.05, az + oz * 0.05), groundAt(land, mx + ox * 0.05, mz + oz * 0.05), groundAt(land, bx + ox * 0.05, bz + oz * 0.05));
+      if (top - floor > 0.05) all.push({ of: w.id, a: line[i], b: line[i + 1], out: [ox, oz], top, floor });
+    }
   }
+  return all;
 }
 /** An outline without its holes, in pieces that go in nowhere, since few engines take any other: cut across at every corner, along its longest side. */
 function pieces(m: MPoly): Ring[] {
@@ -177,10 +194,10 @@ function pieces(m: MPoly): Ring[] {
 function built(land: Land): Body[] {
   const out: Body[] = [], lowest = new Map<string, number>(), pits = land.laid.flatMap(({ work: w }) => (w.kind === 'pit' ? [w.outline] : []));
   for (const w of wallsOf(land)) faces(w, out), lowest.set(w.of, Math.min(lowest.get(w.of) ?? Infinity, ...w.foot));
-  for (const d of cutsIn(land, [-Infinity, -Infinity, Infinity, Infinity])) {
+  for (const { of, a, b, out: [ox, oz], top, floor } of brims(land)) face(of, (a[0] + b[0]) / 2 + ox * (FACE / 2), (a[1] + b[1]) / 2 + oz * (FACE / 2), len(b[0] - a[0], b[1] - a[1]), floor - 0.3, top, atan2(ox, oz), out);
+  for (const d of cutsIn(land, EVERYWHERE)) {
     const w = d.laid.work;
     if (w.kind !== 'level' && w.kind !== 'pool' && w.kind !== 'pit') continue;
-    sides(land, d, out);
     const y = floorOf(d), thick = Math.max(0.3, y - (lowest.get(w.id) ?? y) + 0.3), holes = w.kind === 'pit' ? [] : pits.filter((p) => meets(boxOf(p), boxOf(w.outline)));
     for (const ring of pieces(holes.length ? pc.difference([w.outline], ...holes.map((p) => [p])) : [[w.outline]])) {
       const box = boxOf(ring);
@@ -203,6 +220,8 @@ interface Index {
 }
 const kept = new WeakMap<Land, Index>(), NOTHING: readonly Body[] = [];
 const reaches = new Map<string, number>();
+/** Whether every variant of a kind has been grown or shaped, and measured. */
+export const isMeasured = (kind: string): boolean => reaches.has(kind);
 /** How far from its foot the solids of a kind go at scale 1. */
 function reachOf(kind: string): number {
   let r = reaches.get(kind);
@@ -239,8 +258,13 @@ interface Held {
 }
 /** By the wild land's heights, which every land has that differs from it in works alone: a house laid while a game runs makes a new land, and nobody is to wait until all that stands about him has been strewn again. */
 const held = new WeakMap<Float32Array, Map<number, Held>>();
+/** The layers of what is strewn that have solids. */
+export const SOLID = ['trees', 'rocks', 'under', 'stones'] as const;
 /** Nothing that is strewn asks farther than this whether something was built there, metres. */
 const HEED = 24;
+/** Whether the solids of a plot, or of what was built, have been worked out. */
+export const isTold = (land: Land, px: number, pz: number): boolean => indexOf(land).plots.has((px + 32768) * 65536 + pz + 32768);
+export const worksTold = (land: Land): boolean => !land.laid.length || indexOf(land).works !== null;
 /** The solids of what has its foot in a plot: the same objects each time. */
 export function bodiesOf(land: Land, px: number, pz: number): readonly Body[] {
   const x = indexOf(land), k = (px + 32768) * 65536 + pz + 32768;
@@ -255,7 +279,7 @@ export function bodiesOf(land: Land, px: number, pz: number): readonly Body[] {
     return h.list;
   }
   list = [];
-  for (const layer of ['trees', 'rocks', 'under', 'stones'] as const) {
+  for (const layer of SOLID) {
     const s = strew(land, layer, px, pz);
     for (let i = 0; i < s.count; i++) standing(s, i, list);
   }

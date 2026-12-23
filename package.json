@@ -27,7 +27,8 @@
     "maps": "tsx scripts/maps.ts",
     "surfaces": "tsx scripts/surfaces.ts",
     "survey": "tsx scripts/survey.ts",
-    "catalogue": "tsx scripts/catalogue.ts"
+    "catalogue": "tsx scripts/catalogue.ts",
+    "build:preview": "vite build --config vite.preview.config.ts"
   },
   "repository": {
     "type": "git",

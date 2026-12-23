@@ -12,6 +12,8 @@ export type Collider = Solid & {
   of: string;
   /** Always 0: a land has no storeys. Flexitect's have one, and so one list takes both. */
   storey: 0;
+  /** Of a prism that lies with a slope: how high its top is at each corner of the outline, where `y` has it level at the height of its middle. The same slope `floorAt` stands on. */
+  tops?: number[];
 };
 /** An edge one can get up onto, as Flexoid takes it: from `a` to `b` along its top, `inward` the level way onto it, `depth` of floor behind it. */
 export interface Ledge {
@@ -77,8 +79,8 @@ export interface GameData {
   bounds: { rect: Rect; low: number; high: number };
   marks: Mark[];
   parcels: Parcel[];
-  /** Rivers and lakes as a map draws them. */
-  rivers: { id: string; line: P3[]; width: number[]; into: string }[];
+  /** Rivers and lakes as a map draws them. `from`: `spring`, `in` over the edge, or a lake's or a river's id; `into`: `sea`, a lake's or a river's id, `ice` it goes in under, or `out` over the edge. */
+  rivers: { id: string; from: string; line: P3[]; width: number[]; into: string }[];
   lakes: { id: string; middle: V2; level: number; deep: number; area: number }[];
   crossings: { id: string; way: string; of: string; at: P3; turn: number; span: number; level: number; deep: number }[];
 }

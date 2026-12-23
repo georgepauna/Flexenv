@@ -108,30 +108,57 @@ void lay(vec3 color, float hides) {
 
 const SHARED = /* glsl */ `
 varying vec3 vPlace, vViewPosition, vFlow; varying vec4 vOf; varying float vHigh;
-uniform vec4 uWaves[${TRAINS}], uWaveAgo[${TRAINS}], uFoam, uShadeOf; uniform float uWaveTime; uniform sampler2D uSeenColor; uniform mat4 uClip; uniform vec3 uTint; uniform float uDrops;
+uniform vec4 uWaves[${TRAINS}], uWaveAgo[${TRAINS}], uFoam, uShadeOf, uTakes, uWakeAt; uniform float uWaveTime, uDrops, uWeed; uniform sampler2D uSeenColor, uChop, uWake; uniform mat4 uClip; uniform vec3 uTint, uBedOf[2]; uniform vec2 uSteep;
 ${asked(AIR_GLSL, 'vec4 uWind, float uTime, float uRun, vec3 uAbove, vec3 uBelow, vec3 uLine, float uExpose, vec2 uWet')}
 ${GUST_GLSL}${RIPPLE_GLSL}${SKY_SEEN_GLSL}${SEEN_FAR_GLSL}${SHORE_GLSL}${SURF_GLSL}${SNOW_GLSL}
 /* white where a picture evened out says it is, crisp near by and thin all over far off, where its pattern is finer than a point of the screen */
 float laid(float pattern, float much, float wide, float soft) { float e = soft + fwidth(pattern); return mix(smoothstep(1.0 - much - e, 1.0 - much + e, pattern) * smoothstep(0.0, 0.03, much), much, smoothstep(0.02, 0.4, wide)); }
 /* a picture that goes with the stream: two of it, each let go after so many seconds (a whole part of 600, where the waves' clock begins again), one coming up as the other fades */
 vec4 carried(vec2 p, vec2 run, float tile, float every) { float t = uWaveTime / every, a = fract(t), b = fract(t + 0.5); return mix(texture2D(uFoamMap, (p - run * every * (a - 0.5)) / tile), texture2D(uFoamMap, (p - run * every * (b - 0.5)) / tile + 0.41), abs(a - 0.5) * 2.0); }
-vec3 rippledBy(vec2 p, vec2 run, float speed) {
-  if (speed < 0.03) {
-    // (seen from above a picture that comes again shows as a lattice: so each place has a piece of it of its own, and one goes over into the next)
-    float k = texture2D(uFoamMap, p / 131.0).b * 9.0, i = floor(k); vec2 q = p / ${RIPPLE}.0, x = dFdx(q), z = dFdy(q); if (dot(x, x) + dot(z, z) < 1e-5) return rippleAt(p);
-    mat2 turn = mat2(0.798, 0.602, -0.602, 0.798) * 0.42; vec3 a = textureGrad(uRipple, q + sin(vec2(3.0, 7.0) * i), x, z).xyz, b = textureGrad(uRipple, q + sin(vec2(3.0, 7.0) * (i + 1.0)), x, z).xyz, c = textureGrad(uRipple, turn * q + 0.37, turn * x, turn * z).xyz;
-    a = mix(a, b, smoothstep(0.25, 0.75, k - i)); return vec3(a.xy * 0.72 + mat2(0.798, -0.602, 0.602, 0.798) * c.xy * 0.69, a.z * 0.72 + c.z * 0.69);
-  }
+/* pictures of slopes are taken so much softer than a point of the screen would have them: a slope that is new at every point is grain, and what is lost of it goes into the roughness */
+#define SOFT 1.7
+/* a picture that comes again shows as a lattice to one who sees far over it: so each place has a piece of it of its own, and one goes over into the next */
+vec3 pieced(sampler2D of, vec2 q, vec2 by) {
+  float k = texture2D(uFoamMap, by).b * 9.0, i = floor(k); vec2 x = dFdx(q) * SOFT, z = dFdy(q) * SOFT; mat2 turn = mat2(0.798, 0.602, -0.602, 0.798) * 0.42;
+  // (it is looked up twice only where one piece goes over into the next)
+  float over = smoothstep(0.3, 0.7, k - i); vec3 a = over < 1.0 ? textureGrad(of, q + sin(vec2(3.0, 7.0) * i), x, z).xyz : vec3(0.0); if (over > 0.0) a = mix(a, textureGrad(of, q + sin(vec2(3.0, 7.0) * (i + 1.0)), x, z).xyz, over);
+  vec3 c = textureGrad(of, turn * q + 0.37, turn * x, turn * z).xyz;
+  return vec3(a.xy * 0.72 + mat2(0.798, -0.602, 0.602, 0.798) * c.xy * 0.69, a.z * 0.72 + c.z * 0.69);
+}
+vec3 rippledBy(vec2 p, vec2 run, float speed, float wide) {
+  // (where a point of the screen is wider than the longest of them they are roughness and no more)
+  if (wide > 0.9) return vec3(0.0);
+  if (speed < 0.03) return wide < 0.012 ? rippleAt(p) : pieced(uRipple, p / ${RIPPLE}.0, p / 131.0);
   float t = uWaveTime * 0.5, a = fract(t), b = fract(t + 0.5); return mix(rippleAt(p - run * 2.0 * (a - 0.5)), rippleAt(p - run * 2.0 * (b - 0.5) + 3.7), abs(a - 0.5) * 2.0);
 }
-/* the core's waves at a point: slope, how much of it is too fine to be seen here, how high it stands, and how hard the crest is pinched now and was a while ago */
-void waved(vec2 p, vec2 px, vec2 pz, out vec2 slope, out float lost, out float all, out vec3 pinch) {
-  slope = vec2(0.0); pinch = vec3(0.0); lost = all = 0.0;
-  for (int i = 0; i < ${TRAINS}; i++) {
+/* the core's waves at a point, those of them that are looked at: slope, how much of it is too fine to be seen here, and how hard the crest is pinched now and was a while ago */
+void waved(vec2 p, vec2 px, vec2 pz, out vec2 slope, out float lost, out vec3 pinch) {
+  slope = vec2(0.0); pinch = vec3(0.0); lost = 0.0;
+  for (int i = 0; i < FEW; i++) {
     vec4 w = uWaves[i], g = uWaveAgo[i]; float a = dot(w.xy, p) - w.z * uWaveTime, s = sin(a), c = cos(a), steep = w.w * length(w.xy), seen = 1.0 - smoothstep(0.5, 1.7, abs(dot(w.xy, px)) + abs(dot(w.xy, pz)));
-    slope += w.xy * w.w * c * seen; pinch += steep * seen * vec3(s, s * g.x + c * g.y, s * g.z + c * g.w); all += 0.5 * steep * steep; lost += 0.5 * steep * steep * (1.0 - seen * seen);
+    slope += w.xy * w.w * c * seen; pinch += steep * seen * vec3(s, s * g.x + c * g.y, s * g.z + c * g.w); lost += 0.5 * steep * steep * (1.0 - seen * seen);
   }
   slope /= max(1.0 - 0.8 * pinch.x, 0.4);
+}
+/* what whoever moves in the water has made of it: slope along x and z, foam, and how high it stands */
+vec4 stirred(vec2 p) {
+  vec2 uv = (p - uWakeAt.xy) * uWakeAt.z; if (uWakeAt.w < 0.5 || uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return vec4(0.0);
+  vec2 e = 1.0 / vec2(textureSize(uWake, 0)); vec4 at = textureLod(uWake, uv, 0.0);
+  return vec4(vec2(textureLod(uWake, uv + vec2(e.x, 0.0), 0.0).r - textureLod(uWake, uv - vec2(e.x, 0.0), 0.0).r, textureLod(uWake, uv + vec2(0.0, e.y), 0.0).r - textureLod(uWake, uv - vec2(0.0, e.y), 0.0).r) * uWakeAt.z / (2.0 * e.x), at.b, at.r);
+}
+/* what of the light comes through so many metres of it, so far down: water itself takes the red first, what it carries takes more, and what floats in it veils what is behind */
+vec3 leftOf(float path, float below) { return exp(-uTakes.rgb * (path + below) - uTakes.w * path - uUnderFades * below); }
+/* what land far off gives to a mirror: the ground's own light, greyer, for in it are rock and shade too */
+vec3 landLook() { return mix(uBelow, vec3(dot(uBelow, vec3(0.3, 0.6, 0.1))), 0.5); }
+/* a hue is as bright as it can be, and brown at its brightest is orange: how dark a painter mixes the water of a bog, by how dark it is; what is blue he leaves bright */
+float dimOf(vec3 hue, float blue) { float bright = dot(uTint, vec3(0.21, 0.72, 0.07)) / max(dot(hue, vec3(0.21, 0.72, 0.07)), 0.1); return mix(clamp(0.16 + 1.7 * bright, 0.2, 1.0), 1.0, blue); }
+/* the bed as one would guess it where the scene is not to be had: pale near the shore and darker below */
+vec3 bedAt(float deep) { return mix(uBedOf[0], uBedOf[1], smoothstep(1.0, 9.0, deep)); }
+/* duckweed: rafts of it on what stands still, thick by the banks; how much lies there, and how light it is */
+vec2 weeded(vec2 p, float deep, float still, float wide) {
+  if (uWeed * still < 0.01) return vec2(0.0);
+  float raft = texture2D(uFoamMap, p / 71.0).b * 0.55 + texture2D(uFoamMap, p / 23.0 + 0.3).b * 0.3 + texture2D(uFoamMap, p / 5.1).b * 0.15 + 0.22 * smoothstep(0.9, 0.1, deep), over = 1.02 - 0.42 * uWeed * still, leaves = texture2D(uFoamMap, p / 0.62).g;
+  return vec2(mix(smoothstep(over - 0.02, over + 0.10, raft) * smoothstep(0.12, 0.3, leaves + smoothstep(over, over + 0.2, raft)), smoothstep(over - 0.02, over + 0.06, raft) * 0.94, smoothstep(0.006, 0.03, wide)), 0.75 + 0.5 * mix(leaves, 0.5, smoothstep(0.004, 0.02, wide)) * (0.72 + 0.56 * texture2D(uFoamMap, p / 7.7).b));
 }
 /* rings where drops fall: a cell of them, each with its own beat */
 vec2 ringed(vec2 p, float hard) {
@@ -149,15 +176,24 @@ export interface LiquidOptions {
   of: Liquid;
   /** Past the place's edge, out to the horizon. */
   open?: boolean;
-  /** Steps in which a ray looks for land that it would show. 0: only the sky is mirrored. */
+  /** How many of the core's trains of waves a point of the screen reckons with, and from how far off it takes a picture of them. */
+  few: number;
+  nigh: number;
+  /** How drawn out what a point of the screen covers may be before the pictures of ripples blur: their anisotropy. */
+  sharp: number;
+  /** Places of the sky that rough water is looked at for; steps in which a ray looks for land that it would show (0: only the sky is mirrored), and those in which it looks for what stands by in the picture (0: none of it is). */
+  skies: number;
   reaches: number;
+  steps: number;
+  /** Whether what stands in the water is white round its foot, where the scene is to be had. */
+  rounds: boolean;
 }
 const MANNERS = { real: 0, painted: 1, toon: 2 };
 export function liquidMaterial(uniforms: Record<string, THREE.IUniform>, o: LiquidOptions): THREE.ShaderMaterial {
   const { look } = o, thick = o.of === 'lava' || o.of === 'tar', m = new THREE.ShaderMaterial({
     uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights) }, lights: true, side: THREE.DoubleSide, transparent: true, premultipliedAlpha: true, depthWrite: true,
     defines: {
-      LIQUID: o.of === 'lava' ? 1 : o.of === 'tar' ? 2 : 0, MANNER: MANNERS[look.water], ...(o.open ? { OPEN: 1 } : {}), ...(o.reaches ? { REACHES: o.reaches, REACH: Math.pow(1400, 1 / o.reaches).toFixed(3) } : {}),
+      LIQUID: o.of === 'lava' ? 1 : o.of === 'tar' ? 2 : 0, MANNER: MANNERS[look.water], ...(o.open ? { OPEN: 1 } : {}), FEW: o.few, NIGH: o.nigh.toFixed(1), SHARP: o.sharp.toFixed(1), SKIES: o.skies, ...(o.reaches ? { REACHES: o.reaches, REACH: Math.pow(1400, 1 / o.reaches).toFixed(3) } : {}), ...(o.rounds ? { ROUNDS: 1 } : {}), ...(o.steps ? { STEPS: o.steps, STEP: Math.pow(2000, 1 / o.steps).toFixed(3) } : {}),
       ...(look.facet ? { FACET: 1 } : {}), ...(look.surface === 'ink' && look.line > 0 ? { PEN: look.line.toFixed(2) } : {}),
     },
     vertexShader: VERTEX, fragmentShader: HEAD + SHARED + LAMPS + TAIL + (thick ? THICK : { real: REAL, painted: PAINTED, toon: TOON }[look.water]),

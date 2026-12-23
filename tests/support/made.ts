@@ -41,8 +41,9 @@ const riverOf = (r: RiverSaid, step: number): River => {
   const all = (v: number): Float32Array => new Float32Array(line.length).fill(v);
   return { id: r.id, from: r.from ?? 'spring', into: r.into ?? 'out', line, level: Float32Array.from(level), width: Float32Array.from(width), bank: r.bank === undefined ? Float32Array.from(width, (w) => 1.5 + w * 0.6) : all(r.bank), depth: all(r.depth ?? 0.8), speed: all(r.speed ?? 1), falls };
 };
+let hills: Land | undefined;
 export function madeLand(o: Made): Land {
-  const size = o.size ?? [512, 512], cell = o.cell ?? 2, step = o.step ?? 1, base = shape(plan({ place: 'hills', seed: 1, size: 256 }).model), nx = size[0] / cell + 1, nz = size[1] / cell + 1, N = nx * nz, height = new Float32Array(N), body = new Uint16Array(N), ice = new Float32Array(N), P = (k: number): V2 => [(k % nx) * cell - size[0] / 2, ((k / nx) | 0) * cell - size[1] / 2];
+  const size = o.size ?? [512, 512], cell = o.cell ?? 2, step = o.step ?? 1, base = (hills ??= shape(plan({ place: 'hills', seed: 1, size: 256 }).model)), nx = size[0] / cell + 1, nz = size[1] / cell + 1, N = nx * nz, height = new Float32Array(N), body = new Uint16Array(N), ice = new Float32Array(N), P = (k: number): V2 => [(k % nx) * cell - size[0] / 2, ((k / nx) | 0) * cell - size[1] / 2];
   let low = Infinity, high = -Infinity;
   for (let k = 0; k < N; k++) (height[k] = o.height(...P(k))), (ice[k] = o.ice?.(...P(k)) ?? 0), (low = Math.min(low, height[k])), (high = Math.max(high, height[k]));
   const round = (k: number): number[] => {

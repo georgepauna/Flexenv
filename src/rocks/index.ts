@@ -1,5 +1,6 @@
 // Loose stone and ice: what there is, how much room one takes, and its shape in a look.
 import type { Mesh } from '../mesh/types';
+import { ownOf } from '../own';
 import { bonesOf, ROCKS } from './forms';
 import { meshOf } from './mesh';
 import type { Rock, RockForm, RockMesh, RockOptions } from './types';
@@ -16,7 +17,7 @@ export function rockOf(form: string, variant: number): Rock {
   }
   return kept.get(key)!;
 }
-export const rockMesh = (form: string, variant: number, stone: string, o: RockOptions): Mesh => (own.get(form) ?? meshOf)(form, variant, stone, o);
+export const rockMesh = (form: string, variant: number, stone: string, o: RockOptions): Mesh => ownOf('rocks', form)?.(variant, stone, { lod: 0, ...o }) ?? (own.get(form) ?? meshOf)(form, variant, stone, o);
 /** Adds a form: shaped as the one it is `like` (a boulder, if it does not say), or by a maker of the project's own, which must fill the size `rockOf` gives. */
 export function registerRock(f: RockForm, mesh?: RockMesh): void {
   if (ROCKS.some((x) => x.id === f.id)) throw new Error(`the form of rock "${f.id}" is registered twice`);

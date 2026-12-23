@@ -129,6 +129,15 @@ describe('tiles', () => {
 });
 
 describe('water', () => {
+  it('does not stand out over a drop beside it, however wide the squares it is told in', () => {
+    const tarn = madeLand({ size: [256, 256], height: (x, z) => (x > 30 ? 40.6 - 8 * Math.min(4, x - 30) : 40.6 - 5 * Math.max(0, 1 - Math.hypot(x, z) / 28)), lakes: [{ id: 'tarn', at: [0, 0], level: 40 }] });
+    let many = 0;
+    for (const level of [0, 1, 2, 3]) for (const t of tilesOf(tarn, level)) {
+      const b = waterMesh(tarn, t)?.groups[0].parts.water, p = b?.position;
+      for (const v of p ? new Set(b.index) : []) many++, expect(40 - groundAt(tarn, p![v * 3], p![v * 3 + 2]), `level ${level} at ${p![v * 3]} ${p![v * 3 + 2]}`).toBeLessThan(5.2);
+    }
+    expect(many).toBeGreaterThan(1000);
+  });
   it('is drawn where it stands, at its level, and nowhere over dry ground', () => {
     const wrong: string[] = [];
     for (const l of [land, sea]) for (const t of tilesOf(l, 0)) {

@@ -250,8 +250,13 @@ export const dome = (k: Sink, at: P3, axis: P3, r: number, high: number, sides: 
 // ---- a plant put together --------------------------------------------------------------------------------
 /** What takes the straw out of pictures that are drawn with ears and dead leaves in their own colour, or a card would be browner than the same plant in blades. */
 const STRAW: Record<string, P3> = { drygrass: [0.9, 1.02, 1.22], wheat: [0.88, 1.02, 1.5], rice: [0.92, 1.02, 1.32], reed: [0.88, 1.03, 1.22], papyrus: [1, 0.92, 1.2] };
-/** The tint of a card by how far up it is. Pictures are drawn at a little over half of white, with their own shade at the foot; a card is given that light back, so that a tuft is the colour of the ground it stands on. */
-export const printed = (leaf: string) => (t: number): P3 => dim(STRAW[leaf] ?? [1, 1, 1], lerp(1, 1.6, t));
+/** Pictures that are all blade: how light each is at its foot and at its tip beside white, as it is drawn. */
+const BLADED: Record<string, readonly [number, number]> = { grass: [0.44, 0.74], drygrass: [0.5, 0.68], sedge: [0.47, 0.65], seagrass: [0.36, 0.67], wheat: [0.44, 0.6], rice: [0.41, 0.66], reed: [0.6, 0.66] };
+/** The tint of a card by how far up it is. Pictures are drawn at a little over half of white, with their own shade at the foot; a card is given that light back, so that a tuft stands in the colour of its ground and is lighter only at its tips. */
+export const printed = (leaf: string, inked = false) => (t: number): P3 => {
+  const b = BLADED[leaf], k = inked ? 1.3 : 1;
+  return dim(STRAW[leaf] ?? [1, 1, 1], b ? (lerp(0.88, 1.2, t) * k) / lerp(b[0], b[1], t) : lerp(1, 1.6, t) * k);
+};
 /** So many of what there are `many` of in the real, by how chunky a look is; never fewer than `least`. */
 export const few = (many: number, least: number, chunk: number): number => Math.round(lerp(many, Math.min(many, least), chunk));
 const WHITE = '#ffffff';
@@ -323,7 +328,7 @@ export class Bunch {
 /** The whole plant on so many crossed cards: what stands in a crowd, from a step back. */
 export function cards(b: Bunch, n: number, wide = 1.8): void {
   const k = b.card(), h = b.size.height, w = b.size.crown * wide;
-  for (let i = 0; i < n; i++) ribbon(k, [[0, 0, 0], [0, h, 0]], sideOf(b.variant * 0.7 + (i * TAU) / 2 / n), { wide: [w, w], tint: printed(b.s.leaf), give: give(b.s.p.bend * h, h, 0.3 + i * 0.3), up: 0.85 });
+  for (let i = 0; i < n; i++) ribbon(k, [[0, 0, 0], [0, h, 0]], sideOf(b.variant * 0.7 + (i * TAU) / 2 / n), { wide: [w, w], tint: printed(b.s.leaf, b.look.surface === 'ink'), give: give(b.s.p.bend * h, h, 0.3 + i * 0.3), up: 0.85 });
 }
 /** Registers what draws the plants of a form. `solids`: what stops a body, for the few that do. */
 export function form(name: string, draw: (b: Bunch) => void, solids: (p: Plant, s: Species) => Solid[] = () => []): void {

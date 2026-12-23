@@ -4,17 +4,21 @@ import type { P3, Rect } from '../geom';
 import { bodyAt, heightAt, LATTICE, waterAt, type Land, type Tile } from '../land';
 import { latticeOf, wet, wetAt } from '../land/sample';
 import { LAKE, SEA } from '../land/types';
-import { tilesFor, topLevel } from '../mesh/ground';
-import type { Buffers } from '../mesh/types';
+import { len, pow } from '../maths';
 import { calmAt, calmOver } from '../sky';
+import { tilesFor, topLevel } from './ground';
+import type { Buffers } from './types';
+import { waterMesh } from './water';
 
 /** Metres to the horizon of a sea, near enough, and how far over its level the ground may be where waves still find it. */
 const HORIZON = 24000, RISE = 1.2;
 const M = LATTICE + 1;
 const keyOf = (level: number, i: number, j: number): number => ((i + 32768) * 65536 + j + 32768) * 16 + level + 2;
 
+/** Two to a whole power, which may be under nothing. */
+const two = (level: number): number => (level < 0 ? 1 / (1 << -level) : 1 << level);
 /** Metres between two points of a tile, and where it lies: also of those under the land's own lattice. */
-const stepOf = (land: Land, t: Tile): number => land.step * 2 ** t.level;
+const stepOf = (land: Land, t: Tile): number => land.step * two(t.level);
 export const rectOf = (land: Land, t: Tile): Rect => ((s) => [t.i * s, t.j * s, (t.i + 1) * s, (t.j + 1) * s])(LATTICE * stepOf(land, t));
 /** Whether the sea goes on past the edge of a place. */
 export const opens = (land: Land): boolean => land.model.waters.sea && land.model.beyond !== 'void';
@@ -28,13 +32,13 @@ export function waterTiles(land: Land, eye: P3, near: number, least = 0): Tile[]
   if (!opens(land)) return tilesFor(land, eye, near);
   const [hx, hz] = [land.model.size[0] / 2, land.model.size[1] / 2], side = LATTICE * land.step, up = Math.max(0, eye[1] - land.high), put = new Map<number, Tile>();
   let top = 0, most = topLevel(land);
-  while (side * 2 ** top < HORIZON / 2) top++;
-  while (most > 0 && (hx % (land.step * 2 ** most) || hz % (land.step * 2 ** most))) most--;
+  while (side * two(top) < HORIZON / 2) top++;
+  while (most > 0 && (hx % (land.step * two(most)) || hz % (land.step * two(most)))) most--;
   const cut = (t: Tile): Tile[] => [0, 1, 2, 3].map((q) => ({ level: t.level - 1, i: t.i * 2 + (q & 1), j: t.j * 2 + (q >> 1) })), add = (t: Tile): void => {
-    const s = side * 2 ** t.level, x = t.i * s, z = t.j * s, dx = Math.max(x - eye[0], 0, eye[0] - x - s), dz = Math.max(z - eye[2], 0, eye[2] - z - s), far = near * 2 ** t.level * 0.5, inside = x < hx && x + s > -hx && z < hz && z + s > -hz;
+    const s = side * two(t.level), x = t.i * s, z = t.j * s, dx = Math.max(x - eye[0], 0, eye[0] - x - s), dz = Math.max(z - eye[2], 0, eye[2] - z - s), far = near * two(t.level) * 0.5, inside = x < hx && x + s > -hx && z < hz && z + s > -hz;
     if ((inside && t.level > most) || (t.level > least && dx * dx + up * up + dz * dz < far * far)) for (const c of cut(t)) add(c);
     else put.set(keyOf(t.level, t.i, t.j), t);
-  }, n = Math.ceil(HORIZON / (side * 2 ** top));
+  }, n = Math.ceil(HORIZON / (side * two(top)));
   for (let j = -n; j < n; j++) for (let i = -n; i < n; i++) add({ level: top, i, j });
   const work = [...put.values()];
   while (work.length) {
@@ -107,8 +111,12 @@ export interface Foot { x: number; z: number; y: number; wide: number; way: read
 const feet = new WeakMap<Land['rivers'], Foot[]>(), openness = new WeakMap<Land, Map<number, number>>();
 export function footsOf(land: Land): Foot[] {
   let f = feet.get(land.rivers);
-  if (!f) feet.set(land.rivers, (f = land.rivers.flatMap((r) => r.falls.map(({ at, top, foot }) => {
-    const a = r.line[at], b = r.line[at + 1], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, way = [(b[0] - a[0]) / l, (b[1] - a[1]) / l] as const, out = Math.max(l, Math.sqrt((top - foot) / 4.905) * Math.min(Math.max(r.speed[at], 0.6), 6) * 0.8);
+  if (!f) feet.set(land.rivers, (f = land.rivers.flatMap((r) => r.falls.map(({ at, top, foot: first }, n) => {
+    const a = r.line[at], b = r.line[at + 1], l = len(b[0] - a[0], b[1] - a[1]) || 1, way = [(b[0] - a[0]) / l, (b[1] - a[1]) / l] as const, reach = (y: number): number => Math.max(l, Math.sqrt((top - y) / 4.905) * Math.min(Math.max(r.speed[at], 0.6), 6) * 0.8);
+    // (a ledge that the water shoots out over does not hold it: it goes on to the foot of the next fall)
+    let foot = first;
+    for (let k = n + 1; k < r.falls.length && r.falls[k].at > at && len(r.line[r.falls[k].at][0] - a[0], r.line[r.falls[k].at][1] - a[1]) < reach(foot); k++) foot = r.falls[k].foot;
+    const out = reach(foot);
     return { x: a[0] + way[0] * out, z: a[1] + way[1] * out, y: foot, wide: 1 + r.width[at] * 0.45 + Math.min(6, (top - foot) * 0.12), way, lip: a, top, half: r.width[at] / 2 };
   }))));
   return f;
@@ -129,20 +137,23 @@ export function sheetOf(land: Land, t: Tile, b: Buffers): Sheet {
   const [x0, z0, x1, z1] = rectOf(land, t), n = b.position.length / 3, of = new Float32Array(n * 3), near = footsOf(land).filter((f) => f.x + f.wide * 3 > x0 && f.x - f.wide * 3 < x1 && f.z + f.wide * 3 > z0 && f.z - f.wide * 3 < z1), open = opensOf(land), thin = thinOf(land);
   for (let k = 0; k < n; k++) {
     const x = b.position[k * 3], y = b.position[k * 3 + 1], z = b.position[k * 3 + 2];
-    let whose = b.whose![k], wind = whose === 0 ? 1 : whose === 2 ? 0.03 : 0.015, beaten = 0;
+    let whose = b.whose![k], wind = (whose === 0 ? 1 : whose === 2 ? 0.03 : 0.015) * thin, beaten = 0;
     if (whose === 1) {
       const l = bodyAt(land, x, z);
-      wind = open.get(l) ?? open.get(LAKE + land.lakes.findIndex((q) => Math.abs(q.level - y) < 0.01)) ?? 0.02;
+      wind = open.get(l) ?? open.get(LAKE + land.lakes.findIndex((q) => Math.abs(q.level - y) < 0.01)) ?? 0.02 * thin;
     } else if (whose === 3 && wetAt(land, x, z)) {
       // (a harbour goes with the tide, and a moat by a river with its flood)
       const tied = wet.dug?.laid.tied;
       if (tied) whose = tied === 'sea' ? 0.3 : 1;
     }
-    for (const f of near) if (Math.abs(y - f.y) < 1.5) {
-      const dx = x - f.x, dz = z - f.z, on = dx * f.way[0] + dz * f.way[1], off = dz * f.way[0] - dx * f.way[1], d = Math.hypot(on > 0 ? on / 2.4 : on, off) / f.wide;
-      beaten = Math.max(beaten, (1 - Math.min(1, d)) ** 0.8);
+    for (const f of near) {
+      const dx = x - f.x, dz = z - f.z, on = dx * f.way[0] + dz * f.way[1];
+      // (from its foot the stream runs on down)
+      if (y - f.y > 1.5 || f.y - y > 1.5 + 0.5 * Math.max(on, 0)) continue;
+      const off = dz * f.way[0] - dx * f.way[1], d = len(on > 0 ? on / 2.4 : on, off) / f.wide;
+      beaten = Math.max(beaten, pow(1 - Math.min(1, d), 0.8));
     }
-    (of[k * 3] = whose), (of[k * 3 + 1] = wind * thin), (of[k * 3 + 2] = beaten);
+    (of[k * 3] = whose), (of[k * 3 + 1] = wind), (of[k * 3 + 2] = beaten);
   }
   return rimmed({ position: b.position, depth: b.depth!, flow: b.flow!, of, index: b.index! }, x0, z0, stepOf(land, t));
 }
@@ -204,4 +215,32 @@ function rimmed(w: Omit<Sheet, 'rims'>, x0: number, z0: number, s: number): Shee
 /** Lays the edges of a tile along the wider squares beside it, or lets them go: `was` and `is` are sides as `seams` tells them. Writes into `index`. */
 export function stitch(index: Uint32Array, rims: readonly Uint32Array[], was: number, is: number): void {
   for (let q = 0; q < 4; q++) if (((was ^ is) >> q) & 1) for (let r = rims[q], i = 0; i < r.length; i += 3) index[r[i]] = (is >> q) & 1 ? r[i + 2] : r[i + 1];
+}
+
+/** The water of a tile as the graphics card takes it, whole, on the land's own lattice or finer. */
+export interface Sheets {
+  /** What lies in the place; and what of the open sea past its edge. */
+  here: Sheet | null;
+  open: Sheet | null;
+  /** What falls. It belongs to the tile of the land's own lattice, and is given with that and with the first quarter of it. */
+  fall?: Buffers;
+}
+/** Tiles that finer ones are cut from, the last few of a land: those round the eye are asked for one after the other. */
+const kept = new WeakMap<Land, Map<string, Sheets>>(), KEEP = 12;
+export function sheetsOf(land: Land, tile: Tile): Sheets {
+  const { level, i, j } = tile;
+  if (level >= 0) {
+    const { inside, outside } = lies(land, tile), { water, fall } = (inside && waterMesh(land, tile)?.groups[0].parts) || {};
+    return { here: water?.index?.length ? sheetOf(land, tile, water) : null, open: outside && opens(land) ? openSheet(land, tile) : null, ...(fall ? { fall } : {}) };
+  }
+  const { here, open, fall } = parentOf(land, { level: level + 1, i: i >> 1, j: j >> 1 });
+  return { here: here && finer(land, tile, here), open: open && finer(land, tile, open), ...(fall && !(i & 1) && !(j & 1) ? { fall } : {}) };
+}
+function parentOf(land: Land, t: Tile): Sheets {
+  let of = kept.get(land);
+  if (!of) kept.set(land, (of = new Map()));
+  const key = `${t.level}/${t.i}/${t.j}`, had = of.get(key) ?? sheetsOf(land, t);
+  of.delete(key), of.set(key, had);
+  if (of.size > KEEP) of.delete(of.keys().next().value!);
+  return had;
 }

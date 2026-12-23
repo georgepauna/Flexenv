@@ -17,7 +17,7 @@ const apart = (a: number, b: number): number => {
   return Math.abs(d - TAU / 2);
 };
 /** How far out the trunk stands beside its radius, at an angle and a height. `rough` is how much of its bark is in the shape; below 0 it is seen from so far that its buttresses are but a wide foot. */
-export function trunkShape(t: Pick<Tree, 'p' | 'roots' | 'trunk' | 'clear' | 'height' | 'seed'>, rough: number): (angle: number, y: number) => number {
+function trunkShape(t: Pick<Tree, 'p' | 'roots' | 'trunk' | 'clear' | 'height' | 'seed'>, rough: number): (angle: number, y: number) => number {
   const { p, roots, trunk } = t, foot = footOf(t), f = noise2(hash(t.seed, 'bark')), turn = roll2(t.seed, 3, 3) * TAU;
   return (a, y) => {
     let k = 1;
@@ -83,7 +83,7 @@ export function drawWood(t: Tree, to: Sink, look: Look, o: Wood): void {
     const u = clamp((at[1] - clear) / Math.max(1e-6, height - clear)), d = (0.62 + 0.38 * smooth(-0.1, trunk * 2.5, at[1])) * (leafy ? lerp(1, 0.62, smooth(0, 0.25, u) * smooth(1.05, 0.6, u)) : 1) * (0.9 + 0.1 * out[1]);
     let c: P3 = [1, 1, 1];
     if (high) c = mixed(c, high, smooth(0.35, 0.62, at[1] / height));
-    if (base) c = mixed(c, base, smooth(0.09, 0.02, at[1] / height) * 0.85 + 0.75 * smooth(trunk * 0.24, trunk * 0.06, r));
+    if (base) c = mixed(c, base, smooth(0.09, 0.02, at[1] / height) * 0.85 + 0.85 * smooth(trunk * 0.42, trunk * 0.12, r));
     // (the boughs of a spruce or a fir carry needles all along)
     if (green) c = mixed(c, green, 0.6 * smooth(trunk * 0.4, trunk * 0.15, r));
     if (moss) c = mixed(c, moss, smooth(0.15, 0.7, out[1] + 0.55 * smooth(height * 0.12, 0, at[1])) * 0.85);
@@ -182,9 +182,14 @@ function props(t: Tree, to: Sink, look: Look, o: Wood, shade: (at: P3, r: number
   }
 }
 /** Fruit and berries through the crown. */
-export function drawFruit(t: Tree, to: Sink, many: number, size: number): void {
+export function drawFruit(t: Tree, to: Sink, many: number, size: number, bulks: Lobe[] = []): void {
+  // (where leaves are solid masses it sits on their skin: hung from a twig it would float beside them, or be shut in)
+  const onto = (at: P3): P3 => {
+    const all = bulks.map((l) => { const d = less(at, l.at), high = l.high * (d[1] < 0 ? 0.72 : 1); return { l, d, r: long([d[0] / l.wide, d[1] / high, d[2] / l.wide]) }; }), near = all.reduce((a, b) => (b.r < a.r ? b : a));
+    return plus(near.l.at, near.d, 1 / Math.max(near.r, 0.05));
+  };
   t.sites.slice(0, many).forEach((s, i) => {
-    const at = plus(plus(s.at, s.out, s.long * 0.12), [0, -s.long * 0.3, 0]), w = size * lerp(0.8, 1.2, roll2(t.seed, i, 91));
+    const hung = plus(plus(s.at, s.out, s.long * 0.12), [0, -s.long * 0.3, 0]), at = bulks.length ? onto(hung) : hung, w = size * lerp(0.8, 1.2, roll2(t.seed, i, 91));
     to.moves = [s.sway, s.long * 0.03, s.phase];
     lathe(to, [{ at: plus(at, [0, -w, 0]), wide: 0 }, { at: plus(at, [0, -w * 0.2, 0]), wide: w }, { at: plus(at, [0, w * 0.65, 0]), wide: w * 0.75 }, { at: plus(at, [0, w * 0.8, 0]), wide: 0 }], { sides: 5, tint: () => { const l = clamp(s.light + 0.1); return [l, l, l]; } });
   });

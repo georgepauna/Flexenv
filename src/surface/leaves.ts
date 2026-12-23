@@ -7,6 +7,7 @@
 // (its eye, its leaves, its stalk) is told as it looks beside a white one, and comes out darker under a strong paint. That
 // is so for `blossom heather lavender` and all of the flowers. `bare` is a twig with nothing on it, and white itself.
 import { atan2, clamp, lerp, pow, smooth, TAU } from '../maths';
+import { noise2 } from '../noise';
 import { hash, stream, type Rng } from '../rng';
 import { between, Card, INK, times, type Drawn, type Leaf, type Manner, type Tone } from './card';
 import { COS, SIN } from './sheet';
@@ -80,11 +81,13 @@ interface Twig {
   long?: number;
   /** Several leaves from one place at the ends. */
   tuft?: number;
+  /** How often its side twigs part again: 1 for a sprig in the hand, 2 for the end of a bough. */
+  deep?: number;
   wood?: Tone;
   tone?: (r: Rng) => Tone;
   crook?: number;
   /** In place of one leaf: what is put there. */
-  each?: (s: Sprig, x: number, y: number, turn: number, long: number, z: number) => void;
+  each?: (s: Sprig, x: number, y: number, turn: number, long: number, z: number, open: number) => void;
 }
 /** Walks a twig: calls at each step with where it is and which way it goes, and gives its points back. */
 function walk(x: number, y: number, turn: number, long: number, bend: number, crook: number, r: Rng, steps: number, at?: (x: number, y: number, turn: number, t: number) => void): number[] {
@@ -101,28 +104,34 @@ const turnTo = (turn: number, to: number, by: number): number => {
   return turn + d * by;
 };
 function twig(s: Sprig, o: Twig): void {
-  const { r } = s, { open = 0.85, out = 0.95, pairs = false, stalk = 0.12, hang = 0, tuft = 1, wood = WOOD, crook = 0.1, long = 1 } = o, every = (o.every * 0.86) / Math.sqrt(s.few), sides = Math.max(2, Math.round(o.sides * Math.sqrt(s.few))), size = o.size * 1.14 * Math.sqrt(s.big);
+  const { r } = s, { open = 0.85, out = 0.95, pairs = false, stalk = 0.12, hang = 0, tuft = 1, wood = WOOD, crook = 0.1, long = 1, deep = 1 } = o, drawn = s.manner === 'ink' || s.manner === 'flat', depth = drawn ? 1 : deep;
+  // (the end of a bough is a crowd of small leaves: a pen or a brush says it with some of them, larger)
+  const bold = deep < 2 || s.manner === 'real' ? 1 : drawn ? 1.55 : 1.2, every = (o.every * (depth > 1 ? 0.72 : 0.86) * bold) / Math.sqrt(s.few), sides = Math.max(2, Math.round((o.sides / (drawn ? bold : 1)) * Math.sqrt(s.few))), size = o.size * 1.14 * (drawn && bold > 1 ? 1.75 : bold) * Math.sqrt(s.big);
+  // (and there is sky between its sprays, each of which is dim at its rim: from ten steps away that is what tells it from one great leaf)
+  const gaps = depth > 1 ? noise2(r.int(0, 1e9)) : undefined;
   const one = (x: number, y: number, turn: number, k: number): void => {
+    const full = gaps ? gaps(x * 5.2, y * 5.2) : 1;
+    if (full < -0.2) return;
     const l = size * k * r.range(0.82, 1.1), way = hang ? turnTo(turn, -Q, hang * r.range(0.5, 1)) : turn, z = r(), px = x + COS(way) * l * stalk, py = y + SIN(way) * l * stalk;
-    if (stalk > 0.04) s.line([x, y, px, py], 0.008, 0.006, 0.9 + z, wood, undefined, true);
-    if (o.each) o.each(s, px, py, way, l, 1 + z);
-    else s.leaf(o.leaf, px, py, way, l, 1 + z, { tone: times(o.tone ? o.tone(r) : hue(r), 0.8 + 0.2 * z), squash: r.range(0.68, 1), bow: r.range(-0.1, 0.1) });
+    if (stalk > 0.04) s.line([x, y, px, py], Math.min(0.008, l * 0.05), Math.min(0.006, l * 0.04), 0.9 + z, wood, undefined, true);
+    if (o.each) o.each(s, px, py, way, l, 1 + z, gaps ? smooth(-0.3, 0.35, full) : 1);
+    else s.leaf(o.leaf, px, py, way, l, 1 + z, { tone: inDepth(o.tone ? o.tone(r) : hue(r), z, s.manner, gaps ? smooth(-0.3, 0.35, full) : 1), squash: r.range(0.55, 1), bow: r.range(-0.1, 0.1) });
   };
   const axis = (x: number, y: number, turn: number, len: number, level: number, bend: number): void => {
-    const steps = Math.max(3, Math.round(len / every)), sideAt = level ? [] : Array.from({ length: sides }, (_, q) => Math.max(1, Math.round(((q + 0.6) / (sides + 0.35)) * steps * 0.86)));
+    const steps = Math.max(level > 1 ? 2 : 3, Math.round(len / every)), many = level >= depth ? 0 : level ? Math.max(1, Math.round((sides * len) / long * 0.8)) : sides, sideAt = Array.from({ length: many }, (_, q) => Math.max(1, Math.round((level || deep < 2 ? ((q + 0.6) / (many + 0.35)) * 0.86 : 0.17 + (0.72 * (q + 0.5)) / many) * steps)));
     let flip = r() < 0.5 ? 1 : -1, arm = flip;
     const p = walk(x, y, turn, len, bend, crook, r, steps, (ax, ay, a, t) => {
       const q = Math.round(t * steps), branch = sideAt.filter((v) => v === q).length;
-      for (let w = 0; w < branch; w++) (arm = -arm), axis(ax, ay, a + arm * open * r.range(0.85, 1.15), long * lerp(0.66, 0.34, t) * r.range(0.88, 1.1), 1, -arm * 0.3 - hang * arm * 0.5);
+      for (let w = 0; w < branch; w++) (arm = -arm), axis(ax, ay, a + arm * open * r.range(0.85, 1.15), len * lerp(0.66, 0.34, t) * r.range(0.88, 1.1), level + 1, -arm * 0.3 - hang * arm * 0.5);
       if (q >= steps) {
         for (let w = 0; w < tuft; w++) one(ax, ay, a + (w - (tuft - 1) / 2) * 0.75 + r.range(-0.12, 0.12), 1.05);
         return;
       }
-      if (branch || (!level && t < 0.16)) return;
+      if (branch || (level < depth && t < (deep > 1 && !level ? 0.42 : 0.16))) return;
       if (pairs) one(ax, ay, a + out * r.range(0.85, 1.1), 0.78 + 0.22 * t), one(ax, ay, a - out * r.range(0.85, 1.1), 0.78 + 0.22 * t);
       else (flip = -flip), one(ax, ay, a + flip * out * r.range(0.8, 1.15), 0.8 + 0.2 * t);
     });
-    s.line(p, level ? 0.017 : 0.027, level ? 0.007 : 0.01, level ? 0.4 : 0.5, wood);
+    s.line(p, [0.026, 0.014, 0.008][level] ?? 0.007, level ? 0.006 : 0.01, 0.5 - level * 0.1, wood);
   };
   axis(0, 0, Q + r.range(-0.04, 0.04), long, 0, r.range(-0.1, 0.1));
 }
@@ -131,6 +140,9 @@ const hue = (r: Rng): Tone => {
   const a = r.range(-0.05, 0.05), l = r.range(0.93, 1.02);
   return [l * (1 + a), l, l * (0.97 - a * 1.4)];
 };
+
+/** Leaves far down in a spray are dim, and what light they have is blue; those on top are bright, and yellower. `open`: how far from the rim of its spray one is, 0 to 1. */
+const inDepth = (c: Tone, z: number, manner: Manner, open = 1): Tone => { const k = (manner === 'real' || manner === 'painted' ? 0.48 + 0.66 * z : 0.84 + 0.18 * z) * (manner === 'real' ? lerp(0.58, 1.12, open) : manner === 'painted' ? lerp(0.76, 1.06, open) : 1); return [c[0] * k * (0.86 + 0.1 * z), c[1] * k, c[2] * k * ((manner === 'real' ? 1 : 1.1) - 0.16 * z)]; };
 
 const LEAF: Record<string, Leaf> = {
   oak: { wide: 0.56, belly: 0.62, tip: 0.55, foot: 0.75, lobes: [4, 0.42], veins: 5, steep: 0.75 },
@@ -146,7 +158,7 @@ const LEAF: Record<string, Leaf> = {
   round: { wide: 0.92, belly: 0.46, tip: 0.62, foot: 0.42, veins: 4, steep: 0.7 },
   small: { wide: 0.62, belly: 0.5, tip: 0.65, foot: 0.55, veins: 3, steep: 0.7 },
   pinna: { wide: 0.36, belly: 0.5, tip: 0.5, foot: 0.5, veins: 0 },
-  fig: { wide: 0.6, belly: 0.55, tip: 0.6, foot: 0.7, veins: 4, steep: 0.6 },
+  fig: { wide: 0.6, belly: 0.46, tip: 0.72, foot: 0.45, veins: 6, steep: 0.6, fold: 0.4 },
   jungle: { wide: 0.44, belly: 0.52, tip: 0.95, foot: 0.7, veins: 8, steep: 0.5, fold: 0.45 },
   gum: { wide: 0.2, belly: 0.36, tip: 1.5, foot: 0.7, veins: 8, steep: 0.6 },
   petal: { wide: 0.86, belly: 0.62, tip: 0.5, foot: 0.8, veins: 0, along: 5, fold: 0.2 },
@@ -165,7 +177,7 @@ const hand = (s: Sprig, x: number, y: number, turn: number, long: number, z: num
   // (lines round each finger and not round the whole: the great one goes last, and hides where they begin)
   for (const [e, [a, l]] of fingers.entries()) s.leaf(leaf, x, y, turn + a, long * l, z + e * 1e-5, { tone, seed: seed + e, squash: q, part: e < fingers.length - 1 && s.manner !== 'ink' });
 };
-const MAPLE = [[2.1, 0.45], [-2.1, 0.45], [0.98, 0.84], [-0.98, 0.84], [0, 1]] as const, FIG = [[1.5, 0.55], [-1.5, 0.55], [0.72, 0.85], [-0.72, 0.85], [0, 1]] as const;
+const MAPLE = [[2.1, 0.45], [-2.1, 0.45], [0.98, 0.84], [-0.98, 0.84], [0, 1]] as const;
 /** Leaflets in rows on both sides of a rib. */
 function pinnate(s: Sprig, x: number, y: number, turn: number, long: number, z: number, o: { pairs: number; leaf: Leaf; size: number; out: number; rise?: (t: number) => number; from?: number; tone?: Tone; rib?: Tone; bend?: number; thick?: number; hang?: number }): void {
   const { r } = s, { rise = () => 1, from = 0.2, tone = WHITE, rib = [0.74, 0.76, 0.5], bend = r.range(-0.25, 0.25), thick = 0.016, hang = 0 } = o, steps = Math.max(3, Math.round(o.pairs * pow(s.few, s.manner === 'real' ? 1 : 0.8)));
@@ -183,7 +195,8 @@ function pinnate(s: Sprig, x: number, y: number, turn: number, long: number, z: 
 }
 /** Needles along a twig, on both sides of it and towards the eye. */
 function needles(s: Sprig, p: readonly number[], o: { every: number; long: number; wide: number; out: number; toward?: number; from?: number }, z: number): void {
-  const { r } = s, { toward = 0.35, from = 0 } = o;
+  // (a twig is one of many: one is in the light and the next beneath it)
+  const { r } = s, { toward = 0.35, from = 0 } = o, light = s.manner === 'real' ? r.range(0.6, 1.1) : r.range(0.84, 1.04);
   let left = 0;
   const parts = p.length / 2 - 1;
   for (let q = 0; q < parts; q++) {
@@ -192,7 +205,7 @@ function needles(s: Sprig, p: readonly number[], o: { every: number; long: numbe
       const f = left / l, t = (q + f) / parts;
       if (t < from) continue;
       for (const side of [1, -1]) {
-        const up = r() < toward ? r.range(0.35, 0.8) : 1, way = a + side * o.out * up * r.range(0.85, 1.15) * lerp(1, 0.6, smooth(0.85, 1, t)), long = o.long * lerp(1, 0.75, t) * (up < 1 ? 0.8 : 1) * r.range(0.85, 1.1), g = r.range(0.72, 1), c: Tone = [g * 0.98, g, g * 0.94];
+        const up = r() < toward ? r.range(0.35, 0.8) : 1, way = a + side * o.out * up * r.range(0.85, 1.15) * lerp(1, 0.6, smooth(0.85, 1, t)), long = o.long * lerp(1, 0.75, t) * (up < 1 ? 0.8 : 1) * r.range(0.85, 1.1), g = r.range(0.72, 1) * lerp(0.84, 1.06, t) * light, c: Tone = [g * 0.98, g, g * 0.94];
         s.line([x + dx * f, y + dy * f, x + dx * f + COS(way) * long, y + dy * f + SIN(way) * long], o.wide * Math.sqrt(s.big) / s.thick, (o.wide * 0.35) / s.thick, z + (up < 1 ? 0.3 : 0.1) + r() * 0.1, times(c, 0.78), c, true);
       }
     }
@@ -200,17 +213,22 @@ function needles(s: Sprig, p: readonly number[], o: { every: number; long: numbe
   }
 }
 /** A spray of a tree that keeps its needles: a twig, side twigs in a plane, and needles on them all. A pen draws each twig as one feather. */
-function conifer(s: Sprig, o: { sides: number; open: number; reach: number; needle: Parameters<typeof needles>[2]; droop?: number; taper?: number }): void {
+function conifer(s: Sprig, o: { sides: number; open: number; reach: number; needle: Parameters<typeof needles>[2]; droop?: number; taper?: number; /** Twigs on its side twigs, a side of each. */ again?: number }): void {
   const { r } = s, drawn = s.manner === 'ink' || s.manner === 'flat', sides = Math.max(4, Math.round(o.sides * (drawn ? 0.8 : s.manner === 'painted' ? 0.85 : 1))), main = walk(0, 0, Q, 1, r.range(-0.12, 0.12), 0.02, r, 24);
   const spray = (p: number[], z: number, w: number): void => {
     if (drawn) {
-      const m = p.length, dx = p[m - 2] - p[0], dy = p[m - 1] - p[1], l = Math.sqrt(dx * dx + dy * dy) + o.needle.long * 0.8;
-      return s.leaf(LEAF.feather, p[0], p[1], atan2(dy, dx), l, z, { tone: times(WHITE, r.range(0.84, 1)), squash: Math.min(1, ((o.needle.long * 1.8) / l) * 2.2) });
+      const m = p.length, dx = p[m - 2] - p[0], dy = p[m - 1] - p[1], needle = o.needle.long * (o.again ? 1.9 : 1), l = Math.sqrt(dx * dx + dy * dy) + needle * 0.8;
+      return s.leaf(LEAF.feather, p[0], p[1], atan2(dy, dx), l, z, { tone: times(WHITE, r.range(0.84, 1)), squash: Math.min(1, ((needle * 1.8) / l) * 2.2) });
     }
     s.line(p, w, w * 0.4, z, WOOD), needles(s, p, o.needle, z);
   };
   for (let q = 0; q < sides; q++) {
     const t = lerp(0.1, 0.93, (q + 0.5) / sides), side = q % 2 ? 1 : -1, e = Math.floor(t * 24), long = o.reach * lerp(1, 0.3, pow(Math.max(0, t - 0.1), o.taper ?? 1)) * r.range(0.9, 1.08), p = walk(main[e * 2], main[e * 2 + 1], Q + side * o.open * r.range(0.9, 1.1), long, -side * 0.35 + side * (o.droop ?? 0), 0.05, r, 8);
+    // (what lies under is dim, and the young ends are the brightest)
+    if (!drawn && o.again) for (let w = 0; w < o.again * 2; w++) {
+      const f = (w + 1.2) / (o.again * 2 + 1), k = Math.min(7, Math.floor(f * 8)), way = atan2(p[k * 2 + 3] - p[k * 2 + 1], p[k * 2 + 2] - p[k * 2]), l = long * lerp(0.42, 0.16, f) * r.range(0.8, 1.15);
+      if (l > o.needle.long) spray(walk(p[k * 2], p[k * 2 + 1], way + (w % 2 ? 1 : -1) * 0.72, l, 0, 0.05, r, 4), 0.9 + t + r() * 0.35, 0.007);
+    }
     spray(p, 1 + t + r() * 0.2, 0.013);
   }
   if (drawn) s.leaf(LEAF.feather, main[24], main[25], Q, 0.55, 2.4, { squash: 0.62 }), s.line(main.slice(0, 28), 0.024, 0.014, 0.6, WOOD);
@@ -227,13 +245,14 @@ function bunch(s: Sprig, x: number, y: number, turn: number, z: number, o: { man
 /** A twig whose ends and joints carry bunches. */
 function bunches(s: Sprig, o: { sides: number; open: number; reach: number; along: number; one: Parameters<typeof bunch>[5]; out?: number }): void {
   const { r } = s, sides = Math.max(2, Math.round(o.sides * (s.manner === 'real' ? 1 : 0.8)));
+  const tuft = (x: number, y: number, t: number, z: number, one: typeof o.one): void => { const d = r(); bunch(s, x, y, t, z + d * 0.7, { ...one, tone: times([0.96, 1, 0.94], s.manner === 'real' ? lerp(0.55, 1.12, d) : lerp(0.82, 1.04, d)) }); };
   const arm = (x: number, y: number, a: number, long: number, w: number, z: number): void => {
     const n = Math.max(1, Math.round((long / o.along) * (s.manner === 'real' ? 1 : 0.72)));
     let side = 1;
     s.line(walk(x, y, a, long, r.range(-0.2, 0.2), 0.06, r, n * 2, (ax, ay, t, f) => {
       const q = Math.round(f * n * 2);
-      if (q === n * 2) bunch(s, ax, ay, t, z + 1, o.one);
-      else if (q % 2 && (f > 0.25 || w < 0.02)) (side = -side), bunch(s, ax, ay, t + side * (o.out ?? 0.9), z + 0.5 * f, { ...o.one, long: o.one.long * 0.85, fan: o.one.fan * 0.8 });
+      if (q === n * 2) tuft(ax, ay, t, z + 0.6, o.one);
+      else if (q % 2 && (f > 0.25 || w < 0.02)) (side = -side), tuft(ax, ay, t + side * (o.out ?? 0.9), z + 0.3 * f, { ...o.one, long: o.one.long * 0.85, fan: o.one.fan * 0.8 });
     }), w, w * 0.45, z, WOOD);
   };
   arm(0, 0, Q, 1, 0.03, 0.5);
@@ -315,42 +334,42 @@ function spike(s: Sprig, x: number, y: number, turn: number, long: number, z: nu
 type Maker = (s: Sprig, card: Card) => void;
 const of = (o: Twig, fit: { most?: number } = {}): Maker => (s, card) => (twig(s, o), s.put(card, fit));
 const MAKERS: Record<string, Maker> = {
-  oak: of({ leaf: LEAF.oak, size: 0.32, every: 0.11, sides: 4, tuft: 3, open: 0.85, stalk: 0.05, crook: 0.2 }),
-  beech: of({ leaf: LEAF.beech, size: 0.23, every: 0.08, sides: 6, open: 0.82, crook: 0.16 }),
-  birch: of({ leaf: LEAF.birch, size: 0.19, every: 0.075, sides: 6, open: 0.7, stalk: 0.3, hang: 0.25 }),
-  maple: of({ leaf: LEAF.lobe, size: 0.27, every: 0.17, sides: 4, pairs: true, open: 0.85, out: 1, stalk: 0.45, each: (s, x, y, t, l, z) => hand(s, x, y, t, l, z, LEAF.lobe, MAPLE, times(hue(s.r), 0.78 + 0.2 * (z - 1))) }),
-  ash: of({ leaf: LEAF.leaflet, size: 0.5, every: 0.19, sides: 3, pairs: true, open: 0.8, out: 0.85, stalk: 0.04, each: (s, x, y, t, l, z) => pinnate(s, x, y, t, l, z, { pairs: 6, leaf: LEAF.leaflet, size: 0.4, out: 1.05, tone: times(hue(s.r), 0.8 + 0.2 * (z - 1)) }) }),
-  willow: of({ leaf: LEAF.willow, size: 0.34, every: 0.062, sides: 4, open: 0.5, out: 0.5, stalk: 0.05, hang: 0.12 }, { most: 1.6 }),
-  poplar: of({ leaf: LEAF.poplar, size: 0.19, every: 0.08, sides: 5, open: 0.65, out: 1, stalk: 0.42 }),
-  olive: of({ leaf: LEAF.olive, size: 0.2, every: 0.062, sides: 5, pairs: true, open: 0.6, out: 0.75, stalk: 0.05, tone: (r) => (r() < 0.32 ? [1, 1.03, 1.04] : [0.82, 0.85, 0.8]) }),
+  oak: of({ leaf: LEAF.oak, size: 0.115, every: 0.05, sides: 7, deep: 2, tuft: 4, open: 0.8, stalk: 0.05, crook: 0.2 }),
+  beech: of({ leaf: LEAF.beech, size: 0.092, every: 0.034, sides: 8, deep: 2, open: 0.8, crook: 0.14 }),
+  birch: of({ leaf: LEAF.birch, size: 0.108, every: 0.046, sides: 8, deep: 2, open: 0.66, stalk: 0.35, hang: 0.3 }),
+  maple: of({ leaf: LEAF.lobe, size: 0.115, every: 0.1, sides: 6, deep: 2, pairs: true, open: 0.8, out: 1, stalk: 0.5, each: (s, x, y, t, l, z, open) => hand(s, x, y, t, l, z, LEAF.lobe, MAPLE, inDepth(hue(s.r), z - 1, s.manner, open)) }),
+  ash: of({ leaf: LEAF.leaflet, size: 0.27, every: 0.105, sides: 4, deep: 2, pairs: true, open: 0.75, out: 0.85, stalk: 0.04, each: (s, x, y, t, l, z, open) => pinnate(s, x, y, t, l, z, { pairs: 5, leaf: LEAF.leaflet, size: 0.36, out: 1.05, tone: inDepth(hue(s.r), z - 1, s.manner, open) }) }),
+  willow: of({ leaf: { ...LEAF.willow, wide: 0.2 }, size: 0.16, every: 0.034, sides: 11, open: 0.42, out: 0.4, stalk: 0.05 }, { most: 1.9 }),
+  poplar: of({ leaf: LEAF.poplar, size: 0.08, every: 0.036, sides: 8, deep: 2, open: 0.55, out: 1, stalk: 0.42 }),
+  olive: of({ leaf: LEAF.olive, size: 0.13, every: 0.037, sides: 6, deep: 2, pairs: true, open: 0.6, out: 0.8, stalk: 0.05, tone: (r) => (r() < 0.32 ? [1, 1.03, 1.04] : [0.82, 0.85, 0.8]) }),
   holly: of({ leaf: LEAF.holly, size: 0.26, every: 0.095, sides: 5, open: 0.8, out: 1, stalk: 0.08 }),
-  hazel: of({ leaf: LEAF.hazel, size: 0.27, every: 0.12, sides: 5, open: 0.85, out: 1, stalk: 0.12, crook: 0.18 }),
-  round: of({ leaf: LEAF.round, size: 0.17, every: 0.082, sides: 5, open: 0.75, out: 1, stalk: 0.2 }),
+  hazel: of({ leaf: LEAF.hazel, size: 0.12, every: 0.054, sides: 7, deep: 2, open: 0.8, out: 1, stalk: 0.12, crook: 0.16 }),
+  round: of({ leaf: LEAF.round, size: 0.095, every: 0.042, sides: 7, deep: 2, open: 0.75, out: 1, stalk: 0.25 }),
   small: of({ leaf: LEAF.small, size: 0.125, every: 0.048, sides: 9, open: 0.8, out: 0.95, stalk: 0.08, crook: 0.14 }),
-  acacia: of({ leaf: LEAF.pinna, size: 0.36, every: 0.115, sides: 4, open: 0.85, out: 1, stalk: 0.04, crook: 0.3, each: (s, x, y, t, l, z) => pinnate(s, x, y, t, l, z, { pairs: 11, leaf: LEAF.pinna, size: 0.24, out: 1.25, from: 0.1, tone: times(hue(s.r), 0.8 + 0.2 * (z - 1)), thick: 0.022 }) }),
-  fig: of({ leaf: LEAF.fig, size: 0.34, every: 0.19, sides: 3, open: 0.85, out: 1, stalk: 0.25, each: (s, x, y, t, l, z) => hand(s, x, y, t, l, z, LEAF.fig, FIG, times(hue(s.r), 0.78 + 0.22 * (z - 1))) }),
-  jungle: of({ leaf: LEAF.jungle, size: 0.37, every: 0.11, sides: 4, tuft: 3, open: 0.8, out: 0.95, stalk: 0.08 }),
-  eucalyptus: of({ leaf: LEAF.gum, size: 0.31, every: 0.062, sides: 6, open: 0.85, out: 0.8, stalk: 0.12, hang: 0.78, wood: [0.78, 0.6, 0.48] }),
+  acacia: of({ leaf: LEAF.pinna, size: 0.19, every: 0.066, sides: 6, deep: 2, open: 0.75, out: 1, stalk: 0.04, crook: 0.22, each: (s, x, y, t, l, z, open) => pinnate(s, x, y, t, l, z, { pairs: 9, leaf: LEAF.pinna, size: 0.26, out: 1.25, from: 0.1, tone: inDepth(hue(s.r), z - 1, s.manner, open), thick: 0.022 }) }),
+  fig: of({ leaf: LEAF.fig, size: 0.165, every: 0.085, sides: 5, deep: 2, tuft: 3, open: 0.8, out: 1, stalk: 0.18 }),
+  jungle: of({ leaf: LEAF.jungle, size: 0.2, every: 0.075, sides: 5, deep: 2, tuft: 4, open: 0.75, out: 0.95, stalk: 0.08 }),
+  eucalyptus: of({ leaf: LEAF.gum, size: 0.155, every: 0.035, sides: 7, deep: 2, open: 0.75, out: 0.8, stalk: 0.12, hang: 0.78, wood: [0.78, 0.6, 0.48] }),
   blossom(s, card) {
-    twig(s, { leaf: LEAF.small, size: 0.15, every: 0.1, sides: 5, open: 0.75, out: 0.9, stalk: 0.1, tone: (r) => times(YOUNG, r.range(0.85, 1.1)) });
+    twig(s, { leaf: LEAF.small, size: 0.095, every: 0.06, sides: 7, deep: 2, open: 0.75, out: 0.9, stalk: 0.1, tone: (r) => times(YOUNG, r.range(0.85, 1.1)) });
     const { r } = s, at = s.items.flatMap((i) => (i.is === 'line' && i.p.length > 6 ? Array.from({ length: i.p.length / 2 - 1 }, (_, q) => [i.p[q * 2 + 2], i.p[q * 2 + 3]]) : []));
-    for (const [x, y] of at) for (let w = 0, m = s.manner === 'real' ? 2 : 1; w < m; w++) if (y > 0.12 && r() < 0.86) head(s, x + r.range(-0.055, 0.055), y + r.range(-0.045, 0.055), 0.058 * Math.sqrt(s.big) * r.range(0.8, 1.15), 2 + r(), { petals: 5, leaf: LEAF.petal, eye: 0.22, eyeTone: [0.96, 0.8, 0.5], tilt: r.range(0.6, 1) });
+    for (const [x, y] of at) for (let w = 0, m = s.manner === 'real' ? 2 : 1; w < m; w++) if (y > 0.12 && r() < 0.8) head(s, x + r.range(-0.035, 0.035), y + r.range(-0.03, 0.035), 0.036 * Math.sqrt(s.big) * r.range(0.8, 1.15), 2 + r(), { petals: 5, leaf: LEAF.petal, eye: 0.22, eyeTone: [0.96, 0.8, 0.5], tilt: r.range(0.6, 1) });
     s.put(card);
   },
-  ginkgo: of({ leaf: LEAF.round, size: 0.21, every: 0.12, sides: 4, tuft: 3, open: 0.85, out: 1, stalk: 0.4, each: (s, x, y, t, l, z) => {
+  ginkgo: of({ leaf: LEAF.round, size: 0.105, every: 0.075, sides: 6, deep: 2, tuft: 3, open: 0.85, out: 1, stalk: 0.4, each: (s, x, y, t, l, z, open) => {
     // a fan: the veins all start at its stalk
-    const tone = times(hue(s.r), 0.8 + 0.2 * (z - 1)), seed = s.r.int(0, 1e9), n = 7;
+    const tone = inDepth(hue(s.r), z - 1, s.manner, open), seed = s.r.int(0, 1e9), n = 7;
     for (let q = 0; q < n; q++) {
       const f = Math.abs(q - (n - 1) / 2) / ((n - 1) / 2), side = q % 2 ? 1 : -1, a = side * (Math.floor((n - q) / 2) / ((n - 1) / 2)) * 0.82;
       s.leaf({ ...FAN }, x, y, t + a, l * (Math.abs(a) < 0.1 ? 0.9 : 1.02 - 0.08 * f), z + q * 1e-5, { tone, seed, part: q < n - 1, squash: 1 });
     }
   } }),
 
-  spruce: (s, card) => (conifer(s, { sides: 17, open: 0.95, reach: 0.66, needle: { every: 0.0115, long: 0.066, wide: 0.0098, out: 0.85 }, taper: 0.85 }), s.put(card)),
-  fir: (s, card) => (conifer(s, { sides: 13, open: 1.1, reach: 0.6, needle: { every: 0.0118, long: 0.078, wide: 0.0105, out: 1.2, toward: 0.15 }, taper: 0.8 }), s.put(card)),
-  yew: (s, card) => (conifer(s, { sides: 11, open: 0.85, reach: 0.62, needle: { every: 0.0165, long: 0.09, wide: 0.0135, out: 1.1, toward: 0.1 }, taper: 0.7, droop: 0.1 }), s.put(card)),
-  pine: (s, card) => (bunches(s, { sides: 5, open: 0.78, reach: 0.52, along: 0.17, one: { many: 30, long: 0.28, wide: 0.0098, fan: 1.1 } }), s.put(card)),
-  larch: (s, card) => (bunches(s, { sides: 9, open: 0.9, reach: 0.64, along: 0.068, one: { many: 21, long: 0.1, wide: 0.0092, fan: 1.35 }, out: 1.45 }), s.put(card)),
+  spruce: (s, card) => (conifer(s, { sides: 16, open: 0.9, reach: 0.64, needle: { every: 0.0105, long: 0.036, wide: 0.0076, out: 0.8 }, taper: 0.85, again: 3 }), s.put(card)),
+  fir: (s, card) => (conifer(s, { sides: 13, open: 1.05, reach: 0.6, needle: { every: 0.0102, long: 0.042, wide: 0.0082, out: 1.15, toward: 0.15 }, taper: 0.8, again: 3 }), s.put(card)),
+  yew: (s, card) => (conifer(s, { sides: 11, open: 0.85, reach: 0.62, needle: { every: 0.0135, long: 0.052, wide: 0.0105, out: 1.1, toward: 0.1 }, taper: 0.7, droop: 0.1, again: 3 }), s.put(card)),
+  pine: (s, card) => (bunches(s, { sides: 9, open: 0.85, reach: 0.6, along: 0.12, one: { many: 26, long: 0.165, wide: 0.0088, fan: 1.15 }, out: 1.1 }), s.put(card)),
+  larch: (s, card) => (bunches(s, { sides: 10, open: 0.9, reach: 0.64, along: 0.068, one: { many: 21, long: 0.1, wide: 0.0092, fan: 1.35 }, out: 1.45 }), s.put(card)),
   cedar: (s, card) => (bunches(s, { sides: 12, open: 1.02, reach: 0.62, along: 0.058, one: { many: 18, long: 0.082, wide: 0.0102, fan: 1.4 }, out: 1.4 }), s.put(card)),
   cypress(s, card) {
     // cords of scales that part and part again, all in one plane
@@ -784,11 +803,15 @@ function feathered(s: Sprig, o: { pairs: number; size: number; out: number; hang
   pinnate(s, 0, 0, Q, 1, 1, { pairs: o.pairs, leaf: o.leaf, size: o.size, out: o.out, hang: o.hang, from: o.low ? 0.1 : 0.16, thick: o.thick, bend: s.r.range(-0.1, 0.1), rib: [0.8, 0.8, 0.56], rise: (t) => (o.low ? smooth(-0.12, 0.3, t) * (1.08 - 0.98 * smooth(0.25, 1.05, t)) : smooth(-0.15, 0.34, t) * (1.05 - 0.62 * smooth(0.45, 1.05, t))) });
 }
 
+/** The twigs: what comes after them in the list is one leaf, a blade or a flower, whose rim is its own. */
+const CROWDS = new Set(Object.keys(MAKERS).slice(0, Object.keys(MAKERS).indexOf('bare')));
 /** One picture, by name: the same whoever asks, at any size. */
-export function drawLeaf(shape: string, size: number, manner: Manner): { color: Uint8Array; ways: Uint8Array } {
+export function drawLeaf(shape: string, size: number, manner: Manner): { color: Uint8Array; ways: Uint8Array; rough: number } {
   const make = MAKERS[shape];
   if (!make) throw new Error(`no picture of a leaf called "${shape}"`);
-  const card = new Card(size, manner);
-  make(new Sprig(manner, stream(hash(3, shape), 'sprig')), card);
-  return card.finish(shape !== 'lilypad' && shape !== 'petal');
+  const card = new Card(size, manner), sprig = new Sprig(manner, stream(hash(3, shape), 'sprig'));
+  make(sprig, card);
+  // (a crowd of leaves shines less than one of them: they lie every way)
+  const crowd = CROWDS.has(shape) ? smooth(60, 160, sprig.items.length) : 0;
+  return { ...card.finish(shape !== 'lilypad' && shape !== 'petal', lerp(0.72, 0.87, crowd)), rough: crowd * { real: 1, painted: 0.6, ink: 0, flat: 0 }[manner] };
 }
