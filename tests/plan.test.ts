@@ -2,7 +2,7 @@
 // net ends in one or the other, and never in a land of NaN.
 import { describe, expect, it } from 'vitest';
 import { heightAt, plan, PlanError, PLACES, shape, waterAt, WORLDS, type Constraint, type Land, type Model, type Request } from '../src';
-import { placesFor } from '../src/catalogue/places';
+import { placeOf, placesFor } from '../src/catalogue/places';
 import { endsOf } from '../src/plan';
 import { stream } from '../src/rng';
 
@@ -132,6 +132,7 @@ describe('a parameter', () => {
         expect(against({ place: p.id, size, params: { [name]: past } }).some((s) => s.includes(name)), `${p.id} ${name} ${past}`).toBe(true);
       }
     }
+    expect(endsOf('fjord', 'walls', 1024)).toEqual(endsOf(placeOf('fjord'), 'walls', 1024)), expect(() => endsOf('fjörd', 'walls', 1024)).toThrow(/no place "fjörd"/);
     expect(endsOf(PLACES[0], 'nothing', 512)).toBeNull(), expect(endsOf(PLACES[0], 'toString', 512)).toBeNull();
   });
   it('is of metres where its sentence says so', () => {
@@ -146,6 +147,11 @@ describe('a refusal', () => {
     expect(said.length).toBeGreaterThanOrEqual(13);
     expect(() => plan({ place: 'fjordd' })).toThrow(PlanError);
     expect(() => plan({ place: 'fjordd' })).toThrow(/fjord/);
+  });
+  it('is what a road to the end of the world meets, and one that goes out over the edge does not', () => {
+    const road = (x: number): Request => ({ place: 'hills', size: 256, works: [{ id: 'road', kind: 'way', line: [[0, 0], [x, 0]], width: 4, skirt: 2, surface: 'gravel' }] });
+    expect(against(road(200))).toEqual([]);
+    expect(against(road(9999))).toEqual([expect.stringMatching(/`works\[0\]\.line` goes to \[9999,0\], more than 512 m outside the place/)]);
   });
   it('is all that comes of nonsense', () => {
     const junk = [null, undefined, NaN, Infinity, -1, 0, 1e300, '', 'x', '__proto__', 'constructor', true, [], {}, [[]], [NaN, 1], { id: 1 }, [null], -0, '5'];
@@ -215,6 +221,8 @@ describe('what is asked for over the place', () => {
     const said = against({ place: 'hills', size: 512, waters: { said: [{ line: [[0, 0]], width: 4 }, { line: [[900, 0], [990, 0]], width: 4 }, { line: [[-100, 0], [100, 0], [0, 80], [0, -80]], width: 9999, deep: 3 }], held: [{ at: [0, 0], radius: 50 }, { at: [60, 0], radius: 50 }, { at: [400, 0], radius: 9 }, { id: 'a', at: [0, 200], radius: 9 }, { id: 'a', at: [0, -200], radius: 9 }] } });
     for (const word of ['said[0].line', 'said[1]', 'crosses itself', 'said[2].width', '`deep`', 'over one another', 'held[2].at', 'held[4].id']) expect(said.some((s) => s.includes(word)), word).toBe(true);
     expect(said.length).toBe(8);
+    expect(against({ place: 'hills', size: 512, constraints: [{ place: 'river', line: [[10, 0], [10, 0]] }] }).join()).toMatch(/`constraints\[0\]\.line` goes nowhere/);
+    expect(against({ place: 'hills', size: 512, works: [{ id: 'a', kind: 'level', outline: [[0, 0], [5, 5], [10, 10]], skirt: 1 }] }).join()).toMatch(/`works\[0\]\.outline` has nothing inside it/);
   });
   it('has the banks of the country it has, and not those of others', () => {
     const banks = (q: Request): string[] => plan({ size: 1024, seed: 3, ...q }).model.kinds.map((k) => k.biome).filter((b) => /bank|burnside|riparian|wadi/.test(b));
@@ -232,6 +240,14 @@ describe('what is asked for over the place', () => {
     expect(has(32)).toContain('semidesert'), expect(has(32)).not.toContain('thornland');
     for (const latitude of [4, -25]) expect(has(latitude)).toContain('thornland'), expect(has(latitude)).not.toContain('semidesert');
   });
+  it('grows what is of the New World in no world that had not been there, and nothing dry where it rains', () => {
+    const has = (world: string | undefined, rain: number, warmth: number): string[] => plan({ place: 'hills', world, seed: 3, climate: { warmth, rain, latitude: 40 } }).model.kinds.map((k) => k.biome);
+    for (const world of ['medieval', 'nile', 'eastasia', 'stoneage']) for (const id of ['prairie', 'sagebrush', 'semidesert']) expect(has(world, 0.12, 18), `${world} ${id}`).not.toContain(id);
+    for (const id of ['prairie', 'sagebrush', 'semidesert']) for (const world of ['americas', 'frontier', 'modern', undefined]) expect(has(world, 0.12, 18), `${world} ${id}`).toContain(id);
+    expect(has('nile', 0.12, 18)).toContain('thornland'), expect(has('frontier', 0.12, 18)).not.toContain('thornland');
+    for (const id of ['prairie', 'sagebrush', 'semidesert', 'coldsteppe']) expect(has(undefined, 0.5, 8), id).not.toContain(id);
+    expect(has('stoneage', 0.5, 0)).toContain('coldsteppe');
+  });
   it('changes a part of the place where it is a zone', () => {
     const outline = box(0, 0, 200), { model: m } = plan({ place: 'hills', seed: 2, zones: [{ id: 'burnt', outline, biomes: ['burnt'] }, { id: 'bare', outline, stand: { close: 0 } }] });
     expect(m.zones.map((z) => z.id)).toEqual(['burnt', 'bare']);
@@ -247,8 +263,10 @@ describe('what is asked for over the place', () => {
       const m = plan({ place: 'craters', seed }).model;
       expect(m.heavens!.air).toBeLessThan(1);
       expect(m.waters.rivers + m.waters.lakes).toBe(0);
-      expect(m.kinds.map((k) => k.biome)).toEqual(['barren']);
+      // (grey dust where there is no air, red where the air is red with it)
+      expect(m.kinds.map((k) => k.biome)).toEqual([m.heavens!.air ? 'redwaste' : 'barren']);
     }
+    for (const place of ['craters', 'dunes']) expect(plan({ place, world: 'scifi', heavens: 'rust' }).model.kinds.map((k) => k.biome)).not.toContain('barren');
     expect(plan({ place: 'craters', world: 'medieval' }).model.heavens).toBeUndefined();
     expect(plan({ world: 'alien' }).model.heavens).toBeDefined();
     expect(plan({ place: 'hills', heavens: 'airless' }).model.heavens!.air).toBe(0);

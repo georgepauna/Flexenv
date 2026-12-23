@@ -238,12 +238,12 @@ function former(f: Exclude<Form, { kind: 'craters' | 'beds' }>, seed: number, mo
   }
 }
 
-/** How fast a cone falls away from its top, and how high of its height a volcano's crater is struck off. */
-const slimOf = (f: Extract<Form, { kind: 'peak' }>): number => clamp((0.92 * f.radius) / f.height - 0.5, 0.15, f.shape === 'volcano' ? 2.7 : 2.2);
+/** How fast a cone falls away from its top, and how high of its height a volcano's crater is struck off. (One with a crater would have gone on above it by a fifth.) */
+const slimOf = (f: Extract<Form, { kind: 'peak' }>): number => clamp((0.92 * f.radius) / (f.height * (f.crater ? 1.19 : 1)) - 0.5, 0.15, f.shape === 'volcano' ? 2.7 : 2.2);
 const lipOf = (f: Extract<Form, { kind: 'peak' }>): number => (exp(-slimOf(f) * (f.crater ?? 0)) - exp(-slimOf(f))) / (1 - exp(-slimOf(f)));
 /** The pit in the top of a volcano. It is laid when the wear is done: streams would have opened it on one side, as they do when the fire has been out for long. */
 function pit(f: Extract<Form, { kind: 'peak' }>, seed: number): Former {
-  const R = f.radius * f.crater!, [cx, cz] = f.at, deep = Math.min(lipOf(f) * 0.6 * f.height, 0.75 * R), lobe = fbm2(seed + 6, { octaves: 4 }), n = fbm2(seed + 7, { octaves: 4 });
+  const R = f.radius * f.crater!, [cx, cz] = f.at, deep = Math.min(0.6 * f.height, 0.75 * R), lobe = fbm2(seed + 6, { octaves: 4 }), n = fbm2(seed + 7, { octaves: 4 });
   let floor = 0;
   return {
     late: 'rock', box: [cx - R * 1.8, cz - R * 1.8, cx + R * 1.8, cz + R * 1.8],
@@ -267,7 +267,7 @@ function peak(f: Extract<Form, { kind: 'peak' }>, seed: number): Former {
     const a = turn + ((i + r.range(-0.22, 0.22)) / many) * TAU;
     return [cos(a), sin(a)];
   });
-  const crater = f.crater ?? 0, slim = slimOf(f), foot = exp(-slim), lip = lipOf(f);
+  const crater = f.crater ?? 0, slim = slimOf(f), foot = exp(-slim), lip = lipOf(f), stands = crater > 0 && f.shape === 'volcano' ? Math.max(H * 0.5, H - 0.09 * R * crater) / lip : H;
   return {
     box: [cx - R * 1.5, cz - R * 1.5, cx + R * 1.5, cz + R * 1.5],
     lay(x, z, s) {
@@ -292,7 +292,7 @@ function peak(f: Extract<Form, { kind: 'peak' }>, seed: number): Former {
         // (no stream has worked back as far as its top yet)
         if (crater > 0) (y = Math.min(y, lip)), (s.keep = Math.max(s.keep, 0.9 * (1 - smooth(1.2, 3, q / crater))));
       }
-      over(s, H * y);
+      over(s, stands * y);
       s.rock = Math.max(s.rock, rock);
     },
   };
@@ -314,7 +314,7 @@ function table(f: Extract<Form, { kind: 'peak' }>, seed: number): Former {
     look(at) {
       // (from the lower ground about it: another may stand against its side)
       const foot = Array.from({ length: 20 }, (_, i) => at(cx + R * 1.05 * cos((i / 20) * TAU), cz + R * 1.05 * sin((i / 20) * TAU))).sort((a, b) => a - b);
-      level = H + (foot[0] + foot[1] + foot[2] + foot[3]) / 4;
+      level = f.top ?? H + (foot[0] + foot[1] + foot[2] + foot[3]) / 4;
     },
     lay(x, z, s) {
       const dx = x - cx, dz = z - cz, d = len(dx, dz), ux = d > 0 ? dx / d : 0, uz = d > 0 ? dz / d : 0;

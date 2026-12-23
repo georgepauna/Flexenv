@@ -9,7 +9,7 @@ import { LOOKS } from '../src/look';
 import { linearOf } from '../src/flora/trees/wood';
 import type { Buffers, Mesh } from '../src/mesh/types';
 import { leafPicture, LEAF_SHAPES, SURFACE_AT } from '../src/surface';
-import { alike, outlineOf, spans } from './support/outline';
+import { alike, heldOff, outlineOf, spans } from './support/outline';
 
 const NAMES = 'oak beech birch maple redmaple ash rowan linden poplar willow alder plane olive apple cherry ginkgo eucalyptus fig teak kapok acacia baobab mangrove greatoak dragontree spruce pine fir larch stonepine cypress sequoia cedar yew araucaria deadtree snag burnttree'.split(' ');
 const trees = SPECIES.filter((s) => NAMES.includes(s.id)), of = (id: string): Species => trees.find((s) => s.id === id)!, LODS = [0, 1, 2] as const;
@@ -71,6 +71,28 @@ describe('what a tree takes up', () => {
       for (const p of all) expect(grewClose(p.variant % VARIANTS_AT[1])).toBe(grewClose(p.variant));
     }
   });
+  it('stops a body where its trunk is drawn, in the finest look and in the fattest', () => {
+    // (one post cannot stand for stems that part at the knee, for a fence of arches, or for boughs that sweep the ground)
+    const bad: string[] = [];
+    for (const s of trees) if (!['redmaple', 'apple', 'mangrove', 'spruce', 'greatoak'].includes(s.id)) for (let v = 0; v < 5; v++) for (const id of ['real', 'toon']) {
+      const { stop, off } = heldOff(plant(s, v), mesh(s, v, LOOKS.find((l) => l.id === id)!, 0));
+      if (Math.abs(off) > Math.max(0.07, stop * 0.12)) bad.push(`${s.id} ${v} in ${id}: stopped at ${stop.toFixed(2)}, drawn ${off.toFixed(2)} off that`);
+    }
+    expect(bad).toEqual([]);
+  });
+  it('lets the roots of a fig down as deep as the steepest ground falls that it stands on', () => {
+    const s = of('fig'), fall = Math.tan((s.steep * Math.PI) / 180);
+    for (let v = 0; v < 5; v++) {
+      const { props } = frameOf(s, v), m = mesh(s, v, LOOKS[0], 0), P = m.groups[0].parts.bark.position;
+      // (of all that is drawn beside a root the deepest point, against the ground there on a slope that falls that way)
+      for (const [x, z] of props) {
+        let near = Infinity, low = Infinity;
+        for (let i = 0; i < P.length; i += 3) { const d = Math.hypot(P[i] - x, P[i + 2] - z); if (d < 0.6) (near = Math.min(near, d)), (low = Math.min(low, P[i + 1])); }
+        if (near < 0.6 && low < 0.1) expect(low, `fig ${v}`).toBeLessThan(-fall * Math.hypot(x, z));
+      }
+      for (const b of plant(s, v).solids.filter((b) => b.shape === 'cylinder').slice(1)) expect(b.at[1]).toBeLessThan(-fall * Math.hypot(b.at[0], b.at[2]));
+    }
+  });
   it('leaves the elder oak open to the south and nowhere else', () => {
     const p = plant(of('greatoak'), 0), ways = p.solids.flatMap((b) => (b.shape === 'box' ? [Math.atan2(b.at[0], b.at[2])] : []));
     expect(ways.length).toBeGreaterThan(5);
@@ -122,7 +144,7 @@ function faults(s: Species, v: number, m: Mesh, lod: number): string[] {
   if (Math.abs(high / p.height - 1) > 0.05) bad.push(`is ${high.toFixed(1)} m high and not ${p.height.toFixed(1)}`);
   if (wide > p.crown * 1.06 + 0.02 && wide > p.trunk * 5) bad.push(`is ${wide.toFixed(1)} m wide and not ${p.crown.toFixed(1)}`);
   // (its foot is at 0, and goes on a little way under it: no ground is level)
-  if (!level || low < -1 || low > -0.03) bad.push(`stands from ${low}`);
+  if (!level || low < (p.solids.length > 9 && s.p.props ? -t0.crown : -1) || low > -0.03) bad.push(`stands from ${low}`);
   if (m.lod !== lod) bad.push('says the wrong level');
   return bad;
 }
@@ -222,6 +244,14 @@ describe('the outline of a tree', () => {
     }
     expect(all).toEqual([]);
   }, 60000);
+  it('is a cedar in its plates, and a dead tree with the boughs it had, on a far hill too', () => {
+    const all: string[] = [];
+    for (const [id, least] of [['cedar', 0.6], ['deadtree', 0.54]] as const) for (const l of LOOKS) {
+      const k = [0, 1, 2].reduce((n, v) => n + same(of(id), v, l, 2) / 3, 0);
+      if (k < least) all.push(`${id}, ${l.id}: ${k.toFixed(2)}`);
+    }
+    expect(all).toEqual([]);
+  });
   it('has the shelves of a spruce and the sky between them a step back too', () => {
     const all: string[] = [];
     for (const id of ['spruce', 'fir', 'larch']) for (const v of [0, 1, 2]) {

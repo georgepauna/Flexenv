@@ -4,6 +4,7 @@ import { BIOMES } from '../catalogue/biomes';
 import { AGES, CULTURES, GENRES, WORLDS } from '../catalogue/worlds';
 import { PLACES } from '../catalogue/places';
 import { SPECIES } from '../flora';
+import type { V2 } from '../geom';
 import { LOOKS } from '../look';
 import { len } from '../maths';
 import { ROCKS } from '../rocks';
@@ -62,7 +63,25 @@ const list = (item: Check, least = 0, what = 'thing', most = 20000): Check => (v
 const point: Check = (v, at, say) => {
   if (!Array.isArray(v) || v.length !== 2 || !v.every((x) => typeof x === 'number' && Math.abs(x) <= FAR)) say(`\`${at}\` is a point [x, z] in metres, not ${show(v)}`);
 };
-const line = list(point, 2, 'point'), ring = list(point, 3, 'point'), poly = list(ring, 1, 'ring'), mpoly = list(poly, 1, 'outline');
+const points = list(point, 2, 'point'), ring = list(point, 3, 'point'), isPoint = (v: unknown): boolean => Array.isArray(v) && typeof v[0] === 'number';
+/** The point of a list that lies farthest from its first, and how far off that is. */
+const farthest = (v: V2[]): [V2, number] => v.reduce<[V2, number]>((m, p) => ((d) => (d > m[1] ? [p, d] : m))(len(p[0] - v[0][0], p[1] - v[0][1])), [v[0], 0]);
+const sound = (check: Check, v: unknown, at: string, say: Say): v is V2[] => {
+  let ok = true;
+  check(v, at, (s) => ((ok = false), say(s)));
+  return ok;
+};
+/** Less than this is no length and no breadth, metres: a click without a drag. */
+const LEAST = 0.01;
+const line: Check = (v, at, say) => {
+  if (sound(points, v, at, say) && farthest(v)[1] < LEAST) say(`\`${at}\` goes nowhere: all its points are at ${show(v[0])}`);
+}, outline: Check = (v, at, say) => {
+  if (!sound(ring, v, at, say)) return;
+  const [a] = v, [b, far] = farthest(v);
+  if (far < LEAST || v.every((p) => Math.abs((p[0] - a[0]) * (b[1] - a[1]) - (p[1] - a[1]) * (b[0] - a[0])) < LEAST * far)) say(`\`${at}\` has nothing inside it: all its points lie on one line`);
+};
+/** Outlines with their holes. (A ring by itself is what is mostly given for one.) */
+const mpoly: Check = (v, at, say) => (Array.isArray(v) && isPoint(v[0]) ? say(`\`${at}\` is a list of outlines, each a list of rings (\`[[ring]]\` for one without a hole), not a ring`) : list(list((r, p, tell) => (isPoint(r) ? tell(`\`${p}\` is a ring, not a point: \`${at}\` is \`[[ring]]\` for one without a hole`) : ring(r, p, tell)), 1, 'ring'), 1, 'outline')(v, at, say));
 const either = (a: (v: unknown) => boolean, yes: Check, no: Check): Check => (v, at, say) => (a(v) ? yes : no)(v, at, say);
 const isNumber = (v: unknown): boolean => typeof v === 'number';
 /** A record: these fields, none else, and those of `need` there. */
@@ -89,20 +108,37 @@ const wind: Check = (v, at, say) => {
 
 const skirt = either(isNumber, num(0, 500), fields({ slope: num(1, 80) }, 'slope')), positive = num(0.01, FAR, 'a number of metres'), layer = words('trees', 'under', 'rocks', 'stones', 'small', 'grass');
 const WORKS: Record<string, Check> = {
-  level: of({ outline: ring, y: num(), skirt, wall, margin: num(0, 100) }, 'outline', 'skirt'),
+  level: of({ outline, y: num(), skirt, wall, margin: num(0, 100) }, 'outline', 'skirt'),
   way: of({ line, width: positive, skirt, surface, even: share, ys: list(either((v) => v === null, () => {}, num()), 0, 'height'), grade: num(0.001, 2), bank: list(num(-1, 1)), loop: flag, over: words('gap', 'ford', 'fill') }, 'line', 'width', 'skirt', 'surface'),
-  pit: of({ outline: ring, y: num(), depth: positive, water: num() }, 'outline', 'depth'),
-  pool: of({ outline: ring, level: num(), depth: positive, edge: num(0, 500), wall }, 'outline', 'depth', 'edge'),
+  pit: of({ outline, y: num(), depth: positive, water: num() }, 'outline', 'depth'),
+  pool: of({ outline, level: num(), depth: positive, edge: num(0, 500), wall }, 'outline', 'depth', 'edge'),
   channel: of({ line, width: positive, depth: positive, sides: num(0, 500), water: either(isNumber, num(), words('joins')), surface }, 'line', 'width', 'depth', 'sides'),
   lay: of({ outline: mpoly, surface, edge: num(0, 500) }, 'outline', 'surface'),
-  raise: of({ outline: ring, by: num(-1000, 1000), skirt: num(0, 1000) }, 'outline', 'by', 'skirt'),
+  raise: of({ outline, by: num(-1000, 1000), skirt: num(0, 1000) }, 'outline', 'by', 'skirt'),
   clear: of({ outline: mpoly, layers: list(layer, 1, 'layer', 6), margin: num(0, 1000) }, 'outline'),
-  cover: of({ outline: ring, y: num(), height: positive }, 'outline', 'y', 'height'),
+  cover: of({ outline, y: num(), height: positive }, 'outline', 'y', 'height'),
   put: of({ things: list(fields({ id: name, kind: word(() => [...species(), ...rocks()], 'plant or rock'), variant: num(0, 1e6), at: point, y: num(), turn: num(), scale: num(0.01, 100) }, 'id', 'kind', 'at')) }, 'things'),
 };
 function of(more: Record<string, Check>, ...need: string[]): Check {
   return fields({ id: name, of: name, kind: name, ...more }, 'id', ...need);
 }
+/** Metres past the edge of a place that somebody may still build: as far as the country round it is made as the place is. */
+const PAST = 512;
+/** Which works, of those that are `asked` about, go so far outside a place that nobody ever comes there: a road may go out over the edge, and is worked out metre by metre as far as it goes. */
+export function strayWorks(works: unknown, size: readonly [number, number], asked: (i: number) => boolean = () => true): string[] {
+  const far = (v: unknown): unknown[] | undefined => (isPoint(v) ? (Math.abs((v as number[])[0]) > size[0] / 2 + PAST || Math.abs((v as number[])[1]) > size[1] / 2 + PAST ? (v as unknown[]) : undefined) : Array.isArray(v) ? v.reduce<unknown[] | undefined>((f, p) => f ?? far(p), undefined) : undefined);
+  return listed(works).flatMap((w, i) => {
+    if (!record(w) || !asked(i)) return [];
+    const key = w.line ? 'line' : w.outline ? 'outline' : 'things', p = far(key === 'things' && Array.isArray(w.things) ? w.things.map((t) => (record(t) ? t.at : null)) : w[key]);
+    return p ? [`\`works[${i}].${key}\` goes to ${show(p)}, more than ${PAST} m outside the place, which is ${size.join(' x ')} m about its middle`] : [];
+  });
+}
+const twice = (v: readonly unknown[], what: string, say: Say): void => {
+  const seen = new Set<unknown>();
+  for (const x of v) if (record(x) && typeof x.id === 'string') seen.has(x.id) ? say(`two ${what} are called ${show(x.id)}`) : seen.add(x.id);
+};
+const listed = (v: unknown): readonly unknown[] => (Array.isArray(v) ? v : []), thingsOf = (works: readonly unknown[]): readonly unknown[] => works.flatMap((w) => (record(w) ? listed(w.things) : []));
+
 const byKey = (key: string, all: Record<string, Check>, what: string): Check => (v, at, say) => {
   const k = record(v) ? v[key] : undefined;
   if (typeof k === 'string' && Object.hasOwn(all, k)) all[k](v, at, say);
@@ -114,6 +150,7 @@ const at = point, soft = flag, PINS: Record<string, Check> = {
   river: fields({ place: name, line, width: num(0.5, 400), soft }, 'line'), clearing: fields({ place: name, at, radius: num(2, 1000), soft }, 'at', 'radius'),
 }, forbid = fields({ forbid: words('water', 'trees', 'steep'), within: ring, slope: num(1, 80), soft }, 'forbid', 'within');
 
+const work = byKey('kind', WORKS, 'a work');
 /** Looked at where it is laid down (`wrongWaters` of `plan.ts`). */
 const later: Check = () => {};
 const REQUEST = fields({
@@ -131,7 +168,7 @@ const REQUEST = fields({
   step: (v, p, say) => void ([0.5, 1, 2].includes(v as number) || say(`\`${p}\` is 0.5, 1 or 2 metres, not ${show(v)}`)),
   constraints: list((v, p, say) => (record(v) && v.forbid !== undefined ? forbid(v, p, say) : byKey('place', PINS, 'a pin, or something that is forbidden')(v, p, say)), 0, 'constraint', 200),
   use: either((v) => v === false, () => {}, fields({ share, parcel: num(4, 2000), crops: list(pair(name, num(0, 1e6), 'a crop and its share'), 1, 'crop', 60), bounds: words('hedge', 'wall', 'ditch', 'trees', 'none'), lay: words('patch', 'strip', 'square', 'terrace') })),
-  works: list(byKey('kind', WORKS, 'a work')), gone: list(fields({ layer, at }, 'layer', 'at'), 0, 'thing', 1e6),
+  works: list(work), gone: list(fields({ layer, at }, 'layer', 'at'), 0, 'thing', 1e6),
   look: either((v) => typeof v === 'string', word(ids(() => LOOKS), 'look'), fields({ id: word(ids(() => LOOKS), 'look'), set: (v, p, say) => void (record(v) || say(`\`${p}\` is a record of sliders, not ${show(v)}`)), paints: (v, p, say) => (record(v) ? Object.entries(v).forEach(([k, c]) => (wall(k, p, say), color(c, `${p}.${k}`, say))) : say(`\`${p}\` is a record of surfaces and their colours, not ${show(v)}`)) }, 'id')),
   state: fields({ day: num(-1e6, 1e6), hour: num(0, 24), weather: word(() => Object.keys(WEATHERS), 'weather') }),
 });
@@ -141,12 +178,17 @@ export function wrongWith(request: unknown): string[] {
   const all: string[] = [], say: Say = (s) => void (all.includes(s) || all.push(s));
   REQUEST(request, '', say);
   if (!record(request)) return all;
-  const twice = (v: unknown, what: string): void => {
-    const seen = new Set<unknown>();
-    for (const x of Array.isArray(v) ? v : []) if (record(x) && typeof x.id === 'string') seen.has(x.id) ? say(`two ${what} are called ${show(x.id)}`) : seen.add(x.id);
-  };
-  twice(request.works, 'works'), twice(request.zones, 'zones'), twice((Array.isArray(request.works) ? request.works : []).flatMap((w) => (record(w) && Array.isArray(w.things) ? w.things : [])), 'things');
+  twice(listed(request.works), 'works', say), twice(listed(request.zones), 'zones', say), twice(thingsOf(listed(request.works)), 'things', say);
   if (typeof request.seed === 'number' && !Number.isInteger(request.seed)) say(`\`seed\` is a whole number, not ${show(request.seed)}`);
-  for (const [i, z] of (Array.isArray(request.zones) ? request.zones : []).entries()) for (const b of record(z) && Array.isArray(z.biomes) ? z.biomes : []) if (BIOMES.some((x) => x.id === b && x.only === 'made')) say(`\`zones[${i}].biomes\`: water, salt or the sea makes "${b}" where it is, and no zone can`);
+  for (const [i, z] of listed(request.zones).entries()) for (const b of record(z) ? listed(z.biomes) : []) if (BIOMES.some((x) => x.id === b && x.only === 'made')) say(`\`zones[${i}].biomes\`: water, salt or the sea makes "${b}" where it is, and no zone can`);
+  return all;
+}
+/** What is wrong with a list of works for a place so large, as far as those go that are `asked` about: each by itself, where it lies, and what two of the list have in common. */
+export function wrongWorks(works: unknown, size: readonly [number, number], asked: (i: number) => boolean = () => true): string[] {
+  const all: string[] = [], say: Say = (s) => void (all.includes(s) || all.push(s));
+  if (!Array.isArray(works)) return [`\`works\` is a list, not ${show(works)}`];
+  let some = false;
+  works.forEach((w, i) => asked(i) && ((some = true), work(w, `works[${i}]`, say)));
+  if (some) strayWorks(works, size, asked).forEach(say), twice(works, 'works', say), twice(thingsOf(works), 'things', say);
   return all;
 }

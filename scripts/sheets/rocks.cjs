@@ -1,7 +1,7 @@
 // Rocks: what they are, of stones that suit them; each look's hand on them; their three levels; the same bones in other stones.
 const LOOKS = ['real', 'natural', 'painted', 'ink', 'toon', 'lowpoly'], THREE = [0, 1, 2];
 const GREAT = [['crag', 'granite'], ['tor', 'granite'], ['outcrop', 'limestone'], ['hoodoo', 'redrock'], ['spire', 'limestone'], ['arch', 'sandstone'], ['stack', 'chalk'], ['column', 'basalt'], ['coralrock', 'reef']];
-const SMALL = [['boulder', 'granite'], ['slab', 'slate'], ['crystal', 'granite'], ['rubble', 'limestone'], ['shingle', 'granite']];
+const SMALL = [['boulder', 'granite'], ['slab', 'slate'], ['crystal', 'granite'], ['rubble', 'limestone'], ['shingle', 'granite'], ['drystone', 'granite']];
 const ICE = ['serac', 'iceblock', 'iceberg', 'floe', 'drift', 'iceshard'];
 const cell = (kind, stone, more = {}, row = {}) => ({ what: `${kind}, ${stone}`, look: 'natural', ...more, row: { kinds: [kind], variants: THREE, stone, ...row } });
 module.exports = {

@@ -9,7 +9,7 @@ import type { MPoly, P3, Ring, V2 } from './geom';
  * Which rules make land of a model. It goes up whenever a change to them would move the ground, a river or a tree of a model
  * that was made before, and `shape` refuses a model of other rules rather than give a saved game other ground.
  */
-export const RULES = 3;
+export const RULES = 4;
 
 /** The weather a place has over the years: what grows there, what lies there and how the sun goes over it. */
 export interface Climate {
@@ -36,8 +36,8 @@ export type Form =
   | { kind: 'base'; height: number; tilt?: V2 }
   /** A chain of mountains, or a single ridge: the line of its crest, the height at each point of it, and how wide it is from the crest to its foot. */
   | { kind: 'range'; line: V2[]; heights: number[]; width: number; sharp: number; rough: number }
-  /** One hill or mountain. */
-  | { kind: 'peak'; at: V2; radius: number; height: number; shape: 'dome' | 'cone' | 'shield' | 'horn' | 'volcano' | 'mesa' | 'butte'; rough: number; crater?: number }
+  /** One hill or mountain. A `volcano` with a crater is as high as the rim of that. A `mesa` or a `butte` may say how high over the sea its top lies, whatever ground it stands on (`top`). */
+  | { kind: 'peak'; at: V2; radius: number; height: number; shape: 'dome' | 'cone' | 'shield' | 'horn' | 'volcano' | 'mesa' | 'butte'; rough: number; crater?: number; top?: number }
   /** A hollow: a lake's bed, a crater, a lagoon. `rim` raises its edge. */
   | { kind: 'hollow'; at: V2; radius: number; depth: number; rim?: number; flat?: number }
   /** High ground with an edge: a plateau, a shelf. `steps` cuts its side into ledges, as rock that lies in beds is. */
@@ -143,7 +143,12 @@ interface Of {
 /**
  * What was done to the ground: by a game, or for a structure that stands there. Works lie over the finished land and
  * change nothing outside themselves, and no river moves for one, so one can be added while a game runs without the land
- * being made again. Applied in the order they stand.
+ * being made again. Applied in the order they stand: a pit is open in what was laid before it (a cellar in the level its house
+ * stands on), and what is laid over it afterwards shuts it where that lies: a level, a way, a pool or a channel with its slopes.
+ * A mound, another surface and whatever changes no ground (`raise`, `lay`, `clear`, `cover`, `put`) leave it open.
+ * Water somebody dug runs out as far as the lowest place that later works leave of its rim, the floor of a pit among them, and
+ * is back when those are taken up. None of it is told inside an open pit, which has only water of its own.
+ * On ice they do what they do on earth: it is cut and filled as ground is, and gone where one goes down to the rock.
  */
 export type Work = Of & (
   /**
@@ -160,9 +165,9 @@ export type Work = Of & (
   | { kind: 'way'; line: V2[]; width: number; skirt: number | { slope: number }; surface: string; even?: number; ys?: (number | null)[]; grade?: number; bank?: number[]; loop?: boolean; over?: 'gap' | 'ford' | 'fill' }
   /** A hole: the ground is open inside the outline, cut along it, and its floor is `depth` under `y` (left out: the ground at its edge, as a level leaves it). Water stands in it `water` metres under `y`. What stands there shows its own sides. */
   | { kind: 'pit'; outline: Ring; y?: number; depth: number; water?: number }
-  /** Water somebody dug: its level (left out: of the sea or the lake it touches, or the ground at its edge less 0.3 m) and how deep it is. `wall` as of a level. */
+  /** Water somebody dug: its level (left out: of the sea or the lake it touches, or the ground at its edge less 0.3 m) and how deep it is, with a bank wherever the land round it is lower. `wall` as of a level. */
   | { kind: 'pool'; outline: Ring; level?: number; depth: number; edge: number; wall?: string }
-  /** A trench or a canal along a line; with `water` it is wet to that far below its banks, or joins the water it comes to. */
+  /** A trench or a canal along a line; with `water` it is wet to that far below its banks, which are built up where the land beside it falls away, or joins the water it comes to: level with it at each end, and sloping between two of different heights. */
   | { kind: 'channel'; line: V2[]; width: number; depth: number; sides: number; water?: number | 'joins'; surface?: string }
   /** Another surface laid on the ground as it lies. `edge` is how many metres it fades over. */
   | { kind: 'lay'; outline: MPoly; surface: string; edge?: number }

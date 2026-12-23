@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import { hash2, rng } from '../rng';
 import type { Now } from '../sky';
 import { AIR_GLSL } from './air';
-import { tallOf, type Frame, type Stage } from './types';
+import { eyeOf, tallOf, type Frame, type Stage } from './types';
 
 const N = 256, M = 64, H = 384;
 /** Metres the map covers before it comes again, how high the feet of clouds are, and how deep a fair day's are. */
@@ -242,7 +242,9 @@ vec4 cloudsAlong(vec3 way, float start) {
   return vec4((sum * alpha + high.rgb * a) / max(alpha + a, 1e-4), clamp(alpha + a, 0.0, 1.0));
 }`;
 /** The whole sky as one picture: round it across, and up it by the root of the height, so that most of its rows are near the horizon. */
-const PAINT_FRAGMENT = /* glsl */ `${AIR_GLSL}${CLOUD_SHADE_GLSL}${SLAB_GLSL}
+const PAINT_FRAGMENT = /* glsl */ `
+#define STANDS cameraPosition
+${AIR_GLSL}${CLOUD_SHADE_GLSL}${SLAB_GLSL}
 varying vec2 vUv; uniform vec3 uAcross, uUpward, uAhead;
 void main() {
 #ifdef ROUND
@@ -375,7 +377,7 @@ export function cloudsView(stage: Stage, object: THREE.Group, uniforms: Record<s
   };
   // the sky as it was painted last, the time before, and the one that is being painted
   let sheets = [0, 1, 2].map(() => ({ at: target(wide, high), drift: new THREE.Vector2(), eye: new THREE.Vector3() })), shown = sheets.slice(0, 2), strip = STRIPS, last: Mood | undefined, before: Mood | undefined, view: THREE.WebGLRenderTarget | undefined, seen = '', clock = -1;
-  const across = new THREE.Vector3(), upward = new THREE.Vector3(), ahead = new THREE.Vector3(), eye = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), card = new THREE.PlaneGeometry(2, 2);
+  const across = new THREE.Vector3(), upward = new THREE.Vector3(), ahead = new THREE.Vector3(), stood = new THREE.Vector3(), eye = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), card = new THREE.PlaneGeometry(2, 2);
   const u = { ...uniforms, uCloudBlock: { value: cloudBlock() }, uCloudVeil: { value: highMap() }, uPixel: { value: (Math.PI * 2) / wide }, uAcross: { value: across }, uUpward: { value: upward }, uAhead: { value: ahead } };
   const vertex = 'varying vec2 vUv; void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }', painter = (more: Record<string, unknown>, set = {}): THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> => {
     const m = new THREE.Mesh(card, new THREE.ShaderMaterial({ uniforms: { ...u, ...set }, vertexShader: vertex, fragmentShader: PAINT_FRAGMENT, defines: more, depthTest: false, depthWrite: false, blending: THREE.NoBlending }));
@@ -396,29 +398,29 @@ export function cloudsView(stage: Stage, object: THREE.Group, uniforms: Record<s
     const was = r.getRenderTarget(), clear = r.autoClear, xr = r.xr.enabled;
     (r.autoClear = false), (r.xr.enabled = false), r.setRenderTarget(to), r.render(mesh, eye), r.setRenderTarget(was), (r.autoClear = clear), (r.xr.enabled = xr);
   };
-  const place = (f: Frame): void => shown.forEach((s, i) => {
+  const place = (): void => shown.forEach((s, i) => {
     // (whole hundreds of maps are nothing: see `driftOf`)
     const d = clouds.uCloudDrift.value, turn = (v: number): number => v - Math.round(v / 100) * 100;
-    clouds.uPaintedAt.value[i].set((f.camera.position.x - s.eye.x) / 1000 - (turn(d.x - s.drift.x) * TILE) / 1000, (f.camera.position.z - s.eye.z) / 1000 - (turn(d.y - s.drift.y) * TILE) / 1000, 0);
+    clouds.uPaintedAt.value[i].set((stood.x - s.eye.x) / 1000 - (turn(d.x - s.drift.x) * TILE) / 1000, (stood.z - s.eye.z) / 1000 - (turn(d.y - s.drift.y) * TILE) / 1000, 0);
   });
   return {
     update(f) {
-      flow(f), (layer.visible = clouds.uCloud.value.x < 1.5), place(f);
+      flow(f), eyeOf(f, stood), (layer.visible = clouds.uCloud.value.x < 1.5), place();
     },
     before(f) {
       if (!layer.visible) return;
       // (another sky: at once after a jump of the hour or the weather, and where the clock stands; while a day goes by in a minute, the strips do it, some of them to a frame)
       const mood = moodOf(f.now), goes = f.time - clock > 0.004 || f.time < clock, all = !last || !before || apart(before, mood, 0.05) || (!goes && apart(last, mood, 0.03)), many = all ? STRIPS : apart(last!, mood, 0.05) ? 6 : 1;
       before = mood;
-      eye.position.copy(f.camera.position), eye.updateMatrixWorld();
+      eye.position.copy(stood), eye.updateMatrixWorld();
       // a strip a frame, as long as the game's clock goes
       if (all || goes) {
-        if (all || strip === STRIPS) (strip = 0), sheets[2].drift.copy(clouds.uCloudDrift.value), sheets[2].eye.copy(f.camera.position);
+        if (all || strip === STRIPS) (strip = 0), sheets[2].drift.copy(clouds.uCloudDrift.value), sheets[2].eye.copy(stood);
         const to = sheets[2], w = wide / STRIPS, from = all ? 0 : strip, end = Math.min(STRIPS, from + many);
         to.at.scissorTest = true, to.at.scissor.set(from * w, 0, (end - from) * w, high), pass(f.renderer, round, to.at);
         (strip = end), (clock = f.time);
         if (strip === STRIPS) {
-          (sheets = [sheets[1], sheets[2], sheets[0]]), (shown = [sheets[all ? 1 : 0], sheets[1]]), (last = mood), (clouds.uPainted.value = shown.map((s) => s.at.texture)), place(f);
+          (sheets = [sheets[1], sheets[2], sheets[0]]), (shown = [sheets[all ? 1 : 0], sheets[1]]), (last = mood), (clouds.uPainted.value = shown.map((s) => s.at.texture)), place();
         }
         // (while a new one is painted, the last comes up out of the one before it)
         clouds.uPaintedMix.value = all ? 1 : (strip % STRIPS) / STRIPS;

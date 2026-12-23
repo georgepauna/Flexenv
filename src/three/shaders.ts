@@ -55,24 +55,32 @@ vec3 trodden(vec3 foot, float high) {
   return laidOver(by * high * 0.9, high);
 }`;
 
+/** Where the eye is, for any shader: `STANDS`, and `toEye(place)`, the way to it. A camera without perspective stands nowhere: it looks one way with every point of its picture, and is told how near it would be to see as large (`standsAt`). */
+export const STANDS_GLSL = /* glsl */ `
+uniform vec3 uStands;
+#ifndef STANDS
+#define STANDS (isOrthographic ? uStands : cameraPosition)
+#endif
+vec3 toEye(vec3 place) { return isOrthographic ? vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]) : normalize(cameraPosition - place); }`;
+
 /** The air between the eye and a place, for any shader: `vec3 throughAir(vec3 color, vec3 place)`; `airGone(place)` is how much of it the air has taken, 0 to 1. Under water it is the water. */
-export const AIR_GLSL = /* glsl */ `
+export const AIR_GLSL = /* glsl */ `${STANDS_GLSL}
 uniform vec3 uFogColor; uniform vec3 uFogGlow, uFogHue; uniform vec2 uFog; uniform float uFogFloor; uniform vec3 uSunTo; uniform vec3 uSun; uniform vec4 uGrade; uniform vec3 uUnder, uUnderColor, uUnderFades;
 float airGone(vec3 place) {
-  vec3 way = place - cameraPosition; float far = length(way);
-  if (uUnder.z > 0.5) return 1.0 - exp(-uUnder.x * far * (place.y > uUnder.y ? clamp((uUnder.y - cameraPosition.y) / max(way.y, 1e-3), 0.0, 1.0) : 1.0));
+  vec3 eye = STANDS, way = place - eye; float far = length(way);
+  if (uUnder.z > 0.5) return 1.0 - exp(-uUnder.x * far * (place.y > uUnder.y ? clamp((uUnder.y - eye.y) / max(way.y, 1e-3), 0.0, 1.0) : 1.0));
   // (how much lies along the way, where it thins with height: from what there is at both its ends)
-  float a = exp(-uFog.y * max(cameraPosition.y - uFogFloor, -30.0)), t = uFog.y * way.y, b = exp(-uFog.y * max(place.y - uFogFloor, -30.0)), mean = abs(t) < 1e-3 ? 0.5 * (a + b) : (a - b) / t;
+  float a = exp(-uFog.y * max(eye.y - uFogFloor, -30.0)), t = uFog.y * way.y, b = exp(-uFog.y * max(place.y - uFogFloor, -30.0)), mean = abs(t) < 1e-3 ? 0.5 * (a + b) : (a - b) / t;
   return 1.0 - exp(-uFog.x * uGrade.w * far * max(mean, 0.0));
 }
 vec3 throughAir(vec3 color, vec3 place) {
   float gone = clamp(airGone(place), 0.0, 1.0);
   if (uUnder.z > 0.5) {
     // (light has come down through the water to the thing, and what is seen between is lit from above as well)
-    float down = max(uUnder.y - place.y, 0.0), here = max(uUnder.y - cameraPosition.y, 0.0);
+    float down = max(uUnder.y - place.y, 0.0), here = max(uUnder.y - STANDS.y, 0.0);
     return color * exp(-uUnderFades * down) * (1.0 - gone) + uUnderColor * exp(-uUnderFades * mix(here, 0.5 * (here + min(down, here + 12.0)), gone)) * gone;
   }
-  vec3 air = mix(uFogColor, uFogGlow, pow(max(dot(normalize(place - cameraPosition), uSunTo), 0.0), 6.0) * 0.7);
+  vec3 air = mix(uFogColor, uFogGlow, pow(max(dot(normalize(place - STANDS), uSunTo), 0.0), 6.0) * 0.7);
   // (clean air takes the blue first: far hills are blue before they are pale)
   return mix(color, air, 1.0 - pow(vec3(1.0 - gone), uFogHue));
 }`;

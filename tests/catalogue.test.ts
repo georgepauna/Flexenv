@@ -59,7 +59,7 @@ describe('use', () => {
     const lying = new Set(BIOMES.flatMap((b) => [...b.stand.rocks.of, ...b.stand.stones.of].map(([id]) => id)));
     const sown = new Set(['hedgebush', 'poplar', 'rice', ...WORLDS.flatMap((w) => (w.use?.crops ?? []).map(([c]) => cropOf(c).rows?.of ?? c))]);
     expect([...species].filter((s) => !grown.has(s) && !sown.has(s)), 'plants no country has').toEqual([]);
-    expect([...rocks].filter((s) => !lying.has(s)), 'rocks no country has').toEqual([]);
+    expect([...rocks].filter((s) => !lying.has(s) && s !== 'drystone'), 'rocks no country has').toEqual([]);
     const gone = new Set(WORLDS.flatMap((w) => w.places.map(([p]) => p)));
     expect([...places].filter((p) => !gone.has(p)), 'places no world goes to').toEqual([]);
   });

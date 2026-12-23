@@ -1,14 +1,16 @@
 // Which ground a body on foot can come to: a flood over the land's raster, by slope and by water. A cliff, deep water and a
-// fast river stop it, and what is built or planted in a line: a wall, the edge of a pit, a hedge but for its gates. A ford
+// fast river stop it, and what is built or planted in a line: a wall, the edge of a pit, a hedge but for its gates and where it was taken away. A ford
 // and a bridge let it through. Rocks and trunks are gone round, and looked at only if that is asked for.
-import type { V2 } from '../geom';
-import { boundsNear, isGate, type Bound } from '../fields';
+import { alongLine, type V2 } from '../geom';
+import { boundsNear, gatesNear, shutBy, type Bound } from '../fields';
 import { groundAt, wallsOf } from '../land';
 import type { Land } from '../land/types';
-import { clamp, len, PI, tan } from '../maths';
+import { clamp, len, lerp, PI, tan } from '../maths';
 import { PLOT } from '../scatter';
+import { barred as isBarred } from '../scatter/works';
 import { bodiesOf, brims, over, STEP, topOf } from './bodies';
-import { along, BRIDGE, goingOf, pointAt, WADE, WAY, type Going } from './going';
+import { goingOf } from './going';
+import { along, BRIDGE, crossed, flood, pointAt, stands, WADE, WAY, type Going, type Legs } from './wild';
 
 export interface ReachOptions {
   /** The steepest it goes up or down, degrees. */
@@ -28,57 +30,48 @@ export interface Reached {
   nz: number;
   has(x: number, z: number): boolean;
 }
-/** A pass from one point to the next: how much it may rise in a metre, and how deep it may be there. */
-interface Legs {
-  rise: number;
-  wade: number;
-}
 export const legsOf = (o: ReachOptions): Legs => ({ rise: tan((clamp(o.climb ?? 40, 1, 85) * PI) / 180), wade: o.wade ?? WADE });
-/** How steep it is where one would stand at a point, metres a metre: along x and along z by the gentler of the two sides, so that the foot and the brow of a cliff are the level ground they are. */
-function stands(g: Going, k: number): number {
-  const { nx, nz, cell, high: h, built } = g, i = k % nx, j = (k - i) / nx, y = h[k];
-  // (a way is level across, whatever it lies on, and so is a bridge)
-  if (built[k]) return 0;
-  const dx = Math.min(i > 0 ? Math.abs(h[k - 1] - y) : Infinity, i < nx - 1 ? Math.abs(h[k + 1] - y) : Infinity), dz = Math.min(j > 0 ? Math.abs(h[k - nx] - y) : Infinity, j < nz - 1 ? Math.abs(h[k + nx] - y) : Infinity);
-  return Math.sqrt(dx * dx + dz * dz) / cell;
-}
 /** Between which points of the raster a wall, a pit's edge or a hedge stands: of each point, a bit for the way east, south, south-east, and from the one east of it to the one south of it. */
-function barsOf(land: Land, g: Going): Uint8Array {
+export function barsOf(land: Land, g: Going): Uint8Array {
   let bars = barred.get(land);
   if (bars) return bars;
-  const { nx, nz, cell, x0, z0, built } = g, b = (bars = new Uint8Array(nx * nz));
+  const { nx, nz, cell, x0, z0, built } = g, b = (bars = new Uint8Array(nx * nz)), line = (a: V2, c: V2): void => crossed(g, a, c, (k, way) => void (b[k] |= 1 << way));
   barred.set(land, b);
-  // `open`: whether it is so at a place of the line that one gets through; `by`: points from which one does wherever it is
-  const line = ([ax, az]: V2, [bx, bz]: V2, open?: (x: number, z: number) => boolean, by?: Uint8Array): void => {
-    const paved = (k: number): boolean => built[k] === WAY || built[k] === BRIDGE || by![k] === 1;
-    const u0 = (ax - x0) / cell, v0 = (az - z0) / cell, du = (bx - ax) / cell, dv = (bz - az) / cell;
-    for (let j = Math.max(0, Math.floor(Math.min(v0, v0 + dv))); j <= Math.min(nz - 1, Math.floor(Math.max(v0, v0 + dv))); j++) for (let i = Math.max(0, Math.floor(Math.min(u0, u0 + du))); i <= Math.min(nx - 1, Math.floor(Math.max(u0, u0 + du))); i++) {
-      const k = j * nx + i;
-      for (let q = 0; q < 4; q++) {
-        // from (p, r) by (e, f)
-        const p = i + (q === 3 ? 1 : 0), r = j, e = q === 0 || q === 2 ? 1 : q === 3 ? -1 : 0, f = q ? 1 : 0, d = du * f - dv * e;
-        if (Math.abs(d) < 1e-12 || p + e >= nx || p >= nx || r + f >= nz) continue;
-        const t = ((p - u0) * f - (r - v0) * e) / d, s = ((p - u0) * dv - (r - v0) * du) / d;
-        if (t < -1e-9 || t > 1 + 1e-9 || s < -1e-9 || s > 1 + 1e-9) continue;
-        if (open && (paved(r * nx + p) || paved((r + f) * nx + p + e) || open(ax + (bx - ax) * t, az + (bz - az) * t))) continue;
-        b[k] |= 1 << q;
-      }
-    }
-  };
   for (const w of wallsOf(land)) for (let i = 0; i + 1 < w.line.length; i++) if (Math.min(w.top[i] - w.foot[i], w.top[i + 1] - w.foot[i + 1]) > STEP) line(w.line[i], w.line[i + 1]);
   for (const e of brims(land)) if (e.top - e.floor > STEP) line(e.a, e.b);
   if (!land.model.use) return b;
-  const all = new Set<Bound>(), coarse = cell > 2, lane = new Uint8Array(coarse ? nx * nz : 0);
+  const all = new Set<Bound>(), lane = new Uint8Array(cell > LANE ? nx * nz : 0), open = (k: number): boolean => built[k] === WAY || built[k] === BRIDGE || lane[k] === 1;
   for (let z = z0; z <= -z0; z += 16) for (let x = x0; x <= -x0; x += 16) for (const h of boundsNear(land, x, z)) all.add(h);
   // (a lane between two hedges slips through between points far apart, and with it every field that opens on it: there the points it goes by are the lane)
-  if (coarse) for (const h of all) if (h.kind === 'track') for (let i = 0; i + 1 < h.line.length; i++) along(g, h.line[i], h.line[i + 1], (k) => void (lane[k] = 1));
-  for (const h of all) if (h.kind === 'hedge' || h.kind === 'wall') for (let i = 0; i + 1 < h.line.length; i++) {
-    // (points far apart may all miss a gate: then the ones nearest it are let through)
-    const [a, c] = [h.line[i], h.line[i + 1]], l = Math.max(1e-9, len(c[0] - a[0], c[1] - a[1])), ex = (((c[0] - a[0]) / l) * cell) / 2, ez = (((c[1] - a[1]) / l) * cell) / 2;
-    line(a, c, (x, z) => isGate(land, x, z) || (coarse && (isGate(land, x + ex, z + ez) || isGate(land, x - ex, z - ez))), lane);
+  if (cell > LANE) for (const h of all) if (h.kind === 'track') for (let i = 0; i + 1 < h.line.length; i++) along(g, h.line[i], h.line[i + 1], (k) => void (lane[k] = 1));
+  const felled = new Map<Bound, V2[]>();
+  for (const { layer, at } of land.model.gone) if (layer === 'under' || layer === 'stones') for (const h of boundsNear(land, ...at)) if (h.kind === (layer === 'under' ? 'hedge' : 'wall') && alongLine(h.line, ...at).far < 0.3) felled.set(h, [...(felled.get(h) ?? []), at]);
+  for (const h of all) {
+    const gaps = [...(felled.get(h) ?? []), ...clearedIn(land, h)];
+    shutBy(g, [h], (x, z) => (gaps.length ? [...gatesNear(land, x, z), ...gaps] : gatesNear(land, x, z)), ({ k, way, from, to }) => void (open(from) || open(to) || (b[k] |= 1 << way)));
   }
   return b;
 }
+/** Where works leave nothing standing of a hedge or a wall over more than one bush of it takes: places that a gate as wide as any could be at, or the middle of what is narrower. */
+function clearedIn(land: Land, { kind, line }: Bound): V2[] {
+  const out: V2[] = [], run: V2[] = [], end = (): void => {
+    const edge = Math.min(5, run.length >> 1);
+    if (run.length > 4) out.push(...run.slice(edge, Math.max(edge + 1, run.length - edge)));
+    run.length = 0;
+  };
+  if (land.laid.length && (kind === 'hedge' || kind === 'wall')) for (let i = 0; i + 1 < line.length; i++) {
+    const [ax, az] = line[i], [bx, bz] = line[i + 1], n = Math.ceil(len(bx - ax, bz - az) * 2);
+    for (let q = 0; q < n; q++) {
+      const x = lerp(ax, bx, q / n), z = lerp(az, bz, q / n);
+      if (kind === 'hedge' ? isBarred(land, 'under', x, z, 0.03, 0.75) : isBarred(land, 'stones', x, z, 0.4, 0.4)) run.push([x, z]);
+      else end();
+    }
+  }
+  end();
+  return out;
+}
+/** Points no farther apart than this follow a lane between two hedges, metres. */
+const LANE = 4;
 const barred = new WeakMap<Land, Uint8Array>();
 /** Marks, with 2, every point that a rock, a trunk or a stump stands on. */
 function stoodOn(land: Land, g: Going, mark: Uint8Array): void {
@@ -89,23 +82,6 @@ function stoodOn(land: Land, g: Going, mark: Uint8Array): void {
       if (over(b, x, z) && topOf(b, x, z) > y + STEP && b.foot < y + 1.8) mark[j * nx + i] = 2;
     }
   }
-}
-/** Fills `mark` with `as` from a point on, where it is 0, and gives how many points it came to. */
-export function flood(g: Going, from: number, l: Legs, mark: Uint8Array | Int32Array, as: number, list: Int32Array, bars?: Uint8Array): number {
-  const { nx, nz, high, deep, cell } = g, side = l.rise * cell, slant = side * 1.4142;
-  let n = 1;
-  (list[0] = from), (mark[from] = as);
-  for (let c = 0; c < n; c++) {
-    const k = list[c], i = k % nx, j = (k - i) / nx, h = high[k];
-    for (let b = j > 0 ? -1 : 0; b <= (j < nz - 1 ? 1 : 0); b++) for (let a = i > 0 ? -1 : 0; a <= (i < nx - 1 ? 1 : 0); a++) {
-      const q = k + b * nx + a;
-      if (mark[q] || deep[q] > l.wade) continue;
-      const d = high[q] - h, most = a && b ? slant : side;
-      if (d > most || d < -most || (bars && (b === 0 ? bars[a > 0 ? k : q] & 1 : a === 0 ? bars[b > 0 ? k : q] & 2 : a === b ? bars[a > 0 ? k : q] & 4 : bars[b > 0 ? k - 1 : k - nx] & 8)) || stands(g, q) > l.rise) continue;
-      (mark[q] = as), (list[n++] = q);
-    }
-  }
-  return n;
 }
 /** The nearest point to a place that can be stood on, within a few points of it; the point itself if there is none. */
 export function footOn(g: Going, x: number, z: number, wade: number): number {
@@ -135,10 +111,4 @@ export function reach(land: Land, from: V2, o: ReachOptions = {}): Reached {
 export function slopeAt(g: Going, k: number): number {
   const { nx, nz, cell, high: h } = g, i = k % nx, j = (k - i) / nx, w = i > 0 ? k - 1 : k, e = i < nx - 1 ? k + 1 : k, n = j > 0 ? k - nx : k, s = j < nz - 1 ? k + nx : k, dx = (h[e] - h[w]) / ((e - w) * cell), dz = (h[s] - h[n]) / (((s - n) / nx) * cell);
   return Math.sqrt(dx * dx + dz * dz);
-}
-/** Every stretch of ground that hangs together, numbered from 1, the largest first in `sizes`. */
-export function parts(g: Going, l: Legs): { of: Int32Array; sizes: [part: number, points: number][] } {
-  const of = new Int32Array(g.nx * g.nz), list = new Int32Array(g.nx * g.nz), sizes: [number, number][] = [];
-  for (let k = 0, n = 0; k < of.length; k++) if (!of[k] && g.deep[k] <= l.wade) sizes.push([++n, flood(g, k, l, of, n, list)]);
-  return { of, sizes: sizes.sort((a, b) => b[1] - a[1] || a[0] - b[0]) };
 }

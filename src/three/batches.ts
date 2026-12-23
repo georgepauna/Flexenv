@@ -70,6 +70,18 @@ interface Held {
   /** When it last held anything, by the clock of the machine. */
   last: number;
 }
+/** What a paint is drawn with, and which look and quality it is of. */
+interface Coat {
+  material: THREE.Material;
+  shadow?: THREE.Material;
+  of: number;
+  turns?: Paint['turns'];
+}
+/** Whether anything of a paint is there at a time of the year (`Lying.year`), on the earliest of its plants or on the latest: by the rule of `shaped` in `air.ts`. */
+export const outNow = (turns: NonNullable<Paint['turns']>, year: number): boolean => [-0.63, -0.37].some((by) => {
+  const y = (((year + by) % 4) + 4) % 4, i = Math.floor(y);
+  return (turns[i] !== null && y - i < 0.68) || (turns[(i + 1) & 3] !== null && y - i > 0.32);
+});
 /** Milliseconds after which a shape that nothing has been drawn with is let go. */
 const IDLE = 60000;
 const isRock = (layer: Layer): boolean => layer === 'rocks' || layer === 'stones';
@@ -91,13 +103,16 @@ export class Sight {
   private planes = new Float64Array(16);
   private lens = new THREE.Matrix4();
   private light = new THREE.Vector3(0, 1, 0);
-  private dark = 0;
   private long = 0;
+  /** Metres to which shadows are thrown; 0 for none. */
+  dark = 0;
   /** Metres to which the shadow of a plant is that of its shape: past that, and in the farther of the sun's two shadow maps, it is that of its picture. */
   shaped = 0;
   /** Where the nearer of those maps ends; and between how wide the two are, metres. */
   split = 0;
   wide = 0;
+  /** To an eye without perspective all is as large as it is to another from so many metres, whatever lies nearer to it or farther off; 0 to one that has it. */
+  even = 0;
   /** Metres it is good for. */
   static readonly STEP = 0.6;
   /** `turn`: radians it is good for: many for what is quick to draw and slow to sort. */
@@ -105,9 +120,10 @@ export class Sight {
   constructor(turn = 0.045) {
     this.turn = turn;
   }
-  /** Takes the camera's view if it is another than the one it has. `dark`: metres to which shadows are thrown. */
+  /** Takes the camera's view if it is another than the one it has. `dark`: metres to which shadows are thrown; and before an eye without perspective, which sees all alike, as far as its picture goes in any case. */
   look(camera: THREE.PerspectiveCamera, sunTo: THREE.Vector3, dark: number, anyhow: boolean, eye?: THREE.Vector3): boolean {
-    const e = camera.matrixWorld.elements, at = eyeOf({ camera, eye }, _eye), way = _way.set(-e[8], -e[9], -e[10]).normalize();
+    const e = camera.matrixWorld.elements, at = eyeOf({ camera, eye }, _eye), way = _way.set(-e[8], -e[9], -e[10]).normalize(), { near, projectionMatrix: { elements: p } } = camera, flat = p[15] === 1;
+    if (dark && flat) dark = Math.max(dark, Math.hypot(5 / p[5], 1 / p[0]));
     if (!anyhow && camera === this.camera && dark === this.dark && this.lens.equals(camera.projectionMatrix) && way.dot(this.way) > 1 - (this.turn * this.turn) / 2 && at.distanceToSquared(this.eye) < Sight.STEP ** 2 && (!dark || sunTo.dot(this.light) > 0.9998)) return false;
     (this.camera = camera), this.eye.copy(at), this.way.copy(way), this.lens.copy(camera.projectionMatrix), this.light.copy(sunTo), (this.dark = dark);
     // (the four sides alone: all that is behind the eye is outside one of them, and what is too far is left out by its distance)
@@ -116,8 +132,7 @@ export class Sight {
     // a shadow is as long as the light is low, to a limit; under a horizon there is none
     this.long = sunTo.y > 0.02 ? Math.min(6, 1 / sunTo.y) : 0;
     // (as `SunLightShadow` parts them; to an eye that sees all of one size both are of one size as well, and neither is told from the other)
-    const { near, projectionMatrix: { elements: p } } = camera, flat = p[15] === 1;
-    (this.split = !dark || flat ? dark : ((near + dark) / 2 + Math.sqrt(near * dark)) / 2), (this.shaped = Math.min(this.split * 0.7, 30)), (this.wide = flat ? Infinity : dark * Math.max(0.5, Math.hypot(1 / p[0], 1 / p[5])));
+    (this.split = !dark || flat ? dark : ((near + dark) / 2 + Math.sqrt(near * dark)) / 2), (this.shaped = Math.min(this.split * 0.7, 30)), (this.even = flat ? 2 / p[5] : 0), (this.wide = flat ? Infinity : dark * Math.max(0.5, Math.hypot(1 / p[0], 1 / p[5])));
     return true;
   }
   /** Whether a shadow is drawn from farther off than where the eye looks closely: into the farther of the sun's maps, or that of another lamp as wide. */
@@ -280,7 +295,7 @@ export type Flavour = Pick<Dress, 'more' | 'key' | 'snow' | 'wet' | 'tread' | 'l
  */
 export class Shelf {
   private batches = new Map<string, Held>();
-  private materials = new Map<string, { material: THREE.Material; shadow?: THREE.Material; of: number }>();
+  private materials = new Map<string, Coat>();
   /** How many times the look or the quality has changed: what was made under another number is out of date. */
   private age = 0;
   private lost = false;
@@ -326,15 +341,19 @@ export class Shelf {
       let got = this.materials.get(id);
       if (!got || got.of !== this.age) {
         this.old(got);
-        this.materials.set(id, (got = { material: materialOf(paint, this.stage, { sway, many: true, ...f }), shadow: shadowOf(paint, this.stage, { sway, many: true }), of: this.age }));
+        this.materials.set(id, (got = { material: materialOf(paint, this.stage, { sway, many: true, ...f }), shadow: shadowOf(paint, this.stage, { sway, many: true }), of: this.age, turns: paint.turns }));
       }
       return { geometry: toGeometry(b), material: got.material, shadow: got.shadow, paint };
     }));
   }
   /** Materials of another look stay as long as a batch is drawn with them. */
-  private late: { material: THREE.Material; shadow?: THREE.Material }[] = [];
-  private old(m?: { material: THREE.Material; shadow?: THREE.Material }): void {
+  private late: Coat[] = [];
+  private old(m?: Coat): void {
     if (m) this.late.push(m);
+  }
+  /** What nothing is seen of at this time of the year (blossom, fruit, the leaves of a bare wood) is not drawn, or it would be sent all the year to be thrown away point by point. */
+  season(year: number): void {
+    for (const coats of [this.materials.values(), this.late]) for (const { material, turns } of coats) if (turns) material.visible = outNow(turns, year);
   }
   each(f: (b: Batch) => void): void {
     for (const { batch } of this.batches.values()) f(batch);
@@ -439,6 +458,10 @@ export class Plots<T> {
       if (this.asked.get(key) === false) this.asked.delete(key), this.stale.add(key);
       else this.came.push({ s, key });
     }, () => void this.asked.delete(key));
+  }
+  /** The plot there, if it has come. */
+  of(px: number, pz: number): T | undefined {
+    return this.at.get(keyOf(px, pz))?.made;
   }
   /** The land changed in these boxes; a crown reaches over an edge by some metres. */
   change(dirty: readonly Rect[]): void {

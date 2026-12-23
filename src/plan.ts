@@ -2,14 +2,14 @@
 // what cannot be is refused with the reason. No land is made here, but where something was pinned to the map: then a
 // coarse one is tried, and what fails is rolled again.
 import { bankOf, biomeOf, BIOMES } from './catalogue/biomes';
-import { PLACES, placesFor, type Bones, type ParamDef, type PlaceContext, type PlaceDef, type Weathers } from './catalogue/places';
+import { placeOf, PLACES, placesFor, type Bones, type ParamDef, type PlaceContext, type PlaceDef, type Weathers } from './catalogue/places';
 import { tagsOf, worldOf, type World } from './catalogue/worlds';
 import type { V2 } from './geom';
 import { lookOf } from './look';
 import { clamp, cos, len, pow, sin, TAU } from './maths';
 import { RULES, type Climate, type Form, type Heavens, type Kind, type Liquid, type Model, type Stand, type Use, type Waters, type Work, type Zone } from './model';
-import { record, show, wrongWith } from './planning/check';
-import { LIQUIDS, ownOf, type Own } from './planning/own';
+import { record, show, strayWorks, wrongWith } from './planning/check';
+import { LIQUIDS, ownOf, under, type Own } from './planning/own';
 import { clashes, tryPins } from './planning/pins';
 import { PlanError, type Param, type Planned, type Report, type Request } from './request';
 import { hash, stream } from './rng';
@@ -44,6 +44,7 @@ export function plan(request: Request): Planned {
   const size = ask.map((s) => Math.max(64, Math.round(s / 64) * 64)) as V2, long = Math.max(...size), cell = long <= 256 ? 1 : long <= 1024 ? 2 : long <= 2048 ? 4 : long <= 4096 ? 8 : 16;
   const settled: Settled = { request, seed, world, own: request.world === undefined ? (place.own ?? {}) : ownOf(request.world), place, size, grid: { cell, step: request.step ?? (long <= 4096 ? 1 : 2) } };
   if (record(request.waters as unknown)) conflicts.push(...wrongWaters(request.waters!, size));
+  conflicts.push(...strayWorks(request.works, size));
   if (record(request.params as unknown)) conflicts.push(...wrongParams(place, request.params!, size));
   if (whole && request.look !== undefined) try {
     lookOf(request.look);
@@ -85,9 +86,9 @@ function placeFor(request: Request, seed: number, world: World | undefined, side
 }
 
 const tidy = (v: number): number => Math.round(v * 100) / 100;
-/** How far a number of a place goes at a size: what the seed draws it from, and what a request may say. Null for one that is no number, or that the place does not have. */
-export function endsOf(place: PlaceDef, param: string, size: number | V2): { drawn: V2; may: V2 } | null {
-  const d: ParamDef | undefined = Object.hasOwn(place.params, param) ? place.params[param] : undefined;
+/** How far a number of a place (its word, or its definition) goes at a size: what the seed draws it from, and what a request may say. Null for one that is no number, or that the place does not have. */
+export function endsOf(of: PlaceDef | string, param: string, size: number | V2): { drawn: V2; may: V2 } | null {
+  const place = typeof of === 'string' ? placeOf(of) : of, d: ParamDef | undefined = Object.hasOwn(place.params, param) ? place.params[param] : undefined;
   if (!d?.range) return null;
   const k = d.grows ? pow(clamp((typeof size === 'number' ? size : Math.min(...size)) / place.size.usual, 0.02, 50), d.grows) : 1, [a, b] = [d.range[0] * k, d.range[1] * k], small = Math.min(1, k * 1.25);
   return { drawn: [a, b], may: [tidy(Math.min((d.pin?.[0] ?? d.range[0] / 2) * small, a)), tidy(Math.max((d.pin?.[1] ?? d.range[1] * 2) * small, b))] };
@@ -181,13 +182,17 @@ function skyOf({ request, own, place }: Settled, seed: number): { name?: string;
 const BY_WATER = ['riparian', 'marsh', 'swampwood', 'mangrove', 'oasis'], BARE: Partial<Stand> = { close: 0, trees: [], under: [], thick: 0, small: [], grass: [], sward: 0 };
 /** No ground of a drawing stands higher than this. */
 const topOf = (forms: readonly Form[]): number => forms.reduce((s, f) => s + (f.kind === 'range' ? Math.max(...f.heights) : 'height' in f ? Math.max(0, f.height) : 0), 0);
+/** The most rain there may be where a place has such country, unless its world has it anyhow. */
+const DRY: Record<string, number> = { semidesert: 0.25, sagebrush: 0.3, prairie: 0.36, coldsteppe: 0.36 };
 /** Which kinds of country it has. */
 function kindsOf(s: Settled, bones: Bones, climate: Climate, waters: Waters, stone: string): Kind[] {
   const { request, own } = s, wanted = request.country?.biomes, warm = climate.warmth > 21, { rain } = climate, never = new Set([...(bones.never ?? []), ...(own.never ?? [])]), has = new Set([...(bones.has ?? []), ...(own.has ?? [])]);
   // (the dry hills of the south have gums where those of the north have olives, and dry islands of low latitudes dragon trees on their heights)
   const gums = !own.only && climate.latitude < -15 && climate.warmth > 11, dragons = !own.only && bones.beyond === 'sea' && climate.warmth > 15 && rain < 0.45 && Math.abs(climate.latitude) < 34;
   // (cactuses and Joshua trees are of one continent: scrub near the equator and south of it is thorn and aloe)
-  const thorns = !own.only && climate.latitude < 22 && climate.warmth > 15 && !never.has('semidesert');
+  const thorns = !own.only && climate.warmth > 15 && !bones.never?.includes('semidesert') && (climate.latitude < 22 || (rain < 0.35 && !!own.never?.includes('semidesert')));
+  // (a dry rise where it rains is a dry meadow and no desert)
+  if (!own.only) for (const id in DRY) if (rain > DRY[id] && !has.has(id)) never.add(id);
   if (gums) never.add('drywood');
   if (thorns) never.add('semidesert');
   const made: Record<string, boolean> = { gumwood: gums, dragonheath: dragons, thornland: thorns, beach: waters.sea && !warm, palmshore: waters.sea && warm, riparian: rain > 0.12, marsh: rain > 0.35, mangrove: waters.sea && warm && rain > 0.35, oasis: rain < 0.25 && climate.warmth > 14 };
@@ -212,8 +217,8 @@ const given = <T extends object>(v: T | undefined): Partial<T> => Object.fromEnt
 /** What a drawing draws needs no more digits than a millimetre, and a kept model is read by people. */
 const rounded = <T>(v: T): T => (typeof v === 'number' ? ((Math.round(v * 1000) / 1000 || 0) as T) : Array.isArray(v) ? (v.map(rounded) as T) : record(v) ? (Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined).map(([k, x]) => [k, rounded(x)])) as T) : v);
 
-function modelOf(s: Settled, seed: number, chose: Report['chose']): Model {
-  const { request, world, own, place, size, grid } = s, { name: sky, heavens } = skyOf(s, seed), airless = heavens?.air === 0, climate = climateOf(s, seed, airless), params = paramsOf(s, seed), dry = !!own.dry && !request.waters;
+function modelOf(settled: Settled, seed: number, chose: Report['chose']): Model {
+  const { name: sky, heavens } = skyOf(settled, seed), s = { ...settled, own: under(settled.own, sky) }, { request, world, own, place, size, grid } = s, airless = heavens?.air === 0, climate = climateOf(s, seed, airless), params = paramsOf(s, seed), dry = !!own.dry && !request.waters;
   Object.assign(chose, { place: place.id, size: size.join(' x '), ...params, ...(sky ? { sky } : {}) });
   const c: PlaceContext = { size, least: Math.min(...size), seed, climate, dry, rng: (name) => stream(seed, `place/${name}`), num: (n) => params[n] as number, yes: (n) => params[n] as boolean, word: (n) => params[n] as string }, bones = rounded(place.bones(c));
   const stone = request.country?.stone ?? stream(seed, 'stone').weighted(own.stones ?? bones.stones ?? [['granite', 3], ['limestone', 2], ['sandstone', 1], ['slate', 1]]);

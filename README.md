@@ -8,7 +8,7 @@ weather, and the plain data a game needs to put characters and buildings there. 
 - **25 worlds**, from `stoneage` to `scifi`: which country, plants, rock, weather and fields belong to a time and a people.
 - **6 looks** of the same land: `real`, `natural`, `painted`, `ink`, `toon`, `lowpoly`. Changing the look moves no tree and no stone.
 - **5 qualities**: `phone`, `low`, `medium`, `high`, `ultra`. How a thing is drawn and how much a machine is asked to do are two questions.
-- **129 plants, 22 rocks, 75 surfaces, 22 weathers, 7 skies**, any hour of any day of the year. All of them: [docs/CATALOGUE.md](docs/CATALOGUE.md).
+- **129 plants, 23 rocks, 75 surfaces, 22 weathers, 7 skies**, any hour of any day of the year. All of them: [docs/CATALOGUE.md](docs/CATALOGUE.md).
 
 It stands beside [Flexoid](https://github.com/georgepauna/Flexoid) (people) and Flexitect (structures). None of the three
 imports another; they agree on metres, axes, collider shapes and the names of worlds.
@@ -82,7 +82,7 @@ const water = waterAt(land, x, z);                                        // nul
 const solids = collidersIn(land, [x - 30, z - 30, x + 30, z + 30]);       // boxes, cylinders and slabs, for a physics engine
 ```
 
-A whole walker, swimming, footsteps, sight, ways and building sites, field by field, and how a building of Flexitect and a body of Flexoid stand on
+A whole walker, a way round trees and hedges for those the game walks (`pathFor`), swimming, footsteps, sight, roads and building sites, field by field, and how a building of Flexitect and a body of Flexoid stand on
 the land: [docs/CONTRACT.md](docs/CONTRACT.md). Art of your own (a scanned rock face, a sculpted oak) goes in with `bringOwn`, and the rules place it.
 
 Others who play in the same place need `land.model` and, for the hour and the weather, `view.state`: both are plain JSON, and give the same on every machine.
@@ -102,7 +102,7 @@ plan({
 
 Rivers and lakes are found by the rules, or said: `waters: { said: [{ line: [[-600, 40], [0, 0], [600, 90]], width: 14 }], held: [{ at: [200, -150], radius: 60 }] }`.
 
-A request that cannot be met throws a `PlanError` that lists every conflict. How far each number of a place goes at a size, for a panel of your own, is `endsOf(place, name, size)`. What there is to ask for is told field by field in [`Request`](src/request.ts),
+A request that cannot be met throws a `PlanError` that lists every conflict. How far each number of a place goes at a size, for a panel of your own, is `endsOf('fjord', 'walls', 1024)`. What there is to ask for is told field by field in [`Request`](src/request.ts),
 and the words for it (places and what each can be told, worlds, plants, surfaces, weathers) are in [docs/CATALOGUE.md](docs/CATALOGUE.md).
 
 `works` (level ground, pits, roads, canals, clearings, things put somewhere: [all of them](docs/CONTRACT.md#what-is-built-works)) lie over the land and can be changed

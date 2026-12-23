@@ -13,7 +13,7 @@ import type { Lod } from './batches';
 import { makeAway, type Workers } from './maker';
 import { plantsView, type OneOf, type PlantsPiece, type Thing } from './plants';
 import { skyView } from './sky';
-import { qualityOf, standsAt, type Frame, type Piece, type Quality, type Stage } from './types';
+import { midOf, qualityOf, standsAt, type Frame, type Piece, type Quality, type Stage } from './types';
 import { waterView } from './water';
 
 export * from './types';
@@ -32,8 +32,9 @@ export interface ViewOptions {
   quality?: Quality | string;
   state?: StateLike;
   /**
-   * Workers that run `flexenv/worker`, or a function that makes one (and it may be asked for several): what is slow is done there, and a frame's time goes to drawing. What a function made goes with the view. Workers that are given are the
-   * game's: they stay when the view is disposed of, and the view of the next place may be given them.
+   * Workers, or a function that makes one (and it may be asked for several): what is slow is done there, and a frame's time goes to drawing. A worker runs a file of the game's own that holds `import 'flexenv/worker'`:
+   * `() => new Worker(new URL('./env.worker.ts', import.meta.url), { type: 'module' })`. What a function made goes with the view. Workers that are given are the game's: they stay when the view is disposed of, and the view of the next
+   * place may be given them.
    */
   worker?: Workers;
   /** Who makes the meshes, in place of that; the game's too. With neither it is this thread, in the time a frame can spare. */
@@ -59,7 +60,7 @@ export interface Stats {
   /** What stands in sight: plants and rocks at each level, those that are pictures, and tufts of grass. */
   things: { level: readonly number[]; pictures: number; tufts: number };
 }
-const at = new THREE.Vector3(), flat = new THREE.Vector3(), size = new THREE.Vector2(), clock = (): number => performance.now(), rest = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
+const at = new THREE.Vector3(), flat = new THREE.Vector3(), seen = new THREE.Vector3(), size = new THREE.Vector2(), clock = (): number => performance.now(), rest = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 
 /** Whether a thing's metres are the world's. */
 const still = (o: THREE.Object3D): boolean => {
@@ -68,6 +69,33 @@ const still = (o: THREE.Object3D): boolean => {
 }, plain = new THREE.Matrix4();
 /** Somewhere to draw that three.js makes the same shaders for as for the canvas. */
 const asCanvas = (r: THREE.WebGLRenderer): THREE.WebGLRenderTarget => ((t) => ((t.texture.colorSpace = r.outputColorSpace), Object.assign(t, { isXRRenderTarget: true })))(new THREE.WebGLRenderTarget(...r.getDrawingBufferSize(size).toArray()));
+
+/** What three.js knows of a material that is drawn with. */
+type Compiled = { currentProgram?: { isReady(): boolean } };
+/** Some things of a scene, to be gone through as if they were all of one. */
+class Few extends THREE.Object3D {
+  of: THREE.Object3D[] = [];
+  override traverse(f: (o: THREE.Object3D) => void): void {
+    this.of.forEach(f);
+  }
+  /** (Asked for lamps, which are the scene's.) */
+  override traverseVisible(): void {}
+}
+/** What a thing is drawn with; nothing, where its list has a gap in it: three.js draws such a thing and will not have it asked for. */
+function madeOf(o: THREE.Object3D): THREE.Material[] {
+  const m = (o as THREE.Mesh).material, all = Array.isArray(m) ? m : m ? [m] : [];
+  return all.every(Boolean) ? all : [];
+}
+/** Goes through the drawing of a picture and does something else each time one of its scenes would be drawn. */
+function instead(r: THREE.WebGLRenderer, does: THREE.WebGLRenderer['render'], draw: () => void): void {
+  const own = r.render;
+  r.render = does;
+  try {
+    draw();
+  } finally {
+    r.render = own;
+  }
+}
 
 /** A place to look at: put `object` in a scene, call `update` each frame, and `render` in place of the renderer's own for the look's finish. */
 export class View {
@@ -145,8 +173,8 @@ export class View {
     this.stage.quality = typeof quality === 'string' ? qualityOf(quality) : quality;
     this.restyle();
   }
-  private restyle(): void {
-    this.lamps.restyle(), this.pieces.forEach((p) => p.restyle()), this.finish.restyle();
+  private restyle(lost = false): void {
+    (this.raw = true), this.lamps.restyle(), this.pieces.forEach((p) => p.restyle(lost)), this.finish.restyle();
   }
   /** The land with other works on it, as `withWorks` gives it: only what they touch is made again. */
   change({ land, dirty }: Changed): void {
@@ -190,7 +218,7 @@ export class View {
     if (this.over) return;
     const from = clock();
     // (another card, or the same one after its context was lost: what is drawn once and kept, as the pictures of trees, is to be drawn again)
-    if (!this.cards.has(renderer.properties)) this.cards.add(renderer.properties), this.known && this.restyle(), (this.known = true);
+    if (!this.cards.has(renderer.properties)) this.cards.add(renderer.properties), this.known && this.restyle(true), (this.known = true);
     if (!this.moved && !still(this.object)) (this.moved = true), console.warn('flexenv: the view, or what it is in, is moved, turned or scaled. The metres of the land are those of the scene: move the camera and the rest of the scene instead');
     // (how far the wind has gone, from what it had gone: a state that says nothing of it has had this wind all along)
     const { wander, hoursPerSecond } = this, gone = wander || hoursPerSecond ? advance(this.land.model, this.state, dt, { wander, hoursPerSecond }) : this.state;
@@ -199,12 +227,12 @@ export class View {
     renderer.getDrawingBufferSize(size);
     const eye = camera.getWorldPosition(at), water = waterAt(this.land, eye.x, eye.z, this.now), under = water && eye.y < water.level + waveOver(this.land, eye.x, eye.z, this.now) && eye.y > water.level - water.depth ? water.level : null;
     this.air.setNow(this.now, under), (this.air.uniforms.uNet.value = under === null || this.quality.mirror ? 0 : Math.min(1, Math.max(0, this.now.light.to[1] * 4)));
-    // (of more who walk than a shader is told of, those nearest the eye)
-    if (this.treads.length > TREADS) this.treads.sort((a, b) => (a.x - eye.x) ** 2 + (a.z - eye.z) ** 2 - (b.x - eye.x) ** 2 - (b.z - eye.z) ** 2);
+    const f: Frame = { renderer, scene, camera: camera as THREE.PerspectiveCamera, size: [size.x, size.y], dt, time, now: this.now, until: from + spare };
+    if ((camera as THREE.OrthographicCamera).isOrthographicCamera) (f.eye = standsAt(this.land, camera, flat, seen)), (f.mid = seen);
+    // (of more who walk than a shader is told of, those nearest whoever looks)
+    if (this.treads.length > TREADS) ((m) => this.treads.sort((a, b) => (a.x - m.x) ** 2 + (a.z - m.z) ** 2 - (b.x - m.x) ** 2 - (b.z - m.z) ** 2))(midOf(f, at));
     this.air.uniforms.uTread.value.forEach((v: THREE.Vector4, i: number) => ((t) => (t ? v.set(t.x, t.z, t.r, t.hard) : v.set(0, 0, 0, 0)))(this.treads[i]));
     this.treads.length = 0;
-    const f: Frame = { renderer, scene, camera: camera as THREE.PerspectiveCamera, size: [size.x, size.y], dt, time, now: this.now, until: from + spare };
-    if ((camera as THREE.OrthographicCamera).isOrthographicCamera) f.eye = standsAt(this.land, camera, flat);
     this.lamps.update(f);
     for (const p of this.pieces) p.update(f);
     const then = clock();
@@ -228,28 +256,45 @@ export class View {
   }
   /** Has the shaders made that the picture wants, away from this thread where the machine can, and draws it once where nobody sees it: so the first frame that is shown has nothing to do but draw. */
   private async warm(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: ViewCamera): Promise<void> {
-    const own = renderer.render, was = renderer.getRenderTarget(), asked = new Set<THREE.Material>(), aside = was ? null : asCanvas(renderer);
-    const draw = (): void => (renderer.setRenderTarget(aside ?? was), this.finish.render(renderer, scene, camera, this.now), renderer.setRenderTarget(was));
-    renderer.render = (s, c) => renderer.compile(s, c).forEach((m) => asked.add(m));
-    try {
-      draw();
-    } finally {
-      renderer.render = own;
-    }
-    const waits = (m: THREE.Material): boolean => (renderer.properties.get(m) as { currentProgram?: { isReady(): boolean } }).currentProgram?.isReady() === false;
+    const was = renderer.getRenderTarget(), aside = was ? null : asCanvas(renderer), draw = (): void => (renderer.setRenderTarget(aside ?? was), this.finish.render(renderer, scene, camera, this.now), renderer.setRenderTarget(was)), asked = new Set<THREE.Material>();
+    instead(renderer, (s, c) => {
+      const few = new Few();
+      s.traverse((o) => void (madeOf(o).length && few.of.push(o)));
+      renderer.compile(few, c, s as THREE.Scene).forEach((m) => asked.add(m));
+    }, draw);
+    const waits = (m: THREE.Material): boolean => (renderer.properties.get(m) as Compiled).currentProgram?.isReady() === false;
     while (!this.over && [...asked].some(waits)) await rest();
     // (and what is asked for in passing only: shadows, lists on their way to the card)
     if (!this.over) draw();
     aside?.dispose();
+  }
+  /** Whether shaders may be wanting: another look or quality was put on, or not all has come yet. */
+  private raw = true;
+  /**
+   * Asks for the shaders of what is new in the scene, in the midst of a frame and just before it is drawn. A card makes many at once, and while it draws they are asked for one by one and each waited for. When all has come those are asked for as well
+   * that are not seen now: the first rain needs none then.
+   */
+  private ask(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera): void {
+    const few = new Few(), wants = (o: THREE.Object3D): void => {
+      if (madeOf(o).some((x) => !(renderer.properties.get(x) as Compiled).currentProgram)) few.of.push(o);
+    };
+    this.raw = !this.ready;
+    this.raw ? scene.traverseVisible(wants) : scene.traverse(wants);
+    if (few.of.length) renderer.compile(few, camera, scene);
   }
   render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: ViewCamera): void {
     if (this.over) return;
     const { info } = renderer, own = info.autoReset;
     // (a finish draws more than once, and three.js would count the last of them alone)
     if (own) info.reset(), (info.autoReset = false);
-    const { calls, triangles } = info.render;
-    this.finish.render(renderer, scene, camera, this.now);
-    (this.stats.calls = info.render.calls - calls), (this.stats.triangles = info.render.triangles - triangles), (info.autoReset = own);
+    const { calls, triangles } = info.render, draw = (): void => this.finish.render(renderer, scene, camera, this.now), { render } = renderer;
+    let asks = this.raw && !renderer.xr.isPresenting;
+    // (a mirror draws the scene again from within)
+    try {
+      asks ? instead(renderer, (s, c) => (asks && s === scene && ((asks = false), this.ask(renderer, scene, c)), render.call(renderer, s, c)), draw) : draw();
+    } finally {
+      (this.stats.calls = info.render.calls - calls), (this.stats.triangles = info.render.triangles - triangles), (info.autoReset = own);
+    }
   }
   dispose(): void {
     if (this.over) return;

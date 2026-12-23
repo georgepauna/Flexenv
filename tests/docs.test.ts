@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { dirname, join } from 'node:path';
 import { transformWithOxc } from 'vite';
 import { describe, expect, it } from 'vitest';
+import { catalogue } from '../scripts/catalogue';
 import * as core from '../src';
 import { QUALITIES } from '../src/three';
 
@@ -18,8 +19,8 @@ import type { View } from 'flexenv/three';
 declare global {
   type P3 = Place; type Rect = [number, number, number, number]; type Work = W; type Land = L; type Model = M; type Collider = Solid; type Floors = F;
   var land: L, model: M, game: GameData, view: View, scene: THREE.Scene, renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, object: THREE.Object3D, n: Now, more: W[], c: Extract<Solid, { shape: 'prism' }>;
-  var body: { x: number; y: number; z: number }, x: number, z: number, vx: number, vz: number, dt: number, tall: number, until: number, i: number, j: number, row: number, column: number, tile: { level: number; i: number; j: number }, eye: Place, way: Place;
-  var houses: { id: string; walk: unknown; colliders: Solid[] }[], underfoot: (x: number, z: number, from?: number) => number, Vector3: typeof THREE.Vector3, sculpted: Mesh[];
+  var body: { x: number; y: number; z: number }, x: number, z: number, vx: number, vz: number, dt: number, tall: number, until: number, i: number, j: number, row: number, column: number, tile: { level: number; i: number; j: number }, eye: Place, way: Place, goal: Place, pace: number, own: F;
+  var houses: { id: string; bounds: { min: P3; max: P3 }; walk: unknown; colliders: Solid[] }[], underfoot: (x: number, z: number, from?: number) => number, Vector3: typeof THREE.Vector3, sculpted: Mesh[];
   function swim(level: number, flow: readonly number[]): void; function wade(deep: number): void; function begin(land: L): void; function scanned(size: number): SurfaceMaps;
 }
 `;
@@ -83,6 +84,7 @@ describe('the code in the documents', () => {
     }
     expect(lost).toEqual([]);
   });
+  it('lists what there is (`npm run catalogue` writes it anew)', () => expect(read('docs/CATALOGUE.md') === catalogue()).toBe(true));
   it('counts what there is', () => {
     const [plants, rocks, surfaces, weathers, skies] = read('README.md').match(/\*\*(\d+) plants, (\d+) rocks, (\d+) surfaces, (\d+) weathers, (\d+) skies\*\*/)!.slice(1).map(Number), of = (what: string): number => Number(read('README.md').match(new RegExp(`\\*\\*(\\d+) ${what}`))![1]);
     expect({ plants, rocks, surfaces, weathers, skies, places: of('kinds of place'), worlds: of('worlds'), looks: of('looks'), qualities: of('qualities') }).toEqual({

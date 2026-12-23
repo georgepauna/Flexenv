@@ -2,7 +2,7 @@
 // before a shader has it, and how the edge of a tile is drawn along the wider squares of the one beside it.
 import type { P3, Rect } from '../geom';
 import { bodyAt, heightAt, LATTICE, waterAt, type Land, type Tile } from '../land';
-import { latticeOf, wet, wetAt } from '../land/sample';
+import { latticeOf, openTo, wet, wetAt } from '../land/sample';
 import { LAKE, SEA } from '../land/types';
 import { len, pow } from '../maths';
 import { calmAt, calmOver } from '../sky';
@@ -139,7 +139,7 @@ export function sheetOf(land: Land, t: Tile, b: Buffers): Sheet {
       wind = open.get(l) ?? open.get(LAKE + land.lakes.findIndex((q) => Math.abs(q.level - y) < 0.01)) ?? 0.02 * thin;
     } else if (whose === 3 && wetAt(land, x, z)) {
       // (a harbour goes with the tide, and a moat by a river with its flood)
-      const tied = wet.dug?.laid.tied;
+      const tied = wet.dug && openTo(land, wet.dug);
       if (tied) whose = tied === 'sea' ? 0.3 : 1;
     }
     for (const f of near) {

@@ -5,6 +5,7 @@ import { heightAt, normalAt, plan, waterAt, withWorks, type Heavens, type Land, 
 import { WORLDS } from '../src/catalogue/worlds';
 import { advance, blend, calmAt, calmOver, EARTH, frozenAt, GUST_GLSL, GUST_LOOP, gustAt, HEAVENS, heavensOf, moonAge, now, puddleAt, skyAt, SKY_GLSL, snowAt, snowLies, snowLine, starsTurn, stateOf, sunAt, swellOf, TRAINS, waveAt, WAVE_GLSL, WAVE_LOOP, waveNormal, waveOver, waveTable, waveTime, WEATHERS, weatherAt, wetAt, type Daylight, type StateLike, type Weather } from '../src/sky';
 import { lightOf as paint } from '../src/sky/tint';
+import { AIR_GLSL } from '../src/three/shaders';
 import { landOf } from './support/lands';
 
 const DEG = 180 / Math.PI, high = (latitude: number, day: number, hour: number, h?: Heavens): number => Math.asin(sunAt(latitude, day, hour, h)[1]) * DEG;
@@ -98,15 +99,36 @@ describe('the light of a moment', () => {
     expect(none.expose).toBeGreaterThan(3), expect(none.expose).toBeLessThan(7), expect(day.expose).toBeLessThan(1.1);
   });
   it('leaves no night black: a storm without a moon is still to be played in', () => {
-    // (what falls on level ground, as bright as it is shown; grass gives back a tenth of it, and of a hundredth of that a screen makes nothing)
+    // (what falls on level ground, as bright as it is shown; grass gives back a tenth of it, and of a hundredth of that a screen makes nothing: at 0.03 a phone drew a wood as its outline and no more)
     const shown = (l: Daylight): number => (luma(l.sun) * Math.max(l.to[1], 0) + luma(l.above)) * l.expose, clear = shown(lightOf(0, { day: 186 }));
     for (const weather of Object.keys(WEATHERS)) for (const [day, hour] of [[186, 0], [MIDSUMMER, 0], [MIDWINTER, 0]]) {
       const l = lightOf(hour, { day, weather });
-      expect(shown(l), `${weather} on ${day}`).toBeGreaterThan(0.022), expect(shown(l), `${weather} on ${day}`).toBeLessThan(0.15);
+      expect(shown(l), `${weather} on ${day}`).toBeGreaterThan(WEATHERS[weather].sight < 200 ? 0.08 : 0.13), expect(shown(l), `${weather} on ${day}`).toBeLessThan(0.15);
+      // (it is the land that is lit so, and not the sky, or it would be no night)
+      const noon = lightOf(12, { day, weather });
+      expect(luma(l.zenith) * l.expose, weather).toBeLessThan(0.3 * luma(noon.zenith) * noon.expose), expect(shown(l), weather).toBeLessThan(shown(noon));
       // (what stands in thick mist goes into something as light as itself; in clean air land is darker than the sky it stands before is not)
       if (WEATHERS[weather].sight < 200) expect(luma(l.horizon) / luma(l.above), weather).toBeGreaterThan(0.6);
     }
     expect(shown(lightOf(0, { day: 186, weather: 'storm' }))).toBeLessThan(clear);
+  });
+  it('goes from one lamp to the next and from hour to hour without a jump, under one moon or several', () => {
+    const jumps: string[] = [], told = (l: Daylight): Record<string, number> => ({ stars: l.stars, expose: l.expose / 4, above: luma(l.above) * l.expose, horizon: luma(l.horizon) * l.expose });
+    for (const [name, latitude] of [['earth', 50], ['violet', 5], ['ringed', 45]] as const) for (const weather of ['clear', 'fair', 'mist']) for (const day of [54, 100, 186]) {
+      const m = modelAt(latitude, {}, name === 'earth' ? undefined : HEAVENS[name]), at = (hour: number): Record<string, number> => told(lightOf(hour, { day, weather }, m));
+      let was = at(0);
+      for (let i = 1; i <= 480; i++) {
+        const is = at(i / 20);
+        for (const k in is) if (Math.abs(is[k] - was[k]) > 0.02) {
+          // (within a second it is hardly another)
+          let lo = (i - 1) / 20, hi = i / 20, a = was[k], b = is[k];
+          while (hi - lo > 1 / 3600) { const mid = (lo + hi) / 2, c = at(mid)[k]; Math.abs(c - a) > Math.abs(b - c) ? ((hi = mid), (b = c)) : ((lo = mid), (a = c)); }
+          if (Math.abs(b - a) > 0.015) jumps.push(`${name} ${weather} day ${day} hour ${lo.toFixed(3)}: ${k} ${a.toFixed(3)} to ${b.toFixed(3)}`);
+        }
+        was = is;
+      }
+    }
+    expect(jumps).toEqual([]);
   });
   it('is an even bright grey under a shut sky, and a dark one before a storm', () => {
     const clear = lightOf(12), grey = lightOf(12, { weather: 'overcast' }), storm = lightOf(12, { weather: 'storm' });
@@ -179,7 +201,8 @@ describe('the light of a moment', () => {
     for (const bodies of [[], [rock]]) for (const hour of [0, 12]) {
       const m = modelAt(20, {}, { ...EARTH, bodies }), l = lightOf(hour, {}, m), noon = lightOf(12);
       for (const v of [...l.sun, ...l.above, ...l.below, ...l.zenith, ...l.horizon, ...l.cloud.lit, l.expose]) expect(v).toBeGreaterThanOrEqual(0);
-      expect(l.night).toBe(true), expect(luma(l.above)).toBeLessThan(0.1 * luma(noon.above)), expect(luma(l.above)).toBeGreaterThan(0), expect(luma(l.sun) > 0).toBe(!!bodies.length);
+      // (as dark as a night is, as the eye sees it that has opened to it)
+      expect(l.night).toBe(true), expect(luma(l.zenith)).toBeLessThan(0.1 * luma(noon.zenith)), expect(luma(l.above) * l.expose).toBeLessThan(0.15), expect(luma(l.above)).toBeGreaterThan(0), expect(luma(l.sun) > 0).toBe(!!bodies.length);
     }
   });
   it('is a number at any time and place', () => {
@@ -281,7 +304,7 @@ function glsl(source: string, uniforms: Env): Record<string, (...a: Value[]) => 
   const each = (a: Value, b: Value, f: (x: number, y: number) => number): Value => (Array.isArray(a) ? a.map((v, k) => f(v, Array.isArray(b) ? b[k] : +b)) : Array.isArray(b) ? b.map((v) => f(+a, v)) : f(+a, +b));
   const two: Record<string, (a: Value, b: Value) => Value> = { '+': (a, b) => each(a, b, (x, y) => x + y), '-': (a, b) => each(a, b, (x, y) => x - y), '*': (a, b) => each(a, b, (x, y) => x * y), '/': (a, b) => each(a, b, (x, y) => x / y), '<': (a, b) => a < b, '>': (a, b) => a > b, '<=': (a, b) => a <= b, '>=': (a, b) => a >= b, '&&': (a, b) => !!a && !!b, '||': (a, b) => !!a || !!b };
   const one = (f: (x: number) => number) => (a: Value): Value => (Array.isArray(a) ? a.map(f) : f(+a)), max = (a: Value, b: Value): Value => each(a, b, Math.max), min = (a: Value, b: Value): Value => each(a, b, Math.min), vec = (n: number) => (...a: Value[]): Value => { const v = a.flat() as number[]; return v.length === 1 ? Array(n).fill(v[0]) : v; };
-  const own: Record<string, (...a: Value[]) => Value> = { sin: one(Math.sin), cos: one(Math.cos), exp: one(Math.exp), sqrt: one(Math.sqrt), float: (a) => a, vec2: vec(2), vec3: vec(3), vec4: vec(4), max, min, pow: (a, b) => each(a, b, Math.pow), clamp: (a, lo, hi) => min(max(a, lo), hi), mix: (a, b, k) => two['+'](two['*'](a, two['-'](1, k)), two['*'](b, k)), dot: (a, b) => (a as number[]).reduce((s, v, k) => s + v * (b as number[])[k], 0) };
+  const own: Record<string, (...a: Value[]) => Value> = { sin: one(Math.sin), cos: one(Math.cos), exp: one(Math.exp), abs: one(Math.abs), length: (a) => Math.hypot(...(a as number[])), sqrt: one(Math.sqrt), float: (a) => a, vec2: vec(2), vec3: vec(3), vec4: vec(4), max, min, pow: (a, b) => each(a, b, Math.pow), clamp: (a, lo, hi) => min(max(a, lo), hi), mix: (a, b, k) => two['+'](two['*'](a, two['-'](1, k)), two['*'](b, k)), dot: (a, b) => (a as number[]).reduce((s, v, k) => s + v * (b as number[])[k], 0) };
   const rank: Record<string, number> = { '||': 1, '&&': 2, '<': 3, '>': 3, '<=': 3, '>=': 3, '+': 4, '-': 4, '*': 5, '/': 5 };
   const unit = (): Run => {
     let x: Run;
@@ -417,6 +440,14 @@ describe('the wind and the waves', () => {
       expect(gust(x, z, ...n.wind.to, n.wind.run % GUST_LOOP, n.wind.gusts)[0]).toBeCloseTo(gustAt(n, x, z), 9);
       expect(Math.abs(y - waveAt(n, x, z, calm))).toBeLessThan(1e-4), expect(Math.abs(dx + a / b)).toBeLessThan(1e-4), expect(Math.abs(dz + c / b)).toBeLessThan(1e-4);
       expect(wave.calmAt(i / 9, 0.7)[0]).toBeCloseTo(calmAt(i / 9, 0.7), 12);
+    }
+  });
+  it('has as much air before a camera without perspective as before one that stands where it seems to: it hung kilometres off, and all was mist', () => {
+    const text = AIR_GLSL.slice(AIR_GLSL.indexOf('float airGone('), AIR_GLSL.indexOf('vec3 throughAir(')), stands = /^#define STANDS (.*)$/m.exec(AIR_GLSL)![1], { fog } = lightOf(12, { weather: 'fair' });
+    const gone = (more: Env, place: number[]): number => glsl(text.replace(/\bSTANDS\b/g, stands), { uFog: [fog.dense, fog.thins], uFogFloor: 0, uGrade: [1, 1, 1, 1], uUnder: [0, 0, 0], ...more }).airGone(place)[0] as number, eye = [40, 70, 10];
+    for (const place of [[0, 0, 0], [-90, 12, 30], [300, 3, -200]]) {
+      const near = gone({ isOrthographic: false, cameraPosition: eye, uStands: [0, 0, 0] }, place), flat = gone({ isOrthographic: true, cameraPosition: [2300, 4000, 600], uStands: eye }, place);
+      expect(flat).toBe(near), expect(near).toBeGreaterThan(0), expect(near).toBeLessThan(0.1);
     }
   });
   it('is the same in a shader: the sky', () => {

@@ -1,10 +1,11 @@
 // What a game is given and asks: held to the ground it is drawn on, to the things that are strewn, and to plain sums done
 // the long way round.
 import { describe, expect, it } from 'vitest';
-import { boxed, collidersIn, derive, floorAt, footing, groundAt, groundTriangles, heightAt, heightfield, idOf, inside, keepOut, ledgesIn, levelAt, now, openAt, parcelsOf, PLOT, prepare, prepared, rayGround, rayThings, reach, routeFor, sees, shape, sitesFor, stateOf, STEP, strew, thingOf, waterAt, withGone, withWorks, workFor, plantOf, type Collider, type Floor, type Land, type P3, type Rect, type V2, type Work } from '../src';
-import { boundsNear, isGate } from '../src/fields';
+import { boxed, collidersIn, derive, floorAt, footing, groundAt, groundTriangles, heightAt, heightfield, idOf, inside, keepOut, ledgesIn, levelAt, now, openAt, parcelsOf, plan, PLOT, prepare, prepared, rayGround, rayThings, reach, routeFor, sees, shape, sitesFor, stateOf, STEP, strew, thingOf, thingsNear, waterAt, withGone, withWorks, workFor, plantOf, type Collider, type Floor, type Land, type P3, type Rect, type V2, type Work } from '../src';
+import { boundsNear, isGate, within, type Bound } from '../src/fields';
 import { isKnown, isTold, reachIn } from '../src/game/bodies';
-import { goingOf, pointAt, spotOf } from '../src/game/going';
+import { goingOf } from '../src/game/going';
+import { pointAt, spotOf } from '../src/game/wild';
 import { roll2 } from '../src/rng';
 import { modelOf } from './support/cover';
 import { drawn, fall, madeLand, mid, vale as valley } from './support/made';
@@ -20,6 +21,11 @@ const island = (): Land => (isle ??= shape(modelOf({ warmth: 14, rain: 0.6 }, [{
 }), shore: 70, deep: 40, rough: 0.35 }], undefined, { size: 1024, seed: 3, waters: { sea: true } })));
 const vale = (works: Work[] = []): Land => ((green ??= valley()), works.length ? withWorks(green, works).land : green);
 const farm = (): Land => (farmed ??= shape(modelOf({ warmth: 9, rain: 0.5 }, [{ kind: 'base', height: 40 }, { kind: 'rolls', height: 18, length: 480, crest: 0.2, rough: 0.3 }], undefined, { size: 512, use: { share: 0.8, parcel: 90, crops: [['pasture', 1]], bounds: 'hedge', lay: 'patch' } })));
+/** Farms of small fields between hedges or walls, a brook or two among them. */
+const farms = (seed: number, cell = 2): Land => {
+  const m = modelOf({ warmth: 9, rain: 0.5 }, [{ kind: 'base', height: 40 }, { kind: 'rolls', height: 18, length: 480, crest: 0.2, rough: 0.3 }], undefined, { size: 512, seed, use: { share: 0.8, parcel: 60, crops: [['pasture', 1]], bounds: seed % 3 ? 'hedge' : 'wall', lay: 'patch' } });
+  return shape({ ...m, grid: { cell, step: 1 } });
+};
 const square = (x: number, z: number, w: number, d = w): V2[] => [[x - w / 2, z - d / 2], [x + w / 2, z - d / 2], [x + w / 2, z + d / 2], [x - w / 2, z + d / 2]];
 let level: Land | null = null;
 /** Dry land of any height, without making the rest of one each time: 512 m, of flat ground unless it is told, with the grain that all ground has. */
@@ -131,6 +137,27 @@ describe('what stops a body', () => {
     expect(gone).toBeGreaterThan(500);
     expect(open / gone, `${open.toFixed(1)} m of ${gone.toFixed(0)} m`).toBeLessThan(0.02);
   });
+  it('is a wall where a field has one: as high as a gate all along, and no higher than one climbs', () => {
+    const land = farms(3), all = new Set<Bound>();
+    for (let x = -240; x <= 240; x += 16) for (let z = -240; z <= 240; z += 16) for (const b of boundsNear(land, x, z)) if (b.kind === 'wall') all.add(b);
+    let n = 0, up = 0, steep = 0;
+    for (const { line } of all) for (let i = 0; i + 1 < line.length; i++) for (const t of [0.2, 0.5, 0.8]) {
+      const [ax, az] = line[i], [bx, bz] = line[i + 1], l = Math.hypot(bx - ax, bz - az), x = ax + (bx - ax) * t, z = az + (bz - az) * t, y = groundAt(land, x, z), out: V2 = [-(bz - az) / l, (bx - ax) / l];
+      const over = floorAt(land, x, z) - y;
+      // (a gate, the bank of a brook; and where two meet the higher tells)
+      if (over < 0.01 || boundsNear(land, x, z).some((b) => b.kind === 'wall' && b.line !== line && within(b.line, x, z, 2) < 2)) continue;
+      n++, expect(over, `${x} ${z}`).toBeGreaterThan(0.8);
+      if (over > 1.1) steep++, expect(over, `${x} ${z}`).toBeLessThan(1.35);
+      // whoever goes straight at it is kept on his side, and stands on it once he is up there
+      let [px, pz] = [x - out[0] * 1.5, z - out[1] * 1.5];
+      for (let s = 0; s < 100; s++) [px, pz] = keepOut(land, [px + out[0] * 0.03, groundAt(land, px, pz), pz + out[1] * 0.03], 0.3, 1.8);
+      if ((px - x) * out[0] + (pz - z) * out[1] > -0.5) up++;
+      expect(floorAt(land, x, z, y + over - 0.3)).toBe(y + over);
+    }
+    // (but where it goes down to a brook, and ends there, and one goes round it)
+    expect(n).toBeGreaterThan(300), expect(up / n).toBeLessThan(0.01), expect(steep / n).toBeLessThan(0.02);
+    expect(ledgesIn(land, [-100, -100, 100, 100]).filter((l) => l.of.startsWith('stones')).length).toBeGreaterThan(100);
+  });
   it('has the slope a rock lies with in its tops, and that is what is stood on', () => {
     const land = hills(), all = collidersIn(land, [-256, -256, 256, 256]).filter((c) => c.shape === 'prism' && c.tops);
     expect(all.length).toBeGreaterThan(20);
@@ -183,6 +210,23 @@ describe('what stops a body', () => {
       const hit = rayThings(land, [-4, 18.5, 0], [Math.cos(a / 6.2), 0, Math.sin(a / 6.2)], 10);
       expect(['cellar', 'yard']).toContain(hit?.of);
       expect(Math.max(Math.abs(hit!.at[0] + 4) / 2.5, Math.abs(hit!.at[2]) / 2)).toBeCloseTo(1, 2);
+    }
+  });
+});
+
+describe('a pit with a corner that goes into it', () => {
+  it('has a wall along the whole of its edge', () => {
+    // (a cellar with the trench of its stair; one goes at each metre of the edge from without, and from within)
+    const ring: V2[] = [[-4, -3], [4, -3], [4, 1], [1, 1], [1.3, 4], [-4, 4]];
+    for (const turn of [0, 0.4]) {
+      const c = Math.cos(turn), s = Math.sin(turn), outline = ring.map(([a, b]): V2 => [a * c + b * s, b * c - a * s]), land = dry(undefined, [{ id: 'pit', kind: 'pit', outline, depth: 2 }]);
+      outline.forEach(([x, z], i) => {
+        const [u, v] = outline[(i + 1) % 6], l = Math.hypot(u - x, v - z), nx = (v - z) / l, nz = (x - u) / l;
+        for (let d = 0.35; d < l - 0.3; d += 0.2) {
+          const q: V2 = [x + ((u - x) * d) / l, z + ((v - z) * d) / l], side = inside(outline, q[0] + nx * 0.2, q[1] + nz * 0.2) ? 1 : -1, at = keepOut(land, [q[0] + nx * side * 0.1, 8, q[1] + nz * side * 0.1], 0.3, 1.8);
+          expect((at[0] - q[0]) * nx * side + (at[1] - q[1]) * nz * side, `${turn}, edge ${i}, ${d.toFixed(1)}`).toBeGreaterThan(0.29);
+        }
+      });
     }
   });
 });
@@ -352,6 +396,24 @@ describe('country ahead', () => {
     const [x, z] = at;
     expect(collidersIn(land, [x - 40, z - 40, x + 40, z + 40])).toEqual(collidersIn({ ...hills() }, [x - 40, z - 40, x + 40, z + 40]));
   });
+  it('comes to an end however far off it is asked about: what is nearest is made ready, as much as is kept', () => {
+    const land = shape(modelOf({ warmth: 9, rain: 0.5 }, [{ kind: 'base', height: -60 }], undefined, { size: 2048, seed: 3, waters: { sea: true } })), at: V2 = [300, 100];
+    let left = Infinity, n = 0;
+    for (; left > 0 && n < 5000; n++) {
+      const now2 = prepare(land, at, 4000);
+      expect(now2).toBeLessThan(left);
+      left = now2;
+    }
+    expect([left, prepared(land, at, 4000), prepared(land, at, 800), prepared(land, [-900, -900], 100)]).toEqual([0, true, true, false]);
+  });
+  it('is never made ready much at a time, whatever has to be known of a land first', () => {
+    const m = modelOf({ warmth: 9, rain: 0.5 }, [{ kind: 'base', height: 40 }, { kind: 'rolls', height: 18, length: 480, crest: 0.2, rough: 0.3 }], undefined, { size: 1024, seed: 5, use: { share: 0.8, parcel: 60, crops: [['pasture', 1]], bounds: 'hedge', lay: 'patch' } }), land = shape(m), steps: number[] = [];
+    for (let left = 1; left > 0; ) steps.push(spent(() => void (left = prepare(land, [100, 60], 30))));
+    // (the first is the ground between the points of the raster, which is made whole)
+    const [first, ...rest] = steps, all = rest.reduce((a, b) => a + b, first);
+    expect(Math.max(...rest) / all).toBeLessThan(0.15);
+    expect(parcelsOf(land)).toEqual(parcelsOf(shape(m)));
+  });
 });
 
 describe('rays', () => {
@@ -479,6 +541,58 @@ describe('where a body can go', () => {
       const [gx, gz] = q.gates[0].at, y = groundAt(land, gx, gz) + 3, stop = withWorks(land, [{ id: 'stop', kind: 'level', outline: square(gx, gz, 9), y, skirt: 0, wall: 'granite' }]).land;
       expect(whole.has(...m), q.id).toBe(true);
       expect(reach(stop, m).area, q.id).toBeLessThan(whole.area / 4);
+    }
+  });
+  it('goes in where a hedge was cleared or a bush of it felled, and nowhere else', () => {
+    const land = farm(), q = parcelsOf(land).filter((f) => f.bounds === 'hedge' && f.gates.length === 1).find(({ outline, gates: [{ at: [x, z] }] }) => outline.every((p) => Math.hypot(...p) < 240 && !waterAt(land, ...p)) && Math.hypot(x, z) < 220)!, [gx, gz] = q.gates[0].at, m = q.outline.reduce(([a, b], p, _, l): V2 => [a + p[0] / l.length, b + p[1] / l.length], [0, 0]);
+    const stop: Work = { id: 'stop', kind: 'level', outline: square(gx, gz, 9), y: groundAt(land, gx, gz) + 3, skirt: 0, wall: 'granite' }, shut = withWorks(land, [stop]).land, area = reach(shut, m).area;
+    // (a bush of its hedge, far from the gate and from any other hedge)
+    const row = thingsNear(shut, 'under', ...m, 90).filter((t) => t.kind === 'hedgebush').map((t): V2 => [t.at[0], t.at[2]]), bush = row.find(([x, z]) => within(q.outline, x, z, 2, true) < 1.3 && Math.hypot(x - gx, z - gz) > 20 && row.filter((p) => Math.hypot(p[0] - x, p[1] - z) < 8).length === 11)!;
+    expect(reach(withGone(shut, [{ layer: 'under', at: bush }]).land, m).area).toBeGreaterThan(area * 2);
+    expect(reach(withGone(shut, [{ layer: 'under', at: [bush[0] + 3 * Math.sign(m[0] - bush[0]), bush[1] + 3 * Math.sign(m[1] - bush[1])] }]).land, m).area).toBe(area);
+    for (const [w, opens] of [[6, true], [0.4, false]] as const) expect(reach(withWorks(land, [stop, { id: 'gap', kind: 'clear', outline: [[square(...bush, w)]] }]).land, m).area > area * 2, `${w} m`).toBe(opens);
+  });
+  it('knows that a pool has run out, whatever was asked before', () => {
+    const pool: Work = { id: 'pool', kind: 'pool', outline: square(0, 0, 24), depth: 2, edge: 1 }, dug: Work = { id: 'dug', kind: 'level', outline: square(20, 0, 20, 10), y: 8.2, skirt: 1, wall: 'granite' }, full = dry(undefined, [pool]);
+    expect(reach(full, [-30, 0]).has(0, 0)).toBe(false);
+    const { land } = withWorks(full, [pool, dug]), { land: again } = withWorks(land, [pool]);
+    expect(waterAt(land, 0, 0)!.depth).toBeLessThan(0.9);
+    expect(reach(land, [-30, 0]).has(0, 0)).toBe(true);
+    expect(goingOf(land).deep).toEqual(goingOf(dry(undefined, [pool, dug])).deep);
+    expect(reach(again, [-30, 0]).has(0, 0)).toBe(false);
+  });
+  it('knows the bank of a canal as far as it runs out into a hillside', () => {
+    // (what was known of the wild land is kept where nothing was laid)
+    const land = dry((_, z) => 30 + 0.35 * Math.max(-90, Math.min(90, z))), canal: Work = { id: 'canal', kind: 'channel', line: [[-60, 0], [0, 6], [60, 0]], width: 4, depth: 1.5, sides: 2.5, water: 0.8 };
+    goingOf(land);
+    const laid = withWorks(land, [canal]).land, g = goingOf(laid);
+    let far = 0;
+    for (let k = 0; k < g.high.length; k++) {
+      const [x, z] = spotOf(g, k), y = heightAt(laid, x, z);
+      if (Math.abs(x) > 50 || Math.abs(y - heightAt(land, x, z)) < 0.2) continue;
+      far = Math.max(far, Math.abs(z)), expect(Math.abs(g.high[k] - y), `${x}, ${z}`).toBeLessThan(0.01);
+    }
+    expect(far).toBeGreaterThan(9);
+  });
+  it('comes into every field from where one begins, by a gate that is one', () => {
+    // (of these a player began in a pen in the second and the third, and in the first four fields opened on nothing but one another)
+    for (const land of [farms(5), farms(7), farms(5, 4)]) {
+      const spawn = derive(land).marks.at(-1)!.at, come = reach(land, [spawn[0], spawn[2]]), fields = parcelsOf(land);
+      expect(come.share).toBeGreaterThan(0.9);
+      expect(fields.length).toBeGreaterThan(50);
+      let gates = 0, free = 0;
+      for (const { id, outline, box, gates: list } of fields) {
+        const ground: V2[] = [];
+        for (let x = box[0] + 1; x < box[2]; x += 2) for (let z = box[1] + 1; z < box[3]; z += 2) if (inside(outline, x, z)) ground.push([x, z]);
+        expect(ground.filter((p) => come.has(...p)).length / ground.length, id).toBeGreaterThan(0.8);
+        for (const { at: [x, z] } of list) {
+          expect(within(outline, x, z, 9, true), `a gate of ${id}`).toBeLessThan(2.5);
+          const y = groundAt(land, x, z), at = keepOut(land, [x, y, z], 0.3, 1.8);
+          gates++, (free += at[0] === x && at[1] === z ? 1 : 0);
+        }
+      }
+      expect(gates).toBeGreaterThan(fields.length);
+      expect(free / gates).toBeGreaterThan(0.97);
     }
   });
   it('goes about in country full of hedges as far on a coarse raster as on a fine one', () => {
@@ -665,6 +779,41 @@ describe('ways', () => {
     expect(r.line.some(([x, z]) => Math.abs(x) < 60 && Math.abs(z) < 0.5) || r.line.some((p, i) => i > 0 && Math.abs(p[1]) < 0.5 && Math.abs(r.line[i - 1][1]) < 0.5)).toBe(true);
     expect(routeFor(land, [-150, 0], [150, 0])!.works).toEqual([]);
   });
+  it('begin at a door in the midst of a great yard, and go round the yard of another', () => {
+    const yard = (id: string, x: number, z: number): Work => ({ id, kind: 'level', outline: square(x, z, 44, 32), y: 10, skirt: 3 }), land = dry(undefined, [yard('hall', -120, 0), yard('barn', 0, 0), yard('mill', 120, 0)]);
+    for (const [from, to] of [[[-120, 0], [120, 0]], [[-120, 0], [60, 90]], [[60, 90], [120, 0]]] as V2[][]) {
+      const r = routeFor(land, from, to)!;
+      expect(r, `${from} to ${to}`).not.toBeNull();
+      expect([r.line[0], r.line.at(-1)]).toEqual([from, to]);
+      expect(r.line.some(([x, z]) => inside(square(0, 0, 44, 32), x, z)), `${from} to ${to}`).toBe(false);
+    }
+  });
+  it('to the door of a house come round it, and leave its cellar and a pit by the wayside open', () => {
+    const house = (x: number, z: number, turn: number, works: Work[] = []): { land: Land; at: (a: number, b: number) => V2 } => {
+      const at = (a: number, b: number): V2 => [x + a * Math.cos(turn) + b * Math.sin(turn), z - a * Math.sin(turn) + b * Math.cos(turn)], ring = (a0: number, b0: number, a1: number, b1: number): V2[] => [at(a0, b0), at(a1, b0), at(a1, b1), at(a0, b1)];
+      return { at, land: dry(undefined, [{ id: 'level', kind: 'level', outline: ring(-4, -3, 4, 3), margin: 0.5, y: 10, skirt: { slope: 26 } }, { id: 'cellar', kind: 'pit', outline: ring(-2, -2.4, 2, 0), depth: 2.2 }, ...works]) };
+    };
+    for (let i = 0; i < 12; i++) {
+      const { land, at } = house(i * 1.3, i * 0.7, i * 0.55), door = at(0, 3 + [0.5, 1.5, 4][i % 3]), r = routeFor(land, i % 2 ? door : at(6 * (i - 6), -90), i % 2 ? at(6 * (i - 6), -90) : door)!, { land: laid } = withWorks(land, [...land.laid.map((l) => l.work), ...r.works]), c = Math.cos(i * 0.55), s = Math.sin(i * 0.55);
+      const within = r.line.slice(1).some(([x, z], k) => Array.from({ length: 21 }, (_, q): V2 => [r.line[k][0] + ((x - r.line[k][0]) * q) / 20 - i * 1.3, r.line[k][1] + ((z - r.line[k][1]) * q) / 20 - i * 0.7]).some(([x, z]) => Math.abs(x * c - z * s) < 4 && Math.abs(x * s + z * c) < 3));
+      expect(within, `house ${i}`).toBe(false);
+      expect([[-1.8, -2.2], [1.8, -2.2], [0, -1.2], [-1.8, -0.2], [1.8, -0.2]].every(([a, b]) => openAt(laid, ...at(a, b))), `house ${i}`).toBe(true);
+    }
+    // (a grave is narrower than the points of the raster are apart)
+    const { land } = house(150, 0, 0, [{ id: 'grave', kind: 'pit', outline: square(1, 1, 1.4), depth: 2 }]);
+    expect(openAt(withWorks(land, [...land.laid.map((l) => l.work), ...routeFor(land, [-60, 1], [60, 1])!.works]).land, 1, 1)).toBe(true);
+  });
+  it('go along a lane between two rows of houses as wide as they are, and leave every yard and cellar beside it alone', () => {
+    const rows = (gap: number): Work[] => Array.from({ length: 12 }, (_, i) => [-1, 1].flatMap((side): Work[] => [{ id: `y${side}.${i}`, kind: 'level', outline: square(i * 9 - 50, side * (gap / 2 + 5), 9, 10), y: 10, skirt: 1 }, { id: `c${side}.${i}`, kind: 'pit', outline: square(i * 9 - 50, side * (gap / 2 + 5), 6, 7), depth: 2 }])).flat();
+    for (const gap of [1, 3, 4, 5, 6]) {
+      const land = dry(undefined, rows(gap)), r = routeFor(land, [-5, 0], [-120, 40], { width: 3 });
+      expect(!!r, `${gap} m`).toBe(gap >= 3);
+      if (!r) continue;
+      const { land: laid } = withWorks(land, [...land.model.works, ...r.works]), over = r.line.slice(1).some(([x, z], k) => Array.from({ length: 101 }, (_, q): V2 => [r.line[k][0] + ((x - r.line[k][0]) * q) / 100, r.line[k][1] + ((z - r.line[k][1]) * q) / 100]).some((p) => land.laid.some(({ work: w }) => w.kind === 'level' && inside(w.outline, ...p))));
+      expect(over, `${gap} m`).toBe(false);
+      for (const { work: w } of land.laid) if (w.kind === 'pit') expect(openAt(laid, (w.outline[0][0] + w.outline[2][0]) / 2, (w.outline[0][1] + w.outline[2][1]) / 2), `${gap} m, ${w.id}`).toBe(true);
+    }
+  });
   it('are none to or from a place off the land', () => {
     expect(routeFor(dry(), [-150, 0], [900, 0])).toBeNull();
     expect(routeFor(dry(), [0, -5000], [150, 0])).toBeNull();
@@ -710,6 +859,15 @@ describe('what has a name', () => {
     const kinds = new Set(derive(island()).marks.map((m) => m.kind));
     for (const k of ['beach', 'headland', 'view', 'spawn'] as const) expect(kinds.has(k), k).toBe(true);
   });
+  it('is on the ground or on the water, a fall too: where the river still stands at the lip', () => {
+    const steps = shape(plan({ place: 'falls', world: 'medieval', seed: 1, size: 512 }).model), falls = derive(steps).marks.filter((m) => m.kind === 'fall');
+    for (const land of [hills(), island(), steps]) for (const { id, at: [x, y, z] } of derive(land).marks) expect(Math.min(Math.abs(y - groundAt(land, x, z)), Math.abs(y - (waterAt(land, x, z)?.level ?? Infinity))), id).toBeLessThan(0.1);
+    expect(falls.length).toBeGreaterThan(1);
+    for (const { id, at, of } of falls) {
+      const r = steps.rivers.find((q) => q.id === of)!, f = r.falls[Number(id.split('.').pop()) - 1];
+      expect(Math.hypot(at[0] - r.line[f.at][0], at[2] - r.line[f.at][1]), id).toBeLessThan(3), expect(at[1], id).toBeGreaterThan(f.top - 0.11);
+    }
+  });
   it('finds the pass between two hills, the ford of a river and a cove', () => {
     const two = dry((x, z) => 10 + 40 * Math.exp(-((x - 90) ** 2 + z * z) / 4000) + 30 * Math.exp(-((x + 90) ** 2 + z * z) / 4000)), pass = derive(two).marks.filter((m) => m.kind === 'pass'), tops = derive(two).marks.filter((m) => m.kind === 'summit');
     expect(tops.map((m) => Math.round(m.at[0] / 10) * 10)).toEqual([90, -90]);
@@ -730,6 +888,21 @@ describe('what has a name', () => {
     expect(rest.map((m) => m.id)).toEqual(before.marks.map((m) => m.id));
     rest.forEach((m, i) => expect(Math.hypot(m.at[0] - before.marks[i].at[0], m.at[2] - before.marks[i].at[2]), m.id).toBeLessThan(m.kind === 'spawn' ? 14 : 1e-9));
     expect(after.crossings.map((c) => c.id)).toEqual(after.marks.filter((m) => m.kind === 'crossing').map((m) => m.id));
+  });
+  it('begins on no yard and in no pit, wherever on the spot they are laid, and with room about it', () => {
+    const land = hills(), [x, , z] = derive(land).marks.at(-1)!.at;
+    for (let i = 0; i < 60; i++) {
+      const [u, v] = [x + (roll2(41, i, 0) - 0.5) * 16, z + (roll2(41, i, 1) - 0.5) * 16], outline = square(u, v, 3 + roll2(41, i, 2) * 9, 3 + roll2(41, i, 3) * 9), laid = withWorks(land, [i % 3 ? { id: 'yard', kind: 'level', outline, skirt: 1 } : { id: 'pit', kind: 'pit', outline, depth: 2 }]).land, { at } = derive(laid).marks.at(-1)!;
+      expect([inside(outline, at[0], at[2]), keepOut(laid, at, 0.6, 1.8)], `${i}`).toEqual([false, [at[0], at[2]]]);
+    }
+  });
+  it('keeps its place whatever is felled, the spot where one begins too, which only gives way to what is put in it', () => {
+    for (const [warmth, seed] of [[26, 4], [9, 3]]) {
+      const wild = shape(modelOf({ warmth, rain: 0.9 }, undefined, undefined, { size: 256, seed })), marks = derive(wild).marks, { at: [x, , z], facing: [fx, fz] = [0, 0] } = marks[marks.length - 1], gone = (['trees', 'under', 'rocks'] as const).flatMap((layer) => thingsNear(wild, layer, x, z, 14).map((t) => ({ layer, at: [t.at[0], t.at[2]] as V2 })));
+      expect(gone.length).toBeGreaterThan(50), expect(derive(withGone(wild, gone).land).marks).toEqual(marks);
+      const put = (at: V2): V2 => (([a, , b]): V2 => [a - x, b - z])(derive(withWorks(withGone(wild, gone).land, [{ id: 'cairn', kind: 'put', things: [{ id: 'cairn/stone', kind: 'boulder', at }] }]).land).marks.at(-1)!.at);
+      expect(put([x - fx * 7, z - fz * 7])).toEqual([0, 0]), expect(Math.hypot(...put([x, z]))).toBeGreaterThan(1), expect(Math.hypot(...put([x, z]))).toBeLessThan(13);
+    }
   });
   it('is plain data', () => {
     for (const land of [hills(), farm(), vale([{ id: 'road', kind: 'way', line: [[-150, 40], [150, 40]], width: 4, skirt: 2, surface: 'track' }])]) {

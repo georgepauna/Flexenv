@@ -112,18 +112,41 @@ function whipped(s: Species, seed: number, plant: Plant, twig: number): { limbs:
   });
   return { limbs, tips };
 }
-/** Several flames from one foot, the tallest in the middle. */
-function spired(s: Species, seed: number, plant: Plant, twig: number): { limbs: Limb[]; tips: Tip[]; own: Clump[] } {
-  const p = s.p, n = p.spires, own: Clump[] = [], tips: Tip[] = [], limbs: Limb[] = [], total = 1.5 + 0.62 * (n - 1);
-  for (let i = 0; i < n; i++) {
-    const turn = i * GOLD + roll2(seed, 0, 60) * TAU, high = plant.height * (i ? lerp(0.86, 0.42, (i - 1) / (n - 1)) * lerp(0.92, 1.08, roll2(seed, i, 61)) : 1), r = plant.crown * (i ? 0.4 : 0.5), o = way(turn), off = i ? plant.crown - r : 0, foot = add([0, 0, 0], o, off * 0.35), top = add([0, high, 0], o, off * 1.02), many = Math.round((p.tips * (i ? 0.62 : 1.5)) / total);
-    own.push({ at: foot, size: [r, high, r], to: top });
-    limbs.push({ line: [add(foot, UP, -0.02), between(foot, top, 0.4), between(foot, top, 0.85)], r: [plant.trunk * (i ? 0.6 : 1), plant.trunk * 0.4, plant.trunk * 0.12] });
+/** How one grows that is several stems from a foot, each clothed in green to the ground: how tall beside its kind, how wide beside what is said, how many stems, how stout each is beside the whole, how far they lie out before they rise, and how far all of it leans one way. */
+type Habit = Record<'tall' | 'wide' | 'stems' | 'stout' | 'lies' | 'leans', number>;
+const HABITS: readonly Habit[] = [
+  { tall: 0.7, wide: 1.15, stems: 5, stout: 0.42, lies: 0.35, leans: 0.35 },
+  { tall: 0.12, wide: 2, stems: 7, stout: 0.36, lies: 1, leans: 0.1 },
+  { tall: 1, wide: 0.8, stems: 3, stout: 0.5, lies: 0.15, leans: 0.45 },
+  { tall: 0.4, wide: 1.6, stems: 6, stout: 0.36, lies: 0.7, leans: 0.6 },
+  { tall: 0.3, wide: 1.45, stems: 6, stout: 0.4, lies: 0.6, leans: 0.1 },
+];
+const habitOf = (variant: number): Habit => HABITS[variant % HABITS.length];
+/** Where the middle of a flame is, foot to tip. */
+const spine = (c: Clump, t: number): P3 => add(between(c.at, c.to!, t), c.bow ?? [0, 0, 0], 4 * t * (1 - t));
+/** Two ways across a flame at a height of it. */
+function acrossOf(c: Clump, t: number): [P3, P3, P3] {
+  const d = unit(add(spine(c, Math.min(1, t + 0.05)), spine(c, Math.max(0, t - 0.05)), -1)), s = c.side ?? [1, 0, 0], x = unit(add(s, d, -dot(s, d)));
+  return [x, cross(x, d), d];
+}
+/** Several ragged flames from one foot, no two alike: some stand, some lie out over the ground and turn up at their ends. */
+function spired(s: Species, seed: number, plant: Plant, twig: number, o: Habit): { limbs: Limb[]; tips: Tip[]; own: Clump[] } {
+  const p = s.p, R = plant.crown, blown = roll2(seed, 0, 60) * TAU, rag = noise3(hash(seed, 'rag')), limbs: Limb[] = [], tips: Tip[] = [], own = Array.from({ length: o.stems }, (_, i): Clump => {
+    const roll = (q: number): number => roll2(seed, i, q), turn = blown + 1.2 + i * GOLD + (roll(61) - 0.5) * 0.8, w = way(turn), lies = clamp(o.lies + (roll(62) - 0.5) * 0.5 - (i ? 0 : 0.25)), high = plant.height * (i ? lerp(lerp(0.62, 0.95, roll(63)), lerp(0.42, 0.7, roll(63)), lies) : 1), r = R * o.stout * lerp(0.75, 1.1, roll(64)) * (i ? 0.9 : 1), far = R * lerp(0.3, 0.9, i ? lies : lies * 0.5) * lerp(0.8, 1.1, roll(65));
+    return { at: add([0, 0, 0], w, R * 0.1), size: [r, high, r], to: add(add([0, high, 0], w, far), way(blown), R * o.leans * lerp(0.6, 1.2, roll(66))), bow: add(add([0, 0, 0], w, far * 0.3 * lies), UP, -high * 0.24 * lies), side: way(turn + TAU / 4) };
+  });
+  // (drawn out to the width it is said to have)
+  const reach = Math.max(...own.flatMap((c) => [0.2, 0.4, 0.6, 0.8, 1].map((t) => { const q = spine(c, t); return Math.sqrt(q[0] * q[0] + q[2] * q[2]) + flame(t) * c.size[0]; }))), kx = R / reach, wide = (v: P3): P3 => [v[0] * kx, v[1], v[2] * kx];
+  for (const c of own) (c.at = wide(c.at)), (c.to = wide(c.to!)), (c.bow = wide(c.bow!)), (c.size = [c.size[0] * kx, c.size[1], c.size[2] * kx]);
+  const share = own.map((c) => long(add(c.to!, c.at, -1)) * c.size[0]), total = share.reduce((a, b) => a + b, 0);
+  own.forEach((c, i) => {
+    const line = [0, 0.3, 0.6, 0.88].map((t) => add(spine(c, t), UP, t ? 0 : -0.02)), many = Math.round((p.tips * share[i]) / total);
+    limbs.push({ line, r: [1, 0.7, 0.4, 0.12].map((v) => v * plant.trunk * (i ? 0.65 : 1)) });
     for (let q = 0; q < many; q++) {
-      const t = lerp(0.03, 1, pow((q + 0.5) / many, 1.15)), a = q * GOLD + i, w = way(a), wide = flame(t) * r - twig * 0.3, deep = p.shell * roll2(seed, q, 62 + i), mid = add(between(foot, top, t), UP, -twig * 0.35 * t), out = unit(add(w, UP, 0.25 + 0.9 * t * t));
-      tips.push({ at: add(mid, w, Math.max(0.02, wide * (1 - deep) * (0.88 + 0.24 * roll2(seed, q, 70 + i)))), way: unit(add(add([0, 0, 0], w, lerp(0.75, 0.1, t)), UP, 1)), out, deep });
+      const t = lerp(0.03, 1, pow((q + 0.5) / many, 1.1)), a = q * GOLD + i, [x, y, d] = acrossOf(c, t), w = add(add([0, 0, 0], x, cos(a)), y, sin(a)), deep = p.shell * roll2(seed, q, 67 + i), torn = 1 + 0.55 * rag(cos(a) * 1.3 + i * 5.1, t * 4.3, sin(a) * 1.3) + (roll2(seed, q, 75 + i) > 0.86 ? 0.3 : 0), at = add(add(spine(c, t), d, -twig * 0.35 * t), w, Math.max(0.02, (flame(t) * c.size[0] - twig * 0.3) * (1 - deep) * torn));
+      tips.push({ at: [at[0], Math.max(at[1], twig * 0.2), at[2]], way: unit(add(add(dyed(d, 0.9), w, lerp(0.75, 0.2, t)), UP, 0.35)), out: unit(add(w, UP, 0.25 + 0.6 * t * t)), deep });
     }
-  }
+  });
   return { limbs, tips, own };
 }
 /** How wide a flame is, foot to tip. */
@@ -132,9 +155,9 @@ const bushes = new Map<string, Bush>();
 function bushOf(s: Species, variant: number): Bush {
   const key = `${s.id}/${variant}`, kept = bushes.get(key);
   if (kept) return kept;
-  const seed = hash(variant, s.id), r = stream(seed, 'size'), height = r.range(...s.height), plant: Plant = { species: s.id, variant, height, trunk: (height * s.girth) / 2, crown: (height * s.spread * r.range(0.9, 1.1)) / 2, clear: height * s.clear, solids: [] }, twig = s.p.twig * lerp(1, height / ((s.height[0] + s.height[1]) / 2), 0.5);
+  const seed = hash(variant, s.id), r = stream(seed, 'size'), habit = s.p.spires ? habitOf(variant) : undefined, high = r.range(...s.height), height = habit ? lerp(lerp(s.height[0], s.height[1], habit.tall), high, 0.3) : high, plant: Plant = { species: s.id, variant, height, trunk: (height * s.girth) / 2, crown: (height * s.spread * (habit?.wide ?? 1) * r.range(0.9, 1.1)) / 2, clear: height * s.clear, solids: [] }, twig = s.p.twig * lerp(1, height / ((s.height[0] + s.height[1]) / 2), 0.5);
   let b: Bush;
-  if (s.p.spires) b = { plant, twig, ...spired(s, seed, plant, twig) };
+  if (habit) b = { plant, twig, ...spired(s, seed, plant, twig, habit) };
   else if (s.p.canes) b = { plant, twig, ...whipped(s, seed, plant, twig) };
   else {
     const tips = crowned(s, seed, plant, twig);
@@ -179,13 +202,15 @@ function gathered(tips: readonly Tip[], mids: P3[]): { mid: P3; own: Tip[] }[] {
 interface Clump {
   at: P3;
   size: P3;
-  /** Not round but a flame, `at` its foot and this its tip. */
+  /** Not round but a flame, `at` its foot and this its tip; how far its middle is off the straight way between them, and one way across it. */
   to?: P3;
+  bow?: P3;
+  side?: P3;
 }
 /** The round masses that hold the tips of a bush, so many of them, drawn to the very height and width it has. */
 function clumps(b: Bush, n: number, of: Record<string, number>): Clump[] {
   const head = of.head ?? 0, flat = of.squash ?? 0.88;
-  if (b.own) return b.own.slice(0, Math.max(1, n));
+  if (b.own) return some(b.own, Math.max(1, n));
   const sets = gathered(b.tips, spaced(b.tips, n).map((t) => t.at));
   // (spikes of flowers stand above the leaves)
   const p = { ...b.plant, height: b.plant.height * (1 - head * 0.9) }, out = sets.map(({ mid: m, own: l }): Clump => {
@@ -208,10 +233,10 @@ function clumps(b: Bush, n: number, of: Record<string, number>): Clump[] {
   for (const c of out) c.at = [c.at[0] * (kx < 9 ? kx : 1), p.clear > p.height * 0.06 ? Math.max(c.at[1] * ky, c.size[1] * 0.72) : lerp(c.at[1] * ky, Math.min(c.at[1] * ky, c.size[1] * 0.6), clamp(2 - (c.at[1] * ky) / c.size[1])), c.at[2] * (kx < 9 ? kx : 1)];
   return out.sort((a, c) => c.size[0] * c.size[1] - a.size[0] * a.size[1]);
 }
-/** The whole crown as one shape of a few faces, `k` of its size: what a bush is from across a valley, and the dark in it behind the leaves. */
-function heart(k: Kit, b: Bush, out: Sink, size: number, dark: number, sides: number, rows: number): void {
-  const p = b.plant, s = k.s.p, f = s.spires || s.canes ? (h: number) => (s.spires ? flame(h) : sin(lerp(0.4, 3.05, h))) : outline(s), lo = p.clear > p.height * 0.06 ? p.clear : -0.03, H = p.height * (1 - (s.head ?? 0) * 0.5) - lo, puff = noise3(hash(k.seed, 'lumps')), at = Array.from({ length: rows + 1 }, (_, j) => 1 - pow(1 - j / rows, 1.25));
-  skin(out, at.map((h, j) => hoop([0, lo + H * (0.5 + (h - 0.5) * size), 0], sides, (_, a) => (j === rows ? 0 : p.crown * size * Math.max(f(h * 0.94 + 0.02), 0.12) * (1 + 0.22 * puff(cos(a) * 1.6 + 3.1, h * 2.2, sin(a) * 1.6))))), { round: true, tint: (j) => grey(dark * lerp(0.55, 1.05, at[j])), moves: (j) => [swayAt(b, lo + H * at[j]), 0, 0.5] });
+/** What is under the spikes of a bush of flowers far off: its crown as one shape of a few faces. */
+function cushion(k: Kit, b: Bush, out: Sink): void {
+  const p = b.plant, s = k.s.p, f = outline(s), H = p.height * (1 - s.head * 0.5) + 0.03, puff = noise3(hash(k.seed, 'lumps')), at = [0, 1 - pow(0.5, 1.25), 1];
+  skin(out, at.map((h, j) => hoop([0, H * (0.15 + h * 0.7) - 0.03, 0], 4, (_, a) => (j === 2 ? 0 : p.crown * 0.7 * Math.max(f(h * 0.94 + 0.02), 0.12) * (1 + 0.22 * puff(cos(a) * 1.6 + 3.1, h * 2.2, sin(a) * 1.6))))), { round: true, tint: (j) => grey(lerp(0.55, 1.05, at[j])), moves: (j) => [swayAt(b, H * at[j]), 0, 0.5] });
 }
 
 const shade = (b: Bush, y: number, deep: number): number => lerp(0.34, 1.08, smooth(-0.15, 0.95, y / b.plant.height)) * lerp(1, 0.55, deep);
@@ -227,7 +252,13 @@ function drawStems(k: Kit, b: Bush, bark: Sink, many: number, fat = k.by(1, 2.1)
 }
 /** The lumps of a bush far off: what grows about seven places in it, each as large as nearly all of that; where it has a shape of its own, so many beads to each of its flames. */
 function farLumps(b: Bush, head: number): Clump[] {
-  if (b.own) return b.own.slice(0, 3).flatMap((c, _, all) => { const n = all.length > 1 ? 2 : 4; return Array.from({ length: n }, (_, q): Clump => { const t = (q + 0.45) / n, r = flame(t) * c.size[0]; return { at: between(c.at, c.to!, t), size: [r, (c.size[1] / n) * 0.68, r], to: UP }; }); });
+  if (b.own) return b.own.flatMap((c, _, all) => {
+    const n = all.length > 4 ? 1 : all.length > 1 ? 2 : 4;
+    return Array.from({ length: n }, (_, q): Clump => {
+      const t = (q + 0.45) / n, r = flame(t) * c.size[0], d = acrossOf(c, t)[2], half = (long(add(c.to!, c.at, -1)) / n) * 0.62, flat = Math.max(r, half * Math.sqrt(d[0] * d[0] + d[2] * d[2]));
+      return { at: spine(c, t), size: [flat, Math.max(r * 0.8, half * d[1]), flat], to: d };
+    });
+  });
   const lumps = gathered(b.tips, spaced(b.tips, 7).map((t) => t.at)).filter((l) => l.own.length).map(({ mid, own }): Clump => {
     const out = (f: (d: P3) => number): number => Math.sqrt(own.reduce((a, t) => a + f(add(t.at, mid, -1)), 0) / own.length) * 2.3 + b.twig * 0.6, r = out((d) => (d[0] * d[0] + d[2] * d[2]) / 2);
     return { at: mid, size: [r, Math.max(out((d) => d[1] * d[1]), r * 0.5), r] };
@@ -241,7 +272,7 @@ function drawFar(k: Kit, b: Bush, leaves: Sink, flowers: Sink | undefined, many:
   const head = k.s.p.head ?? 0, lumps = farLumps(b, head), heart: P3 = [0, b.plant.height * 0.25, 0];
   let n = 0;
   lumps.forEach((c, i) => {
-    const out = unit(add(add(c.at, heart, -1), UP, c.size[1] * 0.3)), go = c.to ?? unit(add(out, UP, 0.5)), x = about(square(go), go, roll2(k.seed, i, 41) * TAU), y = cross(go, x), mine = Math.floor(((i + 1) * many) / lumps.length) - n, across = mine > 2 ? mine - 1 : mine, reach = (d: P3): number => 1.05 / long([d[0] / c.size[0], d[1] / c.size[1], d[2] / c.size[2]]);
+    const out = unit(add(add(c.at, heart, -1), UP, c.size[1] * 0.3)), go = c.to ?? unit(add(out, UP, 0.5)), x = about(square(go), go, roll2(k.seed, i, 41) * TAU), y = cross(go, x), mine = Math.floor(((i + 1) * many) / lumps.length) - n, across = mine > 2 ? mine - 1 : mine, reach = (d: P3): number => (k.s.p.airy ?? 1.05) / long([d[0] / c.size[0], d[1] / c.size[1], d[2] / c.size[2]]);
     for (let q = 0; q < mine; q++, n++) {
       const a = (q / across) * PI, side0 = add(add([0, 0, 0], x, cos(a)), y, sin(a)), up = q < across ? go : cross(go, side0), side = dot(cross(side0, up), out) < 0 ? dyed(side0, -1) : side0, high = reach(up), wide = reach(side), v = shade(b, c.at[1] + c.size[1] * 0.4, 0) * (0.74 + 0.2 * roll2(k.seed, n, 45)), s0 = swayAt(b, c.at[1]), blooms = flowers && (head ? !i : Math.floor(((n + 1) * bloom) / many) > Math.floor((n * bloom) / many));
       spray(blooms ? flowers : leaves, add(c.at, up, -high), up, side, high * 2, wide * 2, unit(add(out, cross(side, up), 0.35)), grey(v * 0.72), grey(v * 1.05), [s0 * 0.7, 0, 0.5], [s0, 0.02, roll2(k.seed, i, 46)]);
@@ -263,14 +294,26 @@ function drawTwigs(k: Kit, b: Bush, leaves: Sink, many: number, o: { open: numbe
     }
   });
 }
+/** A mass far off: a tub of a few faces with a lid to it, a dozen triangles. */
+function tub(k: Kit, out: Sink, b: Bush, c: Clump, v: number, i: number): void {
+  const [x, y, z] = c.at, h = c.size[1];
+  skin(out, [[-0.8, 0.82], [0.3, 1], [1, 0]].map(([q, r]) => hoop([x, Math.max(-0.03, y + h * q), z], 4, () => c.size[0] * r * 1.15).map((p): P3 => { const a = i * 0.9, d = add(p, c.at, -1); return [x + d[0] * cos(a) - d[2] * sin(a), p[1], z + d[0] * sin(a) + d[2] * cos(a)]; })), { round: true, tint: (j) => grey(v * lerp(0.74, 1.14, smooth(-0.1, 0.9, (y + h * [-0.8, 0.3, 1][j]) / b.plant.height)) * [0.84, 0.98, 1.05][j]), moves: (j) => [swayAt(b, Math.max(0, y + h * (j - 1))), 0.01, roll2(k.seed, i, 48)] });
+}
 /** The same bush as round masses: what of one lies within another is left out. */
 function drawMasses(k: Kit, b: Bush, leaves: Sink, list: Clump[], cuts: (i: number) => number, rough: number, all = list): void {
   const lumps = noise3(hash(k.seed, 'mass')), sharp = k.look.facet;
   list.forEach((c, i) => {
     const v = 0.96 + 0.08 * roll2(k.seed, i, 47), f = 1.9 + 0.2 * i, from = leaves.idx.length;
+    if (k.lod === 2 && !c.to) return tub(k, leaves, b, c, v, i);
     if (c.to) {
-      const rows = k.at(sharp ? 6 : 9, 4, 2), sides = k.at(sharp ? 7 : 12, 6, 5), to = c.to;
-      return skin(leaves, Array.from({ length: rows + 1 }, (_, j) => { const t = j / rows; return hoop(add(between(c.at, to, t), UP, j ? 0 : -0.02), sides, (q, a) => (j === rows ? 0 : flame(t) * c.size[0] * (1 + rough * 1.5 * lumps(cos(a) * 1.7 + i * 3.3, t * 3.5, sin(a) * 1.7) + (sharp ? 0.09 * ((q + j) % 2) : 0)))); }), { round: true, uv: (j, q) => [(q / sides) * TAU * c.size[0], (j / rows) * c.size[1]], tint: (j) => grey(v * lerp(0.62, 1.12, j / rows)), moves: (j) => [swayAt(b, (j / rows) * c.size[1]), 0.01, roll2(k.seed, i, 48)] });
+      const rows = k.at(sharp ? 6 : 9, 4, 2), sides = k.at(sharp ? 7 : 12, 6, 4), torn = rough * (c.bow ? 4 : 1.5);
+      return skin(leaves, Array.from({ length: rows + 1 }, (_, j) => {
+        const t = j / rows, mid = spine(c, t), [x, y] = acrossOf(c, t);
+        return Array.from({ length: sides }, (_, q): P3 => {
+          const a = (q / sides) * TAU, r = j === rows ? 0 : flame(t) * c.size[0] * k.at(1, 1.05, 1.15) * (c.bow && k.lod < 2 && j ? (j % 2 ? 1.1 : 0.86) : 1) * (1 + torn * lumps(cos(a) * 1.7 + i * 3.3, t * 3.5, sin(a) * 1.7) + (sharp ? 0.09 * ((q + j) % 2) : 0)), v = add(add(mid, x, cos(a) * r), y, sin(a) * r);
+          return [v[0], Math.max(v[1], -0.02), v[2]];
+        });
+      }), { round: true, uv: (j, q) => [(q / sides) * TAU * c.size[0], (j / rows) * c.size[1]], tint: (j) => grey(v * lerp(0.62, 1.12, j / rows)), moves: (j) => [swayAt(b, (j / rows) * c.size[1]), 0.01, roll2(k.seed, i, 48)] });
     }
     mass(leaves, c.at, [c.size[0], 0, 0], [0, c.size[1], 0], [0, 0, c.size[2]], cuts(i), { lump: (w) => 1 + rough * lumps(w[0] * f + i * 3.3, w[1] * f, w[2] * f), tint: (p, n) => grey(v * lerp(sharp ? 0.6 : 0.62, 1.12, smooth(-0.1, 0.9, p[1] / b.plant.height)) * lerp(0.74, 1.05, smooth(-0.9, 0.5, n[1]))), moves: (p) => [swayAt(b, Math.max(0, p[1])), 0.01, roll2(k.seed, i, 48)] });
     const kept = leaves.idx.splice(from), within = (q: number): boolean => {
@@ -287,7 +330,7 @@ function upon(list: Clump[], seed: number, n: number, low: number): { at: P3; ou
     const c = list[i % list.length], u = lerp(low, 1, roll2(seed, i, 52)), w = way(i * GOLD + roll2(seed, i, 51), 0);
     if (c.to) {
       const t = lerp(0.12, 0.9, roll2(seed, i, 52));
-      found.push({ at: add(between(c.at, c.to, t), w, flame(t) * c.size[0] * 0.97), out: unit(add(w, UP, 0.35)) });
+      found.push({ at: add(spine(c, t), w, flame(t) * c.size[0] * 0.97), out: unit(add(w, UP, 0.35)) });
       continue;
     }
     const o: P3 = [w[0] * Math.sqrt(1 - u * u), u, w[2] * Math.sqrt(1 - u * u)], at: P3 = [c.at[0] + o[0] * c.size[0] * 0.95, c.at[1] + o[1] * c.size[1] * 0.95, c.at[2] + o[2] * c.size[2] * 0.95];
@@ -305,14 +348,14 @@ const shrub: Grower = {
     const b = bushOf(s, variant), k = new Kit(s, variant, look, lod), p = s.p, d = DRESS[s.id], bark = k.part('bark', { color: d.bark, kind: 'matte', surface: s.bark });
     const stems = Math.round(k.by(p.show, Math.min(p.show, p.few)));
     if (k.drawn) {
-      const twigs = d.bare && !lod ? k.part('twigs', { color: d.bark, kind: 'matte', both: true, picture: 'bare' }) : undefined, leaves = k.leaves(), cards = Math.round(k.at(p.cards * k.by(1, 0.45), Math.min(125, p.cards * 0.34), 0));
+      const twigs = d.bare && lod < 2 ? k.part('twigs', { color: d.bark, kind: 'matte', both: true, picture: 'bare' }) : undefined, leaves = k.leaves(), cards = Math.round(k.at(p.cards * k.by(1, 0.45), Math.min(125, p.cards * 0.34), 0));
       drawStems(k, b, bark, k.at(stems, Math.min(stems, 4), Math.min(p.few, s.clear > 0.1 ? 2 : 1)));
       if (lod === 2) {
         const f = d.flower, share = f?.share ?? 0, many = Math.floor((40 - k.spent) / 2);
         drawFar(k, b, leaves, f && k.part('flowers', { color: f.color, ...(f.turns ? { turns: f.turns } : {}), share, kind: 'leaf', picture: f.picture ?? 'blossom' }), many, f && whole(f, p) ? Math.round(many * share) : 0);
         return k.mesh({ ...b.plant, boughs: k.at(0.98, 0.98, 0.965) });
       }
-      if (twigs) drawTwigs(k, { ...b, tips: some(b.tips, 40) }, twigs, 40, { open: 0.5, aspect: 0.8, size: 1.7 * Math.sqrt(40 / p.cards) });
+      if (twigs) { const n = k.at(40, 16, 0); drawTwigs(k, { ...b, tips: some(b.tips, n) }, twigs, n, { open: 0.5, aspect: 0.8, size: 1.7 * Math.sqrt(k.at(40, 26, 0) / p.cards) }); }
       if (d.flower) {
         // (one tint cannot be right for a part that is white in May and red in September: from a little way off, such flowers only colour the leaves)
         const f = d.flower, solid = f.berry || f.umbel, part = k.part('flowers', { color: f.color, ...(f.turns ? { turns: f.turns } : {}), kind: solid ? 'matte' : 'leaf', both: true, ...(solid ? {} : { picture: f.picture ?? 'blossom' }), share: f.share ?? 0.1 }), n = Math.round(k.at(f.many * k.by(1, f.umbel ? 1 : 0.6), whole(f, p) ? Math.max(18, (f.share ?? 0) * 110) : f.turns ? 0 : f.many * 0.24, 0)), high = [...b.tips].filter((t) => t.deep < 0.45 && t.out[1] > (f.low ?? -0.3)), size = Math.min(f.size * k.by(1, 1.4) * k.at(1, whole(f, p) ? 1.7 : 1.2, 0), b.plant.height * 0.6);
@@ -335,15 +378,14 @@ const shrub: Grower = {
       drawTwigs(k, b, leaves, Math.min(cards, Math.floor((k.at(1490, 348, 0) - k.spent) / 2)), { open: p.open, aspect: p.aspect, hang: p.hang ?? 0 });
       return k.mesh({ ...b.plant, boughs: k.at(0.98, 0.98, 0.965) });
     }
-    const leaves = k.leaves({ surface: 'leaf' }), f = d.flower, flowers = f && k.part('flowers', { color: f.color, ...(f.turns ? { turns: s.leaves[3] ? f.turns : [f.turns[0], f.turns[1], f.turns[2], null] } : {}), share: f.share ?? 0.1, kind: 'matte' });
+    const leaves = k.leaves({ surface: 'leaf' }), f = d.flower, bloom = f && (f.share ?? 0) > 0.5, flowers = f && k.part('flowers', { color: f.color, ...(f.turns ? { turns: s.leaves[3] ? f.turns : [f.turns[0], f.turns[1], f.turns[2], null] } : {}), share: (f.share ?? 0.1) * (bloom || p.head ? 1 : 0.4), kind: 'matte' });
     if (lod === 2 && (p.sheaf || p.head)) {
       // (what bristles near by bristles far off)
       const H = b.plant.height, l = p.sheaf ? some(b.limbs, 11).map((q) => [q.line[0], q.line[q.line.length - 1]]) : Array.from({ length: 8 }, (_, i): P3[] => { const u = Math.sqrt((i + 0.5) / 8), o = way(i * GOLD); return [[o[0] * u * b.plant.crown * 0.5, H * 0.3, o[2] * u * b.plant.crown * 0.5], [o[0] * u * b.plant.crown, H * lerp(1, 0.7, u), o[2] * u * b.plant.crown]]; });
       l.forEach((q, i) => (p.sheaf && i % 4 !== 1 ? leaves : flowers!).tube(q, [H * 0.055, 0], 3, (j) => [j * swayAt(b, H), 0, roll2(k.seed, i, 26)], (j) => grey(j ? 1.1 : 0.7)));
-      if (p.head) heart(k, b, leaves, 0.7, 1, 4, 2);
+      if (p.head) cushion(k, b, leaves);
       return k.mesh({ ...b.plant, boughs: k.at(0.98, 0.98, 0.965) });
     }
-    if (lod === 2) return heart(k, b, leaves, 1, 1, 5, s.clear > 0.1 ? 3 : 4), s.clear > 0.1 && drawStems(k, b, bark, 1), k.mesh({ ...b.plant, boughs: k.at(0.98, 0.98, 0.965) });
     if (p.sheaf) {
       // a sheaf of whips has no masses: each cane is a thick green blade, and its flowers sit along it
       const show = some(b.limbs, k.at(p.sheaf, 9, 0));
@@ -351,10 +393,13 @@ const shrub: Grower = {
       if (f) for (let i = 0; i < k.at(58, 16, 0); i++) { const l = show[i % show.length].line, t = lerp(3, 7.7, roll2(k.seed, i, 28)), q = Math.min(7, Math.floor(t)), at = between(l[q], l[q + 1], t - q), o = way(i * GOLD, 0.2); flowers!.moves = [swayAt(b, at[1]), 0, 0.5], button(flowers!, add(at, o, b.plant.height * 0.024), o, f.size * k.at(0.36, 0.5, 0), 5, 0.7, grey(0.85)); }
       return k.mesh({ ...b.plant, boughs: k.at(0.98, 0.98, 0.965) });
     }
-    const great = clumps(b, Math.round(k.at(p.lumps, Math.min(p.lumps, 3), 1)), p), bloom = f && (f.share ?? 0) > 0.5;
+    const great = clumps(b, k.at(p.lumps, Math.min(p.lumps, b.own ? 5 : 3), s.clear > 0.1 ? 2 : 3), p);
     // (small puffs on the shoulders of the great ones: a crown of a few balls alone is a bunch of balloons)
     const list = lod || b.own || look.facet ? great : [...great, ...upon(great, hash(k.seed, 'puffs'), 8, 0.05).map(({ at, out }, i): Clump => { const r = great[i % great.length].size[0] * lerp(0.36, 0.52, roll2(k.seed, i, 64)); return { at: add(at, out, -r * 0.45), size: [r, r * 0.85, r] }; })];
-    drawStems(k, b, bark, k.at(d.bare ? Math.min(p.show, 10) : Math.min(stems, 7), Math.min(p.few, 2), 0));
+    // (first those that come out of the ground and keep within its leaves above their lowest: none sticks out of a smooth crown, nor loops out of it and in again. One whose leaves reach the ground does without the rest)
+    const foot = Math.min(...great.map((c) => c.at[1] - c.size[1])), within = (p: P3): boolean => great.some((c) => { const q = add(p, c.at, -1).map((v, i) => v / c.size[i]) as P3; return !c.to && dot(q, q) < 0.9; });
+    const over = new Map(b.limbs.map((l) => [l, l.line.filter((p) => p[1] > foot + 0.2 * great[0].size[1] && !within(p)).length + (within(l.line[l.line.length - 1]) ? 0 : l.line.length) + (l.line[0][1] > b.plant.height * 0.08 ? 100 : 0)])), limbs = [...b.limbs].sort((x, y) => over.get(x)! - over.get(y)!);
+    drawStems(k, { ...b, limbs: d.bare || s.clear > 0.1 ? limbs : limbs.filter((l) => !over.get(l)) }, bark, k.at(d.bare ? Math.min(p.show, 10) : Math.min(stems, 7), d.bare ? Math.min(p.show, 5) : Math.min(p.few, 2), s.clear > 0.1 ? 1 : 0));
     // (a heath in flower is more flower than leaf: whole masses of it are)
     // (the great ones round, so far as there are triangles for it once each of the rest has the fewest it can)
     const fine = (i: number): number => (lod || (look.facet && i) || k.spent + 300 + 70 * (list.length - i) + (f ? 220 : 0) > 1480 ? 1 : 2), rough = look.facet ? 0.3 : 0.09;
@@ -362,7 +407,7 @@ const shrub: Grower = {
     else drawMasses(k, b, leaves, list, fine, rough);
     // (what is white in May and black in September is not drawn where one tint has to do for all the year)
     if (f && !bloom && (!lod || !f.turns || p.head)) {
-      const many = Math.round(k.at(Math.min(k.s.p.head ? 20 : 34, f.many * 0.42), p.head ? 6 : 8, 0)), size = f.size * (f.berry ? 2.4 : 0.42);
+      const many = Math.round(k.at(Math.min(k.s.p.head ? 20 : 34, f.many * 0.42), p.head ? 6 : 8, 0)), size = f.size * (f.berry ? 2.4 : 0.42) * (lod && !p.head ? 1.7 : 1);
       upon(list, hash(k.seed, 'flowers'), many, f.low ?? -0.1).forEach(({ at, out }, i) => {
         const z = size * (0.75 + 0.5 * roll2(k.seed, i, 58)), v = grey(1.05);
         flowers!.moves = [swayAt(b, at[1]), 0, roll2(k.seed, i, 57)], (flowers!.tint = v);

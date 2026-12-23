@@ -92,11 +92,16 @@ export interface Laid {
   ys?: Float32Array;
   /** Where a way comes to water: metres along it from and to, whose water, its level and how deep, and how high the way is over it. A bridge belongs there, unless the way fords or fills it. */
   crossings?: { of: string; from: number; to: number; at: V2; turn: number; level: number; deep: number; over: number }[];
-  /** How far past its level part it changes the ground, metres; of a way, at each point of its line. */
+  /** How far past its level part it changes the ground, metres; of a way, and of the banks of a wet channel, at each point of its line. */
   reach?: number;
   reaches?: Float32Array;
-  /** Whose water a pool or a channel is joined to: `sea`, or the id of a lake or a river. */
+  /** Whose water a pool or a channel is joined to, the lower of two: `sea`, or the id of a lake, a river or another work. */
   tied?: string;
+  /** Of such a channel, whose is the water at its first end, and at its last. */
+  joins?: [string | null, string | null];
+  /** Where the edge of such a pool lies in that water, and how far along from either end such a channel does, metres. */
+  mouth?: V2[];
+  mouths?: [number, number];
   /** The level of the water in a channel at each point of its line. */
   wet?: Float32Array;
   /** Stretches of a way's line that are left open for a bridge, by number of point. */

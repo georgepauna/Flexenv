@@ -7,6 +7,7 @@ import type { Species } from '../src/flora/types';
 import { LOOKS, lookOf, type Look } from '../src/look';
 import type { Buffers, Mesh } from '../src/mesh/types';
 import { LEAF_SHAPES, surfaceInfo } from '../src/surface';
+import { alike, heldOff, outlineOf, type Outline } from './support/outline';
 
 const list = (s: string): string[] => s.split(' ');
 const BY: Record<Species['layer'], string[]> = {
@@ -88,6 +89,17 @@ describe('one of them', () => {
     for (const s of mine) expect(plant(s, 1).solids.length > 0, s.id).toBe(s.layer === 'trees' || s.id === 'coralhead');
   });
 });
+describe('a stalk as thick as a trunk', () => {
+  it('stops a body where it is drawn, in the finest look and in the fattest', () => {
+    const bad: string[] = [];
+    // (a tendril is five arms, each with a post of its own)
+    for (const s of mine.filter((s) => s.layer === 'trees' && s.id !== 'tendril')) for (const v of VARIANTS) for (const id of ['real', 'toon'] as const) {
+      const { stop, off } = heldOff(plant(s, v), mesh(s, v, lookOf(id), 0));
+      if (Math.abs(off) > Math.max(0.07, stop * 0.17)) bad.push(`${s.id} ${v} in ${id}: stopped at ${stop.toFixed(2)}, drawn ${off.toFixed(2)} off that`);
+    }
+    expect(bad).toEqual([]);
+  });
+});
 describe('its shape, in every look and at every level', () => {
   it('is numbers, and whole', () => {
     each(({ m }) => {
@@ -160,6 +172,52 @@ describe('its shape, in every look and at every level', () => {
       }
       return undefined;
     });
+  });
+});
+describe('a step farther off', () => {
+  /** A plant at two levels, in as many places of a picture as a screen has for it where the one gives way to the other. */
+  const pair = (id: string, look: Look, far: 1 | 2, season = 1): Outline[][] => [0, 1, 2].flatMap((v) => [0.3, 1.9].map((turn) => {
+    const s = of(id), p = plant(s, v), side = Math.max(p.height, p.crown * 2) * 1.1, n = Math.max(6, Math.min(28, Math.round(side / (far === 1 ? 0.018 : 0.058))));
+    return [far - 1, far].map((lod) => outlineOf(mesh(s, v, look, lod as Level), side, turn, { n, season }));
+  }));
+  const cover = (o: Outline): number => o.cover.reduce((a, b) => a + b, 0) / (o.n * o.n), total = (all: Outline[][], i: number): number => all.reduce((a, q) => a + cover(q[i]), 0), hue = (all: Outline[][], i: number): number[] => [0, 1, 2].map((k) => all.reduce((a, q) => a + q[i].color[k] * cover(q[i]), 0) / Math.max(total(all, i), 1e-6));
+  const FLOWERS = list('daisies poppies buttercups bluebells foxglove clover fireweed yarrow lupin cottongrass');
+  it('a meadow is as thick with flowers, and of one colour, for whoever walks through it, in every season', () => {
+    const bad: string[] = [];
+    for (const id of FLOWERS) for (const l of LOOKS) for (const far of [1, 2] as const) for (const season of [0, 1, 2, 3]) {
+      const all = pair(id, lookOf(l.id), far, season), [a, b] = [total(all, 0), total(all, 1)], at = `${id}, ${l.id}, level ${far - 1} to ${far}, season ${season}`;
+      if (!a || !b) { if (a || b) bad.push(`${at}: there at one and gone at the other`); continue; }
+      const c = hue(all, 0), d = hue(all, 1), off = Math.max(...c.map((v, k) => Math.abs(d[k] - v) / Math.max(...c)));
+      if (b / a < 0.8 || b / a > 1.25) bad.push(`${at}: ${(b / a).toFixed(2)} times the cover`);
+      if (off > 0.2) bad.push(`${at}: from ${c.map((v) => v.toFixed(2))} to ${d.map((v) => v.toFixed(2))}`);
+    }
+    expect(bad).toEqual([]);
+  });
+  it('what stands in the water or on another world covers as much from afar as from a step back, and in one colour', () => {
+    const bad: string[] = [];
+    for (const id of list('reeds papyrus cattails sedgeclump marramclump seagrass coralfan coilfern tendril')) for (const l of LOOKS) {
+      const all = pair(id, lookOf(l.id), 2), more = total(all, 1) / total(all, 0), c = hue(all, 0), d = hue(all, 1), off = Math.max(...c.map((v, k) => Math.abs(d[k] - v) / Math.max(...c)));
+      if (more < 0.8 || more > 1.25 || off > 0.2) bad.push(`${id}, ${l.id}: ${more.toFixed(2)} times the cover, from ${c.map((v) => v.toFixed(2))} to ${d.map((v) => v.toFixed(2))}`);
+    }
+    expect(bad).toEqual([]);
+  });
+  it('corn stays ripe, and is no thicker than makes up for the stalks that are left out there', () => {
+    const bad: string[] = [];
+    for (const id of list('wheat barley rice')) for (const l of LOOKS) {
+      const all = pair(id, lookOf(l.id), 2), more = total(all, 1) / total(all, 0), c = hue(all, 0), d = hue(all, 1);
+      if (more < 0.8 || more > 1.7) bad.push(`${id}, ${l.id}: ${more.toFixed(2)} times the cover`);
+      // (what is drawn in ink is lighter by as much as its lines take, and the picture read here is the plain one)
+      if (l.id !== 'ink' && (d[0] / d[1] < (c[0] / c[1]) * 0.75 || Math.abs(d[1] / c[1] - 1) > 0.2)) bad.push(`${id}, ${l.id}: from ${c.map((v) => v.toFixed(2))} to ${d.map((v) => v.toFixed(2))}`);
+    }
+    expect(bad).toEqual([]);
+  });
+  it('has the outline it had, so far as stalks leave one', () => {
+    const least: Record<string, number> = { tendril: 0.6, glowcap: 0.56, coilfern: 0.45, reeds: 0.42, papyrus: 0.42 }, bad: string[] = [];
+    for (const [id, low] of Object.entries(least)) for (const l of LOOKS) {
+      const all = pair(id, lookOf(l.id), 2), k = all.reduce((a, [p, q]) => a + alike(p, q), 0) / all.length;
+      if (k < low) bad.push(`${id}, ${l.id}: ${k.toFixed(2)}`);
+    }
+    expect(bad).toEqual([]);
   });
 });
 describe('grass', () => {

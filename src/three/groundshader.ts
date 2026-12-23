@@ -37,6 +37,8 @@ export function noises(): { blots: THREE.DataTexture; crowns: THREE.DataTexture 
   }
   return (made = { blots: picture(a), crowns: picture(b) });
 }
+/** How much of the ground a wood without leaves hides, seen from above. */
+export const BARE = 0.72;
 /** Metres the picture of crowns covers. */
 const WOOD = 88;
 
@@ -72,6 +74,8 @@ float topsAt() {
   vec2 d = vec2(odd) * facet.z; if (odd == ivec2(1)) d.y = -d.y; return mix(own, 0.5 * (topAt(position.xz + d) + topAt(position.xz - d)), slidBy());
 }
 float woodAt() { vec2 from = tile.y > 1.5 ? vec2(0.1, 0.24) * uFarWood.y : uFarWood; return min(tile.y, 1.0) * lands.w * smoothstep(from.x, from.y, distance(position, uFrom)); }
+/* (a grove that one point of a fine lattice stands for would be a pointed tent: it lies low, unless there is more of the wood about) */
+float massed() { return mix(clamp(facet.z * (1.0 + slidBy()) / 32.0, 0.3, 1.0), 1.0, smoothstep(0.2, 0.5, wood.z)); }
 /* how much of its height it has: past the place's edge none where that begins, unless the wood within stands as high there, or one would look in under it */
 float woodRises() { vec2 past = abs(position.xz) - uPlace; return tile.y > 1.5 ? max(smoothstep(0.0, 30.0, max(past.x, past.y)), smoothstep(uFarWood.x, uFarWood.y, distance(position, uFrom))) : 1.0; }
 `;
@@ -191,10 +195,11 @@ if (uSnow.x > 0.0 && up > 0.55) {
 #ifdef WOODED
 vec4 wood = clamp(vWood, 0.0, 1.0);
 if (wood.a > 0.003) {
-  vec4 c = texture2D(uCrowns, at.xz / ${WOOD.toFixed(1)}); float s = smoothstep(0.0, 0.3, wood.a * 1.25 - (1.0 - c.b) * 0.42) * clamp(vHides, 0.0, 1.0);
-  // (light goes down among crowns and little of it comes back: a wood is darker than its leaves, most between its trees. No two of those are of one green)
-  vec3 leaf = wood.rgb * mix(vec3(0.86, 0.98, 1.0), vec3(1.16, 1.04, 0.74), c.a) * (0.23 + 0.54 * c.b * sqrt(c.b)) * (0.8 + 0.4 * fract(c.a * 7.0)) * (0.84 + 0.32 * blot.g); float white = uSnow.x > 0.0 ? smoothstep(-45.0, 110.0, at.y - uSnow.y + (lies.x - 0.5) * ${(2 * RAGGED).toFixed(1)}) * smoothstep(0.0, 0.2, uSnow.x) * 0.5 * c.b : 0.0;
-  found.color = mix(found.color, mix(leaf, vec3(0.75, 0.8, 0.88), white), s); found.rough = mix(found.rough, 0.95, s); found.shut = mix(found.shut, (0.7 + 0.3 * c.b) * mix(0.6, 1.0, lands.x), s);
+  // (woods are told at points some thirty metres apart, and their edge would run straight from one to the next. Through bare crowns one sees the ground from above, and from the side the next crowns)
+  float open = clamp(1.0 - vHides, 0.0, 1.0), bare = smoothstep(0.0, ${(1 - BARE).toFixed(2)}, open); vec4 c = texture2D(uCrowns, at.xz / ${WOOD.toFixed(1)}); float edge = wood.a + (texture2D(uBlots, at.xz / 210.0).g + 0.6 * texture2D(uBlots, at.zx / 77.0).b - 0.8) * 1.1 * smoothstep(0.0, 0.2, wood.a) * (1.0 - smoothstep(0.45, 0.85, wood.a)), s = smoothstep(0.0, 0.3, edge * 1.25 - (1.0 - c.b) * 0.42) * (1.0 - pow(open, 1.0 / max(toEye(at).y, 0.15)));
+  // (light goes down among crowns and little of it comes back: a wood is darker than its leaves, most between its trees, but where a look keeps shade light. No two of those are of one green. Snow lies on all of the drawn twigs, and on the tops of crowns that are one lump)
+  vec3 leaf = wood.rgb * mix(vec3(0.86, 0.98, 1.0), vec3(1.16, 1.04, 0.74), c.a) * (mix(0.42, 0.25, clear) + bare * mix(0.12, 0.2, clear) + 0.54 * c.b * sqrt(c.b)) * (0.8 + 0.4 * fract(c.a * 7.0)) * (0.84 + 0.32 * blot.g); float white = uSnow.x > 0.0 ? smoothstep(0.004, 0.05, uSnow.x * smoothstep(-45.0, 110.0, at.y - uSnow.y + (lies.x - 0.5) * ${(2 * RAGGED).toFixed(1)})) * mix(mix(0.62, 0.92, clear) * mix(c.b, 1.0, 0.5), mix(0.42, 0.95, clear) * mix(c.b, 1.0, 0.15), bare) : 0.0;
+  found.color = mix(found.color, mix(leaf, vec3(0.80, 0.86, 0.94), white), s); found.rough = mix(found.rough, 0.95, s); found.shut = mix(found.shut, mix(0.7 + 0.3 * c.b, 1.0, white * 0.8) * mix(0.6, 1.0, lands.x), s);
   // (round crowns have sides that a low sun shines on, and leaves let it through to whoever stands on the other side: a wood is as bright from there)
   vec2 n = c.xy * 2.0 - 1.004; face = normalize(mix(face, normalize(face * 0.55 + vec3(uSunTo.x * 0.36, 0.45, uSunTo.z * 0.36)), s)); found.way = mix(found.way, vec3(n.x, 0.0, n.y) * 0.8 * uGround.z, s); groundGlint *= 1.0 - s; groundWood = s;
 }
@@ -272,7 +277,7 @@ export function groundMore(look: GroundLook, uniforms: Record<string, THREE.IUni
         .replace('#include <begin_vertex>', `#include <begin_vertex>\ntransformed.y = mix(position.y, morph, slid);
 vShareA = mix(shareA, overA, slid); vShareB = mix(shareB, overB, slid); vLies = lies; vLands = lands; vLayers = layers;
 #ifdef WOODED
-{ vec4 w = texelFetch(uWoods, ivec2(int(wood.x * 255.0 + 0.5), 0), 0); float much = woodAt(); vWood = vec4(w.rgb, much); vHides = w.a; transformed.y += wood.y * 40.0 * much * woodRises() * mix(0.5, 1.0, w.a) * (0.5 + 0.25 * textureLod(uBlots, position.xz / 1370.0, 1.0).a + 0.4 * topsAt()); }
+{ vec4 w = texelFetch(uWoods, ivec2(int(wood.x * 255.0 + 0.5), 0), 0); float much = woodAt(); vWood = vec4(w.rgb, much); vHides = w.a; transformed.y += wood.y * 40.0 * much * (2.0 - much) * woodRises() * massed() * mix(0.5, 1.0, w.a) * (0.5 + 0.25 * textureLod(uBlots, position.xz / 1370.0, 1.0).a + 0.4 * topsAt()); }
 #endif
 ${look.facet ? 'vGrid = (position.xz - facet.xy) / facet.z; vTile = vec4(facet.w, facet.z, tile.z, tile.w);' : ''}`);
       s.fragmentShader = s.fragmentShader.replace('#include <clipping_planes_pars_fragment>', () => `#include <clipping_planes_pars_fragment>\n${defines}${PUT}${FRAGMENT_HEAD}`)
@@ -282,7 +287,7 @@ ${look.facet ? 'vGrid = (position.xz - facet.xy) / facet.z; vTile = vec4(facet.w
         .replace('#include <aomap_fragment>', () => `reflectedLight.indirectDiffuse *= groundShut; reflectedLight.indirectSpecular *= groundShut; reflectedLight.directDiffuse *= mix(1.0, groundShut, 0.35 * uGround.z);
 // (leaves that face every way have no shine together, and seen along its tops a wood would else be grey with sky)
 reflectedLight.directSpecular *= 1.0 - groundWood; reflectedLight.indirectSpecular *= 1.0 - groundWood;
-if (groundGlint > 0.0 && uShade.x < 0.5) reflectedLight.directSpecular += uSun * glints(vPlace, normalize(normalize(cameraPosition - vPlace) + uSunTo)) * groundGlint * litAll * 6.0 * (1.0 - smoothstep(12.0, 60.0, length(cameraPosition - vPlace)));
+if (groundGlint > 0.0 && uShade.x < 0.5) reflectedLight.directSpecular += uSun * glints(vPlace, normalize(toEye(vPlace) + uSunTo)) * groundGlint * litAll * 6.0 * (1.0 - smoothstep(12.0, 60.0, distance(STANDS, vPlace)));
 #include <aomap_fragment>`);
     },
   };

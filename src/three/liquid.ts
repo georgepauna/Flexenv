@@ -10,7 +10,7 @@ import { AIR_GLSL } from './air';
 import { HILLS_GLSL } from './light';
 import { PAINTED, REAL, THICK, TOON } from './manners';
 import { AT_LAST_GLSL, SEEN_FAR_GLSL, SKY_SEEN_GLSL } from './mirror';
-import { CLOUDY_GLSL, NOISE_GLSL, SNOW_GLSL } from './shaders';
+import { CLOUDY_GLSL, NOISE_GLSL, SNOW_GLSL, STANDS_GLSL } from './shaders';
 import { SHORE_GLSL } from './shore';
 import { RIPPLE, RIPPLE_GLSL } from './swell';
 
@@ -37,7 +37,7 @@ float frozenOf(float level, float deep, vec2 flow, float whose) {
 /** `raised`: how high the waves are drawn. All of them near by, and farther off only those the lattice there can bear, by one rule for every tile, so that no two part at their edge. */
 export const RAISED_GLSL = /* glsl */ `
 float raised(vec2 p, float calm) {
-  float sum = 0.0, coarse = 2.0 * uLie.w * max(0.0, distance(p, cameraPosition.xz) / uLie.z - 0.5);
+  float sum = 0.0, coarse = 2.0 * uLie.w * max(0.0, distance(p, STANDS.xz) / uLie.z - 0.5);
   for (int i = 0; i < ${TRAINS}; i++) { vec4 w = uWaves[i]; float bears = 1.0 - smoothstep(1.25, 2.5, length(w.xy) * coarse); if (bears > 0.0) sum += bears * w.w * sin(w.x * p.x + w.y * p.y - w.z * uWaveTime); }
   return sum * (1.0 - calm);
 }`;
@@ -52,9 +52,9 @@ const VERTEX = /* glsl */ `
 #include <shadowmap_pars_vertex>
 #include <logdepthbuf_pars_vertex>
 attribute float depth; attribute vec2 flow; attribute vec3 of;
-uniform vec4 uLie;
-varying vec3 vPlace, vViewPosition, vFlow; varying vec4 vOf; varying float vHigh;
-${WAVE_GLSL}${SHORE_GLSL}${SURF_GLSL}
+uniform vec4 uLie; uniform vec3 uSunTo;
+varying vec3 vPlace, vViewPosition, vFlow; varying vec4 vOf; varying float vHigh, vCloudy;
+${CLOUDY_GLSL}${STANDS_GLSL}${WAVE_GLSL}${SHORE_GLSL}${SURF_GLSL}
 ${FROZEN_GLSL}${RAISED_GLSL}
 void main() {
   vec4 worldPosition = modelMatrix * vec4(position, 1.0); vec3 transformedNormal = normalMatrix * vec3(0.0, 1.0, 0.0);
@@ -64,7 +64,7 @@ void main() {
   // (where it is too shallow for anything to float, a hand's breadth of water runs up the beach and back)
   if (ice <= 0.02 && of.x < 1.5 && deep < 1.0) { float high = uSurf * of.y; vHigh += (0.03 + 0.1 * high) * step(0.012, high) * (runUp(surfOf(worldPosition.xz, 0.0, high)) - 0.4) * (deep > 0.0 ? exp(-deep * deep * 9.0) : 1.0); }
 #endif
-  worldPosition.y += lift + vHigh; vPlace = worldPosition.xyz; vFlow = vec3(flow, of.x); vOf = vec4(deep + vHigh, of.y, of.z, ice);
+  worldPosition.y += lift + vHigh; vPlace = worldPosition.xyz; vFlow = vec3(flow, of.x); vOf = vec4(deep + vHigh, of.y, of.z, ice); vCloudy = cloudy(vPlace, uSunTo);
   vec4 mvPosition = viewMatrix * worldPosition; vViewPosition = -mvPosition.xyz; gl_Position = projectionMatrix * mvPosition;
 #include <logdepthbuf_vertex>
 #include <shadowmap_vertex>
@@ -77,7 +77,7 @@ ${AT_LAST_GLSL}
 /** What light does on water, for three.js's own round of the lamps: a glint from every little face that is turned right, and what gets in. */
 export const LAMPS = /* glsl */ `
 struct Face { vec3 up; float rough; };
-${HILLS_GLSL}${CLOUDY_GLSL}
+${HILLS_GLSL}
 /* how much of the sun the hills and the clouds let through here */
 float sunHere = 1.0;
 void glinted(const in IncidentLight l0, const in vec3 at, const in vec3 face, const in vec3 eye, const in vec3 coat, const in Face m, inout ReflectedLight sum) {
@@ -107,14 +107,24 @@ void lay(vec3 color, float hides) {
 }`;
 
 const SHARED = /* glsl */ `
-varying vec3 vPlace, vViewPosition, vFlow; varying vec4 vOf; varying float vHigh;
-uniform vec4 uWaves[${TRAINS}], uWaveAgo[${TRAINS}], uFoam, uShadeOf, uTakes, uWakeAt; uniform float uWaveTime, uDrops, uWeed; uniform sampler2D uSeenColor, uChop, uWake; uniform mat4 uClip; uniform vec3 uTint, uBedOf[2]; uniform vec2 uSteep;
+varying vec3 vPlace, vViewPosition, vFlow; varying vec4 vOf; varying float vHigh, vCloudy;
+uniform vec4 uWaves[${TRAINS}], uWaveAgo[${TRAINS}], uFoam, uShadeOf, uTakes, uWakeAt; uniform float uWaveTime, uDrops, uWeed; uniform sampler2D uChop, uWake; uniform mat4 uClip; uniform vec3 uTint, uBedOf[2]; uniform vec2 uSteep;
 ${asked(AIR_GLSL, 'vec4 uWind, float uTime, float uRun, vec3 uAbove, vec3 uBelow, vec3 uLine, float uExpose, vec2 uWet')}
 ${GUST_GLSL}${RIPPLE_GLSL}${SKY_SEEN_GLSL}${SEEN_FAR_GLSL}${SHORE_GLSL}${SURF_GLSL}${SNOW_GLSL}
 /* white where a picture evened out says it is, crisp near by and thin all over far off, where its pattern is finer than a point of the screen */
 float laid(float pattern, float much, float wide, float soft) { float e = soft + fwidth(pattern); return mix(smoothstep(1.0 - much - e, 1.0 - much + e, pattern) * smoothstep(0.0, 0.03, much), much, smoothstep(0.02, 0.4, wide)); }
 /* a picture that goes with the stream: two of it, each let go after so many seconds (a whole part of 600, where the waves' clock begins again), one coming up as the other fades */
 vec4 carried(vec2 p, vec2 run, float tile, float every) { float t = uWaveTime / every, a = fract(t), b = fract(t + 0.5); return mix(texture2D(uFoamMap, (p - run * every * (a - 0.5)) / tile), texture2D(uFoamMap, (p - run * every * (b - 0.5)) / tile + 0.41), abs(a - 0.5) * 2.0); }
+/* how steeply the bed falls away under a triangle of the water: metres down for each along. (The picture of how far the shore is has a point each few metres: hard by the water's edge it is the depth that tells, by this) */
+float shelving(float deep, vec2 p, vec2 px, vec2 pz) { float turned = px.x * pz.y - px.y * pz.x, x = dFdx(deep), z = dFdy(deep); return min(length(vec2(x * pz.y - z * px.y, z * px.x - x * pz.x)) / max(abs(turned), 1e-9), 9.0); }
+/* how much of a thread of the stream goes through a place, 0 to 1: blots summed down the stream, for a picture laid its way would shear at every bend. What is summed so comes again across the stream as often as its picture does, and white
+   on it lay in even rows from bank to bank: so it is two pictures, turned against each other, and each a little aside from place to place */
+float threaded(vec2 p, vec2 run, float on, float tile, int many) {
+  p += (texture2D(uFoamMap, p / 117.0).rb - 0.5) * tile * 0.75; vec2 way = normalize(run) * on; mat2 turn = mat2(0.798, 0.602, -0.602, 0.798); float sum = 0.0;
+  for (int i = 0; i < many; i++) { vec2 q = p + way * (float(i) - 0.5 * float(many - 1)); sum += (i & 1) == 0 ? carried(q, run, tile, 2.5).b : carried(turn * q, turn * run, tile * 1.37, 2.5).b; } return sum / float(many);
+}
+/* how much a river breaks: by how quickly it runs for its depth, which is how steep its bed is; and a chance of its own, so that it breaks here and not there. Where it glides it has no white, whatever the chance */
+float rapidOf(float froude, float chance) { return smoothstep(0.5, 1.05, froude + 0.45 * (chance - 0.5)); }
 /* pictures of slopes are taken so much softer than a point of the screen would have them: a slope that is new at every point is grain, and what is lost of it goes into the roughness */
 #define SOFT 1.7
 /* a picture that comes again shows as a lattice to one who sees far over it: so each place has a piece of it of its own, and one goes over into the next */
@@ -187,13 +197,15 @@ export interface LiquidOptions {
   steps: number;
   /** Whether what stands in the water is white round its foot, where the scene is to be had. */
   rounds: boolean;
+  /** Whether the scene that is drawn already is ever to be had. */
+  sees: boolean;
 }
 const MANNERS = { real: 0, painted: 1, toon: 2 };
 export function liquidMaterial(uniforms: Record<string, THREE.IUniform>, o: LiquidOptions): THREE.ShaderMaterial {
   const { look } = o, thick = o.of === 'lava' || o.of === 'tar', m = new THREE.ShaderMaterial({
     uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights) }, lights: true, side: THREE.DoubleSide, transparent: true, premultipliedAlpha: true, depthWrite: true,
     defines: {
-      LIQUID: o.of === 'lava' ? 1 : o.of === 'tar' ? 2 : 0, MANNER: MANNERS[look.water], ...(o.open ? { OPEN: 1 } : {}), FEW: o.few, NIGH: o.nigh.toFixed(1), SHARP: o.sharp.toFixed(1), SKIES: o.skies, ...(o.reaches ? { REACHES: o.reaches, REACH: Math.pow(1400, 1 / o.reaches).toFixed(3) } : {}), ...(o.rounds ? { ROUNDS: 1 } : {}), ...(o.steps ? { STEPS: o.steps, STEP: Math.pow(2000, 1 / o.steps).toFixed(3) } : {}),
+      LIQUID: o.of === 'lava' ? 1 : o.of === 'tar' ? 2 : 0, MANNER: MANNERS[look.water], ...(o.open ? { OPEN: 1 } : {}), FEW: o.few, NIGH: o.nigh.toFixed(1), SHARP: o.sharp.toFixed(1), SKIES: o.skies, ...(o.reaches ? { REACHES: o.reaches, REACH: Math.pow(1400, 1 / o.reaches).toFixed(3) } : {}), ...(o.rounds ? { ROUNDS: 1 } : {}), ...(o.sees ? {} : { BLIND: 1 }), ...(o.steps ? { STEPS: o.steps, STEP: Math.pow(2000, 1 / o.steps).toFixed(3) } : {}),
       ...(look.facet ? { FACET: 1 } : {}), ...(look.surface === 'ink' && look.line > 0 ? { PEN: look.line.toFixed(2) } : {}),
     },
     vertexShader: VERTEX, fragmentShader: HEAD + SHARED + LAMPS + TAIL + (thick ? THICK : { real: REAL, painted: PAINTED, toon: TOON }[look.water]),

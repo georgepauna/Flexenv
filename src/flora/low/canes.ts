@@ -6,7 +6,7 @@ import { noise3 } from '../../noise';
 import { hash, roll2, stream } from '../../rng';
 import { registerGrower } from '../registry';
 import type { Grower, Plant, Species } from '../types';
-import { about, add, arc, between, dot, dyed, GOLD, grey, Kit, leafAlong, mass, spray, square, UP, way } from './kit';
+import { about, add, arc, between, MET, dot, dyed, GOLD, grey, Kit, leafAlong, mass, postOf, sliver, spray, square, stout, UP, way } from './kit';
 
 // ---- bamboo ----------------------------------------------------------------------------------------------
 interface Culm {
@@ -26,7 +26,7 @@ function standOf(s: Species, variant: number): { plant: Plant; culms: Culm[] } {
   let top = 0, wide = 0;
   for (const c of culms) for (const q of c.line) (top = Math.max(top, q[1])), (wide = Math.max(wide, Math.sqrt(q[0] * q[0] + q[2] * q[2])));
   for (const c of culms) c.line = c.line.map((q, i): P3 => { const l = Math.sqrt(q[0] * q[0] + q[2] * q[2]) || 1, k = (l + (crown * 0.9 - ring) * pow(i / 12, 1.45) * (l / wide)) / l; return [q[0] * k, i ? (q[1] / top) * height * 0.985 : -0.05, q[2] * k]; });
-  const made = { plant: { species: s.id, variant, height, trunk: ring, crown, clear: height * s.clear, solids: [{ shape: 'cylinder' as const, at: [0, 0, 0] as P3, radius: ring * 1.1, height: height * 0.6 }] }, culms };
+  const made = { plant: { species: s.id, variant, height, trunk: ring, crown, clear: height * s.clear, solids: [{ shape: 'cylinder' as const, at: [0, 0, 0] as P3, radius: ring * 0.8, height: height * 0.6 }] }, culms };
   stands.set(key, made);
   return made;
 }
@@ -34,7 +34,7 @@ const on = (line: readonly P3[], t: number): P3 => { const x = clamp(t) * (line.
 const bamboo: Grower = {
   plant: (s, variant) => standOf(s, variant).plant,
   mesh(s, variant, { look, lod }) {
-    const { plant: p, culms } = standOf(s, variant), k = new Kit(s, variant, look, lod), few = k.chunk > 0.7, show = culms.slice(0, k.at(few ? 7 : Math.round(k.by(15, 10)), k.drawn ? 8 : 6, 3)), cane = k.part('bark', { color: '#8a9c48', varies: '#b0a550', kind: 'matte', surface: s.bark }), leaves = k.leaves(), sway = (t: number): number => p.height * 0.075 * t * t, fat = k.by(1, 2.6);
+    const { plant: p, culms } = standOf(s, variant), k = new Kit(s, variant, look, lod), few = k.chunk > 0.7, show = culms.slice(0, k.at(few ? 7 : Math.round(k.by(15, 10)), k.drawn ? 8 : 6, k.drawn ? 8 : 6)), cane = k.part('bark', { color: '#8a9c48', varies: '#b0a550', kind: 'matte', surface: s.bark }), leaves = k.leaves(), sway = (t: number): number => p.height * 0.075 * t * t, fat = k.by(1, 2.6);
     for (const [q, c] of show.entries()) {
       // a joint every so often: a pale ring under a dark one
       const joints = k.at(few ? 7 : 8, 3, 1), line: P3[] = [], radii: number[] = [], tone: number[] = [], taper = (t: number) => c.r * fat * k.at(1, 1.3, 2.2) * lerp(1, 0.28, pow(t, 1.4));
@@ -44,26 +44,30 @@ const bamboo: Grower = {
         if (i) line.push(on(c.line, t - 0.006)), radii.push(taper(t) * (few ? 0.92 : 1)), tone.push(0.95 * dark);
         if (i < joints) line.push(on(c.line, t + 0.002)), radii.push(taper(t) * (few ? 1.32 : 1.3)), tone.push(1.3 * dark);
       }
+      if (lod === 2) { sliver(cane, line[0], line[1], taper(0) * 0.8, [0.6, 1], [sway(1), 0, roll2(k.seed, q, 6)]); continue; }
       cane.tube(line, radii, k.at(few ? 6 : q < 9 ? 5 : 4, 3, 3), (i) => [sway(i / (line.length - 1)), 0, roll2(k.seed, q, 6)], (i) => grey(tone[i]));
     }
     if (k.drawn) {
-      const total = Math.round(k.at(k.by(400, 440), 185, 30)), size = p.height * 0.105 * k.by(1, 1.2) * k.at(1, 1.7, 3);
+      const total = Math.round(k.at(k.by(400, 440), 185, 36)), size = p.height * 0.105 * k.by(1, 1.2) * k.at(1, 1.7, 2.8);
       for (let i = 0; i < total; i++) {
-        const c = culms[i % (lod === 2 ? 6 : culms.length)], u = roll2(k.seed, i, 10), t = lerp(0.42, 1, 1 - pow(u, 1.25) * 0.98), at = on(c.line, t), turn = i * GOLD + roll2(k.seed, i, 11), o = way(turn), away = at[0] * at[0] + at[2] * at[2] > 0.01 ? unit([at[0], 0, at[2]]) : o, d = unit(add(add(o, away, 0.35), UP, lerp(0.35, -0.75, roll2(k.seed, i, 12)))), reach = size * 0.42 * roll2(k.seed, i, 13), foot = add(add(at, o, reach), d, lod ? -size * 0.35 : 0), out = unit(add(add(away, o, 0.5), UP, 0.35)), c1 = cross(d, out), v = lerp(0.5, 1.08, smooth(0.3, 1, foot[1] / p.height)) * (0.88 + 0.24 * roll2(k.seed, i, 14)), phase = roll2(k.seed, i % culms.length, 6);
+        const c = culms[i % culms.length], u = roll2(k.seed, i, 10), t = lerp(0.42, 1, 1 - pow(u, 1.25) * 0.98), at = on(c.line, t), turn = i * GOLD + roll2(k.seed, i, 11), o = way(turn), away = at[0] * at[0] + at[2] * at[2] > 0.01 ? unit([at[0], 0, at[2]]) : o, d = unit(add(add(o, away, 0.35), UP, lerp(0.35, -0.75, roll2(k.seed, i, 12)))), reach = size * k.at(0.42, 0.42, 0.25) * roll2(k.seed, i, 13), foot = add(add(at, o, reach), d, lod ? -size * 0.35 : 0), out = unit(add(add(away, o, 0.5), UP, 0.35)), c1 = cross(d, out), v = lerp(0.5, 1.08, smooth(0.3, 1, foot[1] / p.height)) * (0.88 + 0.24 * roll2(k.seed, i, 14)), phase = roll2(k.seed, i % culms.length, 6);
         spray(leaves, foot, d, about(dot(c1, c1) > 0.02 ? unit(c1) : square(d), d, (roll2(k.seed, i, 15) - 0.5) * 1.5), size, size * 0.8, out, grey(v * 0.7), grey(v), [sway(t), 0, phase], [sway(t) + 0.03, 0.05, phase]);
       }
       return k.mesh(p);
     }
     // sprays of a few long leaves at the upper joints; far off they run together into a plume
     if (lod === 2) show.forEach((c, q) => {
-      const at = on(c.line, 0.78), z = p.height * 0.13;
-      mass(leaves, at, [z * 1.1, 0, 0], [0, z * 1.75, 0], [0, 0, z * 1.1], 0, { tint: (_, n) => grey(lerp(0.66, 1.06, n[1] * 0.5 + 0.5)), moves: () => [sway(0.8), 0.02, roll2(k.seed, q, 6)] });
+      for (const [j, t] of [0.97, 0.74].entries()) for (let i = 0; i < 3; i++) {
+        const roll = roll2(k.seed + q, j, i + 20), long = p.height * 0.21 * lerp(0.8, 1.1, roll) * (j ? 1 : 0.85), a = arc({ at: on(c.line, t * (few ? 0.92 : 1)), turn: i * GOLD + q + j, rise: lerp(0.75, 0.1, roll), bend: 1.35, long }, 2), first = leaves.count, v = lerp(0.72, 1.08, t) * (0.9 + 0.2 * roll);
+        for (const [n, b, l] of [[0, 0, 0.6], [1, 1, 0.95], [2, 0, 1.05], [1, -1, 0.95]]) leaves.vertex(add(a.line[n], a.side[n], b * long * 0.17), a.up[n], [0.5 + b / 2, l], grey(v * l), [sway(t), 0.02, roll2(k.seed, q, 6)]);
+        leaves.tri(first, first + 1, first + 2), leaves.tri(first, first + 2, first + 3);
+      }
     });
     else show.forEach((c, q) => {
       const tiers = k.at([1, 0.88, 0.75, 0.6], [0.98, 0.74], []);
       for (const [j, t] of tiers.entries()) for (let i = 0; i < k.at(j ? 4 : 5, 4, 0); i++) {
         const roll = roll2(k.seed + q, j, i + 20), long = p.height * k.at(0.17, 0.21, 0) * lerp(0.8, 1.1, roll) * (j ? 1 : 0.85), a = arc({ at: on(c.line, t * (few ? 0.92 : 1)), turn: i * GOLD + q + j, rise: lerp(0.75, 0.1, roll), bend: 1.35, long }, k.at(3, 2, 1)), tone = lerp(0.72, 1.08, t) * (0.9 + 0.2 * roll);
-        leafAlong(leaves, a, { wide: (u) => long * 0.27 * k.at(1, 1.15, 1) * (u < 0.35 ? lerp(0.15, 1, u / 0.35) : pow(1 - (u - 0.35) / 0.65, 0.8)), fold: () => 0.3, strips: k.at(1, 0, 0), tint: (u) => grey(tone * lerp(0.6, 1.05, u)), moves: (u) => [sway(t) + 0.03 * u, 0.04 * u, roll2(k.seed, q, 6)] });
+        leafAlong(leaves, a, { wide: (u) => long * 0.27 * k.at(1, 1.75, 1) * (u < 0.35 ? lerp(0.15, 1, u / 0.35) : pow(1 - (u - 0.35) / 0.65, 0.8)), fold: () => 0.3, strips: k.at(1, 0, 0), tint: (u) => grey(tone * lerp(0.6, 1.05, u)), moves: (u) => [sway(t) + 0.03 * u, 0.04 * u, roll2(k.seed, q, 6)] });
       }
     });
     return k.mesh(p);
@@ -71,16 +75,18 @@ const bamboo: Grower = {
 };
 
 // ---- horsetail -------------------------------------------------------------------------------------------
+/** How thick a mast is a part of the way up it. */
+const mast = (s: Species, height: number, t: number): number => ((height * s.girth) / 2) * lerp(1, 0.18, pow(t, 1.15)) * lerp(1.25, 1, smooth(0, 0.08, t));
 const tailOf = (s: Species, variant: number): Plant => {
-  const r = stream(hash(variant, s.id), 'size'), height = r.range(...s.height), trunk = (height * s.girth) / 2;
-  return { species: s.id, variant, height, trunk, crown: (height * s.spread * r.range(0.93, 1.07)) / 2, clear: height * s.clear, solids: [{ shape: 'cylinder', at: [0, 0, 0], radius: trunk * 1.1, height: height * 0.8 }] };
+  const r = stream(hash(variant, s.id), 'size'), height = r.range(...s.height), trunk = postOf(mast(s, height, MET / height), 0.4);
+  return { species: s.id, variant, height, trunk, crown: (height * s.spread * r.range(0.93, 1.07)) / 2, clear: height * s.clear, solids: [{ shape: 'cylinder', at: [0, 0, 0], radius: trunk, height: height * 0.8 }] };
 };
 const horsetail: Grower = {
   plant: tailOf,
   mesh(s, variant, { look, lod }) {
-    const p = tailOf(s, variant), k = new Kit(s, variant, look, lod), few = k.chunk > 0.7, stem = k.part('bark', { color: '#6f7d4a', varies: '#8a8050', kind: 'matte', surface: s.bark }), leaves = k.leaves(), fat = k.by(1, 1.5), joints = 15, sway = (t: number): number => p.height * 0.035 * t * t, bow = way(roll2(k.seed, 1, 1) * TAU), at = (t: number): P3 => add([0, p.height * 0.93 * t, 0], bow, p.height * 0.04 * t * t);
+    const p = tailOf(s, variant), k = new Kit(s, variant, look, lod), few = k.chunk > 0.7, stem = k.part('bark', { color: '#6f7d4a', varies: '#8a8050', kind: 'matte', surface: s.bark }), leaves = k.leaves(), joints = 15, sway = (t: number): number => p.height * 0.035 * t * t, bow = way(roll2(k.seed, 1, 1) * TAU), at = (t: number): P3 => add([0, p.height * 0.93 * t, 0], bow, p.height * 0.04 * t * t);
     // joints stand closer the higher up they are
-    const y = (i: number): number => 1 - pow(1 - i / joints, 1.25), wide = (t: number): number => p.trunk * fat * lerp(1, 0.18, pow(t, 1.15)) * lerp(1.25, 1, smooth(0, 0.08, t)), line: P3[] = [], radii: number[] = [], tone: number[] = [];
+    const y = (i: number): number => 1 - pow(1 - i / joints, 1.25), wide = (t: number): number => stout(mast(s, p.height, t), 0.4, k.chunk), line: P3[] = [], radii: number[] = [], tone: number[] = [];
     if (lod) for (let i = 0; i <= k.at(0, 5, 2); i++) { const t = i / k.at(1, 5, 2); line.push(at(t)), radii.push(wide(t) * k.at(1, 1, 1.4)), tone.push(lerp(0.65, 1, t)); }
     else for (let i = 0; i < joints; i++) {
       const a = y(i), b = y(i + 1), dark = lerp(0.65, 1, smooth(0, 0.2, a));
@@ -93,7 +99,7 @@ const horsetail: Grower = {
     const from = 5, n = Math.round(k.at(k.by(14, 9), 7, 0));
     if (lod === 2) for (let i = from; i < joints; i++) {
       // far off each whorl is an open umbrella
-      const t = y(i), u = (i - from) / (joints - from), r = p.crown * pow(sin(lerp(0.75, 2.75, u)), 0.8), foot = at(t), f = leaves.count, rim = p.height * lerp(0.01, 0.05, u);
+      const t = y(i), u = (i - from) / (joints - from), r = p.crown * pow(sin(lerp(0.75, 2.75, u)), 0.8), foot = at(t), f = leaves.count, rim = p.height * (k.drawn ? lerp(0.01, 0.05, u) : lerp(0.05, 0.1, u));
       for (let j = 0; j < 5; j++) for (const [q, w] of [[0, 0], [1, 0], [1, 1]] as [number, number][]) { const o = way(((j + w) / 5) * TAU + i * 0.6); leaves.vertex(q ? add(add(foot, o, r), UP, rim) : foot, unit(add(UP, o, 0.7)), [q ? w : 0.5, q], grey(lerp(0.75, 1.05, u) * (q ? 1 : 0.6)), [sway(t), 0, 0.3]); }
       for (let j = 0; j < 5; j++) leaves.tri(f + j * 3, f + j * 3 + 1, f + j * 3 + 2);
     }

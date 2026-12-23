@@ -6,11 +6,11 @@ import { groundAt, lookOf, makeHere, plan, rectangle, shape, strew, withGone, wi
 import { coverAt } from '../src/land';
 import { SURFACE_IDS, surfaceInfo } from '../src/surface/ids';
 import { makeAir } from '../src/three/air';
-import { Batch, lay, Plots, rangesOf, Sight, sortOf, variantsOf } from '../src/three/batches';
+import { Batch, lay, outNow, Plots, rangesOf, Sight, sortOf, variantsOf } from '../src/three/batches';
 import { thickAt } from '../src/three/grass';
 import { Pictures } from '../src/three/impostors';
 import { plantsView, type PlantsPiece } from '../src/three/plants';
-import { QUALITIES, qualityOf, standsAt, type Frame, type Quality, type Stage } from '../src/three/types';
+import { groundFar, QUALITIES, qualityOf, standsAt, type Frame, type Quality, type Stage } from '../src/three/types';
 import { now, stateOf } from '../src/sky';
 
 const kept = new Map<string, Land>(), m4 = new THREE.Matrix4();
@@ -22,8 +22,8 @@ const landOf = (biome: string, warmth: number, rain: number, size = 512): Land =
 /** Pictures are drawn small here: what they show is not looked at. */
 const spared = (id: string): Quality => ({ ...qualityOf(id), texture: 16 });
 interface Stand { stage: Stage; piece: PlantsPiece; frame: (x: number, z: number, way?: number, up?: number, dt?: number) => Frame; run: (f: Frame, most?: number) => Promise<number> }
-function stand(land: Land, quality: Quality, day = 180): Stand {
-  const air = makeAir(), look = lookOf('lowpoly'), make = makeHere(land, () => performance.now()), stage: Stage = { land, look, quality, air, make }, camera = new THREE.PerspectiveCamera(55, 1.6, 0.1, 9000), piece = plantsView(stage);
+function stand(land: Land, quality: Quality, day = 180, as = 'lowpoly'): Stand {
+  const air = makeAir(), look = lookOf(as), make = makeHere(land, () => performance.now()), stage: Stage = { land, look, quality, air, make }, camera = new THREE.PerspectiveCamera(55, 1.6, 0.1, 9000), piece = plantsView(stage);
   const frame: Stand['frame'] = (x, z, way = 0, up = 6, dt = 0.05) => {
     const n = now(stage.land.model, stateOf(stage.land.model, { day, hour: 11, weather: 'fair' }));
     air.setNow(n), camera.position.set(x, stage.land.height[0] + up, z);
@@ -63,7 +63,7 @@ const drawn = (p: PlantsPiece): Drawn[] => {
   const out: Drawn[] = [];
   p.object.traverse((o) => {
     const m = o as THREE.InstancedMesh;
-    if (!m.isInstancedMesh || !m.visible) return;
+    if (!m.isInstancedMesh || !m.visible || !(m.material as THREE.Material).visible) return;
     const g = m.geometry, state = g.getAttribute('state'), each = (g.index?.count ?? g.getAttribute('position').count) / 3, shades: [number, number] = m.castShadow ? [castFrom(m, NEAR), castFrom(m, WIDE)] : [0, 0];
     let there = 0;
     for (let i = 0; i < m.count; i++) there += Math.abs(state.getY(i));
@@ -213,6 +213,38 @@ describe('a wood', () => {
     expect(has()).toBe(false);
     piece.dispose(), expect(piece.object.children.every((c) => !c.children.length)).toBe(true);
   });
+  it('loses at once the one that was felled, and neither its neighbour nor what was planted where one stood before', async () => {
+    const wood = landOf('woodland', 9, 0.6), [old] = standing(wood, stand(wood, spared('medium')).frame(10, 40, 0.4)), first = [{ layer: 'trees' as const, at: [old.x, old.z] as [number, number] }];
+    // one was felled long ago and two were planted there since, closer together than half a metre
+    const land = withWorks(withGone(wood, first).land, [{ id: 'garden', kind: 'put', things: [{ id: 'a', kind: 'oak', at: [old.x + 0.1, old.z] }, { id: 'b', kind: 'oak', at: [old.x + 0.4, old.z] }] }]).land;
+    const { stage, piece, frame, run } = stand(land, spared('medium')), f = frame(10, 40, 0.4), m = new THREE.Matrix4();
+    const there = (): boolean[] => [0.1, 0.4].map((by) => drawn(piece).some((d) => d.name.startsWith('trees/oak') && Array.from({ length: d.n }, (_, i) => (d.mesh.getMatrixAt(i, m), Math.hypot(m.elements[12] - old.x - by, m.elements[14] - old.z))).some((x) => x < 0.02)));
+    const told = ({ land: next, dirty }: ReturnType<typeof withGone>): void => ((stage.land = next), stage.make.change(next), piece.changed(dirty), piece.update(f));
+    await run(f), expect(there()).toEqual([true, true]);
+    // (the grass under them is mown, and then one is felled: both times nobody has asked for the plot anew yet)
+    const built = withWorks(land, [...land.model.works, { id: 'mown', kind: 'clear', outline: [[rectangle([old.x, old.z], 6, 6)]], layers: ['grass'] }]);
+    told(built), expect(there()).toEqual([true, true]), await run(f), expect(there()).toEqual([true, true]);
+    told(withGone(built.land, [...first, { layer: 'trees', at: [old.x + 0.4, old.z] }])), expect(there()).toEqual([true, false]), await run(f), expect(there()).toEqual([true, false]);
+    piece.dispose();
+  });
+  it('sends no blossom but in spring and no leaves to a bare tree, and leaves out nothing that is there', async () => {
+    const step = (a: number, b: number, x: number): number => ((t) => t * t * (3 - 2 * t))(Math.min(1, Math.max(0, (x - a) / (b - a))));
+    for (let bits = 0; bits < 16; bits++) for (let k = 0; k < 80; k++) {
+      const year = k / 20, turns = [0, 1, 2, 3].map((i) => (bits & (1 << i) ? '#ffffff' : null)) as Parameters<typeof outNow>[0];
+      let most = 0;
+      // (how much of it is left on the plant of each tint, as `shaped` in air.ts reckons it)
+      for (let q = 0; q <= 20; q++) ((y) => ((i) => (most = Math.max(most, ((a, b, t) => a + (b - a) * t)(turns[i] ? 1 : 0, turns[(i + 1) & 3] ? 1 : 0, step(0.32, 0.68, y - i)))))(Math.floor(y)))((year - 0.5 + (q / 20 - 0.5) * 0.26 + 4) % 4);
+      if (most > 0.001) expect(outNow(turns, year), `${bits} ${year}`).toBe(true);
+      else if (!most) expect(outNow(turns, year), `${bits} ${year}`).toBe(false);
+    }
+    const land = withWorks(landOf('woodland', 9, 0.6), [{ id: 'orchard', kind: 'put', things: [{ id: 'one', kind: 'cherry', at: [8, 34] }] }]).land, { stage, piece, frame, run } = stand(land, spared('medium'), 225, 'natural'), f = frame(10, 40, 0.4), at = async (day: number): Promise<Set<THREE.Object3D>> => {
+      f.now = now(stage.land.model, stateOf(stage.land.model, { day, hour: 11, weather: 'fair' })), stage.air.setNow(f.now), await run(f);
+      return new Set(drawn(piece).map((d) => d.mesh));
+    };
+    const summer = await at(225), spring = await at(110), winter = await at(15), again = await at(225);
+    expect([...spring].filter((m) => !summer.has(m)).length).toBeGreaterThan(0), expect(winter.size).toBeLessThan(summer.size * 0.9), expect(again.size).toBe(summer.size);
+    piece.dispose();
+  });
   it('goes on past the edge of the place, and far off is gone tree by tree, those first that stand close', async () => {
     const land = landOf('woodland', 9, 0.6), half = land.model.size[0] / 2, { stage, piece, frame, run } = stand(land, { ...spared('medium'), far: 700 }), f = frame(half - 30, 40, -1.5), far = stage.quality.far, e = f.camera.position;
     await run(f);
@@ -307,8 +339,8 @@ describe('a meadow', () => {
 });
 
 describe('a camera without perspective', () => {
-  const land = landOf('grassland', 9, 0.45, 256), flat = (far: number, high: number): THREE.OrthographicCamera => {
-    const c = new THREE.OrthographicCamera(-high * 0.8, high * 0.8, high / 2, -high / 2, 0.1, 4000), y = groundAt(land, 10, 20);
+  const land = landOf('grassland', 9, 0.45, 256), flat = (far: number, high: number, on = land): THREE.OrthographicCamera => {
+    const c = new THREE.OrthographicCamera(-high * 0.8, high * 0.8, high / 2, -high / 2, 0.1, 4000), y = groundAt(on, 10, 20);
     c.position.set(10 + far * 0.5, y + far * 0.62, 20 + far * 0.6), c.lookAt(10, y, 20), c.updateMatrixWorld(), c.updateProjectionMatrix();
     return c;
   }, at = (c: THREE.Camera): THREE.Vector3 => standsAt(land, c, new THREE.Vector3());
@@ -318,6 +350,31 @@ describe('a camera without perspective', () => {
     // (one that looks along the ground, as a game seen from the side does, finds none and is where it is)
     const side = new THREE.OrthographicCamera(-20, 20, 10, -10, 0.1, 60);
     side.position.set(0, land.high + 30, 50), side.updateMatrixWorld(), expect(at(side).distanceTo(side.position)).toBe(0);
+  });
+  it('has trees of one kind at one level all over its picture, for they are all of one size in it', async () => {
+    const wood = landOf('parkland', 9, 0.6), { piece, frame, run } = stand(wood, spared('medium'));
+    for (const high of [40, 60, 90]) {
+      const c = flat(400, high, wood), levels = new Map<string, Set<number>>();
+      await run({ ...frame(10, 20), camera: c as unknown as THREE.PerspectiveCamera, eye: standsAt(wood, c, new THREE.Vector3()) });
+      // (a shape that is one beside another in the same place is a trunk with its leaves)
+      for (const d of drawn(piece)) if (d.name.startsWith('trees') && d.n) ((k) => levels.set(k, (levels.get(k) ?? new Set()).add(d.lod)))(d.name.split('/')[1]);
+      expect(levels.size).toBeGreaterThan(1);
+      for (const [kind, l] of levels) expect([...l], `${kind}, ${high} m high`).toHaveLength(1);
+    }
+    piece.dispose();
+  });
+  it('has the shadows of trees all over its picture, however much of the land that shows', () => {
+    for (const high of [40, 160, 400]) {
+      const c = flat(700, high), eye = at(c), sight = new Sight();
+      sight.look(c as unknown as THREE.PerspectiveCamera, new THREE.Vector3(0.6, 0.8, 0), qualityOf('low').shade, true, eye);
+      for (const [x, y] of [[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]]) {
+        const p = new THREE.Vector3(x * high * 0.8, y * high * 0.5, -groundFar(land, c, x, y)).applyMatrix4(c.matrixWorld);
+        expect(p.distanceTo(eye), `${high} m high, at ${x}, ${y}`).toBeLessThan(sight.dark), expect(sight.casts(p.x, p.y + 4, p.z, 3, 8, p.distanceTo(eye))).toBe(true);
+      }
+    }
+    // (and one with perspective has them as far as the quality says)
+    const sight = new Sight();
+    sight.look(new THREE.PerspectiveCamera(), new THREE.Vector3(0.6, 0.8, 0), 90, true), expect(sight.dark).toBe(90);
   });
   it('has grass and near trees where it looks, though it stands far off', async () => {
     const { piece, frame, run } = stand(land, spared('medium')), count = async (eye: boolean): Promise<number> => {

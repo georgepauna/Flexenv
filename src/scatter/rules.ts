@@ -1,12 +1,13 @@
 // The rules by which each layer is sown: what would stand in a cell, from the lie of the land there. They look at the wild
 // land alone, never at what was built, so that building takes things away and moves none.
 import { isKept } from '../fields';
+import { offRing, type Ring, type Solid } from '../geom';
 import { plantOf, speciesOf, treeVariant, VARIANTS, type Species } from '../flora';
 import { wildCover } from '../land/cover';
 import { cubic } from '../land/raster';
 import { bodyAt, riversAt, wildAt } from '../land/sample';
 import { LAKE, NONE, SEA, type Land } from '../land/types';
-import { clamp, lerp, PI, smooth } from '../maths';
+import { clamp, cos, lerp, len, PI, sin, smooth, TAU } from '../maths';
 import type { Shares } from '../model';
 import { hash, hash2, roll2 } from '../rng';
 import { ROCK_VARIANTS, rockForm, rockOf, ROCKS } from '../rocks';
@@ -106,8 +107,8 @@ function crops(l: Lie, c: Country, x: number, z: number, y: number): number {
   }
   return 4 * smooth(0.6, 0.9, rank(l.groves(x / 46 - 90, z / 46) / WIDTH)) + 0.1;
 }
-/** What grows of a list at a place, by share, by how well it lives there, by its own patches: the one drawn, or none. */
-function choose(l: Lie, c: Country, list: readonly Grower[], x: number, z: number, y: number, over: number, shade: number, roll: number): Grower | null {
+/** What grows of a list at a place, by share, by how well it lives there, by its own patches: the one drawn, or none. `left` is what the height leaves of trees there, and `stand` how thickly they stand beside the rest of the country. */
+function choose(l: Lie, c: Country, list: readonly Grower[], x: number, z: number, y: number, over: number, shade: number, roll: number, left = 1, stand = 1): Grower | null {
   const { land } = l, band = clamp(Math.floor((y - land.low) / 64), 0, 200), damp = Math.max(c.fed, read(land, land.damp, x, z) / 255), slope = read(land, l.slope, x, z) * (c.fed ? 0.4 : 1);
   let total = 0, lost = 0, still = -1;
   for (let i = 0; i < list.length; i++) {
@@ -125,6 +126,9 @@ function choose(l: Lie, c: Country, list: readonly Grower[], x: number, z: numbe
     // (what stands in the water itself keeps to where it is still)
     let quiet = 1;
     if (h.brink && h.brink[0] < -0.3 && over < 0.5) (quiet = still < 0 ? (still = stillAt(land, x, z)) : still), (lost += g.share * (1 - quiet));
+    // (reeds go no higher up a hill than trees do: in the mires over them there is sedge)
+    if (h.brink && h.brink[0] < -0.3) quiet *= left;
+    if (h.wood) (quiet *= left * stand), (lost += g.share * (1 - left * stand));
     total += weight[i] = quiet * g.share * lives * lives * Math.max(light, 0.02) * (h.drift ? patchy(l, x + g.off, z - g.off, h.drift * 1.6) : 1);
   }
   if (total <= 0) return null;
@@ -143,6 +147,61 @@ const STEEP = Float64Array.from({ length: 90 }, (_, a) => {
   return v < 0 ? 1e9 : v;
 });
 
+/** The turn of the thing of a number in a plot, by the seed its layer is set down with. */
+export const turnOf = (seed: number, px: number, pz: number, number: number): number => ((hash2(seed, px * 4096 + number, pz) & 0xffff) / 65536) * TAU;
+/** What a thing covers of the ground at scale 1, in its own frame, and how far from its middle that goes. */
+interface Print {
+  rings: Ring[];
+  wide: number;
+}
+const prints = new Map<string, Print>();
+function printOf(kind: string, variant: number, solids: () => readonly Solid[]): Print {
+  const id = `${kind}/${variant}`;
+  let p = prints.get(id);
+  if (p) return p;
+  // (what stands clear of the ground covers none: a trunk may stand under an arch)
+  const rings = solids().filter((s) => (s.shape === 'prism' ? s.y - s.thick : s.at[1]) < 0.8).map((s): Ring => {
+    if (s.shape === 'prism') return s.outline[0][0];
+    const [x, , z] = s.at, a = s.shape === 'box' ? s.yaw : 0, hx = s.shape === 'box' ? s.size[0] / 2 : s.radius, hz = s.shape === 'box' ? s.size[2] / 2 : s.radius, c = cos(a), n = sin(a);
+    return ([[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz]] as Ring).map(([u, v]) => [x + u * c + v * n, z - u * n + v * c]);
+  });
+  prints.set(id, (p = { rings, wide: rings.flat().reduce((m, [x, z]) => Math.max(m, len(x, z)), 0) }));
+  return p;
+}
+/** How far a place `(dx, dz)` from the middle of a thing is from what it covers as it lies, metres; below 0 inside. */
+function offPrint(p: Print, dx: number, dz: number, turn: number, scale: number): number {
+  const c = cos(turn) / scale, n = sin(turn) / scale, u = dx * c - dz * n, v = dx * n + dz * c;
+  return p.rings.reduce((m, r) => Math.min(m, offRing(r, u, v)), Infinity) * scale;
+}
+/** What a tree stands on, as rounds of the ground in its own frame at scale 1, each its middle and its half width: its trunk, and whatever else of it comes down beside that, stems, stilts, buttresses, hanging roots. */
+interface Feet {
+  rounds: [number, number, number][];
+  wide: number;
+}
+const feet = new Map<string, Feet>();
+function feetOf(kind: string, variant: number): Feet {
+  const id = `${kind}/${variant}`, had = feet.get(id);
+  if (had) return had;
+  const { trunk, solids } = plantOf(kind, variant), rounds: Feet['rounds'] = [[0, 0, trunk]];
+  for (const s of solids) {
+    if (s.shape === 'prism' || s.at[1] >= 0.8) continue;
+    // (a buttress as many rounds as it is times as long as thick)
+    const [r, long] = s.shape === 'cylinder' ? [s.radius, 0] : [Math.min(s.size[0], s.size[2]) / 2, Math.abs(s.size[0] - s.size[2])], n = Math.ceil(long / Math.max(0.1, r * 2)), a = s.shape === 'cylinder' ? 0 : s.size[0] > s.size[2] ? s.yaw : s.yaw - TAU / 4;
+    for (let i = 0; i <= n; i++) {
+      const t = n ? (i / n - 0.5) * long : 0, u = s.at[0] + cos(a) * t, v = s.at[2] - sin(a) * t;
+      if (len(u, v) + r > trunk * 1.05) rounds.push([u, v, r]);
+    }
+  }
+  const f = { rounds, wide: rounds.reduce((m, [u, v, r]) => Math.max(m, len(u, v) + r), 0) };
+  feet.set(id, f);
+  return f;
+}
+/** Whether any of a tree's feet is where `f` says, of a round of the ground, that it may not be. */
+function treads(kind: string, variant: number, x: number, z: number, turn: number, scale: number, f: (x: number, z: number, r: number) => boolean): boolean {
+  const c = cos(turn) * scale, s = sin(turn) * scale;
+  return feetOf(kind, variant).rounds.some(([u, v, r]) => f(x + u * c + v * s, z - u * s + v * c, r * scale));
+}
+
 interface Rules {
   lie: Lie;
   trees: Sower;
@@ -151,6 +210,19 @@ interface Rules {
   blocks: Sower;
   stones: Sower;
 }
+/** The most room a tower in the sea keeps about itself, metres: the sea goes in between two of them. */
+const APART = 14;
+/** How large the greatest of a form is made, beside its size. */
+const LARGEST = 1.2;
+/** The most room any of these rocks keeps about itself, and how far from its foot one goes as it lies, metres: from the numbers of their forms, and no larger than they need be, for all that is sown asks so far round it. */
+const greatest = (list: readonly Loose[]): { room: number; reach: number } => list.reduce((m, { id, bed }) => {
+  const [[, x], [, y], [, z]] = rockForm(id).size;
+  return { room: Math.max(m.room, bed.on === 'sea' ? APART : roomFor(isBerg(bed) ? Math.max(x, z) * 0.75 : Math.sqrt(x * z) / 2, LARGEST)), reach: Math.max(m.reach, (len(x, z) / 2 + y * (bed.lone ? 0.06 : 0.32)) * LARGEST) };
+}, { room: 0, reach: 0 });
+/** A berg is wider under the water than over it, and keeps room for the longest way across it: floes may lie close, and one a little over another. */
+const isBerg = (b: Bed): boolean => b.on === 'afloat' && b.lone === true;
+/** The room a great rock keeps about itself, from half of what it is across. */
+const roomFor = (half: number, scale: number): number => half * scale * 0.9 + 0.5;
 /** No loose stone is laid deeper in the sea than this: nobody sees it. */
 const UNSEEN = -24;
 export const CELLS = { trees: 20, under: 40, great: 4, blocks: 16, stones: 32 } as const;
@@ -180,7 +252,7 @@ function rules(l: Lie): Rules {
     return Math.sqrt(r.size[0] * r.size[2]) / 2;
   };
 
-  const sg = hash(seed, 'strew/great'), great: Sower = new Sower(CELLS.great, 14, (i, j, s) => {
+  const sg = hash(seed, 'strew/great'), most = greatest((land.model.waters.sea ? all : all.slice(0, -1)).flatMap((a) => a.great)), great: Sower = new Sower(CELLS.great, most.room, (i, j, s) => {
     if (!thrown(sg, i, j, CELLS.great, s)) return false;
     const { x, z } = s, over = overWater(l, x, z), c = over < -1.3 && bodyAt(land, x, z) === SEA ? l.sea : countryAt(l, x, z, roll2(sg + 2, i, j)), list = listsOf(c).great, share = c.kind.stand.rocks.share;
     if (!list.length || !share) return false;
@@ -191,7 +263,7 @@ function rules(l: Lie): Rules {
       const { bed, share: v } = list[k];
       let fit = 0;
       if (bed.on === 'afloat') fit = water && over < -bed.deep! ? patchy(l, x, z, 120) * 1.4 : 0;
-      else if (bed.on === 'sea') fit = over < -1.5 && over > -22 && offCliff(l, x, z, 3, 40) ? 9 : 0;
+      else if (bed.on === 'sea') fit = over < -1.5 && over > -22 && crowd > 0.68 && offCliff(l, x, z, 3, 40) && isOpenSea(l, x, z) ? 22 : 0;
       else if (over < (bed.lone ? 1.5 : 0.2)) fit = 0;
       else if (bed.on === 'top') fit = slope < 0.3 && isTop(l, x, z) ? 16 : 0;
       else if (bed.lone) fit = slope < 0.7 && crowd > 0.88 ? 7 : 0;
@@ -203,8 +275,9 @@ function rules(l: Lie): Rules {
     if (roll2(sg + 3, i, j) * all > total * share * 1.3) return false;
     let r = roll2(sg + 4, i, j) * total, k = 0;
     while (k < list.length - 1 && (r -= weight[k]) > 0) k++;
-    (s.kind = list[k].id), (s.variant = hash2(sg + 5, i, j) % ROCK_VARIANTS), (s.scale = lerp(0.7, 1.2, roll2(sg + 6, i, j)));
-    (s.room = sizeOf(s.kind, s.variant) * s.scale * 0.9 + 0.5), (s.rank = s.room);
+    (s.kind = list[k].id), (s.variant = hash2(sg + 5, i, j) % ROCK_VARIANTS), (s.scale = lerp(0.7, LARGEST, roll2(sg + 6, i, j)));
+    (s.room = roomFor(isBerg(list[k].bed) ? printOf(s.kind, s.variant, () => rockOf(s.kind, s.variant).solids).wide / 0.9 : sizeOf(s.kind, s.variant), s.scale)), (s.rank = s.room);
+    if (list[k].bed.on === 'sea') s.room = Math.min(APART, s.room * 1.5);
     return !isKept(land, x, z, s.room);
   });
 
@@ -228,7 +301,21 @@ function rules(l: Lie): Rules {
     return great.off(x, z, s.room, 0.9) >= s.room * 0.6 && !isKept(land, x, z, s.room);
   });
 
-  const st = hash(seed, 'strew/trees'), mostTree = roomIn(widest(all.map((a) => a.trees))), trees: Sower = new Sower(CELLS.trees, mostTree, (i, j, s) => {
+  const lies = hash(seed, 'set/rocks'), falls = hash(seed, 'set/under'), stood = hash(seed, 'set/trees');
+  /** The turn of what is in a cell of a layer that is set down with that seed, `n` cells along a plot. */
+  const turnIn = (set: number, n: number, i: number, j: number): number => {
+    const px = Math.floor(i / n), pz = Math.floor(j / n);
+    return turnOf(set, px, pz, (j - pz * n) * n + i - px * n);
+  };
+  /** Whether a foot so wide comes into a rock, as it lies there and not as wide as it is in the mean. */
+  const inRock = (x: number, z: number, foot: number): boolean => [great, blocks].some((sower, g) => sower.some(x, z, foot + (g ? 5 : most.reach), (px, pz, q, rx, rz, kind, variant, scale) => {
+    const p = printOf(kind, variant, () => rockOf(kind, variant).solids), tall = (rockOf(kind, variant).size[1] * scale) / 2;
+    if (len(rx - x, rz - z) > p.wide * scale + foot + tall) return false;
+    // (what lies with a slope leans out over it, by its middle)
+    const e = Math.max(0.6, p.wide * scale * 0.6), much = bedOf(kind).lone ? 0.12 : 0.8, lx = ((heightOf(land, rx - e, rz) - heightOf(land, rx + e, rz)) / (2 * e)) * much, lz = ((heightOf(land, rx, rz - e) - heightOf(land, rx, rz + e)) / (2 * e)) * much, l = len(lx, 1, lz);
+    return offPrint(p, x - rx - (lx / l) * tall, z - rz - (lz / l) * tall, turnOf(lies, px, pz, g ? CELLS.great * CELLS.great + q : q), scale) < foot;
+  }));
+  const st = hash(seed, 'strew/trees'), spread = widest(all.map((a) => a.trees)), mostTree = roomIn(spread), trees: Sower = new Sower(CELLS.trees, mostTree, (i, j, s) => {
     if (!thrown(st, i, j, CELLS.trees, s)) return false;
     const { x, z } = s, c = countryAt(l, x, z, roll2(st + 2, i, j)), list = listsOf(c).trees;
     if (!list.length || !(c.groves + c.lone > 0)) return false;
@@ -245,14 +332,27 @@ function rules(l: Lie): Rules {
     if (u > (shut * lerp(0.35, 1, smooth(0.05, 0.4, soil)) + (lone * area * 1.25) / (PI * crown * Math.max(crown, 3.2))) * Math.sqrt(left)) return false;
     (s.kind = g.id), (s.variant = variant), (s.scale = scale), (s.room = Math.min(mostTree, lerp(crown * 1.05, roomIn(crown), shut))), (s.rank = crown + a * 0.8);
     const foot = p.trunk * scale;
-    return great.off(x, z, foot, 1) >= foot * 0.5 && blocks.off(x, z, foot + 0.2, 1) >= foot * 0.6 && !isKept(land, x, z, crown * 0.45);
+    return great.off(x, z, foot, 1) >= foot * 0.5 && blocks.off(x, z, foot + 0.2, 1) >= foot * 0.6 && !isKept(land, x, z, crown * 0.45) && !treads(g.id, variant, x, z, turnIn(stood, CELLS.trees, i, j), scale, (a, b, r) => inRock(a, b, r * 0.8));
   });
 
+  /** Whether a log as it lies would go through a trunk or a rock: they were there before it fell. */
+  const thwart = (i: number, j: number, { x, z, kind, variant, scale }: Seed): boolean => {
+    const turn = turnIn(falls, CELLS.under, i, j), p = printOf(kind, variant, () => plantOf(kind, variant).solids), c = cos(turn) * scale, s = sin(turn) * scale;
+    // (no tree has a foot farther out than its boughs go)
+    return trees.some(x, z, p.wide * scale + spread, (px, pz, q, tx, tz, of, v, k) => len(tx - x, tz - z) < p.wide * scale + feetOf(of, v).wide * k && treads(of, v, tx, tz, turnOf(stood, px, pz, q), k, (a, b, r) => offPrint(p, a - x, b - z, turn, scale) < r)) || p.rings.some((r) => r.some(([u, v], e) => {
+      const [a, b] = r[(e + 1) % r.length], m = Math.max(1, Math.ceil((len(a - u, b - v) * scale) / 0.7));
+      for (let q = 0; q < m; q++) {
+        const du = u + ((a - u) * q) / m, dv = v + ((b - v) * q) / m;
+        if (inRock(x + du * c + dv * s, z - du * s + dv * c, 0.05)) return true;
+      }
+      return false;
+    }));
+  };
   const su = hash(seed, 'strew/under'), mostUnder = widest(all.map((a) => a.under)), under: Sower = new Sower(CELLS.under, mostUnder, (i, j, s) => {
     if (!thrown(su, i, j, CELLS.under, s)) return false;
     const { x, z } = s, over = overWater(l, x, z), c = over < -1.3 && bodyAt(land, x, z) === SEA ? l.sea : countryAt(l, x, z, roll2(su + 2, i, j)), list = listsOf(c).under, thick = c.kind.stand.thick;
     if (!list.length || !thick) return false;
-    const shut = shutAt(c, groveAt(l, x, z)), y = heightOf(land, x, z), g = choose(l, c, list, x, z, y, over, Math.max(shut, c.lone), roll2(su + 3, i, j));
+    const shut = shutAt(c, groveAt(l, x, z)), y = heightOf(land, x, z), g = choose(l, c, list, x, z, y, over, Math.max(shut, c.lone), roll2(su + 3, i, j), heightLeaves(l, c, x, z, y), clamp((shut + (1 - shut) * c.lone) / Math.max(1e-6, c.groves + c.lone)));
     if (!g) return false;
     if (snowed(l, c, x, z)) return false;
     const h = g.habit, variant = hash2(su + 4, i, j) % VARIANTS, b = roll2(su + 5, i, j), scale = lerp(0.68, 1.25, b) * (h.mat ?? 1) * (c.line === Infinity || g.species.layer !== 'under' ? 1 : lerp(0.6, 1, smooth(260, -40, y - c.line))), crown = Math.max(0.12, plantOf(g.id, variant).crown * scale), cell = PLOT / CELLS.under;
@@ -262,7 +362,7 @@ function rules(l: Lie): Rules {
     if (roll2(su + 6, i, j) > ((want * cell * cell * 1.2) / (PI * crown * crown)) * (over < 0 || g.species.layer !== 'under' ? 1 : lerp(0.3, 1, smooth(0.05, 0.35, soil)))) return false;
     (s.kind = g.id), (s.variant = variant), (s.scale = scale), (s.room = Math.min(mostUnder, crown * h.tight)), (s.rank = s.room);
     const foot = Math.min(0.7, crown * 0.4);
-    return great.off(x, z, foot, 1) >= foot * 0.3 && blocks.off(x, z, foot, 1) >= 0 && trees.off(x, z, 0.45 + foot, 0) >= 0.45 + foot && !isKept(land, x, z, crown * 0.7);
+    return great.off(x, z, foot, 1) >= foot * 0.3 && blocks.off(x, z, foot, 1) >= 0 && trees.off(x, z, 0.45 + foot, 0) >= 0.45 + foot && !isKept(land, x, z, crown * 0.7) && (h.lies ? !thwart(i, j, s) : !inRock(x, z, Math.min(0.12, foot * 0.3)));
   });
 
   const ss = hash(seed, 'strew/stones'), stones: Sower = new Sower(CELLS.stones, 0.9, (i, j, s) => {
@@ -281,7 +381,7 @@ function rules(l: Lie): Rules {
     (s.kind = kind.id), (s.variant = hash2(ss + 5, i, j) % ROCK_VARIANTS), (s.scale = 0.55 + 0.9 * g * g), (s.room = sizeOf(s.kind, s.variant) * s.scale), (s.rank = s.room);
     // (a heap of rubble is longer than it is wide, and no trunk comes up through it)
     const heap = s.room * 1.3 + 0.3;
-    return blocks.off(x, z, s.room, 1) >= 0 && !isKept(land, x, z, 0.4) && (s.room < 0.5 || trees.off(x, z, heap, 0) >= heap);
+    return blocks.off(x, z, s.room, 1) >= 0 && !isKept(land, x, z, 0.4) && (s.room < 0.5 || (trees.off(x, z, heap, 0) >= heap && !trees.some(x, z, heap + 3, (_px, _pz, _q, tx, tz, of, v, k) => len(tx - x, tz - z) < s.room + plantOf(of, v).trunk * k)));
   });
   return { lie: l, trees, under, great, blocks, stones };
 }
@@ -314,6 +414,18 @@ function isTop(l: Lie, x: number, z: number): boolean {
   const y = heightOf(l.land, x, z);
   for (let q = 0; q < 8; q++) if (heightOf(l.land, x + WAYS[q][0] * 70, z + WAYS[q][1] * 70) > y - 4) return false;
   return true;
+}
+/** Whether waves come in from far off: over a quarter of all that lies round a place there is nothing but sea for four hundred metres. In the arm of a fjord there is not. */
+function isOpenSea(l: Lie, x: number, z: number): boolean {
+  let run = 0;
+  for (let q = 0; q < 10; q++) {
+    const [a, b] = WAYS[q & 7];
+    let r = 80;
+    while (r <= 400 && bodyAt(l.land, x + a * r, z + b * r) === SEA && heightOf(l.land, x + a * r, z + b * r) < 0) r += 80;
+    run = r > 400 ? run + 1 : 0;
+    if (run === 3) return true;
+  }
+  return false;
 }
 /** Whether a face of rock that stands above a height is near: so far off, or twice that. */
 function offCliff(l: Lie, x: number, z: number, y: number, far: number): boolean {

@@ -30,7 +30,7 @@ describe('the waves', () => {
   const near = 96, eye = { x: 40, y: 3, z: 220 };
   it('stand near the eye where a boat is told they stand', () => {
     for (const s of [{ time: 0, wind: { to: [1, 0] as [number, number], speed: 4 } }, { time: 7261.3, wind: { to: [0.6, 0.8] as [number, number], speed: 17 } }]) {
-      const n = at(coast, s), t = waveTable(n.swell), raised = script(RAISED_GLSL, 'raised', { uLie: { z: near, w: coast.step }, cameraPosition: eye, uWaveTime: waveTime(n), uWaves: run(t.length / 4, (i) => ({ x: t[i * 4], y: t[i * 4 + 1], z: t[i * 4 + 2], w: t[i * 4 + 3] })) });
+      const n = at(coast, s), t = waveTable(n.swell), raised = script(RAISED_GLSL, 'raised', { uLie: { z: near, w: coast.step }, STANDS: eye, uWaveTime: waveTime(n), uWaves: run(t.length / 4, (i) => ({ x: t[i * 4], y: t[i * 4 + 1], z: t[i * 4 + 2], w: t[i * 4 + 3] })) });
       for (let i = 0; i < 200; i++) {
         const a = i * 2.4, r = (near / 2) * Math.sqrt(i / 200), x = eye.x + Math.cos(a) * r, z = eye.z + Math.sin(a) * r, calm = (i % 5) / 5;
         expect(raised({ x, y: z }, calm)).toBeCloseTo(waveAt(n, x, z, calm), 5);
@@ -162,6 +162,13 @@ describe('what moves in water', () => {
       expect(w.uniforms.uWakeAt.value.w).toBe(0), (steps.length = 0), paint(w, 0.5), expect(steps.length).toBe(0), w.dispose();
     }
   });
+  it('lies where a camera without perspective looks, and not where it stands', () => {
+    const w = wakesOf(64), far = new THREE.OrthographicCamera(-20, 20, 10, -10);
+    far.position.set(200, 220, 180), far.updateMatrixWorld();
+    for (let i = 0; i < 4; i++) w.paint({ renderer, camera: far, mid: new THREE.Vector3(7, 0, -9), dt: 0.1 } as never, [new THREE.Vector4(7, -9, 1, 1)]);
+    const { x, y, z } = w.uniforms.uWakeAt.value;
+    expect((7 - x) * z).toBeCloseTo(0.5, 1), expect((-9 - y) * z).toBeCloseTo(0.5, 1), w.dispose();
+  });
   it('costs nothing where nobody is', () => {
     const w = wakesOf(64);
     (steps.length = 0), paint(w, 0.1), paint(w, 0.1), expect(steps.length).toBe(0), expect(w.uniforms.uWakeAt.value.w).toBe(0), w.dispose();
@@ -220,6 +227,8 @@ describe('the water as a piece of the view', () => {
       const stage = stageOf({ ...land, model: { ...land.model, waters: { ...land.model.waters, of } } }, look, 'high'), p = waterView(stage), seen = new Set<THREE.ShaderMaterial>();
       await settle(p, stage, frameOf(stage.land, { weather: 'storm' }, 3)), p.object.traverse((x) => ((m) => m?.isShaderMaterial && seen.add(m))((x as THREE.Mesh).material as THREE.ShaderMaterial));
       expect(seen.size).toBeGreaterThan(5);
+      // (a piece of a shader that ends in `#endif` runs into what comes after it)
+      for (const m of seen) expect(`${m.vertexShader}\n${m.fragmentShader}`).not.toMatch(/#(?:endif|else)\w/);
       for (const m of seen) for (const [, names] of `${m.vertexShader}\n${m.fragmentShader}`.matchAll(/\buniform\s+(?:highp\s+)?\w+\s+([^;]+);/g)) for (const n of names.split(',').map((q) => q.trim().replace(/\[.*/, ''))) if (!own.test(n)) expect(m.uniforms, `${look} ${of}`).toHaveProperty(n);
       p.dispose();
     }
@@ -232,6 +241,29 @@ describe('the water as a piece of the view', () => {
     expect(p.busy()).toBe(true), expect(shown(p).length).toBe(was);
     p.update(f), expect(shown(p).length).toBe(was);
     await settle(p, stage, f), expect(shown(p).length).toBeGreaterThanOrEqual(was - 1), p.dispose();
+  });
+  const shaderOf = async (look: string, quality: string): Promise<THREE.ShaderMaterial> => {
+    const stage = stageOf(dale, look, quality), p = waterView(stage), all: THREE.ShaderMaterial[] = [];
+    await settle(p, stage, frameOf(dale, {}, 0)), p.object.traverse((x) => ((m) => m?.fragmentShader?.includes('float rapidOf(') && all.push(m))((x as THREE.Mesh).material as THREE.ShaderMaterial)), p.dispose();
+    return all[0];
+  };
+  it('whitens a river where it is steep, and never where it glides, whatever the chance', async () => {
+    const line = /^float rapidOf\(.*$/m.exec((await shaderOf('real', 'low')).fragmentShader)![0], rapid = script(line, 'rapidOf', {});
+    for (let chance = 0; chance <= 1; chance += 0.05) {
+      expect(rapid(0.27, chance)).toBe(0), expect(rapid(1.3, chance)).toBe(1), expect(rapid(0.8, chance)).toBeGreaterThan(rapid(0.6, chance) - 1e-9);
+      // (half of the places at the speed of a brisk stream have none)
+      if (chance <= 0.5) expect(rapid(0.5, chance)).toBe(0);
+    }
+  });
+  it('knows how steep the bed is under it, from whatever side it is seen: rock that falls sheer into the sea has no beach’s breakers', async () => {
+    const line = /^float shelving\(.*$/m.exec((await shaderOf('real', 'low')).fragmentShader)![0];
+    for (const steep of [0.07, 0.4, 2]) for (let i = 0; i < 24; i++) {
+      const a = i * 0.7, b = i * 1.3, far = 10 ** ((i % 6) - 3), px = { x: Math.cos(a) * far, y: Math.sin(a) * far }, pz = { x: -Math.sin(a) * far * 7 + px.x * 0.4, y: Math.cos(a) * far * 7 + px.y * 0.4 }, by = (d: { x: number; y: number }) => () => steep * (Math.cos(b) * d.x + Math.sin(b) * d.y);
+      expect(script(line, 'shelving', { dFdx: by(px), dFdy: by(pz), vec2: (x: number, y: number) => [x, y] })(1, { x: 0, y: 0 }, px, pz)).toBeCloseTo(steep, 6);
+    }
+  });
+  it('leaves the places of the two pictures of what is seen to a game where they never come: on a phone, in a look without lines', async () => {
+    for (const [look, quality, blind] of [['real', 'phone', true], ['natural', 'phone', true], ['toon', 'phone', false], ['real', 'low', false]] as const) expect(!!(await shaderOf(look, quality)).defines.BLIND, `${look} ${quality}`).toBe(blind);
   });
 });
 

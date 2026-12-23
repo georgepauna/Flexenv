@@ -88,7 +88,8 @@ export function lying(land: Land, at: Float32Array, step: number, wood: boolean,
     fine || (lies[w + 1] = (lies[u + 1] + lies[v + 1]) >> 1), (lies[w + 3] = (lies[u + 3] + lies[v + 3]) >> 1), (place[w] = (place[u] + place[v]) >> 1), (place[w + 3] = (place[u + 3] + place[v + 3]) >> 1);
     if (woods) (woods[w] = woods[u]), (woods[w + 1] = (woods[u + 1] + woods[v + 1]) >> 1);
   });
-  for (let k = M; k < n; k++) if (from[k - M] >= 0) for (let i = 0, q = k * 4, f = from[k - M] * 4; i < 4; i++) (lies[q + i] = lies[f + i]), (place[q + i] = place[f + i]), woods && (woods[q + i] = woods[f + i]);
+  // (a skirt hangs from the tops of a wood to the ground: a level beside it has them at other heights)
+  for (let k = M; k < n; k++) if (from[k - M] >= 0) for (let i = 0, q = k * 4, f = from[k - M] * 4; i < 4; i++) (lies[q + i] = lies[f + i]), (place[q + i] = place[f + i]), woods && (woods[q + i] = i === 1 ? 0 : woods[f + i]);
   if (covers) for (let k = 0; k < n; k++) if (roofed(land, at[k * 3], at[k * 3 + 2], at[k * 3 + 1])) lies[k * 4 + 1] = lies[k * 4 + 2] = 0;
   return { lies, place, ...(woods ? { wood: woods } : {}) };
 }

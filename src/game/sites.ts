@@ -7,9 +7,10 @@ import { atan2, clamp, len, PI, smooth, tan, TAU } from '../maths';
 import type { Work } from '../model';
 import { hash, roll2 } from '../rng';
 import { treesOver } from '../scatter';
-import { DAMP, goingOf, pointAt, type Going } from './going';
+import { goingOf } from './going';
 import { reach } from './reach';
 import type { Site } from './types';
+import { DAMP, pointAt, type Going } from './wild';
 
 export interface SiteOptions {
   /** The ground it needs, metres along its front and from front to back. */

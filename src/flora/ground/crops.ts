@@ -3,17 +3,24 @@ import type { P3 } from '../../geom';
 import { clamp, cos, lerp, pow, sin, TAU } from '../../maths';
 import { unit } from '../../mesh/build';
 import { PLAIN } from '../../surface';
-import { add, along, arc, cards, dim, few, form, give, grow, lathe, linear, mix, over, petals, ribbon, sideOf, skin, stalks, stem, tone, way } from './parts';
+import { add, along, arc, dim, few, form, give, grow, lathe, linear, mix, over, petals, printed, ribbon, sideOf, skin, stalks, stem, tone, way } from './parts';
 
 const UP: P3 = [0, 1, 0];
 const straw = (t: number): P3 => tone(lerp(0.42, 1.08, t));
+
+/** How dark a stand of it is, beside its picture. */
+const CORN: Record<string, number> = { wheat: 0.76, rice: 0.8 };
 
 // Corn: a stand of stalks with an ear to each. `nod` is how far an ear bows, `awn` how long its bristles are beside it, `loose`
 // an ear that is a spray of grains and not a spike.
 form('corn', (b) => {
   const { p } = b.s, h = b.size.height, k = b.leaves({}, true), c = over(linear(p.ear), linear(b.s.leaves[1])), ear = h * p.long, fat = lerp(1, 2, b.c), foot = b.size.crown * 0.52, n = b.lod === 2 ? 3 : b.lod ? 8 : few(p.stems, 7, b.c);
   b.whole = 'first';
-  if (b.lod === 2 && b.pictured) return cards(b, 2);
+  if (b.lod === 2 && b.pictured) {
+    // (one card: a field has half as many of them from here on. Its ears are ripe before its leaves are)
+    const light = printed(b.s.leaf, b.look.surface === 'ink'), w = b.size.crown * p.sheaf, ripe = p.loose ? mix(tone(1), c, 0.6) : tone(1);
+    return ribbon(b.card(), [[0, 0, 0], [0, h * 0.5, 0], [0, h, 0]], sideOf(b.variant * 0.7), { wide: [w, w, w], tint: (t) => { const l = dim(light(t), CORN[b.s.leaf] ?? 1); return t > 0.9 ? [l[0] * ripe[0], l[1] * ripe[1], l[2] * ripe[2]] : l; }, give: give(p.bend * h, h, 0.3), up: 0.85 });
+  }
   for (const s of stalks(b, n, foot, 0.8)) {
     const g = give(p.bend * h, h, s.phase), to = p.stoop * (0.6 + 0.8 * s.own[0]), end = to + p.nod * (0.6 + 0.8 * s.own[1]), k1 = 0.9 + 0.2 * s.own[2], neck = s.high - ear * Math.max(0.12, cos((to + end) / 2)), segs = p.stoop > 0.3 ? 2 : 1, line = arc(s.at, s.yaw, { high: neck }, 0.02 + 0.08 * s.out, to, segs, 2.5), w = p.stem * fat, wide = ear * p.wide * fat * (b.lod ? 1.35 : 1), side = sideOf(s.yaw + s.own[1] - 0.5);
     ribbon(k, b.lod ? [line[0], line[segs]] : line, side, { wide: b.lod ? [w * (b.lod === 2 ? 14 : 3.2), 0] : segs === 1 ? [w * 1.3, w * 0.8] : [w * 1.4, w * 1.1, w * 0.8], tint: (t) => dim(straw(t * 0.9), k1), give: g, up: 0.6 });
@@ -131,10 +138,10 @@ form('vine', (b) => {
 });
 
 grow('grass',
-  { id: 'wheat', label: 'Wheat', says: 'A stand of ripe corn, waist high', form: 'corn', height: [0.8, 1.05], spread: 1.1, warmth: [3, 24], rain: [0.15, 0.7], damp: [0.15, 0.65], steep: 14, leaves: ['#76933e', '#c4a04e', '#b18d48', null], leaf: 'wheat', p: { stems: 21, long: 0.115, wide: 0.18, stoop: 0.22, nod: 0.45, stem: 0.0055, leaves: 11, leaf: 0.6, leafwide: 0.014, sprout: 0.3, arch: 1.35, bend: 0.32, ear: 0xd6b060 } },
-  { id: 'barley', label: 'Barley', says: 'Bowed ears with long bristles that run like water in a wind', form: 'corn', height: [0.65, 0.92], spread: 1.16, warmth: [0, 22], rain: [0.12, 0.65], damp: [0.12, 0.6], steep: 16, leaves: ['#80a04a', '#cbb06a', '#b89a5c', null], leaf: 'wheat', p: { stems: 15, long: 0.12, wide: 0.15, awn: 1.25, stoop: 0.5, nod: 1.3, stem: 0.005, leaves: 9, leaf: 0.55, leafwide: 0.014, sprout: 0.3, arch: 1.35, bend: 0.38, ear: 0xdcc484 } },
+  { id: 'wheat', label: 'Wheat', says: 'A stand of ripe corn, waist high', form: 'corn', height: [0.8, 1.05], spread: 1.1, warmth: [3, 24], rain: [0.15, 0.7], damp: [0.15, 0.65], steep: 14, leaves: ['#76933e', '#c4a04e', '#b18d48', null], leaf: 'wheat', p: { stems: 21, long: 0.115, sheaf: 1.8, wide: 0.18, stoop: 0.22, nod: 0.45, stem: 0.0055, leaves: 11, leaf: 0.6, leafwide: 0.014, sprout: 0.3, arch: 1.35, bend: 0.32, ear: 0xd6b060 } },
+  { id: 'barley', label: 'Barley', says: 'Bowed ears with long bristles that run like water in a wind', form: 'corn', height: [0.65, 0.92], spread: 1.16, warmth: [0, 22], rain: [0.12, 0.65], damp: [0.12, 0.6], steep: 16, leaves: ['#80a04a', '#cbb06a', '#b89a5c', null], leaf: 'wheat', p: { stems: 15, long: 0.12, sheaf: 1.35, wide: 0.15, awn: 1.25, stoop: 0.5, nod: 1.3, stem: 0.005, leaves: 9, leaf: 0.55, leafwide: 0.014, sprout: 0.3, arch: 1.35, bend: 0.38, ear: 0xdcc484 } },
   { id: 'maize', label: 'Maize', says: 'Taller than a man, with leaves like straps and cobs in the crook of them', form: 'maize', height: [1.8, 2.5], spread: 0.7, girth: 0.02, warmth: [9, 28], rain: [0.25, 0.8], damp: [0.2, 0.7], steep: 14, leaves: ['#6b9438', '#567c30', '#b59a5a', null], leaf: 'maize', p: { stem: 0.016, leaves: 12, leaf: 0.42, leafwide: 0.048, bend: 0.14, tassel: 0xc9ae6a, husk: 0x9cb25a, silk: 0x8a4a2a } },
-  { id: 'rice', label: 'Rice', says: 'Bright clumps standing in water, the ears hanging when it is ripe', form: 'corn', height: [0.6, 0.9], spread: 1.58, warmth: [14, 30], rain: [0.35, 1], damp: [0.6, 1], steep: 12, leaves: ['#74a03e', '#6f983a', '#c0a24c', null], leaf: 'rice', p: { stems: 9, long: 0.24, wide: 0.075, loose: 1, stoop: 0.45, nod: 1.6, stem: 0.004, leaves: 20, leaf: 0.95, leafwide: 0.016, sprout: 0.1, arch: 1.15, bend: 0.32, ear: 0xc9b45c } },
+  { id: 'rice', label: 'Rice', says: 'Bright clumps standing in water, the ears hanging when it is ripe', form: 'corn', height: [0.6, 0.9], spread: 1.58, warmth: [14, 30], rain: [0.35, 1], damp: [0.6, 1], steep: 12, leaves: ['#74a03e', '#6f983a', '#c0a24c', null], leaf: 'rice', p: { stems: 9, long: 0.24, sheaf: 1.25, wide: 0.075, loose: 1, stoop: 0.45, nod: 1.6, stem: 0.004, leaves: 20, leaf: 0.95, leafwide: 0.016, sprout: 0.1, arch: 1.15, bend: 0.32, ear: 0xc9b45c } },
 );
 grow('small', { id: 'cabbages', label: 'Cabbages', says: 'A tight head in a ruff of blue-green leaves', form: 'cabbage', height: [0.26, 0.38], spread: 1.85, warmth: [2, 22], rain: [0.3, 0.9], damp: [0.3, 0.75], steep: 14, leaves: ['#7f9c68', '#6f9070', '#6c8a6c', '#758868'], leaf: 'round', p: { leaves: 11, heart: 0xa9c48a } });
 grow('under', { id: 'vines', label: 'Vines', says: 'Grapes on a stake and wires; one meets the next along its row', form: 'vine', height: [1.5, 1.85], spread: 1.05, girth: 0.05, warmth: [8, 21], rain: [0.15, 0.6], damp: [0.1, 0.5], steep: 32, leaves: ['#7c9c40', '#5a7c34', '#b0692c', null], leaf: 'maple', p: { stem: 0.03, leaves: 52, leaf: 0.19, bunches: 7, bend: 0.03, wood: 0x5c4634, stake: 0x8a7860 } });

@@ -140,6 +140,12 @@ describe('the air', () => {
     const { shadowed } = lookOf('toon');
     expect(tint(11, 'clear')).toBeCloseTo(shadowed, 2), expect(tint(11, 'blizzard')).toBeLessThan(shadowed * 0.4), expect(tint(11, 'overcast')).toBeLessThan(shadowed * 0.5), expect(tint(11, 'fair')).toBeCloseTo(shadowed, 1);
   });
+  it('fills a drawn look’s shade less where snow lies under a shut sky: a blizzard by day was white on white, and a tree at twenty metres was gone', () => {
+    const air = makeAir(), filled = (weather: string): number => (air.setNow(now(model, stateOf(model, { day: 171, hour: 12, weather }))), air.uniforms.uMore.value.x);
+    air.setLook(lookOf('toon'));
+    const { fill } = lookOf('toon');
+    expect(filled('clear')).toBeCloseTo(fill, 6), expect(filled('storm')).toBeCloseTo(fill, 6), expect(filled('blizzard')).toBeLessThan(fill * 0.4), expect(filled('blizzard')).toBeGreaterThan(0);
+  });
   it('has clouds throw the shade on things that they throw on the ground and the water', () => {
     // (one is for a corner of a mesh and leaves the finest part out: every other number is the same)
     const numbers = (s: string): string[] => [...s.matchAll(/(?<![\w.])\d+\.\d+/g)].map((m) => String(Number(m[0]))), fine = ['4', '2', '0.5', '0.16'];

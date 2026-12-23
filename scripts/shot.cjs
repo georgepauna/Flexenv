@@ -41,10 +41,12 @@ async function take({ spec, scale, file }) {
     const faults = [];
     page.on('pageerror', (e) => faults.push(e.stack || String(e)));
     page.on('console', (line) => { if (line.type() === 'error') faults.push(line.text()); });
+    // (a source file that does not parse is answered with a 500, and the page would be waited for in vain)
+    const broken = new Promise((_, no) => page.on('response', (r) => { if (r.status() >= 500) no(new Error(`${r.url()} did not load: ${faults.join('; ') || r.status()}`)); }));
     await page.addInitScript((views) => { window.__SPEC = views; }, spec);
     const { port } = pages.httpServer.address();
-    await page.goto(`http://127.0.0.1:${port}/${spec.page || 'sheet.html'}`, { timeout: 3 * MINUTE });
-    await page.waitForFunction(() => window.__done, undefined, { timeout: 25 * MINUTE });
+    await Promise.race([page.goto(`http://127.0.0.1:${port}/${spec.page || 'sheet.html'}`, { timeout: 3 * MINUTE }), broken]);
+    await Promise.race([page.waitForFunction(() => window.__done, undefined, { timeout: 25 * MINUTE }), broken]);
     mkdirSync(dirname(file), { recursive: true });
     await page.locator('#sheet').screenshot({ path: file });
     const views = (await page.evaluate(() => window.__info)) || [];

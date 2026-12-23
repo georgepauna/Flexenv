@@ -155,7 +155,7 @@ function moundOf(s: Species, variant: number): Mound {
   if (kept) return kept;
   const r = stream(hash(variant, s.id), 'size'), height = r.range(...s.height), crown = (height * s.spread * r.range(0.9, 1.1)) / 2, n = 7 + (variant % 3), spires: Mound['spires'] = [{ x: 0, z: 0, high: height, r: crown * 0.6 }];
   for (let i = 0; i < n; i++) { const t = i * GOLD + r.range(-0.3, 0.3), u = i / (n - 1), high = height * lerp(0.86, 0.24, u) * r.range(0.9, 1.08), w = crown * lerp(0.36, 0.27, u) * r.range(0.9, 1.15), o = way(t), out = (crown - w) * lerp(0.42, 1, pow(u, 0.7)); spires.push({ x: o[0] * out, z: o[2] * out, high, r: w }); }
-  const made: Mound = { plant: { species: s.id, variant, height, trunk: crown * 0.6, crown, clear: 0, solids: [{ shape: 'cylinder', at: [0, 0, 0], radius: crown * 0.82, height: height * 0.45 }, { shape: 'cylinder', at: [0, height * 0.45, 0], radius: crown * 0.42, height: height * 0.45 }] }, spires };
+  const made: Mound = { plant: { species: s.id, variant, height, trunk: crown * 0.6, crown, clear: 0, solids: [{ shape: 'cylinder', at: [0, 0, 0], radius: crown * 0.66, height: height * 0.45 }, { shape: 'cylinder', at: [0, height * 0.45, 0], radius: crown * 0.42, height: height * 0.45 }] }, spires };
   mounds.set(key, made);
   return made;
 }

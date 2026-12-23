@@ -232,7 +232,7 @@ export function grassView(stage: Stage): Piece & { readonly count: { tufts: numb
     object, count,
     busy: () => stirred || unready || shelf.coming > 0 || plots.some((p) => p.busy),
     update(f: Frame) {
-      turned.value.set(...turnOf('meadow', f.now.lying.year));
+      turned.value.set(...turnOf('meadow', f.now.lying.year)), shelf.season(f.now.lying.year);
       const q = stage.quality, reach = stage.look.grass === 'none' ? 0 : q.grass;
       LAYERS.forEach((_, i) => void (plots[i].update(f, i ? q.grass : reach) && (stirred = true)));
       if (shelf.changed) (shelf.changed = false), (stirred = true);

@@ -19,7 +19,7 @@ vec4 mirrored(vec3 from, vec3 way, float dev) {
       if (dot(viewMatrix[1].xyz, q * (seenFar(uv) / -q.z) - a) > 0.0005 * far) {
         vec2 e = smoothstep(vec2(0.0), vec2(0.07), uv) * smoothstep(vec2(1.0), vec2(0.93), uv);
         // (rough water draws it out up and down; seen point by point it would be grain)
-        vec3 sum = textureLod(uSeenColor, uv, 0.0).rgb * 1.4; float all = 1.4; for (int k = 0; k < 4; k++) { float o = float(k) - 1.5; vec2 at = uv + vec2(0.0, o * dev * 0.30); if (seenFar(at) > -a.z) { sum += textureLod(uSeenColor, at, 0.0).rgb; all += 1.0; } }
+        vec3 sum = seenHue(uv) * 1.4; float all = 1.4; for (int k = 0; k < 4; k++) { float o = float(k) - 1.5; vec2 at = uv + vec2(0.0, o * dev * 0.30); if (seenFar(at) > -a.z) { sum += seenHue(at); all += 1.0; } }
         return vec4(sum / all, e.x * smoothstep(1.0, 0.9, uv.y) * smoothstep(0.0, 0.03, uv.y));
       }
     }
@@ -41,16 +41,17 @@ float roundThings(vec2 p, vec2 run, float speed, float high, float far) {
 }`;
 /** The steps the shaders of water have in common, each a piece of their `main`: its shape, its foam, the way it is turned and the light on it, and all of it as seen from below. */
 const SHAPE = /* glsl */ `
-  vec2 p = vPlace.xz, px = dFdx(p), pz = dFdy(p), run = vFlow.xy; float lx = length(px), lz = length(pz), wide = sqrt(lx * lz), fine = max(min(lx, lz), max(lx, lz) / SHARP), far = length(vViewPosition), speed = length(run), river = smoothstep(1.4, 1.7, vFlow.z) * (1.0 - smoothstep(2.3, 2.6, vFlow.z));
-  vec3 eye = (cameraPosition - vPlace) / max(far, 1e-3); bool under = !gl_FrontFacing; float deep = max(vOf.x, 0.0), ice = smoothstep(0.012, 0.03, vOf.w), calm = 1.0 - (1.0 - exp(-max(deep - vHigh, 0.0) * 0.6)) * vOf.y;
+  vec2 p = vPlace.xz, px = dFdx(p), pz = dFdy(p), run = vFlow.xy; float lx = length(px), lz = length(pz), wide = sqrt(lx * lz), fine = max(min(lx, lz), max(lx, lz) / SHARP), lens = 1.92 / uClip[1][1], far = isOrthographic ? lens : length(vViewPosition), broad = isOrthographic ? lens : far * lens, speed = length(run), river = smoothstep(1.4, 1.7, vFlow.z) * (1.0 - smoothstep(2.3, 2.6, vFlow.z));
+  // (far: how far off it is seen from, or would be by a camera without perspective, to be as large; broad: the same through a common lens, by which what is drawn with a pen has its size)
+  vec3 eye = toEye(vPlace); bool under = !gl_FrontFacing; float deep = max(vOf.x, 0.0), ice = smoothstep(0.012, 0.03, vOf.w), calm = 1.0 - (1.0 - exp(-max(deep - vHigh, 0.0) * 0.6)) * vOf.y;
 
   // its shape: near by the core's waves, and from where so few of them would cross as a weave a picture of more, as steep as they are; ripples by the gusts of the wind; what a stream does over its bed; and what moves in it
   vec2 slope = vec2(0.0); float lost = 0.0, away = smoothstep(NIGH, NIGH * 3.5, far), gone = 0.0, all = uSteep.x * (1.0 - calm) * (1.0 - calm); vec3 pinch = vec3(0.0), ripple;
   if (calm < 0.99) {
     if (away < 1.0) { waved(p, px, pz, slope, lost, pinch); lost += uSteep.y; gone = clamp(lost / max(uSteep.x, 1e-6), 0.0, 1.0); slope *= 1.0 - away; lost *= 1.0 - away; pinch *= 1.0 - away; }
     if (away > 0.0) { slope += pieced(uChop, p / ${CHOP}.0, p / 1130.0).xy * sqrt(uSteep.x) * away * 0.9; lost += uSteep.x * rippleLost(fine * SOFT / ${CHOP / RIPPLE}.0) * away; gone = max(gone, away); }
-    // (a point of the screen that is longer than the waves, low over the sea, has no slope of its own)
-    { float flat1 = 0.9 * smoothstep(9.0, 45.0, max(lx, lz)); slope *= 1.0 - flat1; lost += uSteep.x * 0.8 * flat1; }
+    // (a point of the screen that is longer than the waves, low over the sea, has no slope of its own; and from high up, where only the longest of them are wide enough to be seen, these few would cross as a weave in the light of the sun)
+    { float flat1 = max(0.9 * smoothstep(9.0, 45.0, max(lx, lz)), 0.95 * smoothstep(0.8, 3.0, wide)); slope *= 1.0 - flat1; lost += uSteep.x * 0.8 * flat1; }
     float k = 1.0 - calm; slope *= k; lost *= k * k; pinch *= k;
   }
   // (gusts go in rows, which from afar would be a weave in the sky that is mirrored: there it is dark patches and light ones, as far apart as they like)
@@ -58,9 +59,9 @@ const SHAPE = /* glsl */ `
   float froude = speed / sqrt(9.81 * max(deep, 0.12)), rapid = 0.0, heap = 0.5, thread = 0.5;
   if (river > 0.0 && speed > 0.05) {
     // (it runs in glides, and over the shallows between them it breaks: a reach of the one, a reach of the other)
-    rapid = river * smoothstep(0.42, 1.1, froude + 0.9 * (texture2D(uFoamMap, p / 83.0).b - 0.6));
-    // threads of the stream, slick and rough side by side: blots summed along its way, for a picture laid that way would shear at every bend
-    if (wide < 0.6) { vec2 on = run / speed * (0.5 + 0.35 * min(speed, 2.0)); float t = 0.0; for (int i = -2; i < 3; i++) t += carried(p + on * float(i), run, 4.7, 2.5).b; thread = mix(clamp(0.5 + (t / 5.0 - 0.5) * 1.9, 0.0, 1.0), 0.5, smoothstep(0.2, 0.6, wide)); blow *= mix(1.0, mix(0.25, 1.9, smoothstep(0.25, 0.75, thread)), river); }
+    rapid = river * rapidOf(froude, texture2D(uFoamMap, p / 83.0).b);
+    // threads of the stream, slick and rough side by side
+    if (wide < 0.6) { thread = mix(clamp(0.5 + (threaded(p, run, 0.5 + 0.35 * min(speed, 2.0), 9.1, 5) - 0.5) * 1.9, 0.0, 1.0), 0.5, smoothstep(0.2, 0.6, wide)); blow *= mix(1.0, mix(0.25, 1.9, smoothstep(0.25, 0.75, thread)), river); }
   }
   ripple = rippledBy(p, run, speed, wide); slope += ripple.xy * sqrt(blow); lost += blow * rippleLost(fine * SOFT);
   // (where it runs hard it stands in heaps that stay where they are while the water goes through them, white on some and dark between)
@@ -87,18 +88,19 @@ const FOAMS = /* glsl */ `
   }
   float high = uSurf * vOf.y, shore = 0.0, still = 1.0 - river; vec2 bent = vec2(0.0);
   if (vFlow.z < 1.6 && deep < 4.0 && ice < 1.0) {
-    float d = max(shoreAt(p), 0.0); d = mix(deep * 14.0, d, smoothstep(0.0, 4.0, d)); float beach = smoothstep(0.55, 0.12, deep / max(d, 0.3));
+    float d = max(shoreAt(p), 0.0), steep = shelving(vOf.x, p, px, pz), beach = smoothstep(0.55, 0.12, max(deep / max(d, 0.3), steep)); d = mix(deep / max(steep, 0.07), d, smoothstep(0.0, 4.0, d));
     if (high > 0.012 && d < 90.0) {
       float s = surfOf(p, d, high), n = floor(s), f = s - n, there = smoothstep(2.6 * high + 0.1, 0.8 * high + 0.03, deep) * beach, some = smoothstep(0.22, 0.6, texture2D(uFoamMap, p / 47.0 + n * 0.377).b + 0.3 * smoothstep(0.7, 0.0, deep / max(high, 0.05)));
       shore = there * some * (1.0 - smoothstep(0.0, 0.75, f)) * smoothstep(0.0, 0.05, f) * mix(0.75, 1.0, smoothstep(0.35, 0.0, f));
+      shore = mix(shore, 0.12 * there * some, smoothstep(0.3, 1.2, wide));
       vec2 g = vec2(shoreAt(p + vec2(2.5, 0.0)) - shoreAt(p - vec2(2.5, 0.0)), shoreAt(p + vec2(0.0, 2.5)) - shoreAt(p - vec2(0.0, 2.5))) / 5.0;
       bent = g * there * some * 0.55 * (smoothstep(0.86, 0.97, f) * (1.0 - smoothstep(0.97, 1.0, f)) + 0.6 * smoothstep(0.2, 0.05, f) * smoothstep(0.0, 0.04, f)) * smoothstep(2.0, 0.3, wide); slope += bent;
     }
-    // (on rock it washes to and fro)
-    float wash = 0.05 + 0.32 * high; shore = max(shore, smoothstep(wash * (1.2 + runUp(surfOf(p, 0.0, high))), 0.0, deep) * (0.35 + 0.4 * smoothstep(0.02, 0.3, high)) * smoothstep(0.004, 0.03, deep) * smoothstep(0.01, 0.05, high));
+    // (on rock it washes to and fro; where that is finer than the screen there is as much less white)
+    float wash = 0.05 + 0.32 * high; shore = max(shore, smoothstep(wash * (1.2 + runUp(surfOf(p, 0.0, high))), 0.0, deep) * (0.35 + 0.4 * smoothstep(0.02, 0.3, high)) * smoothstep(0.004, 0.03, deep) * smoothstep(0.01, 0.05, high) * min(1.0, wash / (max(steep, 0.05) * max(wide, 0.001))));
   }
   float beaten = clamp(max(rapid * (0.24 + 0.28 * smoothstep(0.5, 1.2, froude)) * mix(0.3, 1.45, smoothstep(0.3, 0.72, heap)), vOf.z), 0.0, 1.0);
-  beaten = max(beaten, river * smoothstep(0.3, 1.6, speed) * max(smoothstep(0.16, 0.0, deep) * 0.34, smoothstep(0.66, 0.9, thread) * 0.42 * smoothstep(0.15, 0.7, froude)));
+  beaten = max(beaten, river * smoothstep(0.3, 1.6, speed) * max(smoothstep(0.16, 0.0, deep) * 0.34, smoothstep(0.66, 0.9, thread) * 0.42 * smoothstep(0.3, 0.8, froude)));
   beaten = max(beaten, stir.z * 0.72);
 #ifdef ROUNDS
   // (by a bank, where the water runs out, there is none: it does not stand in it)
@@ -113,7 +115,7 @@ const LIT = /* glsl */ `
   vec3 n = normalize(vec3(-slope.x, under ? -1.0 : 1.0, -slope.y)); n = normalize(mix(n, vec3(0.0, under ? -1.0 : 1.0, 0.0) , ice * 0.92)); float mu = dot(n, eye); if (mu < 0.03) { n = normalize(n + eye * (0.03 - mu)); mu = max(dot(n, eye), 0.03); }
   float rough = max(lost * 2.0, 0.0), dev = sqrt(rough * 0.5);
   vec3 geometryUp = normalize(viewMatrix[1].xyz), normal = normalize(mat3(viewMatrix) * n); Face material = Face(geometryUp, rough + 0.0011 + ice * 0.02); ReflectedLight reflectedLight = ReflectedLight(vec3(0.0), vec3(0.0), vec3(0.0), vec3(0.0));
-  sunHere = hillsLit(vPlace) * cloudy(vPlace, uSunTo);
+  sunHere = hillsLit(vPlace) * vCloudy;
 #include <lights_fragment_begin>
   // (a stream brings the yellow of its soil with it, which takes the blue)
   float soil = river * smoothstep(0.35, 0.6, uTint.b / max(max(uTint.r, uTint.g), 1e-3)); vec3 tint = mix(uTint, dot(uTint, vec3(0.21, 0.72, 0.07)) * vec3(0.92, 1.05, 0.55), 0.75 * soil);
@@ -122,7 +124,7 @@ const LIT = /* glsl */ `
 const BELOW = /* glsl */ `
   if (under) {
     float s2 = 1.7689 * (1.0 - mu * mu), t = sqrt(max(1.0 - s2, 0.0)), back = s2 >= 1.0 ? 1.0 : 0.02 + 0.98 * pow(1.0 - t, 5.0); vec3 out_ = refract(-eye, n, 1.333), light = s2 < 1.0 ? skySeen(vec3(out_.x, abs(out_.y), out_.z), 0.12) : vec3(0.0);
-    if (uSeen.z > 0.5 && s2 < 1.0) { vec2 uv = gl_FragCoord.xy * uSeen.xy + (mat3(viewMatrix) * vec3(slope.x, 0.0, slope.y)).xy * 0.12; if (seenFar(uv) < 9e5) light = textureLod(uSeenColor, clamp(uv, 0.0, 1.0), 0.0).rgb; }
+    if (uSeen.z > 0.5 && s2 < 1.0) { vec2 uv = gl_FragCoord.xy * uSeen.xy + (mat3(viewMatrix) * vec3(slope.x, 0.0, slope.y)).xy * 0.12; if (seenFar(uv) < 9e5) light = seenHue(clamp(uv, 0.0, 1.0)); }
     vec3 deepLight = uUnderColor * (0.75 + 0.5 * ripple.z * 0.2); light = mix(light, deepLight, back); float w2 = max(laid(texture2D(uFoamMap, p / 5.0).r, white, wide, 0.08), shore); light = mix(light, uUnderColor * 1.2, max(w2 * 0.7, ice * 0.75));
     lay(throughAir(light, vPlace), 1.0); return;
   }
@@ -137,7 +139,7 @@ ${SHAPE}${FOAMS}${LIT}${BELOW}
   vec3 facing = normalize(n + vec3(eye.x, 0.0, eye.z) * dev * dev / (dev + mu)); float m2 = clamp(dot(facing, eye), 0.0, 1.0), back = uShadeOf.x + (1.0 - uShadeOf.x) * pow(1.0 - m2, 5.0) / (1.0 + 6.0 * dev * dev); vec3 r = reflect(-eye, facing); r.y = abs(r.y) + 0.004;
   vec3 sky = skyOver(r, min(dev + ice * 0.2, 0.5));
 #ifdef REACHES
-  if (uHalf.z > vPlace.y) { vec2 l = landAlong(vPlace, normalize(r + reflect(-eye, vec3(0.0, 1.0, 0.0))), sqrt(blow + all)); if (l.x > 0.0) { vec3 at = vPlace + r * l.y; sky = mix(sky, throughAir(landLook() * mix(0.62, 0.95, smoothstep(0.0, 40.0, at.y - vPlace.y)), cameraPosition + (at - vPlace)), l.x); } }
+  if (uHalf.z > vPlace.y) { vec2 l = landAlong(vPlace, normalize(r + reflect(-eye, vec3(0.0, 1.0, 0.0))), sqrt(blow + all)); if (l.x > 0.0) { vec3 at = vPlace + r * l.y; sky = mix(sky, throughAir(landLook() * mix(0.62, 0.95, smoothstep(0.0, 40.0, at.y - vPlace.y)), STANDS + (at - vPlace)), l.x); } }
 #endif
 #ifdef STEPS
   if (uSeen.z > 0.5 && dev < 0.35) { vec4 k = mirrored(vPlace, r, dev); sky = mix(sky, k.rgb, k.a * smoothstep(0.35, 0.15, dev)); }
@@ -148,7 +150,9 @@ ${SHAPE}${FOAMS}${LIT}${BELOW}
   if (uSeen.z > 0.5) {
     vec2 uv = gl_FragCoord.xy * uSeen.xy, by = (mat3(viewMatrix) * vec3(-slope.x, 0.0, -slope.y)).xy * min(deep, 2.5) * 0.35 / max(far, 1.0) * vec2(uClip[0][0], uClip[1][1]) * 0.5, u2 = clamp(uv + by, uSeen.xy, 1.0 - uSeen.xy); float z = seenFar(u2), own = vViewPosition.z;
     if (z < own) u2 = uv, z = seenFar(uv);
-    vec3 at = vec3((u2 * 2.0 - 1.0) / vec2(uClip[0][0], uClip[1][1]) * min(z, 1e4), -min(z, 1e4)); vec3 span = at + vViewPosition; path = length(span); below = max(-dot(span, geometryUp), 0.0); bed = textureLod(uSeenColor, u2, 0.0).rgb;
+    vec3 at = vec3((u2 * 2.0 - 1.0) / vec2(uClip[0][0], uClip[1][1]) * min(z, 1e4), -min(z, 1e4)); vec3 span = at + vViewPosition; path = length(span); below = max(-dot(span, geometryUp), 0.0); bed = seenHue(u2);
+    // (far off a camera's numbers for depth are a metre apart and more, and shallow water would be ruled with lines: there the bed is as deep as the land says, or a brook, whose bed is finer than the land is told there, as deep as brooks are)
+    float told = max(deep, 1.6 * river), sure = uSight.z > 0.5 ? 1.0 : smoothstep(0.35, 0.1, own * own / (uSight.x * 1.7e7)); path = mix(told / into, path, sure); below = mix(told, below, sure);
     vec3 where = vPlace + (vec4(span, 0.0) * viewMatrix).xyz;
     if (below < 9.0 && ice < 0.5) bed *= 1.0 + (caustics(where.xz + uSunTo.xz / max(uSunTo.y, 0.2) * below * 0.75, below) - 1.0) * exp(-below * 0.16) * smoothstep(0.02, 0.35, below) * clamp(max(reflectedLight.directDiffuse.g, 0.0) / max(fallen.g, 1e-4), 0.0, 1.0) * smoothstep(0.25, 0.04, wide);
     edge = min(edge, smoothstep(0.0, 0.02 + 0.0015 * far, path));
@@ -197,7 +201,7 @@ ${SHAPE}${FOAMS}${LIT}${BELOW}
   float m2 = clamp(mu + dab * 0.06, 0.0, 1.0), back = 0.05 + 0.85 * pow(1.0 - m2, 3.2) / (1.0 + 4.0 * dev);
   vec3 r = reflect(-eye, normalize(n + vec3(eye.x, 0.0, eye.z) * dev * dev / (dev + mu) + vec3(slope.x, 0.0, slope.y) * -0.5)); r.y = abs(r.y) + 0.02; vec3 sky = skySeen(r, 0.45);
 #ifdef REACHES
-  if (uHalf.z > vPlace.y) { vec2 l = landAlong(vPlace, normalize(vec3(r.x, r.y * (1.0 + dab * 0.35), r.z)), 0.5 * sqrt(blow + all)); if (l.x > 0.0) { vec3 at = vPlace + r * l.y; sky = mix(sky, throughAir(landLook() * 0.8, cameraPosition + (at - vPlace)), l.x * 0.9); } }
+  if (uHalf.z > vPlace.y) { vec2 l = landAlong(vPlace, normalize(vec3(r.x, r.y * (1.0 + dab * 0.35), r.z)), 0.5 * sqrt(blow + all)); if (l.x > 0.0) { vec3 at = vPlace + r * l.y; sky = mix(sky, throughAir(landLook() * 0.8, STANDS + (at - vPlace)), l.x * 0.9); } }
 #endif
 #ifdef STEPS
   if (uSeen.z > 0.5 && dev < 0.3) { vec4 k = mirrored(vPlace, normalize(r + vec3(0.0, dab * 0.05, 0.0)), dev); sky = mix(sky, k.rgb, k.a * smoothstep(0.3, 0.1, dev) * 0.9); }
@@ -206,12 +210,13 @@ ${SHAPE}${FOAMS}${LIT}${BELOW}
   float blue = smoothstep(0.3, 0.75, hue.b), dim = dimOf(hue, blue); vec3 pale = mix(hue, vec3(0.30, 0.95, 0.85), 0.5 * blue) * 0.60, full = mix(hue, vec3(0.05, 0.42, 0.72), 0.3 * blue) * 0.34, dark = mix(hue, vec3(0.03, 0.22, 0.60), 0.6 * blue) * 0.22, tone = mix(mix(pale, full, smoothstep(0.05, 0.9, k)), dark, smoothstep(0.7, 2.6, k)) * dim;
   float lifted = clamp(vHigh / max(uSurf, 0.3), -1.0, 1.2); tone *= 1.0 + dab * 0.42 + hair * 0.16 + 0.28 * lifted; vec3 body2 = tone * light + tint * uSun * max(lifted, 0.0) * 0.8;
   float edge = smoothstep(0.0, 0.05, deep), hides = mix(0.45, 0.97, smoothstep(0.02, 0.6, k)) * edge; back *= edge;
-  vec3 bed = vec3(0.0); if (uSeen.z > 0.5) { vec2 uv = clamp(gl_FragCoord.xy * uSeen.xy - (mat3(viewMatrix) * vec3(slope.x, 0.0, slope.y)).xy * min(deep, 2.0) * 0.16 / max(far, 1.0), uSeen.xy, 1.0 - uSeen.xy); if (seenFar(uv) < vViewPosition.z) uv = gl_FragCoord.xy * uSeen.xy; bed = textureLod(uSeenColor, uv, 0.0).rgb; bed *= 1.0 + 0.5 * (smoothstep(1.1, 1.8, caustics(p, max(deep, 0.6))) - 0.2) * smoothstep(0.1, 0.5, deep) * exp(-deep * 0.6); }
+  vec3 bed = vec3(0.0); if (uSeen.z > 0.5) { vec2 uv = clamp(gl_FragCoord.xy * uSeen.xy - (mat3(viewMatrix) * vec3(slope.x, 0.0, slope.y)).xy * min(deep, 2.0) * 0.16 / max(far, 1.0), uSeen.xy, 1.0 - uSeen.xy); if (seenFar(uv) < vViewPosition.z) uv = gl_FragCoord.xy * uSeen.xy; bed = seenHue(uv); bed *= 1.0 + 0.5 * (smoothstep(1.1, 1.8, caustics(p, max(deep, 0.6))) - 0.2) * smoothstep(0.1, 0.5, deep) * exp(-deep * 0.6); }
   vec3 color = mix(body2, sky, back); if (uSeen.z > 0.5) { color = mix(bed * mix(vec3(1.0), hue, 0.35), mix(body2, sky, back), max(hides, back)); hides = 1.0; } else hides = max(hides, back);
   // touches of the sun, each a stroke wide, and the white of the brush that is left where a crest is
-  float flash = dot(normalize(vec3(-slope.x * 2.2, 1.0, -slope.y * 2.2)), normalize(uSunTo + eye)), e = fwidth(flash); float touch = smoothstep(0.981 - min(e, 0.03), 0.995, flash + dab * 0.02 + hair * 0.02) * smoothstep(0.15, 0.4, dabs.g) * smoothstep(0.24, 0.05, e);
+  // (each by itself, however wide the face of a wave that throws the sun back; how soft its edge is goes by how much a point of the screen covers, for how much the slope turns from one to the next is told for four of them at once, and would be a comb)
+  float flash = dot(normalize(vec3(-slope.x * 2.2, 1.0, -slope.y * 2.2)), normalize(uSunTo + eye)), touch = smoothstep(0.978 - 0.02 * smoothstep(0.02, 0.3, wide), 0.996, flash + dab * 0.03 + hair * 0.03) * smoothstep(0.5, 0.72, dabs.g * 0.6 + dabs.a * 0.4) * smoothstep(1.4, 0.4, wide);
   float lines = smoothstep(0.80, 0.86, dabs.a + 0.35 * clamp(pinch.x * 3.0, -0.4, 0.5)) * smoothstep(0.35, 0.6, dabs.b) * (0.25 + 0.5 * smoothstep(0.0, 0.3, vOf.y)) * (1.0 - ice) * smoothstep(0.9, 0.2, wide);
-  color = mix(color, mix(sky, light, 0.55), lines * 0.4); color += touch * uSun * sunHere * 0.9;
+  color = mix(color, mix(sky, light, 0.55), lines * 0.4); color += touch * min(reflectedLight.directDiffuse / max(uSunTo.y, 0.1), uSun) * 0.9;
   vec4 lace = speed > 0.03 ? carried(p, run, 6.0, 2.4) : texture2D(uFoamMap, p / 8.5 + slope * 0.05); float body3 = max(max(white * 1.2, shore * 0.88), beaten), foam = smoothstep(0.86 - body3, 1.16 - body3, lace.b * 0.42 + lace.r * 0.24 + dabs.a * 0.34) * smoothstep(0.02, 0.1, body3) * (1.0 - ice);
   color = mix(color, light * vec3(0.93, 0.96, 0.95) * (0.92 + 0.1 * dabs.g), foam * 0.95); hides = max(hides, foam * 0.95);
   color = mix(color, light * vec3(0.22, 0.33, 0.07) * (0.8 + 0.5 * dabs.g), weed.x); hides = max(hides, weed.x);
@@ -242,29 +247,29 @@ ${LIT}${BELOW}
 #endif
   float low = 1.0 - max(eye.y, 0.0), le = fwidth(low) + 1e-3; vec3 sky = skySeen(vec3(-eye.x, 0.12, -eye.z), 0.8); vec3 color = tone * light; color = mix(color, sky, 0.22 * smoothstep(0.86 - le, 0.86 + le, low + 0.02 * hand) + 0.24 * smoothstep(0.965 - le, 0.965 + le, low + 0.01 * hand));
   // white: a line that breathes along every shore, lines that run in after it, caps on the sea, streaks down a stream
-  float line = 0.0, d = vFlow.z < 1.6 ? max(shoreAt(p), 0.0) : 1e3; d = mix(deep * 9.0, d, smoothstep(0.5, 5.0, d)); d = min(d, deep * 16.0); float lap = high > 0.012 ? runUp(surfOf(p, 0.0, max(high, 0.12))) : 0.5, reach = 0.22 + 0.25 * lap + 0.5 * high * lap + 0.3 * hand;
+  float line = 0.0, near = max(deep / max(0.5 * shelving(vOf.x, p, px, pz), 0.07), deep * 3.0), d = vFlow.z < 1.6 ? max(shoreAt(p), 0.0) : deep < 0.3 ? 0.0 : 1e3; d = min(mix(near, d, smoothstep(0.5, 5.0, d)), deep * 16.0); float lap = high > 0.012 ? runUp(surfOf(p, 0.0, max(high, 0.12))) : 0.5, reach = 0.22 + 0.25 * lap + 0.5 * high * lap + 0.3 * hand;
   if (vFlow.z < 1.6 || deep < 0.2) line = 1.0 - smoothstep(reach - px1, reach + px1, d);
   if (vFlow.z < 1.6 && high > 0.012) { float h2 = max(high, 0.14), s = surfOf(p, d, h2), f = fract(s), n1 = floor(s), w = fwidth(s) + 1e-3, there = step(d, (2.2 + 9.0 * h2)) * step(0.3, texture2D(uFoamMap, p / 37.0 + n1 * 0.377).b), thick = 0.16 * (1.0 - smoothstep(0.0, 2.5 + 10.0 * h2, d)) + 0.03; line = max(line, there * smoothstep(0.02 - w, 0.02 + w, f) * (1.0 - smoothstep(0.02 + thick - w, 0.02 + thick + w, f))); }
   if (white > 0.0) { float c = white * 0.8 + 0.4 * (texture2D(uFoamMap, p / 11.0).b - 0.5), ce = fwidth(c) + 0.01; line = max(line, smoothstep(0.42 - ce, 0.42 + ce, c) * smoothstep(1.2, 0.4, wide)); }
-  if (river > 0.0 && speed > 0.05) { // (a blot drawn out down the stream: summed along it, for a picture laid that way would shear at every bend)
-    vec2 way = run / speed * 1.1; float t = 0.0; for (int i = -3; i < 4; i++) t += carried(p + way * float(i), run, 6.5, 2.5).b; t = 0.5 + (t / 7.0 - 0.5) * 2.1; float te = fwidth(t) + 0.01, over = mix(0.94, 0.55, clamp(speed * 0.22 + rapid, 0.0, 1.0)); line = max(line, river * smoothstep(over - te, over + te, t) * smoothstep(0.05, 0.4, speed)); }
-  if (beaten > 0.0) { float t = carried(p, run, 4.2, 1.6).b, te = fwidth(t) + 0.01, over = 1.0 - beaten * 0.9; line = max(line, smoothstep(over - te, over + te, t)); }
+  if (river > 0.0 && speed > 0.05) {
+    float t = 0.5 + (threaded(p, run, 1.2, 12.0, 8) - 0.5) * 2.4, te = fwidth(t) + 0.01, over = mix(1.02, 0.68, clamp(speed * 0.13 + rapid, 0.0, 1.0)); line = max(line, river * smoothstep(over - te, over + te, t) * smoothstep(0.05, 0.4, speed)); }
+  if (beaten > 0.0) { float t = carried(p, run, 4.2, 1.6).b, te = fwidth(t) + 0.01, over = 1.0 - max(beaten * (1.0 - 0.45 * rapid), vOf.z) * 0.9; line = max(line, smoothstep(over - te, over + te, t)); }
   // (a ring or a bow wave is a line along its crest, as wide as the wave is long)
   { float c = 0.8 * stir.w - length(stir.xy), ce = fwidth(c) + 4e-3; line = max(line, smoothstep(-ce, ce, c) * smoothstep(0.008, 0.014, stir.w) * smoothstep(0.35, 0.1, wide)); }
   // a few glints under the sun: short dashes that come and go
-  { float cell = 1.6 * exp2(floor(log2(max(far, 8.0) / 8.0))); vec2 q = p / cell, c = floor(q); q = q - c - 0.5; vec3 h = vec3(dice3(vec3(c, 1.0)), dice3(vec3(c, 2.0)), dice3(vec3(c, 3.0))); float on = fract(uWaveTime * 0.35 + h.z), sun = pow(saturate(dot(reflect(-eye, vec3(0.0, 1.0, 0.0)), uSunTo)), 6.0); vec2 right = normalize(vec2(eye.z, -eye.x)); q -= (h.xy - 0.5) * 0.5; vec2 o = vec2(dot(q, right), dot(q, vec2(-right.y, right.x))); float half1 = 0.3 * sin(min(on * 4.0, 1.0) * 3.14159), thin1 = 0.06 * (1.0 - o.x * o.x / max(half1 * half1, 1e-4)); vec2 g = vec2(length(vec2(dot(px, right), dot(pz, right))), length(vec2(dot(px, vec2(-right.y, right.x)), dot(pz, vec2(-right.y, right.x))))) / cell; if (h.x < 0.08 + 0.45 * sun) line = max(line, 0.9 * (1.0 - smoothstep(thin1 - g.y * 0.6, thin1 + g.y * 0.6, abs(o.y))) * step(abs(o.x), half1) * step(0.4, k) * (1.0 - river)); }
+  { float cell = 1.6 * exp2(floor(log2(max(broad, 8.0) / 8.0))); vec2 q = p / cell, c = floor(q); q = q - c - 0.5; vec3 h = vec3(dice3(vec3(c, 1.0)), dice3(vec3(c, 2.0)), dice3(vec3(c, 3.0))); float on = fract(uWaveTime * 0.35 + h.z), sun = pow(saturate(dot(reflect(-eye, vec3(0.0, 1.0, 0.0)), uSunTo)), 6.0); vec2 right = normalize(vec2(eye.z, -eye.x)); q -= (h.xy - 0.5) * 0.5; vec2 o = vec2(dot(q, right), dot(q, vec2(-right.y, right.x))); float half1 = 0.3 * sin(min(on * 4.0, 1.0) * 3.14159), thin1 = 0.06 * (1.0 - o.x * o.x / max(half1 * half1, 1e-4)); vec2 g = vec2(length(vec2(dot(px, right), dot(pz, right))), length(vec2(dot(px, vec2(-right.y, right.x)), dot(pz, vec2(-right.y, right.x))))) / cell; if (h.x < 0.08 + 0.45 * sun) line = max(line, 0.9 * (1.0 - smoothstep(thin1 - g.y * 0.6, thin1 + g.y * 0.6, abs(o.y))) * step(abs(o.x), half1) * step(0.4, k) * (1.0 - river)); }
   if (weed.x > 0.0) { float we = fwidth(weed.x) + 0.02, raft = smoothstep(0.5 - we, 0.5 + we, weed.x); color = mix(color, light * vec3(0.30, 0.50, 0.12) * (0.9 + 0.2 * step(0.0, hand)), raft); hides = max(hides, raft); line *= 1.0 - raft; }
   line *= 1.0 - ice; color = mix(color, light * vec3(0.97, 0.99, 1.0), line); hides = max(hides, line);
 #ifdef PEN
   { // the pen: one line along the water's edge, and short strokes that lie on the waves
-    float w1 = PEN * wide * 0.8, edge = abs(d - 0.02); vec2 q = vec2(dot(p, vec2(-uWind.y, uWind.x)), dot(p, uWind.xy)) + slope * 0.8; float cell = 1.1 * exp2(floor(log2(max(far, 7.0) / 7.0))); q /= cell; float row = floor(q.y); q.x = q.x * 0.28 + dice3(vec3(row, 3.0, 1.0)) * 9.0; float col = floor(q.x); vec2 o = vec2(q.x - col - 0.5, q.y - row - 0.5 + 0.25 * sin(q.x * 6.2831853)); float keep = dice3(vec3(col, row, 7.0)), half1 = 0.2 + 0.22 * dice3(vec3(col, row, 9.0));
+    float w1 = PEN * wide * 0.8, edge = abs(d - 0.02); vec2 q = vec2(dot(p, vec2(-uWind.y, uWind.x)), dot(p, uWind.xy)) + slope * 0.8; float cell = 1.1 * exp2(floor(log2(max(broad, 7.0) / 7.0))); q /= cell; float row = floor(q.y); q.x = q.x * 0.28 + dice3(vec3(row, 3.0, 1.0)) * 9.0; float col = floor(q.x); vec2 o = vec2(q.x - col - 0.5, q.y - row - 0.5 + 0.25 * sin(q.x * 6.2831853)); float keep = dice3(vec3(col, row, 7.0)), half1 = 0.2 + 0.22 * dice3(vec3(col, row, 9.0));
     float ink = keep < 0.3 ? (1.0 - smoothstep(half1 - 0.08, half1, abs(o.x))) * (1.0 - smoothstep(0.7, 1.3, abs(o.y) * cell / max(w1 * 0.8 * (1.0 - o.x * o.x / (half1 * half1)), 1e-4))) * 0.75 : 0.0; ink *= (1.0 - line) * step(0.25, k) * smoothstep(0.02, 0.06, eye.y); ink = max(ink, (1.0 - smoothstep(0.6, 1.2, edge / max(w1 * 1.4, 1e-4))) * step(vFlow.z, 1.6)); color = mix(color, uLine, ink * 0.85 * (1.0 - ice)); hides = max(hides, ink * 0.85); }
 #endif
   if (ice > 0.0) {
     float crack = texture2D(uFoamMap, p / 37.0).r, ce = fwidth(crack) + 0.004, snow = vOf.w > 0.08 ? 0.5 * snowLies(vPlace, 1.0) * (1.0 + 1.2 * hand) : 0.0, sn = fwidth(snow) + 0.002, shine = texture2D(uFoamMap, vec2(dot(p, vec2(0.8, 0.6)), dot(p, vec2(-0.6, 0.8)) * 0.25) / 14.0).b;
     vec3 slab = mix(hue, vec3(0.72, 0.93, 1.0), 0.8) * mix(0.72, 0.9, smoothstep(0.62, 0.65, shine)) * light; slab = mix(slab, light, max(smoothstep(0.955 - ce, 0.955 + ce, crack), smoothstep(0.02 - sn, 0.02 + sn, snow))); color = mix(color, slab, ice); hides = mix(hides, 1.0, ice);
   }
-  hides *= smoothstep(0.0, 0.02, max(vOf.x, 0.0)); if (uSeen.z > 0.5) { color = mix(textureLod(uSeenColor, gl_FragCoord.xy * uSeen.xy, 0.0).rgb, color, hides); hides = 1.0; }
+  hides *= smoothstep(0.0, 0.02, max(vOf.x, 0.0)); if (uSeen.z > 0.5) { color = mix(seenHue(gl_FragCoord.xy * uSeen.xy), color, hides); hides = 1.0; }
   lay(throughAir(color, vPlace), hides);
 }`;
 
@@ -280,7 +285,7 @@ vec2 plates(vec2 p, float size) {
 ${GLOWING_GLSL}
 void main() {
 #include <logdepthbuf_fragment>
-  vec2 p = vPlace.xz, px = dFdx(p), pz = dFdy(p), run = vFlow.xy; float wide = sqrt(length(px) * length(pz)), far = length(vViewPosition), deep = max(vOf.x, 0.0), speed = length(run); vec3 eye = (cameraPosition - vPlace) / max(far, 1e-3); bool under = !gl_FrontFacing;
+  vec2 p = vPlace.xz, px = dFdx(p), pz = dFdy(p), run = vFlow.xy; float wide = sqrt(length(px) * length(pz)), deep = max(vOf.x, 0.0), speed = length(run); vec3 eye = toEye(vPlace); bool under = !gl_FrontFacing;
   vec2 slope = vec2(0.0); float lost = 0.0, calm = 1.0 - (1.0 - exp(-deep * 0.6)) * vOf.y; vec3 pinch; waved(p, px, pz, slope, lost, pinch); slope *= 1.0 - calm; lost = 0.0;
 #if LIQUID == 1
   // (it creeps all the time, here this way and there that, and where it runs the crust is torn along)
@@ -303,7 +308,7 @@ void main() {
   { vec2 c = floor(p / 2.7); vec3 h = vec3(dice3(vec3(c, 1.0)), dice3(vec3(c, 2.0)), dice3(vec3(c, 3.0))); float f = fract(uWaveTime * 0.09 + h.z); if (h.x > 0.72) { vec2 d = p - (c + 0.3 + 0.4 * h.yz) * 2.7; float r = length(d), R = 0.09 + 0.36 * smoothstep(0.0, 0.8, f) * h.y, up = f < 0.86 ? 1.0 : 0.0; slope -= d / max(r, 1e-3) * up * smoothstep(R, R * 0.5, r) * r / R * 1.4; ring = f >= 0.86 ? smoothstep(0.05, 0.0, abs(r - R - (f - 0.86) * 2.5)) * (1.0 - f) * 7.0 : 0.0; } }
 #endif
   if (under) slope = -slope; vec3 n = normalize(vec3(-slope.x, under ? -1.0 : 1.0, -slope.y)); float mu = max(dot(n, eye), 0.03); vec3 geometryUp = normalize(viewMatrix[1].xyz), normal = normalize(mat3(viewMatrix) * n); Face material = Face(geometryUp, lost * 2.0 + 0.004); ReflectedLight reflectedLight = ReflectedLight(vec3(0.0), vec3(0.0), vec3(0.0), vec3(0.0));
-  sunHere = hillsLit(vPlace) * cloudy(vPlace, uSunTo);
+  sunHere = hillsLit(vPlace) * vCloudy;
 #include <lights_fragment_begin>
   vec3 r = reflect(-eye, n); r.y = abs(r.y) + 0.004; float back = 0.04 + 0.96 * pow(1.0 - mu, 5.0); vec3 light = reflectedLight.indirectDiffuse + uAbove, sky = skySeen(r, LIQUID == 1 ? 0.7 : 0.35);
 #if LIQUID == 1

@@ -226,11 +226,11 @@ export const MOUNTAIN: PlaceDef[] = [{
   },
   bones: (c) => {
     const r = c.rng('volcano'), l = layOf(c), S = c.least, high = c.num('high'), sea = c.word('stands') === 'sea' && !c.dry, wide = c.num('crater'), lakes = c.yes('lake') ? 0.4 : 0, at = l.at(r.range(-0.12, 0.12) * S, r.range(-0.1, 0.1) * S), R = S * (sea ? 0.35 : 0.4), forms: Form[] = [{ kind: 'base', height: sea ? 26 : 120 }, rolls(sea ? 14 : 26, S * 0.13, { crest: 0.15, rough: 0.5 })];
-    forms.push({ kind: 'peak', at, radius: R, height: high * 1.19, shape: 'volcano', rough: 0.55, crater: wide });
+    forms.push({ kind: 'peak', at, radius: R, height: Math.max(high * 0.6, high - (sea ? 26 : 10)), shape: 'volcano', rough: 0.55, crater: wide });
     // smaller fires broke out on its sides
     for (let i = r.int(1, 3); i > 0; i--) {
       const a = r() * TAU, q = R * r.range(0.5, 0.95);
-      forms.push({ kind: 'peak', at: [at[0] + cos(a) * q, at[1] + sin(a) * q], radius: S * r.range(0.04, 0.065), height: S * r.range(0.013, 0.024) + 12, shape: 'volcano', rough: 0.4, crater: 0.24 });
+      forms.push({ kind: 'peak', at: [at[0] + cos(a) * q, at[1] + sin(a) * q], radius: S * r.range(0.04, 0.065), height: (S * r.range(0.013, 0.024) + 12) * 0.7, shape: 'volcano', rough: 0.4, crater: 0.24 });
     }
     const turn = r() * TAU, many = c.num('flows'), flows = Array.from({ length: many }, (_, i): V2[] => {
       const a = turn + ((i + r.range(-0.25, 0.25)) / Math.max(1, many)) * TAU, far = R * r.range(0.85, 1.25), p = (q: number, k: number): V2 => [at[0] + cos(a + k) * q, at[1] + sin(a + k) * q];

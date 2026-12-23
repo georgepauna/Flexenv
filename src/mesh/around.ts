@@ -2,7 +2,7 @@
 // wide as the place (`Land.beyond`); past that it is laid out again turned over like a mirror, so that it goes on for ever and
 // nowhere comes to an end or a step.
 import type { Land } from '../land';
-import { groundAt, heightAt, iceAt, wildAt } from '../land/sample';
+import { groundAt, heightAt, wildIceAt } from '../land/sample';
 import { clamp, len, lerp, smooth } from '../maths';
 import type { Layer } from '../model';
 import { PLOT, strew, type Strewn } from '../scatter';
@@ -77,5 +77,5 @@ export function countryAt(land: Land, x: number, z: number): number {
   const hx = ((b.nx - 1) * b.cell) / 2, hz = ((b.nz - 1) * b.cell) / 2;
   if (Math.abs(x) <= hx && Math.abs(z) <= hz) return heightAt(land, x, z);
   const u = mirrored(x, hx), v = mirrored(z, hz);
-  return wildAt(land, u, v) + iceAt(land, u, v);
+  return wildIceAt(land, u, v);
 }

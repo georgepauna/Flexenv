@@ -12,7 +12,7 @@ import { AIR_GLSL } from './air';
 import { asked, HEAD, LAMPS, TAIL } from './liquid';
 import { GLOWING_GLSL } from './manners';
 import { SEEN_FAR_GLSL } from './mirror';
-import { NOISE_GLSL } from './shaders';
+import { CLOUDY_GLSL, NOISE_GLSL, STANDS_GLSL } from './shaders';
 import { footsOf } from '../mesh/sheets';
 
 const MANNERS = { real: 0, painted: 1, toon: 2 };
@@ -56,7 +56,7 @@ void main() {
 #else
   float e = 0.09 + 0.10 * t + fwidth(body); float hides = smoothstep(gone - e, gone + e, body); if (hides < 0.004) discard;
 #endif
-  vec3 eye = normalize(cameraPosition - vPlace), n = normalize(vOut); if (dot(n, eye) < 0.0) n = -n; vec3 across = normalize(cross(vOut, vec3(0.0, 1.0, 0.001)));
+  vec3 eye = toEye(vPlace), n = normalize(vOut); if (dot(n, eye) < 0.0) n = -n; vec3 across = normalize(cross(vOut, vec3(0.0, 1.0, 0.001)));
   n = normalize(n + across * (dFdx(body) * dFdx(vOn.x) + dFdy(body) * dFdy(vOn.x)) / max(dFdx(vOn.x) * dFdx(vOn.x) + dFdy(vOn.x) * dFdy(vOn.x), 1e-7) * -0.3);
   vec3 geometryUp = normalize(viewMatrix[1].xyz), normal = normalize(mat3(viewMatrix) * n); Face material = Face(geometryUp, 0.05); ReflectedLight reflectedLight = ReflectedLight(vec3(0.0), vec3(0.0), vec3(0.0), vec3(0.0));
   sunHere = hillsLit(vPlace) * cloudy(vPlace, uSunTo);
@@ -89,7 +89,7 @@ const MIST_VERTEX = /* glsl */ `
 #include <common>
 #include <logdepthbuf_pars_vertex>
 attribute vec4 foot, throws; attribute vec2 kind; uniform vec4 uLie, uWind; uniform float uWaveTime; varying vec3 vPlace; varying vec2 vUv; varying vec4 vPuff;
-${NOISE_GLSL}
+${STANDS_GLSL}${NOISE_GLSL}
 void main() {
   float s = throws.w, drops = kind.y, every = floor(600.0 / mix(3.2 + 2.4 * sqrt(throws.x) * 0.5, 0.75 + 0.1 * sqrt(throws.x), drops) + 0.5) / 600.0, turn = uWaveTime * every + s, n = floor(turn), f = turn - n; vec3 h = vec3(dice3(vec3(s * 97.0, mod(n, 512.0), 1.0)), dice3(vec3(s * 97.0, mod(n, 512.0), 2.0)), dice3(vec3(s * 97.0, mod(n, 512.0), 3.0)));
   vec2 way = throws.yz, side = vec2(-way.y, way.x); float strong = min(sqrt(throws.x), 6.0), age = f / every; vec3 at = vec3(foot.x, foot.y + uLie.y, foot.z); at.xz += side * (h.x * 2.0 - 1.0) * foot.w * 0.55 + way * (h.y - 0.35) * (0.6 + 0.25 * strong);
@@ -105,7 +105,7 @@ void main() {
   } else {
     vec3 v = vec3(way.x, 0.0, way.y) * (0.3 + 0.5 * h.y) * strong + vec3(side.x, 0.0, side.y) * (h.x - 0.5) * 1.1 * strong; v.y = (0.9 + 1.1 * h.z) * strong * 0.62; at += v * age; at.y += 0.05 - 4.905 * age * age; size = 0.018 + 0.014 * h.y; there = step(foot.y + uLie.y - 0.05, at.y) * 0.75;
     // (never less than a point can show; it is fainter instead)
-    float least = distance(at, cameraPosition) * 0.0011, fat = max(size, least); there *= size * size / (fat * fat); size = fat; vec3 now = mat3(viewMatrix) * (v - vec3(0.0, 9.81 * age, 0.0)); float drawn = 1.0 + min(length(now.xy) * 0.35, 3.0); vec2 d = normalize(now.xy + 1e-4); q = d * q.y * drawn + vec2(-d.y, d.x) * q.x;
+    float least = distance(at, STANDS) * 0.0011, fat = max(size, least); there *= size * size / (fat * fat); size = fat; vec3 now = mat3(viewMatrix) * (v - vec3(0.0, 9.81 * age, 0.0)); float drawn = 1.0 + min(length(now.xy) * 0.35, 3.0); vec2 d = normalize(now.xy + 1e-4); q = d * q.y * drawn + vec2(-d.y, d.x) * q.x;
   }
   vec4 mvPosition = viewMatrix * vec4(at, 1.0); mvPosition.xy += q * size * (there > 0.002 ? 1.0 : 0.0); vPlace = (vec4(mvPosition.xyz - viewMatrix[3].xyz, 0.0) * viewMatrix).xyz; vUv = position.xy; vPuff = vec4(there, size, foot.y + uLie.y, drops + h.z * 0.9);
   gl_Position = projectionMatrix * mvPosition;
@@ -130,7 +130,7 @@ void main() {
     // it comes out of the water and goes in behind things without an edge
     hides *= smoothstep(0.0, 0.45, (vPlace.y - vPuff.z) / vPuff.y);
     if (uSeen.z > 0.5) hides *= smoothstep(0.0, 0.7, (seenFar(gl_FragCoord.xy * uSeen.xy) - 1.0 / gl_FragCoord.w) / vPuff.y);
-    hides *= smoothstep(0.4, 1.6, distance(vPlace, cameraPosition) / vPuff.y);
+    hides *= smoothstep(0.4, 1.6, distance(vPlace, STANDS) / vPuff.y);
   }
   if (hides < 0.003) discard;
   vec3 color = throughAir(light * vec3(0.90, 0.94, 0.97), vPlace); gl_FragColor = vec4(color, 1.0);
@@ -151,7 +151,7 @@ void main() {
   vec3 at = cameraPosition + (vec4((uv * 2.0 - 1.0 + vec2(uClip[2][0], uClip[2][1])) / vec2(uClip[0][0], uClip[1][1]) * z, -z, 0.0) * viewMatrix).xyz, n = normalize(cross(dFdx(at), dFdy(at))); vec2 d = at.xz - vFoot.xz, way = vThrows.yz; float high = vThrows.x, reach = 5.0 + high * 0.35, on = dot(d, way) + 0.3 * reach, off = abs(dot(d, vec2(-way.y, way.x))) - vFoot.w * 0.9, up = (at.y - vFoot.y) / max(high, 0.5);
   float rag = texture2D(uFoamMap, vec2(dot(d, vec2(-way.y, way.x)) / 13.0, at.y / 47.0)).b * 0.6 + texture2D(uFoamMap, at.xz / 7.0 + at.y / 9.0).b * 0.4, far = max(off, 0.0) / (1.2 + 0.07 * high + 2.0 * (1.0 - clamp(up, 0.0, 1.0)));
   float wet = smoothstep(1.0, 0.25, far + (rag - 0.5) * 1.1) * smoothstep(1.0, 0.7, abs(on) / reach) * smoothstep(1.06, 0.98, up) * smoothstep(-2.5 / max(high, 0.5), 0.0, up); if (wet < 0.01) discard;
-  vec3 eye = normalize(cameraPosition - at); if (dot(n, eye) < 0.0) n = -n; float shine = pow(1.0 - clamp(dot(n, eye), 0.0, 1.0), 4.0) * 0.22 + 0.015;
+  vec3 eye = toEye(at); if (dot(n, eye) < 0.0) n = -n; float shine = pow(1.0 - clamp(dot(n, eye), 0.0, 1.0), 4.0) * 0.22 + 0.015;
 #if MANNER == 2
   wet = smoothstep(0.45, 0.5, wet) * 0.7; shine = 0.0;
 #endif
@@ -161,7 +161,7 @@ void main() {
 /** The materials a fall wants: its sheets', that of the mist and the drops at its foot, and that of the rock it wets. */
 export function fallMaterials(uniforms: Record<string, THREE.IUniform>, look: Look, of: Liquid): { sheet: THREE.ShaderMaterial; mist: THREE.ShaderMaterial; wet: THREE.ShaderMaterial } {
   const defines = { LIQUID: of === 'lava' ? 1 : of === 'tar' ? 2 : 0, MANNER: MANNERS[look.water], ...(look.surface === 'ink' && look.line > 0 ? { PEN: 1 } : {}) }, both = { side: THREE.DoubleSide, transparent: true, premultipliedAlpha: true, depthWrite: false, defines };
-  const sheet = new THREE.ShaderMaterial({ ...both, uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights) }, lights: true, vertexShader: VERTEX, fragmentShader: HEAD + LAMPS + TAIL + SHEET }), mist = new THREE.ShaderMaterial({ ...both, uniforms: { ...uniforms }, vertexShader: MIST_VERTEX, fragmentShader: MIST });
+  const sheet = new THREE.ShaderMaterial({ ...both, uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights) }, lights: true, vertexShader: VERTEX, fragmentShader: HEAD + CLOUDY_GLSL + LAMPS + TAIL + SHEET }), mist = new THREE.ShaderMaterial({ ...both, uniforms: { ...uniforms }, vertexShader: MIST_VERTEX, fragmentShader: MIST });
   Object.assign(sheet.uniforms, uniforms);
   // (its colour is added, and by its fourth number what is there is made darker)
   const wet = new THREE.ShaderMaterial({ uniforms: { ...uniforms }, defines, vertexShader: WET_VERTEX, fragmentShader: WET, side: THREE.BackSide, transparent: true, depthTest: false, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.SrcAlphaFactor });

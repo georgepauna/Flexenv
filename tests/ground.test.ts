@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { groundAt, groundMesh, heightAt, LATTICE, levelAt, now, plan, rectangle, riverAt, shape, stateOf, tileOf, tilesFor, topLevel, waterAt, waterMesh, type Buffers, type Land, type Tile, type V2, type Work } from '../src';
 import { bodyAt, latticeOf, rimmedOf } from '../src/land/sample';
+import { groundTile } from '../src/mesh/tile';
 import { landOf } from './support/lands';
 import { corners, drawn, fall, madeLand, mid, shore, up, vale } from './support/made';
 
@@ -112,6 +113,19 @@ describe('the ground', () => {
     expect(heightAt({ ...land, beyond }, 400, 100)).toBeCloseTo(9, 0);
     expect(heightAt({ ...land, beyond }, 40, 100)).toBe(heightAt(land, 40, 100));
   });
+  it('steps no more over the edge of the place than anywhere in it, on rock too', () => {
+    // (how the rock is cut goes by how the ground lies, and at the edge that was told from one side: 2.9 m in one)
+    const l = landOf({ place: 'valley', seed: 7, size: 512 }), most = (back: number): number => {
+      const h = 256 - back;
+      let worst = 0;
+      for (let t = 0.5 - h; t < h; t++) for (const [x, z, a, b] of [[t, -h, 0, -1], [t, h, 0, 1], [-h, t, -1, 0], [h, t, 1, 0]]) {
+        const y = [-3, -2, -1, 0, 1, 2, 3].map((d) => heightAt(l, x + a * d, z + b * d)), by = y.slice(1).map((v, i) => Math.abs(v - y[i]));
+        worst = Math.max(worst, Math.max(by[2], by[3]) - Math.max(by[0], by[1], by[4], by[5]));
+      }
+      return worst;
+    };
+    expect(most(0)).toBeLessThan(1.3 * Math.max(most(12), most(30)));
+  });
 });
 
 describe('tiles', () => {
@@ -133,6 +147,19 @@ describe('tiles', () => {
       }
       expect(Math.max(...tiles.map((t) => t.level))).toBeLessThanOrEqual(topLevel(big));
     }
+  });
+  it('hang their skirts from the tops of a wood down to the ground, or the sky shows between two levels of it', () => {
+    const l = landOf({ place: 'jungle', seed: 5, size: 512 }), M = (LATTICE + 1) ** 2;
+    let tall = 0, hung = 0;
+    for (const t of tilesOf(l, 2)) {
+      const { wood, position: at } = groundTile(l, t, { wood: true });
+      // (the lattice, then the foot of each point of its edge: straight under it)
+      for (let k = M; k < at.length / 3; k++) {
+        expect(wood![k * 4 + 1], `${t.i}, ${t.j}: ${k}`).toBe(0), hung++;
+      }
+      for (let k = 0; k < M; k++) if (wood![k * 4 + 1]) tall++;
+    }
+    expect(tall).toBeGreaterThan(M), expect(hung).toBeGreaterThan(tilesOf(l, 2).length * 4 * LATTICE - 1);
   });
 });
 
@@ -158,6 +185,18 @@ describe('water', () => {
       }
     }
     expect(wrong).toEqual([]);
+  });
+  it('says the same to one who asks once and to one who has asked for the ground there many times, its current as well', () => {
+    // (a server that asks here and there, and a game that walks: whose tiles are made is no matter)
+    const once: Land = { ...land }, often: Land = { ...land };
+    let flows = 0;
+    for (const r of land.rivers) for (let i = 4; i < r.line.length; i += 9) {
+      const [x, z] = r.line[i], first = waterAt(once, x + 0.4, z - 0.3);
+      for (let k = 0; k < 300; k++) groundAt(often, x + (k % 20) * 0.2 - 2, z + (k % 15) * 0.2 - 1.5);
+      expect(waterAt(often, x + 0.4, z - 0.3), `${r.id} at ${i}`).toEqual(first);
+      if (first && Math.hypot(...first.flow) > 0.01) flows++;
+    }
+    expect(flows).toBeGreaterThan(20);
   });
   it('lies flat to the last digit on a lake and the sea, and tells its depth over the drawn ground', () => {
     let many = 0, wrong = 0;

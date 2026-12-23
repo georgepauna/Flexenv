@@ -156,10 +156,10 @@ describe('a structure on the land', () => {
     // (that a land's colliders are the house's kind is for the compiler to say)
     const world: HouseCollider[] = [...house.colliders, ...collidersIn(land, box)];
     expect(world.every((c) => ['box', 'cylinder', 'prism'].includes(c.shape) && typeof c.of === 'string' && Number.isFinite(c.storey))).toBe(true);
-    // the cellar's sides are the land's, for the house tells none
+    // the cellar's sides are the land's, for the house tells none; they end a hand under the edge, for who comes up its stair
     const sides = world.filter((c) => c.of === 'house/cellar' && c.role === 'wall');
     expect(sides.length).toBeGreaterThan(3);
-    for (const c of sides) if (c.shape === 'box') expect([c.at[1] < site.at[1] - 2.3, Math.abs(c.at[1] + c.size[1] - site.at[1]) < 0.05]).toEqual([true, true]);
+    for (const c of sides) if (c.shape === 'box') expect([c.at[1] < site.at[1] - 2.3, Math.abs(c.at[1] + c.size[1] - (site.at[1] - 0.1)) < 0.05]).toEqual([true, true]);
   });
   it('can be come to from where one begins, and its lane ends at its door', () => {
     const { land, door } = village(), spawn = derive(land).marks.find((m) => m.kind === 'spawn')!, r = reach(land, [spawn.at[0], spawn.at[2]]);

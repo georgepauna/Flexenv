@@ -5,7 +5,7 @@ import { ball, cross, unit, type Sink } from '../../mesh/build';
 import { hash, roll2, stream } from '../../rng';
 import { registerGrower } from '../registry';
 import type { Grower, Plant, Species } from '../types';
-import { about, add, apart, arc, between, button, dot, dyed, GOLD, grey, hoop, Kit, mass, ratio, skin, square, UP, way, whorl, type Arc, type Whorl } from './kit';
+import { about, add, apart, arc, between, button, MET, dot, dyed, GOLD, grey, hoop, Kit, mass, postOf, ratio, skin, sliver, square, stout, UP, way, whorl, type Arc, type Whorl } from './kit';
 
 // ---- ribbed columns --------------------------------------------------------------------------------------
 /** A ribbed column along a line with a round end: two points to a rib, the crest light with its spines and the groove dark. */
@@ -28,6 +28,8 @@ interface Saguaro {
   trunk: P3[];
   arms: { line: P3[]; r: number }[];
 }
+/** How thick a great cactus is a part of the way up it: it stands on a narrower foot. */
+const column = (t: number): number => lerp(0.8, 1, smooth(0, 0.3, t)) * lerp(1, 0.86, smooth(0.55, 1, t));
 const saguaros = new Map<string, Saguaro>();
 function saguaroOf(s: Species, variant: number): Saguaro {
   const key = `${s.id}/${variant}`, kept = saguaros.get(key);
@@ -38,7 +40,7 @@ function saguaroOf(s: Species, variant: number): Saguaro {
     const o = way(turn0 + (i / n) * TAU + r.range(-0.5, 0.5)), y = height * r.range(0.34, 0.56), out = trunk * r.range(2.9, 3.8), top = y + (height - y) * r.range(0.42, 0.86), a = trunk * r.range(0.6, 0.76), low = y + trunk * 0.5;
     arms.push({ r: a, line: [add([0, y, 0], o, trunk * 0.5), add([0, y - trunk * 0.12, 0], o, out * 0.62), add([0, low - trunk * 0.12, 0], o, out * 0.93), add([0, low + trunk * 1.1, 0], o, out * 1.02), add([0, (low + top) / 2, 0], o, out * 1.04), add([0, top, 0], o, out * r.range(0.98, 1.06))] });
   }
-  const crown = Math.max(trunk * 1.2, ...arms.map((a) => a.r + Math.max(...a.line.map((p) => Math.sqrt(p[0] * p[0] + p[2] * p[2]))))), solids: Solid[] = [{ shape: 'cylinder', at: [0, 0, 0], radius: trunk, height }];
+  const crown = Math.max(trunk * 1.2, ...arms.map((a) => a.r + Math.max(...a.line.map((p) => Math.sqrt(p[0] * p[0] + p[2] * p[2]))))), solids: Solid[] = [{ shape: 'cylinder', at: [0, 0, 0], radius: postOf(trunk * column(MET / height), 0.16), height }];
   const made: Saguaro = { plant: { species: s.id, variant, height, trunk, crown, clear: height * s.clear, solids }, trunk: [[0, -0.05, 0], [0, height * 0.5, 0], [0, height, 0]], arms };
   saguaros.set(key, made);
   return made;
@@ -46,8 +48,8 @@ function saguaroOf(s: Species, variant: number): Saguaro {
 const saguaro: Grower = {
   plant: (s, variant) => saguaroOf(s, variant).plant,
   mesh(s, variant, { look, lod }) {
-    const { plant: p, trunk, arms } = saguaroOf(s, variant), k = new Kit(s, variant, look, lod), body = k.part('leaves', { color: s.leaves[1], varies: s.leaves[0], kind: 'matte', surface: s.bark }), few = k.chunk > 0.7, fat = k.by(1, 1.22), moves = (q: P3): P3 => [p.height * 0.008 * pow(clamp(q[1] / p.height), 2), 0, 0];
-    const moves0 = (): P3 => [p.height * 0.004, 0, 0], swell = (t: number) => p.trunk * fat * lerp(0.8, 1, smooth(0, 0.3, t)) * lerp(1, 0.86, smooth(0.55, 1, t));
+    const { plant: p, trunk, arms } = saguaroOf(s, variant), k = new Kit(s, variant, look, lod), body = k.part('leaves', { color: s.leaves[1], varies: s.leaves[0], kind: 'matte', surface: s.bark }), few = k.chunk > 0.7, fat = k.by(1, 1.16), moves = (q: P3): P3 => [p.height * 0.008 * pow(clamp(q[1] / p.height), 2), 0, 0];
+    const moves0 = (): P3 => [p.height * 0.004, 0, 0], swell = (t: number) => p.trunk * fat * column(t);
     ribbed(body, trunk, swell, k.at(few ? 8 : 12, 6, 4), k.at(few ? 7 : 8, 5, 3), k.at(k.by(0.17, 0.2), 0, 0), [1, 1, 1], moves);
     for (const a of arms) if (lod === 2) body.tube([a.line[0], a.line[2], add(a.line[5], UP, -a.r), a.line[5]], [a.r, a.r * 1.15, a.r * 1.1, 0], 3, moves0, () => grey(0.92));
     else ribbed(body, a.line, (t) => a.r * fat * lerp(0.72, 1, smooth(0, 0.35, t)), k.at(few ? 6 : 7, 4, 3), k.at(6, 5, 3), k.at(k.by(0.16, 0.18), 0, 0), [1, 1, 1], moves);
@@ -64,7 +66,7 @@ const saguaro: Grower = {
 };
 const plain = (s: Species, variant: number, solid = false): Plant => {
   const r = stream(hash(variant, s.id), 'size'), height = r.range(...s.height), crown = (height * s.spread * r.range(0.92, 1.08)) / 2;
-  return { species: s.id, variant, height, trunk: (height * s.girth) / 2, crown, clear: height * s.clear, solids: solid ? [{ shape: 'cylinder', at: [0, 0, 0], radius: crown * 0.85, height: height * 0.92 }] : [] };
+  return { species: s.id, variant, height, trunk: (height * s.girth) / 2, crown, clear: height * s.clear, solids: solid ? [{ shape: 'cylinder', at: [0, 0, 0], radius: crown * 0.74, height: height * 0.92 }] : [] };
 };
 const barrel: Grower = {
   plant: (s, variant) => plain(s, variant, true),
@@ -233,7 +235,7 @@ function daggers(out: Sink, at: P3, r: number, n: number, seed: number, tone: nu
   for (let i = 0; i < n; i++) {
     const u = lerp(0.95, -0.75, (i + 0.5) / n), a = i * GOLD + roll2(seed, i, 1), s = Math.sqrt(1 - u * u), d: P3 = [cos(a) * s, u, sin(a) * s], side = unit(cross(d, UP)), n0 = unit(add(d, UP, 0.5)), first = out.count;
     out.moves = [sway, 0, 0.5];
-    for (const [k, l, t] of [[-0.26, 0, 0.55], [0.26, 0, 0.55], [0, 1, 1.05]]) out.vertex(add(add(at, side, k * r), d, l * r), n0, [k, l], grey(tone * t * lerp(0.8, 1.05, u * 0.5 + 0.5)));
+    for (const [k, l, t] of [[-2.2 / n, 0, 0.55], [2.2 / n, 0, 0.55], [0, 1, 1.05]]) out.vertex(add(add(at, side, k * r), d, l * r), n0, [k, l], grey(tone * t * lerp(0.8, 1.05, u * 0.5 + 0.5)));
     out.tri(first, first + 1, first + 2);
   }
 }
@@ -299,32 +301,33 @@ function joshuaOf(s: Species, variant: number): Joshua {
   const head = Math.min(0.7, height * 0.115), ky = (height - head * 0.9) / top, kx = (crown0 - head) / wide, to = (p: P3): P3 => [p[0] * kx, p[1] * ky, p[2] * kx];
   for (const l of limbs) (l.line = l.line.map(to)), (l.r = [l.r[0] * trunk, l.r[1] * trunk]);
   for (const h of heads) (h.at = to(h.at)), (h.r = head * grown.range(0.9, 1.1));
-  const made: Joshua = { plant: { species: s.id, variant, height, trunk, crown: crown0, clear: height * s.clear, solids: [{ shape: 'cylinder', at: [0, 0, 0], radius: trunk * 1.1, height: limbs[0].line[2][1] }] }, limbs, heads };
+  const bole = limbs[0], thick = postOf(lerp(bole.r[0] * 1.35, (bole.r[0] + bole.r[1]) / 2, clamp(MET / bole.line[1][1])), 0.55);
+  const made: Joshua = { plant: { species: s.id, variant, height, trunk: thick, crown: crown0, clear: height * s.clear, solids: [{ shape: 'cylinder', at: [0, 0, 0], radius: thick, height: limbs[0].line[2][1] }] }, limbs, heads };
   joshuas.set(key, made);
   return made;
 }
 const joshua: Grower = {
   plant: (s, variant) => joshuaOf(s, variant).plant,
   mesh(s, variant, { look, lod }) {
-    const { plant: p, limbs, heads } = joshuaOf(s, variant), k = new Kit(s, variant, look, lod), bark = k.part('bark', { color: '#7d6b58', varies: '#6b5a48', kind: 'matte', surface: s.bark }), leaves = k.part('leaves', { color: s.leaves[1], varies: s.leaves[0], kind: 'matte', both: true }), dead = ratio('#9a8462', s.leaves[1]), fat = k.by(1, 1.55), sway = (y: number): number => 0.012 * p.height * pow(clamp(y / p.height), 2);
+    const { plant: p, limbs, heads } = joshuaOf(s, variant), k = new Kit(s, variant, look, lod), bark = k.part('bark', { color: '#7d6b58', varies: '#6b5a48', kind: 'matte', surface: s.bark }), leaves = k.part('leaves', { color: s.leaves[1], varies: s.leaves[0], kind: 'matte', both: true }), dead = ratio('#9a8462', s.leaves[1]), fat = (r: number): number => stout(r, 0.55, k.chunk), sway = (y: number): number => 0.012 * p.height * pow(clamp(y / p.height), 2);
     const show = lod === 2 ? limbs.slice(0, 1) : limbs;
-    for (const l of show) bark.tube(lod ? [l.line[0], l.line[2]] : l.line, (lod ? [l.r[0], l.r[1]] : [l.r[0], (l.r[0] + l.r[1]) / 2, l.r[1]]).map((v, i) => v * fat * (l === limbs[0] && !i ? 1.35 : 1)), k.at(l === limbs[0] ? 9 : look.facet || k.chunk > 0.7 ? 5 : 6, l === limbs[0] ? 5 : 3, 3), (i) => [sway((lod ? [l.line[0], l.line[2]] : l.line)[i][1]), 0, 0.5], (i) => grey(lerp(0.65, 1, i / 2)));
+    for (const l of show) bark.tube(lod ? [l.line[0], l.line[2]] : l.line, (lod ? [l.r[0], l.r[1]] : [l.r[0], (l.r[0] + l.r[1]) / 2, l.r[1]]).map((v, i) => fat(v * (l === limbs[0] && !i ? 1.35 : 1))), k.at(l === limbs[0] ? 9 : look.facet || k.chunk > 0.7 ? 5 : 6, l === limbs[0] ? 5 : 3, 3), (i) => [sway((lod ? [l.line[0], l.line[2]] : l.line)[i][1]), 0, 0.5], (i) => grey(lerp(0.65, 1, i / 2)));
     if (!lod && k.drawn) {
       // last year's daggers hang down its limbs like a coat
       const coat = k.part('coat', { color: '#9a835f', varies: '#857052', kind: 'matte', both: true });
       limbs.slice(1).concat(limbs.slice(0, 1)).forEach((l, q) => {
         const m = l === limbs[0] ? 26 : 9;
         for (let i = 0; i < m; i++) {
-          const t = (i + 0.5) / m, x = t * 2, j = Math.min(1, Math.floor(x)), a = l.line[j], b = l.line[j + 1], d = unit(add(b, a, -1)), u = square(d), w = cross(d, u), turn = i * GOLD, o = add(add([0, 0, 0], u, cos(turn)), w, sin(turn)), rad = lerp(l.r[0], l.r[1], t) * fat, at = add(between(a, b, x - j), o, rad * 0.9), side = cross(d, o), z = p.height * 0.042 * (0.8 + 0.5 * roll2(k.seed + q, i, 9)), tip = add(add(add(at, d, -z * 0.8), o, z * 0.42), UP, -z * 0.25), f = coat.count;
+          const t = (i + 0.5) / m, x = t * 2, j = Math.min(1, Math.floor(x)), a = l.line[j], b = l.line[j + 1], d = unit(add(b, a, -1)), u = square(d), w = cross(d, u), turn = i * GOLD, o = add(add([0, 0, 0], u, cos(turn)), w, sin(turn)), rad = fat(lerp(l.r[0], l.r[1], t)), at = add(between(a, b, x - j), o, rad * 0.9), side = cross(d, o), z = p.height * 0.042 * (0.8 + 0.5 * roll2(k.seed + q, i, 9)), tip = add(add(add(at, d, -z * 0.8), o, z * 0.42), UP, -z * 0.25), f = coat.count;
           coat.vertex(add(at, side, z * 0.16), unit(add(o, side, 0.4)), [0, 0], grey(0.62)), coat.vertex(add(at, side, -z * 0.16), unit(add(o, side, -0.4)), [1, 0], grey(0.62)), coat.vertex(tip, o, [0.5, 1], grey(1.12)), coat.tri(f, f + 1, f + 2);
         }
       });
     }
     if (lod === 2) {
-      const fork = limbs[0].line[2], few = heads.length > 7 ? heads.filter((_, i) => Math.floor((i * 7) / heads.length) !== Math.floor(((i - 1) * 7) / heads.length)) : heads;
-      // (a limb to each head, drawn out to a point within it, or it would hang in the air)
-      for (const h of few) bark.tube([fork, add(h.at, h.up, h.r * 0.3)], [limbs[0].r[1] * 0.9, 0], 3, undefined, () => grey(0.85));
-      few.forEach((h, i) => daggers(leaves, h.at, h.r * 1.05, 7, k.seed + i, lerp(0.85, 1.08, smooth(0.4, 1, h.at[1] / p.height)), sway(h.at[1])));
+      const fork = limbs[0].line[2], n = clamp(Math.floor((80 - k.spent) / heads.length) - 1, 2, 7), r = limbs[0].r[1];
+      // (a limb to each head, a flat one, or it would hang in the air)
+      for (const h of heads) sliver(bark, fork, h.at, r, [0.8, 0.9], [sway(h.at[1]), 0, 0.5]);
+      heads.forEach((h, i) => daggers(leaves, h.at, h.r * 1.12, n, k.seed + i, lerp(0.85, 1.08, smooth(0.4, 1, h.at[1] / p.height)), sway(h.at[1])));
       return k.mesh(p);
     }
     const each = Math.floor((k.at(2900, 690, 0) - k.spent) / 3 / heads.length);

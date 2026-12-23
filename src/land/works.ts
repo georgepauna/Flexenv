@@ -1,7 +1,7 @@
 // What was done to the ground. A work is settled once, against the land that has those before it (`settle`): how high a level
 // lies, how a road runs over its hills, where it comes to a river. After that it is a function of a place: what it makes
 // of the height it finds there (`heighten`). Nothing here knows rasters or rivers: they come in as `Before`.
-import { boxOf, grown, turned, type MPoly, type P3, type Rect, type Ring, type V2 } from '../geom';
+import { boxOf, grown, meets, turned, type MPoly, type P3, type Rect, type Ring, type V2 } from '../geom';
 import { atan2, clamp, len, lerp, smax, smin, smooth, tan, PI } from '../maths';
 import type { Work } from '../model';
 import type { Laid } from './types';
@@ -63,6 +63,8 @@ const FARTHEST = 60;
 /** Coarse levels of the ground are held to a level as far past it as this, so its box is no less. */
 const HOLD = 6;
 const slopeOf = (s: Skirt): number => (typeof s === 'number' ? 0 : tan((clamp(s.slope, 1, 80) * PI) / 180));
+/** How far to either side of its line a way goes, or a trench with its slopes. */
+const wideOf = (k: Work, step: number): number => (k.kind === 'way' ? k.width / 2 : k.kind === 'channel' ? k.width / 2 + Math.max(k.sides, step) : 0);
 /** Level so far past an outline or a way's edge that no square of the lattice its edge goes through has a corner in the skirt. */
 const padOf = (k: Work, step: number): number => (k.kind === 'way' ? step : k.kind === 'level' ? (k.margin ?? 0) + step * 1.5 : step * 1.5);
 
@@ -80,7 +82,7 @@ const mean = (ring: Ring, f: (x: number, z: number) => number): number => {
   return n ? (hi - lo < 1e-9 ? lo : s / n) : f(ring[0][0], ring[0][1]);
 };
 /** Places along the edge of a ring no more than `every` metres apart, each with the way out of the ring there. */
-function edgeOf(ring: Ring, every: number): { at: V2; out: V2 }[] {
+export function edgeOf(ring: Ring, every: number): { at: V2; out: V2 }[] {
   const list: { at: V2; out: V2 }[] = [], r = flatRing(ring), closed = [...ring, ring[0]];
   for (let i = 0; i < ring.length; i++) {
     const a = closed[i], b = closed[i + 1], l = len(b[0] - a[0], b[1] - a[1]);
@@ -128,22 +130,23 @@ export function settle(work: Work, b: Before): Laid {
     case 'pool': {
       const edge = edgeOf(work.outline, 2), tally = new Map<string, { n: number; level: number }>();
       let low = Infinity;
-      for (const { at: [x, z] } of edge) {
+      const wet = edge.map(({ at: [x, z] }) => {
         const w = b.water(x, z);
         if (w) tally.set(w.of, { n: (tally.get(w.of)?.n ?? 0) + 1, level: w.level });
         else low = Math.min(low, height(x, z));
-      }
+        return w?.of;
+      });
       const most = [...tally].sort((p, q) => q[1].n - p[1].n)[0], tied = most && (work.level === undefined || Math.abs(work.level - most[1].level) < 0.05) ? most[0] : undefined;
       const y = tied ? most[1].level : (work.level ?? low - 0.3), pad = padOf(work, step);
-      // (where the ground round it is lower than its water a bank is raised to hold it; where it is higher it is dug back)
-      const reach = Math.min(30, edge.reduce((m, { at, out }) => {
-        for (let d = 0; d < 30; d++) {
+      // (where the ground round it is lower than its water a bank is raised to hold it, but not where it is open to what it is joined to; where it is higher it is dug back)
+      const mouth = tied ? edge.filter((_, i) => wet[i] === tied).map((e) => e.at) : undefined, reach = Math.min(BANK, edge.reduce((m, { at, out }, i) => {
+        for (let d = 0; d < BANK; d++) {
           const h = height(at[0] + out[0] * (pad + d), at[1] + out[1] * (pad + d)) - y - RIM;
-          if ((work.wall || h <= d * BACK) && (tied || h >= -d / 2)) return Math.max(m, d);
+          if ((work.wall || h <= d * BACK) && ((tied && wet[i] === tied) || h >= -d / 2)) return Math.max(m, d);
         }
-        return 30;
+        return BANK;
       }, 0) * 1.15 + 1);
-      return { work, y, reach, ...(tied ? { tied } : {}), box: grown(boxOf(work.outline), pad + reach) };
+      return { work, y, reach, ...(tied ? { tied, mouth } : {}), box: grown(boxOf(work.outline), pad + reach) };
     }
   }
 }
@@ -302,9 +305,9 @@ const FACE = 1.2;
 
 function settleChannel(work: Extract<Work, { kind: 'channel' }>, b: Before): Laid {
   const line = evenly(work.line, 2), at = lengths(line), n = line.length, y = n > 1 ? evened(at, Float64Array.from(line, ([x, z]) => b.height(x, z)), 8, false) : Float64Array.from(line, ([x, z]) => b.height(x, z)), ys = Float32Array.from(y);
-  const box = grown(boxOf(line), work.width / 2 + Math.max(work.sides, b.step) + b.step * 1.5 + 3);
-  if (work.water === undefined || n < 2) return { work, line, ys, box };
-  let wet: Float32Array | undefined, tied: string | undefined;
+  const half = wideOf(work, b.step) + padOf(work, b.step);
+  if (work.water === undefined || n < 2) return { work, line, ys, box: grown(boxOf(line), half) };
+  let wet: Float32Array | undefined, tied: string | undefined, joins: Laid['joins'], mouths: Laid['mouths'];
   const drop = typeof work.water === 'number' ? work.water : 0.3;
   if (work.water === 'joins') {
     // (the water it comes to may begin a little past its end)
@@ -315,8 +318,13 @@ function settleChannel(work: Extract<Work, { kind: 'channel' }>, b: Before): Lai
         if (w) return { ...w };
       }
       return null;
-    }, p = end(0, 1), q = end(n - 1, n - 2);
-    if (p || q) (wet = Float32Array.from(at, (s) => lerp((p ?? q)!.level, (q ?? p)!.level, s / at[n - 1]))), (tied = (p && q ? (p.level <= q.level ? p : q) : (p ?? q)!).of);
+    }, p = end(0, 1), q = end(n - 1, n - 2), within = (e: ReturnType<typeof end>, i: number): number => {
+      let k = i;
+      for (let w = e; e && k >= 0 && k < n && (w = b.water(...line[k])) && w.of === e.of && Math.abs(w.level - e.level) < 0.1; ) k += i ? -1 : 1;
+      return Math.abs(at[clamp(k, 0, n - 1)] - at[i]);
+    };
+    // (it is level with each as far as it lies in that)
+    if (p || q) (mouths = [within(p, 0), within(q, n - 1)]), (wet = Float32Array.from(at, (s) => lerp((p ?? q)!.level, (q ?? p)!.level, clamp((s - mouths![0]) / Math.max(1e-6, at[n - 1] - mouths![0] - mouths![1]))))), (tied = (p && q ? (p.level <= q.level ? p : q) : (p ?? q)!).of), (joins = [p?.of ?? null, q?.of ?? null]);
   }
   if (!wet) {
     // it stands as far below its banks as was said and runs down the way they do, never up
@@ -327,8 +335,21 @@ function settleChannel(work: Extract<Work, { kind: 'channel' }>, b: Before): Lai
       wet[i] = Math.min(wet[i], wet[down ? i - 1 : i + 1]);
     }
   }
-  return { work, line, ys, wet, ...(tied ? { tied } : {}), box };
+  // how far down the bank that holds it runs, to either side and round its ends, before it is in the ground
+  const level = wet, ways: V2[] = [[0, 1], [0, -1], [1, 0], [0.7, 0.7], [0.7, -0.7]], runs = line.map(([x, z], i) => {
+    const p = line[Math.max(0, i - 1)], q = line[Math.min(n - 1, i + 1)], l = (len(q[0] - p[0], q[1] - p[1]) || 1) * (i ? 1 : -1), dx = (q[0] - p[0]) / l, dz = (q[1] - p[1]) / l;
+    let most = 0;
+    for (const [on, side] of i && i < n - 1 ? ways.slice(0, 2) : ways) for (let d = 0; most < BANK; d = d * 1.3 + 0.5) {
+      if (d < BANK && b.height(x + (dx * on - dz * side) * (half + d), z + (dz * on + dx * side) * (half + d)) < level[i] + RIM - d / 2) continue;
+      most = Math.max(most, Math.min(BANK, d));
+      break;
+    }
+    return most * 1.15 + 1;
+  }), reaches = Float32Array.from(line, (_, i) => Math.min(BANK, Math.max(...runs.slice(Math.max(0, i - 4), i + 5))));
+  return { work, line, ys, wet, reaches, ...(tied ? { tied, joins, mouths } : {}), box: grown(boxOf(line), half + reaches.reduce((m, v) => Math.max(m, v), 0)) };
 }
+/** No bank round dug water runs down farther than this, metres. */
+const BANK = 30;
 
 // ---- what a settled work makes of a height -----------------------------------------------------------------
 /** A settled work made ready to be asked of many places. */
@@ -340,6 +361,7 @@ export interface Done {
   wets: boolean;
   ring: Float64Array;
   y: number;
+  wide: number;
   pad: number;
   reach: number;
   rise: number;
@@ -363,7 +385,7 @@ export function ready(laid: Laid, step: number): Done {
   const k = laid.work, line = laid.line ?? [], n = line.length, outline = k.kind === 'level' || k.kind === 'pit' || k.kind === 'pool' || k.kind === 'raise' ? k.outline : [], walled = (k.kind === 'level' || k.kind === 'pool') && !!k.wall;
   d = {
     laid, shapes: k.kind === 'level' ? !walled : k.kind === 'raise' || k.kind === 'way' || k.kind === 'channel' || k.kind === 'pool', cuts: k.kind === 'pit' || walled, wets: k.kind === 'pool' || (k.kind === 'pit' && k.water !== undefined) || (k.kind === 'channel' && !!laid.wet),
-    ring: outline.length ? flatRing(outline) : NOTHING, y: laid.y ?? 0, pad: padOf(k, step), reach: laid.reach ?? 0, rise: k.kind === 'level' || k.kind === 'way' ? slopeOf(k.skirt) : 0, x: Float64Array.from(line, (p) => p[0]), z: Float64Array.from(line, (p) => p[1]), at: lengths(line), lean: null, open: null,
+    ring: outline.length ? flatRing(outline) : NOTHING, y: laid.y ?? 0, wide: wideOf(k, step), pad: padOf(k, step), reach: laid.reach ?? 0, rise: k.kind === 'level' || k.kind === 'way' ? slopeOf(k.skirt) : 0, x: Float64Array.from(line, (p) => p[0]), z: Float64Array.from(line, (p) => p[1]), at: lengths(line), lean: null, open: null,
   };
   if (k.kind === 'way') {
     if (k.bank?.some((v) => v)) {
@@ -389,7 +411,7 @@ export function boxesOf(d: Done, stretch: number): { box: Rect; from: number; to
     const to = Math.min(x.length - 1, i + stretch), r: Rect = [Infinity, Infinity, -Infinity, -Infinity];
     let reach = 0;
     for (let q = i; q <= to; q++) (r[0] = Math.min(r[0], x[q])), (r[1] = Math.min(r[1], z[q])), (r[2] = Math.max(r[2], x[q])), (r[3] = Math.max(r[3], z[q])), (reach = Math.max(reach, laid.reaches?.[q] ?? 0));
-    out.push({ box: grown(r, k.kind === 'way' ? k.width / 2 + d.pad + reach : (laid.box[2] - laid.box[0] - (boxOf(laid.line!)[2] - boxOf(laid.line!)[0])) / 2), from: i, to });
+    out.push({ box: grown(r, d.wide + d.pad + reach), from: i, to });
   }
   return out;
 }
@@ -442,24 +464,33 @@ function wayOver(d: Done, runs: readonly number[], h: number, x: number, z: numb
   const two = lerp(h, skirted(h, height(), off2, d, reach2, room), near.left), w = (left * (1 - smooth(0, reach, off))) / (off * off), v = off2 <= 0 ? 1e9 : (near.left * (1 - smooth(0, reach2, off2))) / (off2 * off2);
   return w + v > 0 ? (one * w + two * v) / (w + v) : one;
 }
-function channelIn(d: Done, runs: readonly number[], h: number, x: number, z: number, step: number): number {
+function channelIn(d: Done, runs: readonly number[], h: number, x: number, z: number): number {
   const k = d.laid.work as Extract<Work, { kind: 'channel' }>;
   if (!nearest(d, runs, x, z, 0, 0)) return h;
-  const { i, t, far, at } = near, wet = d.laid.wet, sides = Math.max(k.sides, step), off = far - k.width / 2, level = wet ? lerp(wet[i], wet[i + 1], t) : 0, bottom = (wet ? level : lerp(d.laid.ys![i], d.laid.ys![i + 1], t)) - k.depth;
-  if (off <= 0) return Math.min(h, bottom);
+  const { i, t, far, at } = near, { wet, joins, mouths, reaches } = d.laid, sides = d.wide - k.width / 2, off = far - k.width / 2, level = wet ? lerp(wet[i], wet[i + 1], t) : 0, bottom = (wet ? level : lerp(d.laid.ys![i], d.laid.ys![i + 1], t)) - k.depth;
+  if (off <= 0 && (!wet || h >= bottom)) return Math.min(h, bottom);
   let bank = h;
   if (wet) {
-    // where the ground beside it is lower than its water a bank holds it, but not across the mouth of what it joins
-    const crest = level + RIM - Math.max(0, off - sides - step * 1.5) / 2, total = d.at[d.at.length - 1];
-    if (h < crest) bank = lerp(h, crest, d.laid.tied ? smooth(3, 12, Math.min(at, total - at)) : 1);
+    // where the ground is lower than its water a bank holds it, and its bed is filled, but not at the mouth of what it joins; the bank goes over into the ground before its reach is out
+    const past = Math.max(0, far - d.wide - d.pad), reach = lerp(reaches![i], reaches![i + 1], t), crest = level + RIM - past / 2, total = d.at[d.at.length - 1], held = joins ? smooth(1, 6, Math.min(joins[0] ? at - mouths![0] : Infinity, joins[1] ? total - at - mouths![1] : Infinity)) : 1;
+    if (off <= 0) return lerp(h, bottom, held);
+    if (h < crest && past < reach) bank = lerp(h, crest, held * (1 - smooth(reach * 0.75, reach, past)));
   }
   return off < sides ? Math.min(bank, lerp(bottom, bank, off / sides)) : bank;
 }
 function poolIn(d: Done, h: number, x: number, z: number, step: number): number {
   const k = d.laid.work as Extract<Work, { kind: 'pool' }>, off = offFlat(d.ring, x, z), rim = d.y + RIM, past = Math.max(0, off - d.pad);
   if (off >= d.pad + d.reach) return h;
-  const low = d.laid.tied ? h : Math.max(h, rim - past / 2), bank = k.wall ? low : smin(low, rim + past * BACK, Math.min(0.8, past) + 1e-9);
-  if (off >= 0 || k.wall) return bank;
+  let low = Math.max(h, rim - past / 2);
+  if (low > h && d.laid.mouth) {
+    // (the edge nearest to it is open)
+    let m = Infinity;
+    for (const [a, b] of d.laid.mouth) m = Math.min(m, (a - x) * (a - x) + (b - z) * (b - z));
+    low = lerp(h, low, smooth(1, 6, Math.sqrt(m) - Math.abs(off)));
+  }
+  const bank = k.wall ? low : smin(low, rim + past * BACK, Math.min(0.8, past) + 1e-9);
+  // (where the ground falls away faster than the bank does it goes over into it before its reach is out, and not by a step)
+  if (off >= 0 || k.wall) return lerp(bank, h, smooth(d.reach * 0.75, d.reach, past));
   const edge = Math.max(k.edge, step), bed = Math.min(bank, d.y - k.depth);
   return off <= -edge ? bed : lerp(bank, bed, smooth(0, edge, -off));
 }
@@ -471,7 +502,7 @@ export function heighten(list: readonly Piece[], h: number, x: number, z: number
     if (k.kind === 'level') h = skirted(h, d.y, offFlat(d.ring, x, z) - d.pad, d, d.reach, room);
     else if (k.kind === 'way') h = wayOver(d, runs, h, x, z, room);
     else if (k.kind === 'pool') h = poolIn(d, h, x, z, step);
-    else if (k.kind === 'channel') h = channelIn(d, runs, h, x, z, step);
+    else if (k.kind === 'channel') h = channelIn(d, runs, h, x, z);
     else if (k.kind === 'raise') {
       const off = offFlat(d.ring, x, z);
       if (off < 0) h += k.by * smooth(0, k.skirt, -off);
@@ -479,32 +510,69 @@ export function heighten(list: readonly Piece[], h: number, x: number, z: number
   }
   return h;
 }
-/** What has cut the ground at a place: a pit, whatever was done after it, or the last level or pool with walls. */
-export function cutAt(cuts: readonly Done[], x: number, z: number): Done | null {
-  let last: Done | null = null;
-  for (let q = cuts.length - 1; q >= 0; q--) {
-    const d = cuts[q], b = d.laid.box, pit = d.laid.work.kind === 'pit';
-    if ((last && !pit) || x < b[0] || x > b[2] || z < b[1] || z > b[3] || !insideFlat(d.ring, x, z)) continue;
-    if (pit) return d;
-    last = d;
+/** What of a work shuts the pits it is laid over, those in some boxes: a level, a way, a pool or a channel with its slopes where it lies, and of a line one piece to each stretch. What only changes the ground there is (`raise`, `lay`) leaves a hole a hole. */
+export function lidsOf(d: Done, pits: readonly Rect[]): Done[] {
+  const { laid, x, z, open } = d, k = laid.work;
+  if ((k.kind === 'level' || k.kind === 'pool') && !k.wall) return pits.some((p) => meets(p, laid.box)) ? [d] : [];
+  if ((k.kind !== 'way' && k.kind !== 'channel') || x.length < 2) return [];
+  const half = d.wide, n = x.length, out: Done[] = [], loop = k.kind === 'way' && k.loop && x[0] === x[n - 1] && z[0] === z[n - 1], shut = (i: number): boolean => i >= 0 && i + 1 < n && open?.[i] !== 1, along = (i: number): V2 => ((l) => [(x[i + 1] - x[i]) / l, (z[i + 1] - z[i]) / l])(len(x[i + 1] - x[i], z[i + 1] - z[i]) || 1);
+  /** How far to the right its edge is at a point: at a bend on the line that halves it, so that one piece goes on from another, and where a loop closes too. */
+  const side = (i: number): V2 => {
+    const p = loop && !i ? n - 2 : i - 1, q = loop && i === n - 1 ? 0 : i, a = shut(p) ? along(p) : along(q), b = shut(q) ? along(q) : a, ux = a[0] + b[0], uz = a[1] + b[1], l2 = Math.max(1, ux * ux + uz * uz);
+    return [(-uz * 2 * half) / l2, (ux * 2 * half) / l2];
+  };
+  for (let i = 0; i + 1 < n; i++) {
+    if (!shut(i) || !pits.some((p) => meets(p, grown([Math.min(x[i], x[i + 1]), Math.min(z[i], z[i + 1]), Math.max(x[i], x[i + 1]), Math.max(z[i], z[i + 1])], 2 * half)))) continue;
+    const a = side(i), b = side(i + 1), ring: Ring = [[x[i] - a[0], z[i] - a[1]], [x[i + 1] - b[0], z[i + 1] - b[1]], [x[i + 1] + b[0], z[i + 1] + b[1]], [x[i] + a[0], z[i] + a[1]]];
+    out.push({ ...d, laid: { ...laid, box: boxOf(ring) }, ring: flatRing(ring) });
   }
-  return last;
+  return out;
+}
+/** What has cut the ground at a place, by what was laid there last: a pit that nothing shuts, or a level or a pool with walls. In the list are those and, over a pit, what shuts it (`lidsOf`). */
+export function cutAt(cuts: readonly Done[], x: number, z: number): Done | null {
+  let shut = false;
+  for (let q = cuts.length - 1; q >= 0; q--) {
+    const d = cuts[q], b = d.laid.box;
+    if ((shut && d.laid.work.kind === 'pit') || x < b[0] || x > b[2] || z < b[1] || z > b[3] || !insideFlat(d.ring, x, z)) continue;
+    if (d.cuts) return d;
+    shut = true;
+  }
+  return null;
 }
 /** The height of the floor in what cuts the ground. */
 export const floorOf = (d: Done): number => (d.laid.work.kind === 'level' ? d.y : d.y - (d.laid.work as { depth: number }).depth);
-/** The dug water at a place: whose it is and its level, going on under its banks. The last work that has any there is told. */
-export function wetIn(list: readonly Piece[], x: number, z: number, step: number, out: { done: Done | null; level: number; way: V2 | null }): boolean {
+/** Where the line of a channel is nearest to a place, or some stretches of it: how far off that is, with the stretch and how far along it in `on`. */
+export function besideOf(d: Done, runs: readonly number[], x: number, z: number, on: { i: number; t: number }): number {
+  if (!nearest(d, runs, x, z, 0, 0)) return Infinity;
+  (on.i = near.i), (on.t = near.t);
+  return near.far;
+}
+/** Dug water that was found at a place: whose, its level as it was laid, how it runs, and of a channel on which stretch and how far along it. */
+export interface Dug {
+  done: Done | null;
+  level: number;
+  way: V2 | null;
+  i: number;
+  t: number;
+}
+/** The dug water at a place, or `but` for one the others: the last work that has any there, going on under its banks. In an open pit there is none but its own. */
+export function wetIn(list: readonly Piece[], cuts: readonly Done[], x: number, z: number, out: Dug, but: Done | null = null): boolean {
+  const cut = cuts.length ? cutAt(cuts, x, z) : null, pit = cut !== null && cut.laid.work.kind === 'pit';
+  // (under its banks, not on past the wall of what was cut beside it)
+  const past = (d: Done): number => (d.cuts || (cut && cut !== d) ? 0 : d.pad);
   for (let q = list.length - 1; q >= 0; q--) {
     const { done: d, runs } = list[q], b = d.laid.box, k = d.laid.work;
-    if (!d.wets || x < b[0] || x > b[2] || z < b[1] || z > b[3]) continue;
+    if (!d.wets || d === but || (pit && d !== cut) || x < b[0] || x > b[2] || z < b[1] || z > b[3]) continue;
     if (k.kind === 'channel') {
-      if (!nearest(d, runs, x, z, 0, 0) || near.far > k.width / 2 + Math.max(k.sides, step)) continue;
+      // (in the pool it joins the water is that one's: it may have run dry itself)
+      if (d.laid.joins && list.some(({ done: p }) => p !== but && p.laid.work.kind === 'pool' && d.laid.joins!.includes(p.laid.work.id) && offFlat(p.ring, x, z) <= past(p))) continue;
+      if (!nearest(d, runs, x, z, 0, 0) || near.far > d.wide) continue;
       const wet = d.laid.wet!, i = near.i, dx = d.x[i + 1] - d.x[i], dz = d.z[i + 1] - d.z[i], l = len(dx, dz) || 1, fall = (wet[i] - wet[i + 1]) / l, v = clamp(Math.sqrt(Math.abs(fall)) * 6, 0, 2.5) * (fall < 0 ? -1 : 1);
-      (out.done = d), (out.level = lerp(wet[i], wet[i + 1], near.t)), (out.way = v ? [(dx / l) * v, (dz / l) * v] : null);
+      (out.done = d), (out.level = lerp(wet[i], wet[i + 1], near.t)), (out.i = i), (out.t = near.t), (out.way = v ? [(dx / l) * v, (dz / l) * v] : null);
       return true;
     }
-    if (k.kind === 'pit' ? !insideFlat(d.ring, x, z) : offFlat(d.ring, x, z) > (k.kind === 'pool' && !k.wall ? d.pad : 0)) continue;
-    (out.done = d), (out.level = k.kind === 'pit' ? d.y - k.water! : d.y), (out.way = null);
+    if (k.kind === 'pit' ? d !== cut : offFlat(d.ring, x, z) > past(d)) continue;
+    (out.done = d), (out.level = k.kind === 'pit' ? d.y - k.water! : d.y), (out.way = null), (out.i = 0), (out.t = 0);
     return true;
   }
   return false;
@@ -550,14 +618,13 @@ export function worksFor(from: Footprint, o: Placed): Work[] {
   const box: Rect = from.bounds ? [from.bounds.min[0], from.bounds.min[2], from.bounds.max[0], from.bounds.max[2]] : [Infinity, Infinity, -Infinity, -Infinity], take = ([x, z]: V2): void => void ((box[0] = Math.min(box[0], x)), (box[1] = Math.min(box[1], z)), (box[2] = Math.max(box[2], x)), (box[3] = Math.max(box[3], z)));
   if (!from.bounds) from.ground?.forEach((g) => g.shape.forEach((p) => p[0].forEach(take))), from.pits?.forEach((p) => p.outline.forEach(take));
   if (!(box[2] > box[0] && box[3] > box[1])) return [];
-  const [x0, z0, x1, z1] = grown(box, apron), plot = ([[x0, z0], [x1, z0], [x1, z1], [x0, z1]] as Ring).map(move);
-  const out: Work[] = [...(o.apron === false ? [] : [{ id: `${id}/level`, of: id, kind: 'level' as const, outline: plot, ...y, skirt: o.skirt ?? { slope: 26 }, ...(o.wall ? { wall: o.wall } : {}) }]), { id: `${id}/clear`, of: id, kind: 'clear', outline: [[plot]], margin: 0.5 }];
+  const ringOf = ([x0, z0, x1, z1]: Rect): Ring => ([[x0, z0], [x1, z0], [x1, z1], [x0, z1]] as Ring).map(move), plot = ringOf(grown(box, apron));
+  const out: Work[] = [...(o.apron === false ? [] : [{ id: `${id}/level`, of: id, kind: 'level' as const, ...(o.wall ? { outline: plot, wall: o.wall } : { outline: ringOf(box), margin: apron }), ...y, skirt: o.skirt ?? { slope: 26 } }]), { id: `${id}/clear`, of: id, kind: 'clear', outline: [[plot]], margin: 0.5 }];
+  const name = (g: { of: string; kind: string }, i: number): string => `${id}/${g.of || g.kind}${i + 1}`;
+  // (water before pits: laid over one it would shut it)
+  if (o.deep !== 0) from.ground?.forEach((g, i) => g.kind === 'water' && g.shape.forEach((p, k) => out.push({ id: k ? `${name(g, i)}.${k + 1}` : name(g, i), of: id, kind: 'pool', outline: p[0].map(move), depth: o.deep ?? 1.4, edge: 1 })));
   from.pits?.forEach((p, i) => out.push({ id: `${id}/${p.of || `pit${i + 1}`}`, of: id, kind: 'pit', outline: p.outline.map(move), ...y, depth: p.depth, ...(p.water === undefined ? {} : { water: p.water }) }));
-  from.ground?.forEach((g, i) => {
-    const name = `${id}/${g.of || g.kind}${i + 1}`;
-    if (g.kind !== 'water') out.push({ id: name, of: id, kind: 'lay', outline: all(g.shape), surface: g.kind === 'earth' ? (o.earth ?? 'dirt') : (o.paving ?? 'paving') });
-    else if (o.deep !== 0) g.shape.forEach((p, k) => out.push({ id: k ? `${name}.${k + 1}` : name, of: id, kind: 'pool', outline: p[0].map(move), depth: o.deep ?? 1.4, edge: 1 }));
-  });
+  from.ground?.forEach((g, i) => g.kind !== 'water' && out.push({ id: name(g, i), of: id, kind: 'lay', outline: all(g.shape), surface: g.kind === 'earth' ? (o.earth ?? 'dirt') : (o.paving ?? 'paving') }));
   // (at whatever height its ground turns out to be, if that was not said)
   from.spaces?.forEach((s) => s.storey === 0 && out.push({ id: `${id}/roof/${s.id}`, of: id, kind: 'cover', outline: s.outline.map(move), ...(o.y === undefined ? { y: -1e4, height: 2e4 } : { y: o.y + s.y, height: s.height }) }));
   return out;

@@ -100,6 +100,17 @@ export class Sower {
         f(q, p.x[q], p.z[q], this.kinds[p.kind[q]], p.variant[q], p.scale[q], p.room[q]);
       }
   }
+  /** Whether `f` says so of any of what stands with its middle within `r` metres; it is told which cell of which plot each is in. */
+  some(x: number, z: number, r: number, f: (px: number, pz: number, q: number, x: number, z: number, kind: string, variant: number, scale: number) => boolean): boolean {
+    const { n } = this, size = PLOT / n;
+    for (let j = Math.floor((z - r) / size); j <= Math.floor((z + r) / size); j++)
+      for (let i = Math.floor((x - r) / size); i <= Math.floor((x + r) / size); i++) {
+        const q = this.cell(i, j), p = this.drawn(i, j, q);
+        if (p.state[q] === EMPTY || p.state[q] === OUT || (p.x[q] - x) * (p.x[q] - x) + (p.z[q] - z) * (p.z[q] - z) > r * r || !this.stands(i, j)) continue;
+        if (f(Math.floor(i / n), Math.floor(j / n), q, p.x[q], p.z[q], this.kinds[p.kind[q]], p.variant[q], p.scale[q])) return true;
+      }
+    return false;
+  }
   /** How far the nearest of what stands is, less `part` of its own room (0 to its middle, 1 to its edge); `Infinity` if none is within `r` metres. */
   off(x: number, z: number, r: number, part: number): number {
     const size = PLOT / this.n, R = r + this.most * part;

@@ -2,8 +2,8 @@
 // its petals are petals; a step back a flower is a star of a few triangles in its own colours, and far off a fleck of them.
 import type { P3 } from '../../geom';
 import { clamp, cos, lerp, sin, TAU } from '../../maths';
-import { unit, type Sink } from '../../mesh/build';
-import { across, add, along, arc, dim, dome, few, form, give, grow, lathe, linear, mix, over, panel, petals, ribbon, ring, sideOf, skin, stalks, stem, tone, way, type Bunch, type Give, type Stalk } from './parts';
+import { unit } from '../../mesh/build';
+import { across, add, along, arc, dim, dome, few, form, give, grow, lathe, linear, mix, over, petals, ribbon, ring, sideOf, skin, stalks, stem, tone, way, type Bunch, type Give, type Put, type Stalk } from './parts';
 
 const UP: P3 = [0, 1, 0];
 /** How many of its stalks a clump is drawn with, and how much fatter each is for it. */
@@ -36,35 +36,16 @@ function basal(b: Bunch, many: number, least: number, long: number, wide: number
   }
 }
 /** A flower from farther off: a star of a few triangles, then a fleck that shows its face to who looks from the side. */
-function star(b: Bunch, k: Sink, at: P3, axis: P3, r: number, inner: P3, outer: P3, g: Give, cup = 0.3): void {
+function star(b: Bunch, k: Put, at: P3, axis: P3, r: number, inner: P3, outer: P3, g: Give, cup = 0.3): void {
   if (b.lod < 2) return petals(k, at, axis, 5, { far: r, wide: r * 1.18, cup, end: 'wedge', tint: (t) => (t ? outer : inner), give: g });
   const [u] = across(axis), up = unit(add([0, 0.8, 0], axis, 0.6));
-  const low = add(at, up, -r * 1.4);
-  ribbon(k, [[low[0], Math.max(0, low[1]), low[2]], add(at, up, -r * 0.6), add(at, up, r * 0.2)], u, { wide: [0, r * 2, 0], tint: () => mix(inner, outer, 0.75), give: g, up: 0.5 });
+  const low = add(at, up, -r * 1.4 * k.fat);
+  ribbon(k, [[low[0], Math.max(0, low[1]), low[2]], add(at, up, -r * 0.6 * k.fat), add(at, up, r * 0.2 * k.fat)], u, { wide: [0, r * 2, 0], tint: () => mix(inner, outer, 0.75), give: g, up: 0.5 });
 }
 const facing = (s: Stalk, to: P3, nod: number): P3 => unit(add(to, way(s.yaw + (s.own[0] - 0.5) * 1.6), nod * (0.55 + 0.9 * s.own[1])));
 
-/**
- * A flower's grower. From a step back, where the look has pictures and there is one of it, it is two cards: crossed for a clump, each with
- * a spire of its own for what stands singly (`p.apart` is how wide that is, beside the crown). A picture has its own green, and its white petals take the flower's colour from
- * the height where they begin (`p.split`), or, where they hang to the sides of the leaves, from so far out (`p.aside`).
- */
-const flower = (name: string, draw: (b: Bunch) => void): void => form(name, (b) => {
-  const { split, apart, aside, late } = b.s.p, h = b.size.height, W = b.size.crown;
-  // (`late`: the flowers of the picture are a good deal bigger than the plant's own, which shows at a middle distance)
-  if (b.lod < (late ? 2 : 1) || !b.pictured || !split) return draw(b);
-  const k = b.card(true), head = over(linear(b.s.p.head), [0.72, 0.72, 0.72]), leaf = tone(0.95), r = b.dice('cards'), turn = r() * TAU, wide = W * (apart ?? (late ? 1.45 : 1.9));
-  for (let i = 0; i < 2; i++) {
-    // (the lowest of a picture is its bare foot, which is white)
-    const a = turn + i * (TAU / 4) + (r() - 0.5) * 0.4, off = W * (apart ? (i ? -0.6 : 0.52) : 0.2), high = h * (i ? (apart ? 0.8 : 0.93) : 1), at: P3 = [cos(a) * off, -0.05 * high, sin(a) * off], side = sideOf(a), g = windOf(b, r());
-    const put = (u: [number, number], v: [number, number], c: P3): void => panel(k, at, side, wide, high * 1.05, u, v, c, g, h * 0.03);
-    if (aside && (b.lod === 1 || !i)) put([0, aside], [0.05, 1], head), put([aside, 1 - aside], [0.05, 1], leaf), put([1 - aside, 1], [0.05, 1], head);
-    else if (!aside) put([0, 1], [0.05, split], leaf), put([0, 1], [split, 1], head);
-  }
-});
-
 // Petals round a disc.
-flower('daisy', (b) => {
+form('daisy', (b) => {
   const { p } = b.s, h = b.size.height, k = b.heads(p.head), c = linear(p.head), disc = over(linear(p.disc), c), r = p.r * h * fat(b, p.fat), rays = Math.max(5, few(p.petals, Math.round(p.petals * 0.55), b.c)), roll = b.dice('petals');
   for (const s of stalks(b, count(b, p.stems, p.least), b.size.crown * p.foot, 0.5)) {
     const t = stalk(b, { ...s, high: s.high - r * (b.lod === 1 ? 0.55 : 0.12) }, p.stem, 0.03 + 0.15 * s.out, 0.1 + 0.5 * s.own[1]), axis = facing(s, t.to, p.nod), k1 = 0.94 + 0.1 * s.own[2], at = add(t.at, axis, -0.1 * r), size = r * (0.85 + 0.3 * s.own[0]), eye = size * p.eye;
@@ -79,7 +60,7 @@ flower('daisy', (b) => {
 });
 
 // A bowl of broad petals that overlap: its rim goes up and down between them.
-flower('cup', (b) => {
+form('cup', (b) => {
   const { p } = b.s, h = b.size.height, k = b.heads(p.head), c = linear(p.head), eye = over(linear(p.eye), c), r = p.r * h * fat(b, p.fat), sides = p.lobes * (b.c < 0.7 && p.stems > 7 ? 1 : 2);
   for (const s of stalks(b, count(b, p.stems, p.least), b.size.crown * p.foot, 0.5)) {
     const size = r * (0.82 + 0.34 * s.own[0]), t = stalk(b, { ...s, high: s.high - size * (b.lod ? 0.6 : 0.95) * p.deep }, p.stem, 0.03 + 0.12 * s.out, 0.1 + 0.55 * s.own[1]), axis = facing(s, t.to, p.nod), k1 = 0.9 + 0.18 * s.own[2], open = lerp(0.8, 1.15, s.own[1]);
@@ -97,14 +78,16 @@ flower('cup', (b) => {
 
 // Spires. `kind`: 1 long bells hanging open, 2 open flowers of four petals, 3 pea flowers in whorls, 4 little bells that hang from
 // one side of a bowed stalk. They open from the foot up: what is at the top is smaller, closed and of the colour `tip`.
-flower('spire', (b) => {
+form('spire', (b) => {
   const { p } = b.s, h = b.size.height, k = b.heads(p.head), c = linear(p.head), tip = over(linear(p.tip), c), inside = over(linear(p.inside), c), n = count(b, p.stems, p.least), hung = p.kind === 4;
-  for (const s of stalks(b, n, b.size.crown * p.foot, p.low)) {
+  for (const [i, s] of stalks(b, n, b.size.crown * p.foot, p.low).entries()) {
     const t = stalk(b, s, p.stem, 0.02 + 0.1 * s.out, p.bow + 0.14 * s.own[1], hung ? 4 : 2, hung ? 2.4 : 1.4), g = t.g, size = p.r * h * fat(b, p.fat) * (0.75 + 0.25 * (s.high / h));
     if (b.lod) {
       const mid = along(t.line, lerp(p.from, 1, 0.3)), high = along(t.line, lerp(p.from, 1, 0.75)), low = along(t.line, p.from).at;
+      // (leaves all the way up it are a plume)
+      if (b.lod === 2 && p.blades && i < 2) ribbon(b.leaves(), [t.line[0], low], sideOf(s.yaw + i), { wide: [h * p.leaf, 0], tint: () => green(0.6), give: g, up: 0.5 });
       if (b.lod === 2 || hung) ribbon(k, [low, mid.at, t.at], sideOf(s.yaw + s.own[0]), { wide: [0, size * 2.2, 0], tint: (u) => mix(tone(1), tip, u * 0.6), give: g, up: 0.5 });
-      else skin(k, [ring(low, mid.to, 0, 3), ring(mid.at, mid.to, size * 1.25, 3), ring(high.at, high.to, size * 0.75, 3), ring(t.at, high.to, 0, 3)], { give: g, up: 0.35, tint: (u) => mix(tone(0.85 + 0.2 * u), tip, u * u * 0.7) });
+      else skin(k, [ring(low, mid.to, 0, 3), ring(mid.at, mid.to, size * 1.25 * k.fat, 3), ring(high.at, high.to, size * 0.75 * k.fat, 3), ring(t.at, high.to, 0, 3)], { give: g, up: 0.35, tint: (u) => mix(tone(0.85 + 0.2 * u), tip, u * u * 0.7) });
       continue;
     }
     const many = Math.round((few(p.bells, Math.round(p.bells * p.keep), b.c) * s.high) / h);
@@ -137,11 +120,11 @@ flower('spire', (b) => {
       ribbon(b.leaves(), line, sideOf(a), { wide: line.map((_, j) => (j ? 0.4 : 1) * p.stem * 1.6), tint: () => tone(0.7), give: g });
       petals(b.leaves(), top, unit(add(UP, way(a), 0.35)), b.lod ? 4 : b.c > 0.5 ? 5 : 6, { far: h * p.leaf, wide: h * p.leafwide * lerp(1, 1.4, b.c) * (b.lod ? 2 : 1), cup: 0.3, droop: 0.5, end: b.lod ? 'wedge' : 'point', tint: (v) => dim(green(0.35 + 0.65 * v), k1), give: g });
     }
-  } else if (!p.blades || b.lod === 2) basal(b, p.leaves, 4, h * p.leaf, h * p.leafwide, p.kind === 1 ? 0.8 : 0.3, p.kind === 1 ? 1.75 : 1.5, b.size.crown * p.foot * 0.8);
+  } else if (!p.blades) basal(b, p.leaves, 4, h * p.leaf, h * p.leafwide, p.kind === 1 ? 0.8 : 0.3, p.kind === 1 ? 1.75 : 1.5, b.size.crown * p.foot * 0.8);
 });
 
 // Flat heads of a hundred little flowers, each held up by ribs like an umbrella's.
-flower('umbel', (b) => {
+form('umbel', (b) => {
   const { p } = b.s, h = b.size.height, k = b.heads(p.head), eye = over(linear(p.eye), linear(p.head)), r = p.r * h * fat(b, p.fat);
   for (const s of stalks(b, count(b, p.stems, p.least), b.size.crown * 0.5, 0.62)) {
     const t = stalk(b, { ...s, high: s.high * (b.lod ? 0.98 : 0.86) }, p.stem, 0.03 + 0.12 * s.out, 0.08 + 0.25 * s.own[1]), axis = unit(add(t.to, UP, 2)), size = r * lerp(0.7, 1.05, s.own[0]), rise = h * 0.12, k1 = 0.93 + 0.12 * s.own[2];
@@ -160,7 +143,7 @@ flower('umbel', (b) => {
   basal(b, p.leaves, 3, h * p.leaf * 1.5, h * p.leafwide * 1.2, 0.5, 1.4, b.size.crown * 0.3);
 });
 
-flower('clover', (b) => {
+form('clover', (b) => {
   const { p } = b.s, h = b.size.height, k = b.heads(p.head), pale = over(linear(p.eye), linear(p.head)), r = p.r * h * fat(b, 1.6), leaf = h * p.leaf * lerp(1, 1.5, b.c) * [1, 1.25, 2][b.lod], n = b.lod === 2 ? 2 : b.lod ? 6 : few(p.leaves, 7, b.c);
   for (const s of stalks(b, n, b.size.crown * 0.8, 0.55, 'leaves')) {
     const g = windOf(b, s.phase), line = arc(s.at, s.yaw, { high: s.high * 0.72 }, 0.1, 0.5, 1), at = line[1], axis = unit(add(UP, way(s.yaw), 0.3 + 0.3 * s.own[0])), k1 = 0.85 + 0.3 * s.own[1];
@@ -180,7 +163,7 @@ flower('clover', (b) => {
 });
 
 // A low cushion of fat little leaves, all but hidden for a week or two after rain.
-flower('cushion', (b) => {
+form('cushion', (b) => {
   const { p } = b.s, h = b.size.height, k = b.heads(p.head), c = linear(p.head), disc = over(linear(p.disc), c), other = over(linear(p.other), c), r = p.r * h * fat(b, 1.5), R = b.size.crown;
   for (const s of stalks(b, b.lod === 2 ? 3 : b.lod ? 7 : few(p.stems, p.least, b.c), R * 0.86, 0.5)) {
     const d = Math.sqrt(s.at[0] * s.at[0] + s.at[2] * s.at[2]) / R, at: P3 = [s.at[0], h * (0.95 - 0.62 * d * d) * (0.9 + 0.1 * s.own[1]), s.at[2]], axis = unit(add(UP, way(s.yaw), 0.75 * d)), g = windOf(b, s.phase), size = r * lerp(0.8, 1.15, s.own[2]), tint = mix(tone(1), other, s.own[0] > 0.7 ? 1 : 0.25 * s.own[0]);
@@ -210,7 +193,7 @@ form('sunflower', (b) => {
 });
 
 // White wool on a wire.
-flower('cotton', (b) => {
+form('cotton', (b) => {
   const { p } = b.s, h = b.size.height, k = b.heads(p.head), shade = over(linear(p.eye), linear(p.head)), r = p.r * h * fat(b, 1.6);
   for (const s of stalks(b, count(b, p.stems, p.least), b.size.crown * 0.6, 0.6)) {
     const t = stalk(b, s, p.stem, 0.03 + 0.1 * s.out, 0.5 + 0.5 * s.own[1], 2, 2.4), size = r * (0.8 + 0.4 * s.own[0]);
@@ -297,19 +280,19 @@ form('lilypad', (b) => {
 
 const DIES = null;
 grow('small',
-  { id: 'daisies', label: 'Daisies', says: 'White rays round a yellow eye, thick on banks and in meadows', form: 'daisy', height: [0.22, 0.38], spread: 1.1, warmth: [-1, 18], rain: [0.3, 0.9], damp: [0.25, 0.8], leaves: ['#5f8238', '#5a7834', '#7a7238', DIES], leaf: 'daisy', p: { split: 0.38, late: 1, foot: 0.62, stems: 6, least: 4, petals: 12, r: 0.105, fat: 2.05, eye: 0.36, broad: 0.92, broadest: 0.76, cup: 0.12, droop: 0.3, nod: 0.55, stem: 0.0028, leaves: 9, leaf: 0.42, leafwide: 0.075, bend: 0.4, head: 0xf5f2e8, disc: 0xe2ae22, blooms: 1 } },
-  { id: 'poppies', label: 'Poppies', says: 'Thin red bowls on hairy stalks, where the ground was turned', form: 'cup', height: [0.4, 0.62], spread: 1.2, warmth: [5, 21], rain: [0.15, 0.65], damp: [0.1, 0.6], leaves: ['#6a8644', '#6c8248', '#8c7e48', DIES], leaf: 'poppy', p: { split: 0.375, late: 1, foot: 0.45, stems: 6, least: 4, lobes: 4, r: 0.078, fat: 1.9, deep: 1, cut: 0.12, nod: 0.4, bud: 1, knob: 0.2, stem: 0.0026, leaves: 8, leaf: 0.5, leafwide: 0.06, bend: 0.55, head: 0xd8301c, eye: 0x2a0c10, seed: 0x5c6a3c, blooms: 1 } },
-  { id: 'buttercups', label: 'Buttercups', says: 'Small cups of shining yellow over damp grass', form: 'cup', height: [0.26, 0.46], spread: 1.15, warmth: [-3, 17], rain: [0.4, 1], damp: [0.4, 0.95], leaves: ['#5c8034', '#567633', '#7c7438', DIES], leaf: 'buttercup', p: { split: 0.365, late: 1, foot: 0.6, stems: 8, least: 4, lobes: 5, r: 0.058, fat: 2.3, deep: 1, cut: 0.2, nod: 0.45, knob: 0.32, stem: 0.0022, leaves: 9, leaf: 0.42, leafwide: 0.075, bend: 0.45, head: 0xf2c414, eye: 0xb98a10, seed: 0xc9b020, blooms: 1 } },
-  { id: 'bluebells', label: 'Bluebells', says: 'Bowed stalks hung with violet bells: a blue floor to a wood in spring', form: 'spire', height: [0.26, 0.42], spread: 1.4, warmth: [5, 14], rain: [0.45, 0.95], damp: [0.35, 0.85], leaves: ['#4f7a34', '#547634', '#8a7e40', DIES], leaf: 'bluebell', p: { split: 0.2, aside: 0.37, foot: 0.32, kind: 4, stems: 4, least: 3, from: 0.48, low: 0.72, bow: 1.75, bells: 7, keep: 0.72, r: 0.075, fat: 1.5, stem: 0.003, leaves: 9, leaf: 0.72, leafwide: 0.055, bend: 0.3, head: 0x5a55c4, tip: 0x5b4a9c, inside: 0x9a98e6, blooms: 1 } },
-  { id: 'foxglove', label: 'Foxglove', says: 'A tall spire of purple gloves at the edge of a wood', form: 'spire', height: [0.9, 1.5], spread: 0.6, warmth: [4, 14], rain: [0.45, 0.95], damp: [0.3, 0.8], leaves: ['#5f8040', '#5f7c40', '#867a44', DIES], leaf: 'foxglove', p: { split: 0.185, apart: 0.62, foot: 0.3, kind: 1, stems: 2, least: 1, from: 0.38, low: 0.62, bow: 0.12, bells: 13, keep: 0.66, r: 0.037, fat: 1.55, stem: 0.008, leaves: 7, leaf: 0.27, leafwide: 0.09, bend: 0.2, head: 0xb8509a, tip: 0x9fae6c, inside: 0xf0d6e4, blooms: 2 } },
-  { id: 'clover', label: 'Clover', says: 'Three leaves to a stalk and round heads that bees work', form: 'clover', height: [0.12, 0.2], spread: 2.2, warmth: [0, 24], rain: [0.3, 0.95], damp: [0.25, 0.85], leaves: ['#4f7c36', '#4a7234', '#6f7038', DIES], leaf: 'clover', p: { split: 0.55, stems: 5, least: 3, leaves: 11, r: 0.1, leaf: 0.17, stem: 0.002, bend: 0.25, head: 0xe6c3d2, eye: 0xb87a96, blooms: 5 } },
-  { id: 'fireweed', label: 'Fireweed', says: 'Magenta spires, the first thing up after a fire or a felling', form: 'spire', height: [0.9, 1.5], spread: 0.46, warmth: [-8, 11], rain: [0.3, 0.95], damp: [0.25, 0.8], leaves: ['#5e8038', '#5c7838', '#a5562c', DIES], leaf: 'fireweed', p: { split: 0.45, apart: 0.72, foot: 0.48, kind: 2, stems: 4, least: 3, from: 0.58, low: 0.7, bow: 0.1, bells: 10, keep: 0.7, r: 0.026, fat: 1.7, stem: 0.005, blades: 9, leaves: 6, leaf: 0.13, leafwide: 0.026, bend: 0.3, head: 0xc83d92, tip: 0x8c2f5e, inside: 0xf0b4d8, blooms: 4 } },
-  { id: 'edelweiss', label: 'Edelweiss', says: 'Stars of white felt on high dry ledges', form: 'daisy', height: [0.1, 0.19], spread: 1.3, warmth: [-7, 3], rain: [0.3, 0.8], damp: [0.15, 0.6], steep: 50, leaves: ['#8a9a74', '#84946e', '#8c8860', DIES], leaf: 'edelweiss', p: { split: 0.39, late: 1, foot: 0.6, stems: 5, least: 3, petals: 9, r: 0.21, fat: 1.6, eye: 0.3, broad: 0.95, broadest: 0.5, cup: 0.1, droop: 0.35, nod: 0.45, loose: 1, stem: 0.0028, leaves: 10, leaf: 0.5, leafwide: 0.1, bend: 0.15, head: 0xeeeee2, disc: 0xcdb95a, blooms: 4 } },
-  { id: 'yarrow', label: 'Yarrow', says: 'Flat white heads over leaves like feathers, on dry grass', form: 'umbel', height: [0.42, 0.72], spread: 0.82, warmth: [-3, 24], rain: [0.12, 0.7], damp: [0.05, 0.6], leaves: ['#6c8248', '#6a7c48', '#8a7a48', DIES], leaf: 'yarrow', p: { split: 0.65, stems: 4, least: 3, r: 0.135, fat: 1.45, stem: 0.0035, leaves: 6, leaf: 0.2, leafwide: 0.045, bend: 0.3, head: 0xf0ece0, eye: 0xdccf98, blooms: 4 } },
-  { id: 'lupin', label: 'Lupin', says: 'Dense blue candles over leaves like open hands', form: 'spire', height: [0.6, 1], spread: 0.75, warmth: [-3, 14], rain: [0.2, 0.8], damp: [0.15, 0.7], leaves: ['#5f8444', '#5b7a44', '#8a7c44', DIES], leaf: 'lupin', p: { split: 0.265, foot: 0.45, kind: 3, stems: 3, least: 2, from: 0.48, low: 0.7, bow: 0.06, bells: 11, keep: 0.73, r: 0.062, fat: 1.35, stem: 0.006, palm: 1, leaves: 0, leaf: 0.15, leafwide: 0.05, bend: 0.2, head: 0x5a58c8, tip: 0x8f9ac8, inside: 0xd8c8ee, blooms: 1 } },
+  { id: 'daisies', label: 'Daisies', says: 'White rays round a yellow eye, thick on banks and in meadows', form: 'daisy', height: [0.22, 0.38], spread: 1.1, warmth: [-1, 18], rain: [0.3, 0.9], damp: [0.25, 0.8], leaves: ['#5f8238', '#5a7834', '#7a7238', DIES], leaf: 'daisy', p: { foot: 0.62, stems: 6, least: 4, petals: 12, r: 0.105, fat: 2.05, eye: 0.36, broad: 0.92, broadest: 0.76, cup: 0.12, droop: 0.3, nod: 0.55, stem: 0.0028, leaves: 9, leaf: 0.42, leafwide: 0.075, bend: 0.4, head: 0xf5f2e8, disc: 0xe2ae22, blooms: 1 } },
+  { id: 'poppies', label: 'Poppies', says: 'Thin red bowls on hairy stalks, where the ground was turned', form: 'cup', height: [0.4, 0.62], spread: 1.2, warmth: [5, 21], rain: [0.15, 0.65], damp: [0.1, 0.6], leaves: ['#6a8644', '#6c8248', '#8c7e48', DIES], leaf: 'poppy', p: { foot: 0.45, stems: 6, least: 4, lobes: 4, r: 0.078, fat: 1.9, deep: 1, cut: 0.12, nod: 0.4, bud: 1, knob: 0.2, stem: 0.0026, leaves: 8, leaf: 0.5, leafwide: 0.06, bend: 0.55, head: 0xd8301c, eye: 0x2a0c10, seed: 0x5c6a3c, blooms: 1 } },
+  { id: 'buttercups', label: 'Buttercups', says: 'Small cups of shining yellow over damp grass', form: 'cup', height: [0.26, 0.46], spread: 1.15, warmth: [-3, 17], rain: [0.4, 1], damp: [0.4, 0.95], leaves: ['#5c8034', '#567633', '#7c7438', DIES], leaf: 'buttercup', p: { foot: 0.6, stems: 8, least: 4, lobes: 5, r: 0.058, fat: 2.3, deep: 1, cut: 0.2, nod: 0.45, knob: 0.32, stem: 0.0022, leaves: 9, leaf: 0.42, leafwide: 0.075, bend: 0.45, head: 0xf2c414, eye: 0xb98a10, seed: 0xc9b020, blooms: 1 } },
+  { id: 'bluebells', label: 'Bluebells', says: 'Bowed stalks hung with violet bells: a blue floor to a wood in spring', form: 'spire', height: [0.26, 0.42], spread: 1.4, warmth: [5, 14], rain: [0.45, 0.95], damp: [0.35, 0.85], leaves: ['#4f7a34', '#547634', '#8a7e40', DIES], leaf: 'bluebell', p: { foot: 0.32, kind: 4, stems: 4, least: 3, from: 0.48, low: 0.72, bow: 1.75, bells: 7, keep: 0.72, r: 0.075, fat: 1.5, stem: 0.003, leaves: 9, leaf: 0.72, leafwide: 0.055, bend: 0.3, head: 0x5a55c4, tip: 0x5b4a9c, inside: 0x9a98e6, blooms: 1 } },
+  { id: 'foxglove', label: 'Foxglove', says: 'A tall spire of purple gloves at the edge of a wood', form: 'spire', height: [0.9, 1.5], spread: 0.6, warmth: [4, 14], rain: [0.45, 0.95], damp: [0.3, 0.8], leaves: ['#5f8040', '#5f7c40', '#867a44', DIES], leaf: 'foxglove', p: { foot: 0.3, kind: 1, stems: 2, least: 1, from: 0.38, low: 0.62, bow: 0.12, bells: 13, keep: 0.66, r: 0.037, fat: 1.55, stem: 0.008, leaves: 7, leaf: 0.27, leafwide: 0.09, bend: 0.2, head: 0xb8509a, tip: 0x9fae6c, inside: 0xf0d6e4, blooms: 2 } },
+  { id: 'clover', label: 'Clover', says: 'Three leaves to a stalk and round heads that bees work', form: 'clover', height: [0.12, 0.2], spread: 2.2, warmth: [0, 24], rain: [0.3, 0.95], damp: [0.25, 0.85], leaves: ['#4f7c36', '#4a7234', '#6f7038', DIES], leaf: 'clover', p: { stems: 5, least: 3, leaves: 11, r: 0.1, leaf: 0.17, stem: 0.002, bend: 0.25, head: 0xe6c3d2, eye: 0xb87a96, blooms: 5 } },
+  { id: 'fireweed', label: 'Fireweed', says: 'Magenta spires, the first thing up after a fire or a felling', form: 'spire', height: [0.9, 1.5], spread: 0.46, warmth: [-8, 11], rain: [0.3, 0.95], damp: [0.25, 0.8], leaves: ['#5e8038', '#5c7838', '#a5562c', DIES], leaf: 'fireweed', p: { foot: 0.48, kind: 2, stems: 4, least: 3, from: 0.58, low: 0.7, bow: 0.1, bells: 10, keep: 0.7, r: 0.026, fat: 1.7, stem: 0.005, blades: 9, leaves: 6, leaf: 0.13, leafwide: 0.026, bend: 0.3, head: 0xc83d92, tip: 0x8c2f5e, inside: 0xf0b4d8, blooms: 4 } },
+  { id: 'edelweiss', label: 'Edelweiss', says: 'Stars of white felt on high dry ledges', form: 'daisy', height: [0.1, 0.19], spread: 1.3, warmth: [-7, 3], rain: [0.3, 0.8], damp: [0.15, 0.6], steep: 50, leaves: ['#8a9a74', '#84946e', '#8c8860', DIES], leaf: 'edelweiss', p: { foot: 0.6, stems: 5, least: 3, petals: 9, r: 0.21, fat: 1.6, eye: 0.3, broad: 0.95, broadest: 0.5, cup: 0.1, droop: 0.35, nod: 0.45, loose: 1, stem: 0.0028, leaves: 10, leaf: 0.5, leafwide: 0.1, bend: 0.15, head: 0xeeeee2, disc: 0xcdb95a, blooms: 4 } },
+  { id: 'yarrow', label: 'Yarrow', says: 'Flat white heads over leaves like feathers, on dry grass', form: 'umbel', height: [0.42, 0.72], spread: 0.82, warmth: [-3, 24], rain: [0.12, 0.7], damp: [0.05, 0.6], leaves: ['#6c8248', '#6a7c48', '#8a7a48', DIES], leaf: 'yarrow', p: { stems: 4, least: 3, r: 0.135, fat: 1.45, stem: 0.0035, leaves: 6, leaf: 0.2, leafwide: 0.045, bend: 0.3, head: 0xf0ece0, eye: 0xdccf98, blooms: 4 } },
+  { id: 'lupin', label: 'Lupin', says: 'Dense blue candles over leaves like open hands', form: 'spire', height: [0.6, 1], spread: 0.75, warmth: [-3, 14], rain: [0.2, 0.8], damp: [0.15, 0.7], leaves: ['#5f8444', '#5b7a44', '#8a7c44', DIES], leaf: 'lupin', p: { foot: 0.45, kind: 3, stems: 3, least: 2, from: 0.48, low: 0.7, bow: 0.06, bells: 11, keep: 0.73, r: 0.062, fat: 1.35, stem: 0.006, palm: 1, leaves: 0, leaf: 0.15, leafwide: 0.05, bend: 0.2, head: 0x5a58c8, tip: 0x8f9ac8, inside: 0xd8c8ee, blooms: 1 } },
   { id: 'sunflowers', label: 'Sunflower', says: 'A great yellow face taller than a man', form: 'sunflower', height: [1.5, 2.3], spread: 0.43, girth: 0.02, warmth: [9, 26], rain: [0.15, 0.6], damp: [0.15, 0.6], leaves: ['#64863a', '#5f7c38', '#8a7438', DIES], leaf: 'sunflower', p: { petals: 17, r: 0.095, eye: 0.5, stem: 0.016, leaves: 9, leaf: 0.2, bend: 0.1, head: 0xf8bc12, disc: 0x4a2a14, blooms: 4 } },
-  { id: 'desertbloom', label: 'Desert flowers', says: 'Bright stars on a grey cushion, a week after rain', form: 'cushion', height: [0.11, 0.2], spread: 2.6, warmth: [12, 30], rain: [0, 0.25], damp: [0, 0.35], leaves: ['#87925e', '#8a8f60', '#96895e', '#8c8460'], leaf: 'desertbloom', p: { split: 0.235, late: 1, stems: 9, least: 6, r: 0.2, leaves: 24, leaf: 0.8, leafwide: 0.16, bend: 0.12, head: 0xe04a94, disc: 0xf6d34a, other: 0xf39a2c, blooms: 1 } },
-  { id: 'cottongrass', label: 'Cotton grass', says: 'White wool nodding over a bog', form: 'cotton', height: [0.28, 0.5], spread: 1.05, warmth: [-9, 10], rain: [0.45, 1], damp: [0.7, 1], leaves: ['#6d8442', '#71803f', '#9a6a3a', DIES], leaf: 'cottongrass', p: { split: 0.55, stems: 7, least: 4, r: 0.06, stem: 0.0022, leaves: 11, leaf: 0.6, leafwide: 0.022, bend: 0.5, head: 0xf7f5ee, eye: 0xd6cdb8, blooms: 1 } },
+  { id: 'desertbloom', label: 'Desert flowers', says: 'Bright stars on a grey cushion, a week after rain', form: 'cushion', height: [0.11, 0.2], spread: 2.6, warmth: [12, 30], rain: [0, 0.25], damp: [0, 0.35], leaves: ['#87925e', '#8a8f60', '#96895e', '#8c8460'], leaf: 'desertbloom', p: { stems: 9, least: 6, r: 0.2, leaves: 24, leaf: 0.8, leafwide: 0.16, bend: 0.12, head: 0xe04a94, disc: 0xf6d34a, other: 0xf39a2c, blooms: 1 } },
+  { id: 'cottongrass', label: 'Cotton grass', says: 'White wool nodding over a bog', form: 'cotton', height: [0.28, 0.5], spread: 1.05, warmth: [-9, 10], rain: [0.45, 1], damp: [0.7, 1], leaves: ['#6d8442', '#71803f', '#9a6a3a', DIES], leaf: 'cottongrass', p: { stems: 7, least: 4, r: 0.06, stem: 0.0022, leaves: 11, leaf: 0.6, leafwide: 0.022, bend: 0.5, head: 0xf7f5ee, eye: 0xd6cdb8, blooms: 1 } },
   { id: 'mushrooms', label: 'Mushrooms', says: 'A huddle of brown caps in the leaf mould', form: 'mushroom', height: [0.09, 0.17], spread: 1.12, girth: 0.1, warmth: [-3, 26], rain: [0.45, 1], damp: [0.45, 1], leaves: ['#a0744a', '#a0744a', '#a0744a', DIES], leaf: 'round', p: { stems: 5, least: 4, foot: 0.6, low: 0.42, r: 0.29, round: 0.62, fat: 1.25, stem: 0.06, bend: 0, cap: 0x9a6638, brim: 0xc99a66, gill: 0xd9c3a0, stipe: 0xdccdb0, wart: 0xffffff, blooms: 5 } },
   { id: 'toadstools', label: 'Toadstools', says: 'Red caps with white warts, and nobody eats them twice', form: 'mushroom', height: [0.17, 0.32], spread: 1.1, girth: 0.12, warmth: [-3, 16], rain: [0.45, 1], damp: [0.4, 0.95], leaves: ['#b8281a', '#b8281a', '#b8281a', DIES], leaf: 'round', p: { stems: 2, least: 2, foot: 0.62, low: 0.55, r: 0.39, round: 0.62, fat: 1.12, stem: 0.062, warts: 1, skirt: 1, bend: 0, cap: 0xc02a18, brim: 0xd8492a, gill: 0xf0e6d0, stipe: 0xf0e8d8, wart: 0xfbf6ea, blooms: 5 } },
   { id: 'clubmoss', label: 'Clubmoss', says: 'Shingled green shoots with a yellow club to each, older than flowers', form: 'clubmoss', height: [0.14, 0.26], spread: 1.5, warmth: [-4, 26], rain: [0.45, 1], damp: [0.45, 1], leaves: ['#5f8a38', '#577c34', '#5f7836', '#5c6f36'], leaf: 'cypress', p: { stems: 8, least: 5, r: 0.07, bend: 0.06, head: 0xc2b45a } },

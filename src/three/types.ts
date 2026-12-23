@@ -61,6 +61,8 @@ export interface Frame {
   camera: PerspectiveCamera;
   /** Where it is seen from, for how near things are, if that is not where the camera stands: one without perspective shows all of one size, however far off it is put (`standsAt`). */
   eye?: Vector3;
+  /** The ground in the middle of the picture of such a camera: what goes on round the eye goes on there (`midOf`). */
+  mid?: Vector3;
   /** The picture's size in pixels. */
   size: [number, number];
   /** Seconds since the last frame, and on the game's clock (`State.time`). */
@@ -71,22 +73,39 @@ export interface Frame {
   until: number;
 }
 export const eyeOf = (f: Pick<Frame, 'camera' | 'eye'>, to: Vector3): Vector3 => (f.eye ? to.copy(f.eye) : to.setFromMatrixPosition(f.camera.matrixWorld));
+/** What is nearest to whoever looks: the eye, or the ground in the middle of a picture without perspective. */
+export const midOf = (f: Pick<Frame, 'camera' | 'mid'>, to: Vector3): Vector3 => (f.mid ? to.copy(f.mid) : to.setFromMatrixPosition(f.camera.matrixWorld));
 /** How high the picture is a metre before the eye. One without perspective has no such height: it is told as an eye that sees as much from as far off as the picture is high. */
 export const tallOf = (c: Camera): number => ((p) => (p[15] === 1 ? 1 : 2 / p[5]))(c.projectionMatrix.elements);
-/** Where an eye would stand that sees the ground in the middle of a picture without perspective as large as the picture shows it; or where the camera is, if it looks at no ground. */
-export function standsAt(land: Land, camera: Camera, to: Vector3): Vector3 {
-  const e = camera.matrixWorld.elements, far = (camera as OrthographicCamera).far ?? 4000, l = Math.hypot(e[8], e[9], e[10]) || 1, [wx, wy, wz] = [-e[8] / l, -e[9] / l, -e[10] / l];
-  to.set(e[12], e[13], e[14]);
-  for (let t = 0, n = 0; t < far && n < 80; n++) {
-    const x = e[12] + wx * t, y = e[13] + wy * t, z = e[14] + wz * t, over = y - groundAt(land, x, z);
-    if (over < 0.3) {
-      const back = 2 / camera.projectionMatrix.elements[5];
-      return to.set(x - wx * back, y - wy * back, z - wz * back);
+/** How far before a camera without perspective a point of its picture (`x` and `y`, -1 to 1) meets the ground; past its `far`, or where it meets none, Infinity. What lies before its `near` is not in the picture. */
+export function groundFar(land: Land, camera: Camera, x: number, y: number): number {
+  const e = camera.matrixWorld.elements, p = camera.projectionMatrixInverse.elements, { near = 0, far = 4000 } = camera as OrthographicCamera, long = (i: number): number => Math.hypot(e[i], e[i + 1], e[i + 2]) || 1;
+  // (one part of a larger picture, `setViewOffset`, has its middle beside the way the camera looks)
+  const r = (p[0] * x + p[12]) / long(0), u = (p[5] * y + p[13]) / long(4), l = long(8), [px, py, pz] = [0, 1, 2].map((k) => e[12 + k] + e[k] * r + e[4 + k] * u), [wx, wy, wz] = [-e[8] / l, -e[9] / l, -e[10] / l];
+  const over = (t: number): number => py + wy * t - groundAt(land, px + wx * t, pz + wz * t);
+  for (let t = near, last = near, n = 0; t < far && n < 240; n++) {
+    let high = over(t);
+    if (high < 0.3) {
+      // (a step may go into the face of a cliff)
+      for (let k = 0; k < 9 && high < -0.3 && t - last > 0.1; k++) (high = over((t + last) / 2)) < 0.3 ? (t = (t + last) / 2) : ((last = (t + last) / 2), (high = -1));
+      return t;
     }
-    if (wy >= 0 && y > land.high) break;
-    t += Math.max(0.5, over * 0.8);
+    if (wy >= 0 && py + wy * t > land.high) break;
+    (last = t), (t += Math.max(0.5, high * 0.8));
   }
-  return to;
+  return Infinity;
+}
+/**
+ * Where an eye would stand that sees the ground in the middle of a picture without perspective as large as the picture shows it; or where the camera is, if there is no ground in it. `mid` is given that ground. One who looks along the ground sees far
+ * hills there or the sky, and what he looks at stands before them: then it is no farther behind the nearest ground in the picture than two pictures are high.
+ */
+export function standsAt(land: Land, camera: Camera, to: Vector3, mid?: Vector3): Vector3 {
+  const e = camera.matrixWorld.elements, p = camera.projectionMatrixInverse.elements, long = (i: number): number => Math.hypot(e[i], e[i + 1], e[i + 2]) || 1, r = p[12] / long(0), u = p[13] / long(4), l = long(8), back = 2 * p[5], t = Math.min(groundFar(land, camera, 0, 0), e[9] / l < 0.25 ? groundFar(land, camera, 0, -1) + 2 * back : Infinity);
+  to.set(e[12] + e[0] * r + e[4] * u, e[13] + e[1] * r + e[5] * u, e[14] + e[2] * r + e[6] * u);
+  const go = (v: Vector3, d: number): Vector3 => v.set(v.x - (e[8] / l) * d, v.y - (e[9] / l) * d, v.z - (e[10] / l) * d);
+  if (t < Infinity) go(to, t);
+  mid?.copy(to);
+  return t < Infinity ? go(to, -back) : to;
 }
 export interface Piece {
   /** Put in the scene, or nothing for a piece that draws by itself. */
@@ -94,8 +113,8 @@ export interface Piece {
   update(f: Frame): void;
   /** Pictures it needs before the scene is drawn: a mirror, the shape of clouds. */
   before?(f: Frame): void;
-  /** Another look or quality of the same land: what is seen stays until what takes its place is made. */
-  restyle(): void;
+  /** Another look or quality of the same land: what is seen stays until what takes its place is made. `lost`: and nothing that was sent to the card is there, for it is another, or its context was lost. */
+  restyle(lost?: boolean): void;
   /** The land is another now, inside these boxes only. */
   changed(dirty: Rect[]): void;
   /** Whether it still has something in sight to make: a page that takes a picture waits for false. */

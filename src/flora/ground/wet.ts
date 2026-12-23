@@ -5,18 +5,17 @@ import { ball, cross, unit } from '../../mesh/build';
 import { fbm3 } from '../../noise';
 import { hash, type Rng } from '../../rng';
 import { sward } from './grass';
-import { across, add, along, arc, between, cards, dim, dome, few, form, give, grow, lathe, linear, mix, over, ribbon, sideOf, stalks, stem, tone, way, type Bunch, type Give } from './parts';
+import { across, add, along, arc, between, dim, dome, few, form, give, grow, lathe, linear, mix, over, ribbon, sideOf, stalks, stem, tone, way, type Bunch, type Give } from './parts';
 
 const UP: P3 = [0, 1, 0];
 const shade = (t: number): P3 => tone(lerp(0.42, 1.12, t));
 // A great clump of grass: the same blades as grass of a tuft's size, and more of them.
-form('clump', (b) => sward(b, b.c > 0.5 ? 'spikes' : 'blades'));
+form('clump', (b) => sward(b, b.c > 0.5 || b.lod === 2 ? 'spikes' : 'blades'));
 
 // Canes with leaves in two ranks, all blown to one side, and a plume that hangs the same way.
 form('reed', (b) => {
-  const { p } = b.s, h = b.size.height, bend = p.bend * h, k = b.leaves({}, true), c = over(linear(p.plume), linear(b.s.leaves[1])), fat = lerp(1, 2.2, b.c), n = b.lod === 2 ? 3 : b.lod ? 7 : few(p.stems, 6, b.c), lee = b.dice('lee')() * TAU;
+  const { p } = b.s, h = b.size.height, bend = p.bend * h, k = b.leaves({}, true), c = over(linear(p.plume), linear(b.s.leaves[1])), fat = lerp(1, 2.2, b.c), n = b.lod === 2 ? 6 : b.lod ? 7 : few(p.stems, 6, b.c), lee = b.dice('lee')() * TAU;
   b.whole = 'first';
-  if (b.lod === 2 && b.pictured) return cards(b, 2);
   for (const s of stalks(b, n, b.size.crown * 0.5, 0.68)) {
     const g = give(bend, h, s.phase), plume = h * p.long * (0.8 + 0.4 * s.own[0]), neck = s.high - plume * 0.55, line = arc(s.at, s.yaw, { high: neck }, 0.02 + 0.06 * s.out, 0.1 + 0.16 * s.own[1], 2, 1.6), w = p.stem * fat, k1 = 0.88 + 0.24 * s.own[2], a0 = lee + (s.own[0] - 0.5) * 0.9;
     ribbon(k, b.lod ? [line[0], line[2]] : line, sideOf(s.yaw), { wide: b.lod ? [w * (b.lod === 2 ? 9 : 4), 0] : [w * 1.4, w * 1.2, w * 0.7], tint: (t) => dim(shade(0.1 + 0.8 * t), k1), give: g, up: 0.45 });
@@ -25,9 +24,10 @@ form('reed', (b) => {
       ribbon(k, arc(along(line, t).at, a, { long: l }, 0.35, 1.75, b.lod ? 1 : 2), sideOf(a), { wide: b.lod ? [h * p.leafwide * fat * 1.7, 0] : [h * p.leafwide * fat * 0.7, h * p.leafwide * fat, 0], tint: (v) => dim(shade(0.45 + 0.55 * v), k1), give: g, flutter: 0.05, up: 0.4 });
     }
     const top = line[2], m = b.lod ? 1 : 4;
+    if (b.lod === 2) { ribbon(k, arc(add(top, UP, -0.1 * plume), a0, { high: s.high - neck + 0.1 * plume }, 0.4, 0.9, 1), sideOf(a0), { wide: [plume * 0.5, 0], tint: () => dim(c, k1), give: g, up: 0.45 }); continue; }
     for (let j = 0; j < m; j++) {
       const a = a0 + (j - 1.5) * 0.5 * (m > 1 ? 1 : 0), from = m > 1 ? 0.12 + 0.2 * j : 0.25;
-      ribbon(k, arc(add(top, UP, m > 1 ? -0.04 * plume * j : 0), a, m > 1 ? { long: plume * (1 - 0.1 * j) } : { high: s.high - neck }, from, from + 1.3, 2), sideOf(a), { wide: [0, plume * (b.lod ? (b.lod === 2 ? 0.8 : 0.42) : 0.2) * lerp(1, 1.6, b.c), 0], tint: (t) => dim(c, k1 * lerp(0.85, 1.15, t)), give: g, flutter: 0.03, up: 0.45 });
+      ribbon(k, arc(add(top, UP, m > 1 ? -0.04 * plume * j : 0), a, m > 1 ? { long: plume * (1 - 0.1 * j) } : { high: s.high - neck }, from, from + 1.3, 2), sideOf(a), { wide: [0, plume * (b.lod ? 0.42 : 0.2) * lerp(1, 1.6, b.c), 0], tint: (t) => dim(c, k1 * lerp(0.85, 1.15, t)), give: g, flutter: 0.03, up: 0.45 });
     }
   }
 });
@@ -51,17 +51,17 @@ form('cattail', (b) => {
 
 // Three-sided stems with a mop of threads on each.
 form('papyrus', (b) => {
-  const { p } = b.s, h = b.size.height, bend = p.bend * h, k = b.leaves({}, true), fat = lerp(1, 1.9, b.c), n = b.lod === 2 ? 2 : b.lod ? 5 : few(p.stems, 5, b.c);
-  if (b.lod === 2 && b.pictured) return cards(b, 2);
+  const { p } = b.s, h = b.size.height, bend = p.bend * h, k = b.leaves({}, true), fat = lerp(1, 1.9, b.c), n = b.lod === 2 ? 4 : b.lod ? 5 : few(p.stems, 5, b.c);
   b.whole = 'first';
   for (const s of stalks(b, n, b.size.crown * 0.45, 0.62)) {
     const g = give(bend, h, s.phase), r = h * p.r * (0.85 + 0.3 * s.own[0]), line = arc(s.at, s.yaw, { high: s.high - r * 0.62 }, 0.03 + 0.12 * s.out, 0.14 + 0.25 * s.out + 0.1 * s.own[1], 2, 1.6), w = p.stem * fat, k1 = 0.9 + 0.2 * s.own[2], { at, to } = along(line, 1);
-    if (b.lod) ribbon(k, [line[0], at], sideOf(s.yaw), { wide: [w * (b.lod === 2 ? 5 : 3.4), w * 1.5], tint: (t) => dim(shade(0.1 + 0.8 * t), k1), give: g, up: 0.45 });
+    if (b.lod) ribbon(k, [line[0], at], sideOf(s.yaw), { wide: [w * (b.lod === 2 ? 5 : 3.4), b.lod === 2 ? 0 : w * 1.5], tint: (t) => dim(shade(0.1 + 0.8 * t), k1), give: g, up: 0.45 });
     else stem(k, [line[0], at], [w, w * 0.6], 3, { give: g, tint: (t) => dim(shade(0.1 + 0.8 * t), k1) });
-    // threads go out all round, the lower ones hanging
-    const m = b.lod === 2 ? 4 : b.lod ? 7 : b.c > 0.5 ? 11 : 10, [u, v] = across(to);
+    // threads go out all round, the lower ones hanging; far off they are a mop
+    if (b.lod === 2) { for (const turn of [0, 1.57]) ribbon(k, [at, add(at, to, r * 0.6)], sideOf(s.yaw + turn), { wide: [0, r * 1.7], tint: (t) => dim([1.02, 1.05, 0.9], k1 * lerp(0.72, 1.2, t)), give: g, up: 0.5 }); continue; }
+    const m = b.lod ? 7 : b.c > 0.5 ? 11 : 10, [u, v] = across(to);
     for (let j = 0; j < m; j++) {
-      const f = (j + 0.5) / m, a = j * 2.4 + s.phase * 6, up = lerp(1.35, -0.25, pow(f, 0.8)), out = unit(add(add(dim(u, cos(a) * cos(up)), v, sin(a) * cos(up)), to, sin(up))), mid = add(at, out, r * 0.62), end = add(add(at, out, r * 1.02), UP, -0.3 * r * f), wide = r * (b.lod ? (b.lod === 2 ? 0.5 : 0.3) : 0.075) * lerp(1, 2.2, b.c);
+      const f = (j + 0.5) / m, a = j * 2.4 + s.phase * 6, up = lerp(1.35, -0.25, pow(f, 0.8)), out = unit(add(add(dim(u, cos(a) * cos(up)), v, sin(a) * cos(up)), to, sin(up))), mid = add(at, out, r * 0.62), end = add(add(at, out, r * 1.02), UP, -0.3 * r * f), wide = r * (b.lod ? 0.3 : 0.075) * lerp(1, 2.2, b.c);
       ribbon(k, b.lod ? [at, end] : [at, mid, end], unit([-out[2], 0.001, out[0]]), { wide: b.lod ? [0, wide] : [wide * 0.5, wide, 0], tint: (t) => dim([1.02, 1.05, 0.9], k1 * lerp(0.72, 1.2, t)), give: g, flutter: 0.05, up: 0.5 });
     }
   }
@@ -154,11 +154,8 @@ form('coralfan', (b) => {
       ribbon(k, [q, e], side, { wide: [w0, w1], tint: (u) => mix(tone(lerp(0.5, 1.05, t + u / rows)), pale, Math.max(0, t + u / rows - 0.7) * 1.6), give: g, up: 0.1 });
     };
     if (b.lod === 2) {
-      const m = 8, foot = k.vertex(put(0, 0), n, [0.5, 0], tone(0.5), g(0)), rim = Array.from({ length: m }, (_, i) => {
-        const q = put(lerp(-far, far, i / (m - 1)), i % 2 ? 0.88 : 1);
-        return k.vertex(q, n, [0.5, 1], mix(tone(0.95), pale, 0.35), g(q[1]));
-      });
-      for (let i = 0; i + 1 < m; i++) k.tri(foot, rim[i + 1], rim[i]);
+      // (ribs that broaden to the rim, and the water between them)
+      for (let i = 0; i < 11; i++) bar(put(0, 0), put(lerp(-far, far, i / 10), i % 2 ? 0.8 : 1), 0, R * 0.16, 0.55);
       return;
     }
     let last: { a: number; q: P3 }[] = [{ a: 0, q: put(0, 0) }];
@@ -220,7 +217,7 @@ form('coralhead', (b) => {
     const [a, c] = [1, 2].map((i) => unit(between(ways[f[x]], ways[f[(x + i) % 3]], clamp(m[f[x]] / (m[f[x]] - m[f[(x + i) % 3]]), 0.05, 0.95)))), q = dim(on(a), 1.012), e = dim(on(c), 1.012), to = add(e, q, -1), n = unit([a[0] / R, a[1] / h, a[2] / R]);
     if (Math.min(q[1], e[1]) > 0) ribbon(k, [add(q, to, -0.08), add(e, to, 0.08)], unit(cross(to, n)), { wide: [wide, wide], tint: () => dim(groove, lit(q[1])), give: still });
   }
-}, (p) => [{ shape: 'cylinder', at: [0, 0, 0], radius: p.crown * 0.82, height: p.height * 0.86 }]);
+}, ({ size }) => [{ shape: 'cylinder', at: [0, 0, 0], radius: size.crown * 0.82, height: size.height * 0.86 }]);
 
 grow('under',
   { id: 'reeds', label: 'Reeds', says: 'Tall canes with brown plumes that hide the edge of any still water', form: 'reed', height: [1.9, 2.9], spread: 0.75, girth: 0.01, warmth: [-4, 30], rain: [0, 1], damp: [0.75, 1], leaves: ['#7d9648', '#74883f', '#b39b58', '#b8a470'], leaf: 'reed', p: { stems: 11, long: 0.14, plume: 0x94735a, leaf: 0.24, leafwide: 0.015, stem: 0.008, bend: 0.22 } },

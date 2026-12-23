@@ -10,7 +10,10 @@ export interface WorkerLike {
   removeEventListener?(type: 'message' | 'error' | 'messageerror', does: (e: Event) => void): void;
   terminate(): void;
 }
-/** One worker, some, or a function that makes one: `() => new Worker(new URL('flexenv/worker', import.meta.url), { type: 'module' })`, and it may be asked for several. */
+/**
+ * One worker, some, or a function that makes one, and it may be asked for several: `() => new Worker(new URL('./env.worker.ts', import.meta.url), { type: 'module' })`, where `env.worker.ts` is a file of the game's own that holds
+ * `import 'flexenv/worker'`. (A bundler finds a file by its path: the package's name in place of it is not found while one works with `vite dev`.)
+ */
 export type Workers = WorkerLike | readonly WorkerLike[] | (() => WorkerLike);
 export interface AwayOptions {
   /** How many workers; left out, as many as the machine has cores to spare, four at the most. Only for a maker that is given a function that makes one. */

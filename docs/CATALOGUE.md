@@ -6,9 +6,9 @@ Written by `npm run catalogue` from the registries: change those, not this. Shar
 | --- | --- | --- |
 | [Places](#places) | 40 | `place`, with `params` |
 | [Worlds](#worlds) | 25 | `world` |
-| [Kinds of country](#kinds-of-country) | 56 | `country.biomes`, `zones[].biomes` |
+| [Kinds of country](#kinds-of-country) | 57 | `country.biomes`, `zones[].biomes` |
 | [Plants](#plants) | 129 | `country.stand` |
-| [Rocks and stones](#rocks-and-stones) | 22 | `country.stand.rocks`, `.stones` |
+| [Rocks and stones](#rocks-and-stones) | 23 | `country.stand.rocks`, `.stones` |
 | [Surfaces](#surfaces) | 75 | `works[].surface`, `country.stone` |
 | [Looks](#looks) | 6 | `look` |
 | [Weathers](#weathers) | 22 | `state.weather` |
@@ -484,7 +484,7 @@ A world gives the place, the weather, the fields and the tags where a request le
 
 ## Kinds of country
 
-Every point of a land is of the kind whose weather is nearest its own. 37 are never there by weather alone: *made* ones lie where water or a shore makes them or where a place has them, *asked* ones only where a place or a request names them.
+Every point of a land is of the kind whose weather is nearest its own. 38 are never there by weather alone: *made* ones lie where water or a shore makes them or where a place has them, *asked* ones only where a place or a request names them.
 
 ### Ice: `icecap`
 
@@ -1144,7 +1144,16 @@ Asked. 15 °C, damp 0.15. On its ground: `cracked` 38, `dirt` 38, `ash` 25.
 
 ### Bare world: `barren`
 
-Asked. -10 °C, damp 0. On its ground: `regolith` 81, `rust` 13, `gravel` 6.
+Asked. -10 °C, damp 0. On its ground: `regolith` 88, `ash` 12.
+
+|  | How much | Of |
+| --- | --- | --- |
+| Rocks | 0.26 | `boulder` 57, `crag` 23, `slab` 20, `spire` 1 |
+| Stones | 0.4 | `shard` 47, `cobble` 31, `rubble` 22 |
+
+### Red waste: `redwaste`
+
+Asked. -10 °C, damp 0. On its ground: `rust` 90, `blacksand` 8, `scree` 2.
 
 |  | How much | Of |
 | --- | --- | --- |
@@ -1239,7 +1248,7 @@ Asked. 16 °C, damp 0.6. On its ground: `mycelium` 76, `chitin` 15, `dirt` 9.
 | Hawthorn: `hawthorn` | A dense crooked thorn, white with blossom in spring and red with haws in autumn. | 3 to 6 | 2 to 17 | 0.3 to 0.85 | 0.2 to 0.75 | 45° | any |
 | Elder: `elder` | A loose arching bush with corky stems, held over with flat cream plates of flowers in June and hung with black berries in September. | 2.4 to 4.8 | 3 to 18 | 0.35 to 0.95 | 0.35 to 0.85 | 45° | any |
 | Holly: `holly` | A dark shining cone, leafy to the ground, with red berries in the cold months. | 3 to 8 | 4 to 18 | 0.4 to 1 | 0.3 to 0.8 | 45° | any |
-| Juniper: `juniper` | Blue-green and prickly, several blunt flames from one foot. | 1.3 to 3.4 | -6 to 17 | 0.1 to 0.8 | 0.05 to 0.6 | 55° | any |
+| Juniper: `juniper` | Blue-green and prickly, several ragged stems from one foot, as often lying out as upright. | 1.3 to 3.4 | -6 to 17 | 0.1 to 0.8 | 0.05 to 0.6 | 55° | any |
 | Gorse: `gorse` | A green cushion of spines, on fire with yellow flowers. | 1 to 2.2 | 4 to 15 | 0.4 to 0.95 | 0.15 to 0.7 | 55° | any |
 | Broom: `broom` | A sheaf of green whips, hung with yellow in spring. | 1.2 to 2.3 | 5 to 18 | 0.25 to 0.8 | 0.1 to 0.6 | 50° | any |
 | Sagebrush: `sage` | Silver-grey and aromatic, a low twisted bush of dry country. | 0.5 to 1.3 | -2 to 18 | 0.03 to 0.4 | 0 to 0.35 | 45° | any |
@@ -1351,6 +1360,7 @@ Shapes. What they are of is the rock of the place, unless said.
 | Shard: `shard` | A splinter with sharp edges | stones | 0.22 to 0.75 × 0.08 to 0.3 × 0.16 to 0.5 | the place’s |
 | Rubble: `rubble` | A small heap of broken stone | stones | 0.9 to 2.2 × 0.28 to 0.7 × 0.8 to 2 | the place’s |
 | Shingle: `shingle` | A patch of flat pebbles | stones | 0.8 to 1.7 × 0.06 to 0.11 × 0.7 to 1.5 | the place’s |
+| Dry-stone wall: `drystone` | A length of the wall round a field, laid without mortar, stones on edge along its top | stones | 1.36 to 1.44 × 0.93 to 0.98 × 0.62 to 0.7 | the place’s |
 | Splinters of ice: `iceshard` | Broken ice that stands on end | stones | 0.4 to 1.3 × 0.25 to 0.95 × 0.35 to 1.1 | `ice` |
 
 ## Surfaces

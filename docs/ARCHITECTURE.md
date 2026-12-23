@@ -32,7 +32,7 @@ Nothing above the last line knows an engine, reads a clock or uses inexact arith
 | `src/planning/` | is a request sound (`check.ts`), what is pinned to the map (`pins.ts`), what a world brings of its own | `check.ts` |
 | `src/catalogue/` | worlds, kinds of country (`biomes.ts`), kinds of place (`places/`, a file to each sort of country) | `places/kit.ts` |
 | `src/land/` | a model made into land, and all that is asked of it | `index.ts` |
-| `src/fields/` | kept land: blocks, parcels, crops, hedges | `index.ts` |
+| `src/fields/` | kept land: blocks, parcels, crops, hedges and the gates in them | `index.ts` |
 | `src/scatter/` | what grows and lies where, plot by plot of 64 m | `lie.ts`, `rules.ts` |
 | `src/surface/` | pictures of ground, rock, bark and leaves, drawn by rule in four manners | `sheet.ts`, `ids.ts` |
 | `src/flora/` | plants: `trees/`, `low/` (shrubs, palms, ferns, cacti), `ground/` (grass, flowers, reeds, crops) | `types.ts` |
@@ -40,7 +40,7 @@ Nothing above the last line knows an engine, reads a clock or uses inexact arith
 | `src/look/` | the six looks as sliders | `index.ts` |
 | `src/sky/` | hour, day, weather, waves, snow and puddles, as numbers | `types.ts` |
 | `src/mesh/` | ground, water and the country past the edge as buffers | `types.ts` |
-| `src/game/` | colliders, footing, rays, marks, sites, ways, reach | `types.ts` |
+| `src/game/` | colliders, footing, rays, marks, sites, ways, reach, paths | `types.ts` |
 | `src/three/` | the view | `index.ts`, `types.ts` |
 | `demo/` | the preview page (`preview/`) and the contact sheets (`sheet.ts`) | |
 | `scripts/sheets/` | what is on each contact sheet | `index.cjs` |

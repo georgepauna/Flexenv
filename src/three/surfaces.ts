@@ -28,6 +28,8 @@ interface Sheets {
   detail: THREE.DataArrayTexture;
   deep: Float32Array;
   has: Set<string>;
+  /** Those that could not be made, and are not waited for: they keep their plain colour. */
+  lacks: Set<string>;
   /** Pictures asked for and still to come. */
   waits: number;
 }
@@ -37,7 +39,7 @@ export interface Surfaces {
   uniforms: { uColors: THREE.IUniform; uDetails: THREE.IUniform; uKinds: THREE.IUniform };
   /** The layer of a surface: the same for as long as the view lives. Its picture is asked for if it was not yet. */
   layer(id: string, near?: number): number;
-  restyle(): void;
+  restyle(lost?: boolean): void;
   /** Gives what grows its colour at a time of the year (`Lying.year`). */
   turn(year: number): void;
   /** Whether a picture that was asked for is still to come. */
@@ -64,6 +66,9 @@ export function turnOf(id: string, year: number): [number, number, number] {
   return [now.r / own.r, now.g / own.g, now.b / own.b];
 }
 
+/** Has a picture in layers sent whole the next time: a card that is another, or has lost what it had, knows none of those that came before the newest. */
+export const whole = (t: THREE.DataArrayTexture): void => void (t.clearLayerUpdates(), (t.userData.sent = false), (t.needsUpdate = true));
+
 export function makeSurfaces(stage: Stage): Surfaces {
   const layers = new Map<string, number>(), info = new Float32Array(COLUMNS * ROWS * 4), kinds = new THREE.DataTexture(info, COLUMNS, ROWS, THREE.RGBAFormat, THREE.FloatType);
   let shown: Sheets | null = null, coming: Sheets | null = null, over = false;
@@ -76,7 +81,7 @@ export function makeSurfaces(stage: Stage): Surfaces {
   };
   const sheets = (style: SurfaceStyle, size: number): Sheets => {
     const depth = size >= 1024 ? 12 : 16;
-    return { key: `${style}/${size}`, size, style, color: texture(size, depth, true), detail: texture(size, depth, false), deep: new Float32Array(COLUMNS), has: new Set(), waits: 0 };
+    return { key: `${style}/${size}`, size, style, color: texture(size, depth, true), detail: texture(size, depth, false), deep: new Float32Array(COLUMNS), has: new Set(), lacks: new Set(), waits: 0 };
   };
   const drop = (s: Sheets | null): void => (s?.color.dispose(), s?.detail.dispose());
   const show = (s: Sheets): void => {
@@ -113,7 +118,7 @@ export function makeSurfaces(stage: Stage): Surfaces {
     (s.deep[l] = m.deep), s.has.add(id);
   };
   const settle = (): void => {
-    if (coming && [...layers.keys()].every((id) => coming!.has.has(id))) show(coming), (coming = null);
+    if (coming && [...layers.keys()].every((id) => coming!.has.has(id) || coming!.lacks.has(id))) show(coming), (coming = null);
     else if (shown && !coming) show(shown);
   };
   const ask = (s: Sheets, id: string, near: number): void => {
@@ -124,7 +129,7 @@ export function makeSurfaces(stage: Stage): Surfaces {
       if (over) return;
       s.waits--, keep(key, m);
       if (s === shown || s === coming) put(s, id, m), settle();
-    }, (e) => (s.waits--, s.has.add(id), console.error(e), over || settle()));
+    }, (e) => (s.waits--, s.lacks.add(id), console.error(e), over || settle()));
   };
   const start = (): void => {
     const s = sheets(stage.look.surface, stage.look.facet ? 8 : stage.quality.texture);
@@ -148,7 +153,8 @@ export function makeSurfaces(stage: Stage): Surfaces {
       }
       return l;
     },
-    restyle() {
+    restyle(lost) {
+      if (lost) for (const s of new Set([shown, coming])) if (s) whole(s.color), whole(s.detail);
       for (const [id, l] of layers) tell(id, l);
       if (`${stage.look.surface}/${stage.look.facet ? 8 : stage.quality.texture}` !== (coming ?? shown)?.key) start();
       else kinds.needsUpdate = true;

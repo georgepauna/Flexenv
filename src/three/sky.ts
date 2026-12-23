@@ -7,7 +7,7 @@ import type { P3 } from '../geom';
 import { capped, SKY_GLSL, starsTurn, type Daylight } from '../sky';
 import { AIR_GLSL } from './air';
 import { cloudsView, cloudUniforms, FLASH_GLSL, type Clouds } from './clouds';
-import { tallOf, type Frame, type Piece, type Stage } from './types';
+import { eyeOf, tallOf, type Frame, type Piece, type Stage } from './types';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const V = (): { value: THREE.Vector3 } => ({ value: new THREE.Vector3() });
@@ -212,13 +212,14 @@ export function skyView(stage: Stage): Piece {
     mats.add(m);
     return m;
   };
-  let night = false, dome!: THREE.Mesh, stars!: THREE.Points, cover: Clouds | undefined, bodies: { mesh: THREE.Mesh; own: Record<string, THREE.IUniform>; id: string }[] = [];
-  const domeOf = (): THREE.ShaderMaterial => material({ side: THREE.DoubleSide, vertexShader: DOME_VERTEX, fragmentShader: DOME_FRAGMENT, defines: { MANNER: manner(), ...(night ? { NIGHT: 1 } : {}) } });
+  let domes: THREE.Mesh[] = [], stars!: THREE.Points, cover: Clouds | undefined, bodies: { mesh: THREE.Mesh; own: Record<string, THREE.IUniform>; id: string }[] = [];
+  const domeOf = (night: boolean): THREE.ShaderMaterial => material({ side: THREE.DoubleSide, vertexShader: DOME_VERTEX, fragmentShader: DOME_FRAGMENT, defines: { MANNER: manner(), ...(night ? { NIGHT: 1 } : {}) } });
   const build = (): void => {
     for (const m of mats) m.dispose();
-    mats.clear(), cover?.dispose(), [dome, stars, ...bodies.map((b) => b.mesh)].forEach((o) => o && object.remove(o)), (bodies = []);
+    mats.clear(), cover?.dispose(), [...domes, stars, ...bodies.map((b) => b.mesh)].forEach((o) => o && object.remove(o)), (bodies = []);
     const flat = manner() === 2, first = -100;
-    dome = add(new THREE.Mesh(shapes.dome, domeOf()), first);
+    // (one by day and one by night, both there from the first: a shader made at dusk is a picture that stands still)
+    domes = [false, true].map((night) => add(new THREE.Mesh(shapes.dome, domeOf(night)), first));
     stars = add(new THREE.Points(shapes.stars, material({ blending: THREE.AdditiveBlending, vertexShader: STARS_VERTEX, fragmentShader: STARS_FRAGMENT, defines: { STAR_SIZE: flat ? '2.4' : manner() ? '1.8' : '1.1', STAR_LIGHT: flat ? '0.6' : manner() ? '0.9' : '1.8' } })), first + 1);
     cover = cloudsView(stage, object, u, clouds, shapes.dome, FAR_GLSL, first + 5);
   };
@@ -242,17 +243,19 @@ export function skyView(stage: Stage): Piece {
   return {
     object,
     update(f: Frame) {
+      eyeOf(f, stage.air.uniforms.uStands.value);
       const { light: l, state } = f.now, s = l.sky, set = (x: { value: THREE.Vector3 }, v: readonly number[]): THREE.Vector3 => x.value.set(v[0], v[1], v[2]), model = stage.land.model;
       for (let i = 0; i < 2; i++) (u.uTo.value[i].set(...(s.lights[i]?.to ?? s.lights[0]?.to ?? l.to))), u.uLight.value[i].set(...(s.lights[i]?.light ?? [0, 0, 0]));
       set(u.uSkyRay, s.ray), set(u.uSkyMie, s.mie), set(u.uSkyLost, s.lost), set(u.uSkyNight, s.night), set(u.uSkyEdge, s.edge), u.uSkyMore.value.set(s.ozone, s.gain, s.own?.low ?? 0, s.own ? 1 : 0), (u.uSkyMost.value = s.most);
       if (s.own) set(u.uOwnDay, s.own.day), set(u.uOwnEdge, s.own.edge), set(u.uOwnDusk, s.own.dusk);
       // a picture laid out plainly shows nothing over white, and an orange that is brighter than that would come out yellow
       // (and where a look keeps shade lighter than it is, under a shut sky that is everything but the sky: it is kept so too, or snow would glow under slate)
-      const lift = 1 + 0.5 * stage.look.fill * (model.heavens?.air === 0 ? 0 : THREE.MathUtils.smoothstep(state.weather.cloud, 0.42, 1)), shown = (c: P3): P3 => { const up: P3 = [c[0] * lift, c[1] * lift, c[2] * lift]; return stage.look.tone === 'plain' ? capped(up, 1.02 / l.expose) : up; }, { uFogColor, uFogGlow } = stage.air.uniforms;
+      const lift = 1 + 0.5 * stage.air.uniforms.uMore.value.x * (model.heavens?.air === 0 ? 0 : THREE.MathUtils.smoothstep(state.weather.cloud, 0.42, 1)), shown = (c: P3): P3 => { const up: P3 = [c[0] * lift, c[1] * lift, c[2] * lift]; return stage.look.tone === 'plain' ? capped(up, 1.02 / l.expose) : up; }, { uFogColor, uFogGlow } = stage.air.uniforms;
       uFogColor.value.set(...shown(l.fog.color)), uFogGlow.value.set(...shown(l.glow));
       set(u.uZenith, shown(l.zenith)), set(u.uHorizon, shown(l.horizon)), set(u.uGlow, shown(l.glow)), set(u.uCloudLit, shown(l.cloud.lit)), set(u.uCloudShade, shown(l.cloud.shade)), set(u.uCloudHigh, shown(l.cloud.high)), set(u.uFrom, l.to);
       u.uNight.value.set(l.stars * (model.heavens?.air === 0 ? Math.pow(5 / l.expose, 0.8) : 1), l.aurora, model.climate.latitude < 0 ? -1 : 1, l.night ? 0 : Math.min(1, Math.max(...l.sun) * 6));
-      if (night !== (l.stars > 0.01 || l.aurora > 0)) (night = !night), mats.delete(dome.material as THREE.Material), (dome.material as THREE.Material).dispose(), (dome.material = domeOf());
+      const night = l.stars > 0.01 || l.aurora > 0;
+      (domes[0].visible = !night), (domes[1].visible = night);
       stars.visible = l.stars > 0.01;
       quat.set(...starsTurn(model, state)), turn.uTurn.value.setFromMatrix4(m4.makeRotationFromQuaternion(quat)), turn.uStarry.value.copy(turn.uTurn.value).transpose(), pole.set(0, 1, 0).applyQuaternion(quat);
       const pixel = tallOf(f.camera) / f.size[1];

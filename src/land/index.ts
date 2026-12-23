@@ -36,6 +36,7 @@ export interface ShapeOptions {
 const PAST = 8;
 
 export function shape(model: Model, o: ShapeOptions = {}): Land {
+  if (typeof (model as Model | undefined)?.rules !== 'number' || !Array.isArray(model.forms)) throw new Error('this is no model: give it `plan(request).model`');
   if (model.rules !== RULES && !o.anyway) throw new Error(`this model was made for rules ${model.rules} and these are rules ${RULES}: its land would not be where it was`);
   const { cell } = model.grid, { size, age } = model, tell = o.tell ?? (() => {}), long = Math.max(...size), formers = formersOf(model), seed = hash(model.seed, 'wear');
   // (soft clay in beds is cut into gullies everywhere; hard rock and turf let the water run on for longer)
@@ -50,8 +51,9 @@ export function shape(model: Model, o: ShapeOptions = {}): Land {
     g.sea = seaOf(g.h, g, model.waters.sea);
     const shut = keepSaid(model, g);
     if (from) {
-      const flow = (runDown(from), new Flow(from.nx, from.nz).route(from.h, from)), area = flow.gather(from.own, new Float32Array(from.h.length));
-      for (const [k, a] of comesIn(from, flow, area, g)) if (!g.forced || g.forced[k] < 0) (g.own[k] += a), shut.push(k);
+      const flow = (runDown(from), new Flow(from.nx, from.nz).route(from.h, from)), area = flow.gather(from.own, new Float32Array(from.h.length)), i = (k: number): number => k % g.nx, j = (k: number): number => (k - (k % g.nx)) / g.nx, by = (2.6 * from.cell) / g.cell;
+      // (what comes in by the side of a river that was said to come in there is that river, found on the other raster)
+      for (const [k, a] of comesIn(from, flow, area, g)) if (!g.forced || (g.forced[k] < 0 && !shut.some((s) => g.forced![s] >= 0 && Math.max(Math.abs(i(s) - i(k)), Math.abs(j(s) - j(k))) < by))) (g.own[k] += a), shut.push(k);
     }
     g.open = openOf(g, shut, from ? from.cell * 1.5 : 0);
     // (a river that was said leaves where it was said to, whatever comes in beside it: shut in, its whole bed would be a lake)

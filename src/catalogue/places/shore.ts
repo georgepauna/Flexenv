@@ -79,6 +79,8 @@ export const SHORE: PlaceDef[] = [{
       return off > 42 && off < 130 && q < v + S * 0.02 && Math.abs(u - gap) > S * 0.06 && Math.abs(p[0]) < c.size[0] * 0.48 && Math.abs(p[1]) < c.size[1] * 0.48;
     });
     const things = stacks.map((at) => ({ kind: 'stack', variant: r.int(0, 5), at, turn: r() * TAU, scale: clamp((high * r.range(0.35, 0.8)) / 30, 0.6, 2.4), y: -5 }));
+    // (each on the shoal that the sea has left of the rock it was cut from: the bed is thirty metres down before long)
+    for (const { at, scale } of things) forms.push({ kind: 'peak', at, radius: 14 * scale + 22, height: 30, top: -3, shape: 'butte', rough: 0.5 });
     return { forms, things, age: age(0.18, { loose: 0.4, repose: 38 }), waters: seaIn(c, { rivers: 0.3, lakes: 0.1 }), stones: c.climate.warmth > 13 ? cliffs(c) : [['chalk', 4], ['granite', 2], ['slate', 1], ['basalt', 1]] };
   },
 }, {
@@ -89,7 +91,7 @@ export const SHORE: PlaceDef[] = [{
     shape: { says: 'What shape it has: `round` about one mountain, `long` along a ridge, `horseshoe` round a bay, `twins` two hills with low land between', of: ['round', 'long', 'horseshoe', 'twins'] },
   },
   bones: (c) => {
-    const r = c.rng('island'), l = layOf(c, true), S = c.least, high = c.num('peak'), shape = c.word('shape'), forms: Form[] = [{ kind: 'base', height: 13 }, rolls(9, clamp(S * 0.13, 120, 420), { crest: 0.15, rough: 0.5 })], ring: V2[] = [], n = 36, f = r() * TAU, g = r() * TAU, bay = r.range(-0.4, 0.4), stretch = shape === 'long' || shape === 'twins' ? 1.35 : 1.08;
+    const r = c.rng('island'), l = layOf(c, true), S = c.least, high = Math.max(c.num('peak') * 0.6, c.num('peak') - 13), shape = c.word('shape'), forms: Form[] = [{ kind: 'base', height: 13 }, rolls(9, clamp(S * 0.13, 120, 420), { crest: 0.15, rough: 0.5 })], ring: V2[] = [], n = 36, f = r() * TAU, g = r() * TAU, bay = r.range(-0.4, 0.4), stretch = shape === 'long' || shape === 'twins' ? 1.35 : 1.08;
     // its shore, by the way one looks from the middle: a bay is cut into one side of any, and deep into a horseshoe
     for (let i = 0; i < n; i++) {
       const a = (i / n) * TAU, bite = Math.max(0, 1 - Math.abs(((a - bay + TAU * 1.5) % TAU) - TAU / 2) / (shape === 'horseshoe' ? 0.62 : 0.36)), waist = shape === 'twins' ? 0.42 * Math.max(0, 1 - sin(a) * sin(a) * 2.6) : 0;
@@ -99,7 +101,7 @@ export const SHORE: PlaceDef[] = [{
     // (as great as leaves water all round it)
     const reach = l.line(ring), R = Math.min(S * r.range(0.32, 0.37), ...[0, 1].map((k) => (c.size[k] * 0.43) / Math.max(...reach.map((p) => Math.abs(p[k]))))), far = R * 0.5;
     if (shape === 'round') forms.push({ kind: 'peak', at: l.at(-R * r.range(0.12, 0.26), r.range(-0.2, 0.2) * R), radius: R * 0.86, height: high, shape: high > R * 0.5 ? 'horn' : 'cone', rough: 0.7 }, ...hill(r, l.at(R * 0.1, (r.chance(0.5) ? 1 : -1) * R * 0.55), R * 0.36, high * 0.3));
-    else if (shape === 'long') forms.push({ kind: 'range', line: l.line(winding(r, [-R * 0.2, -R * stretch * 0.72], [-R * 0.2, R * stretch * 0.72], 2, R * 0.1)), heights: [high * 0.3, high * r.range(0.7, 1), high * r.range(0.8, 1), high * 0.3], width: R * 0.5, sharp: 0.5, rough: 0.6 });
+    else if (shape === 'long') forms.push({ kind: 'range', line: l.line(winding(r, [-R * 0.2, -R * stretch * 0.72], [-R * 0.2, R * stretch * 0.72], 2, R * 0.1)), heights: (([a, b]) => [0.3, a / Math.max(a, b), b / Math.max(a, b), 0.3].map((k) => k * high))([r.range(0.7, 1), r.range(0.8, 1)]), width: R * 0.5, sharp: 0.5, rough: 0.6 });
     else if (shape === 'horseshoe') forms.push({ kind: 'range', line: l.line(curve([0.95, 1.55, 2.35, 3.14, 3.95, 4.75, 5.35].map((a): V2 => [cos(a + bay) * R * 0.66, sin(a + bay) * R * 0.66 * stretch]), 2)), heights: [0.3, 0.45, 0.6, 0.75, 0.9, 1, 1, 0.95, 0.8, 0.7, 0.55, 0.42, 0.3].map((k) => k * high), width: R * 0.42, sharp: 0.6, rough: 0.6 });
     else forms.push({ kind: 'peak', at: l.at(0, -far * stretch * 1.15), radius: R * 0.62, height: high, shape: 'cone', rough: 0.7 }, ...hill(r, l.at(0, far * stretch * 1.15), R * 0.5, high * r.range(0.35, 0.6), 0.7));
     forms.push({ kind: 'coast', outline: reach.map(([x, z]) => [x * R, z * R]), shore: clamp(S * 0.05, 34, 220), deep: 60, rough: 0.42, cliff: c.num('cliffs') });

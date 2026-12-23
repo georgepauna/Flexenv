@@ -202,20 +202,23 @@ export const ROCK: Record<string, Recipe> = {
     s.hollow = [0.035, 0.16];
   },
   chalk(s) {
-    const wx = s.noise('wx', 1.6, 6, 0.5), wy = s.noise('wy', 2, 6, 0.48), a = s.noise('swell', 1.6, 5, 0.58), g = s.grain, b = parts(s, 'block', { wide: [1.2, 3.2], tall: [0.7, 1.9], least: [0.26, 0.2], again: 0.6, slip: 0.12, miss: 0.1, tip: 0.17, step: 0.05, bend: [wx, wy, 0.6, 0.5] }), chip = s.flakes('chip', 0.24, { tip: 0.5, cup: 0.36, bend: [wy, wx, 0.1] }), where = s.noise('where', 1.2, 3), old = s.noise('old', 1.6, 5, 0.6);
-    s.wash((i) => 0.6 + a[i] * 0.36 + b.tone[b.id[i]] * 0.08 + chip[i] * 1.1, row('#bfb9a6', '#d3cebd', '#e5e2d6', '#f5f3ec'));
-    s.tint((i) => smooth(0, 0.45, old[i]) * 0.4, [186, 182, 160]);
-    s.raise((i) => chip[i] * 0.5 * smooth(-0.15, 0.25, where[i]) + a[i] * 0.09 + g[i] * 0.002);
-    parted(s, b, { wide: 0.016, deep: 0.035, round: 0.05, color: rgb('#8a8270'), dark: 0.6, open: -0.12 });
-    // flints, in rows along the beds
-    s.scatter('flint', 0.17, (x, y, r) => {
+    // soft and white, in level beds with a row of flints on many of them. It breaks in shells and wears smooth: a joint seldom stays open, or it would be a wall somebody laid
+    const wx = s.noise('wx', 1.6, 6, 0.5), wy = s.noise('wy', 2.6, 5, 0.5), a = s.noise('swell', 1.6, 5, 0.58), g = s.grain, b = beds(s, 'bed', [0.35, 1.5], (i) => wy[i] * 0.3), shell = s.flakes('shell', 1.5, { tall: 1.3, tip: 0.3, cup: 0.24, bend: [wx, wy, 0.35] }), chip = s.flakes('chip', 0.26, { tip: 0.5, cup: 0.36, bend: [wy, wx, 0.1] }), where = s.noise('where', 1.2, 3), old = s.noise('old', 1.6, 5, 0.6), run = s.noise('run', 0.3, 3, 0.55, 2.4);
+    s.wash((i) => 0.62 + a[i] * 0.34 + b.tone[i] * 0.05 + shell[i] * 0.35 + chip[i] * 0.8 * smooth(-0.2, 0.3, where[i]), row('#bfb9a6', '#d3cebd', '#e5e2d6', '#f5f3ec'));
+    s.tint((i) => smooth(0, 0.45, old[i]) * 0.36, [186, 182, 160]), s.tint((i) => smooth(0.05, 0.5, run[i]) * smooth(-0.1, 0.35, old[i]) * 0.4, [168, 162, 134]);
+    for (let i = 0; i < s.count; i++) {
+      const open = smooth(0.05, 0.4, where[i]), join = smooth(0.05, 0.006, b.join[i]) * (0.25 + 0.75 * open);
+      (s.h[i] += b.out[i] * 0.03 + shell[i] * 0.4 + chip[i] * 0.4 * smooth(-0.15, 0.25, where[i]) + a[i] * 0.08 + g[i] * 0.002 - join * 0.03), s.over(i, join * 0.35, [138, 130, 112]);
+    }
+    cracks(s, 'crack', { many: 7, long: 1.3, wide: 0.012, deep: 0.022, color: rgb('#8a8270'), stray: 0.7, dark: 0.55 });
+    s.scatter('flint', 0.16, (x, y, r) => {
       const i = s.pixel(x, y);
-      if (b.foot[i] < 0.07 && where[i] > -0.1 && r() < 0.5) {
+      if (b.join[i] < 0.06 && b.which[i] % 3 !== 0 && r() < 0.8) {
         const q = r.range(0.018, 0.06), t = r.range(-0.3, 0.3);
         s.chip({ x, y, r: q * 1.25, long: r.range(1.1, 1.9), turn: t, sides: 8, lift: s.h[i] - 0.01, high: q * 0.5, color: [222, 218, 206], speck: 0.05 }, r), s.chip({ x, y, r: q * 0.85, long: r.range(1.1, 1.6), turn: t, sides: 7, worn: false, lift: s.h[i] - 0.004, high: q * 0.35, color: near(r, row('#4a4b4d', '#5c5b58', '#3d3f43'), 0.1), speck: 0.06 }, r);
       }
     });
-    wept(s, b, [168, 162, 134], 0.6), lichens(s, 'moss', 0.6, [0.05, 0.16], row('#a3a67c', '#b9b58e'), 0.4);
+    lichens(s, 'moss', 0.6, [0.05, 0.16], row('#a3a67c', '#b9b58e'), 0.4);
     s.hollow = [0.04, 0.22];
   },
   lava(s) {

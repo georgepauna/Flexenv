@@ -293,18 +293,32 @@ const FORMS: Record<string, Make> = {
     return { ...f, low: -H * form.sunk, turn: yaw, solids: f.parts.slice(0, count + 1).flatMap((p) => solidsOf(p, stepOf(H))), tops: [], unit: X * 0.26, bite: X * 0.04, open: 0.35, wear: 0.3, round: 0.01, swell: X * 0.012 };
   },
   stack(r, [X, H, Z], form, variant) {
-    // a tower the sea has cut off: sheer, its head sloped with turf, eaten in at its foot, on the shelf that is left of the cliff
-    const kind = variant % 3, slim = kind === 1 ? 0.27 : kind === 2 ? 0.38 : 0.31, deep = kind === 2 ? 0.27 : slim, tilt = r() * TAU, most = Math.min(X * slim, Z * deep) / H, lean = (): number => most * (r.chance(0.4) ? r.range(0.3, 0.55) : r.range(0.02, 0.24)), cuts = [round(r, r.int(7, 9), [0, 0], X * slim, Z * deep, lean, 0.2)], tops = [H];
-    for (let i = 0; i < 2; i++) cuts[0].push(...roof(tilt + (i ? r.range(2, 4) : 0), r.range(0.25, 0.55), [0, H + Math.min(X, Z) * r.range(0.04, 0.09), 0]));
-    for (let i = kind === 1 ? 1 : 2; i > 0; i--) {
+    // a tower the sea has cut off: storeys of the cliff's own beds, each fallen back from the one under it and most on one side, the head broken aslant,
+    // eaten in at its foot, on the shelf that is left of the cliff
+    const kind = variant % 3, slim = kind === 1 ? 0.3 : kind === 2 ? 0.4 : 0.34, deep = kind === 2 ? 0.29 : slim, tilt = r() * TAU, cuts: Planes[] = [], tops: number[] = [], storeys = kind === 1 ? 3 : 2, back = r() * TAU;
+    let hx = X * slim, hz = Z * deep, cx = 0, cz = 0;
+    for (let i = 0; i < storeys; i++) {
+      const last = i === storeys - 1, top = last ? H : H * ((i + r.range(0.75, 1.2)) / storeys), way = back + (r() - 0.5) * 1.6, planes = round(r, r.int(8, 10), [cx, cz], hx, hz, () => (r.chance(0.3) ? r.range(0.14, 0.3) : r.range(-0.03, 0.12)), 0.2, top * 0.6);
+      // (a shoulder where a piece of it went down)
+      for (let k = r.int(1, 2); k > 0; k--) {
+        const a = way + (k === 1 ? 0 : r.range(1.6, 4.4)), b = r.range(0.45, 0.8), h = top * r.range(0.72, 0.92);
+        planes.push(...through([cos(a) * cos(b), sin(b), sin(a) * cos(b)], [cx + cos(a) * hx * 0.8, h, cz + sin(a) * hz * 0.8]));
+      }
+      planes.push(...roof(way, last ? r.range(0.2, 0.5) : r.range(0.05, 0.3), [cx, last ? top * 0.985 : top, cz]));
+      if (last) planes.push(...roof(way + r.range(2, 4), r.range(0.4, 0.8), [cx, top, cz]));
+      cuts.push(planes), tops.push(Infinity);
+      const less = r.range(0.62, 0.84);
+      (cx -= cos(way) * hx * (1 - less) * 0.8), (cz -= sin(way) * hz * (1 - less) * 0.8), (hx *= less), (hz *= r.range(0.66, 0.88));
+    }
+    if (kind !== 1) {
       // what still leans on it, of the cliff that was
-      const a = tilt + 1 + i * 2 + r(), h = H * (i === 1 ? r.range(0.5, 0.86) : r.range(0.2, 0.5));
-      cuts.push([...round(r, r.int(6, 7), [cos(a) * X * 0.23, sin(a) * Z * 0.23], X * r.range(0.18, 0.25), Z * r.range(0.18, 0.25), lean, 0.16), ...roof(a + (r() - 0.5), r.range(0.2, 0.7), [cos(a) * X * 0.26, h, sin(a) * Z * 0.26])]), tops.push(h);
+      const a = tilt + 1 + r(), h = H * r.range(0.22, 0.55);
+      cuts.push([...round(r, r.int(6, 7), [cos(a) * X * 0.25, sin(a) * Z * 0.25], X * r.range(0.16, 0.22), Z * r.range(0.16, 0.22), () => r.range(0.04, 0.2), 0.16), ...roof(a + (r() - 0.5), r.range(0.4, 0.8), [cos(a) * X * 0.26, h, sin(a) * Z * 0.26])]), tops.push(Infinity);
     }
     const shelf = [...round(r, 8, [0, 0], X * 0.5, Z * 0.5, () => r.range(0.25, 0.5), 0.2), ...roof(r() * TAU, 0.03, [0, H * 0.028, 0])], fallen = Array.from({ length: r.int(3, 5) }, () => fallenBlock(r, r() * TAU, X * 0.42, Z * 0.42, X * r.range(0.035, 0.07), H * 0.03));
     const f = fitted([...cuts.map((p, i) => cutPart(p, tops[i], Math.min(X, Z) * (i ? 0.2 : Math.min(slim, deep)))), cutPart(shelf, Infinity, X * 0.3), ...fallen], [X, H, Z]), eaten = Math.min(X, Z) * r.range(0.05, 0.085), up = H * r.range(0.13, 0.2), towers = f.parts.slice(0, cuts.length), base = f.parts[cuts.length];
     const notch: Field = (_x, y) => eaten * (1 - smooth(up * 0.35, up, y));
-    return { ...f, parts: [...towers.map((p) => ({ ...p, eaten: notch })), ...f.parts.slice(cuts.length)], low: -H * form.sunk, turn: tilt, solids: [...towers.flatMap((p) => solidsOf(p, stepOf(H))), ...solidsOf(base, 0.5)], inset: X * 0.07, least: 1, unit: clamp(H * 0.16, 1.8, 5.5), bite: X * 0.035, open: 0.7, wear: 0.35, round: 0.01, swell: X * 0.01 };
+    return { ...f, parts: [...towers.map((p) => ({ ...p, eaten: notch })), ...f.parts.slice(cuts.length)], low: -H * form.sunk, turn: tilt, solids: [...towers.flatMap((p) => solidsOf(p, stepOf(H))), ...solidsOf(base, 0.5)], inset: X * 0.07, least: 1, unit: clamp(H * 0.16, 1.8, 5.5), bite: X * 0.03, open: 0.5, wear: 0.35, round: 0.012, swell: X * 0.014 };
   },
   serac(r, [X, H, Z], form) {
     // fins of ice between crevasses, all leaning the way the glacier goes over its edge, on what they have not yet parted from
@@ -528,6 +542,33 @@ const FORMS: Record<string, Make> = {
     const mound = ways(r, 12, 0.1).flatMap((k) => plane(k, Math.sqrt(k[0] * k[0] * X * X * 0.25 + k[1] * k[1] * H * H * 0.5 + k[2] * k[2] * Z * Z * 0.25)));
     return { ...heap(list, [X, H, Z], form, 1), fewer: [plain, [mound]] };
   },
+  drystone(r, [X, H, Z], form) {
+    // courses of stones, each as deep as the wall, which draws in as it goes up; along its top a row of them on edge; and what is packed behind the joints
+    const low = -H * form.sunk, draws = (0.26 * Z) / H, off = (by: number): number => (r() - 0.5) * by;
+    /** A stone in its place, no side of it quite true, `into` the wall from its face, and a corner of it off. */
+    const stone = (x0: number, x1: number, y0: number, y1: number, into: number, by = 0.2): Planes => {
+      const x = (x0 + x1) / 2, y = (y0 + y1) / 2, deep = Z / 2 - (draws / 2) * y - into, side = (s: number): Planes => through([off(by), draws / 2 + off(by), s], [x, y, s * (deep - r() * by * 0.2)]), a = r.chance(0.5) ? 1 : -1, b = r.chance(0.5) ? 1 : -1;
+      return [...through([1, off(by), off(by)], [x1, y, 0]), ...through([-1, off(by), off(by)], [x0, y, 0]), ...through([off(by), 1, off(by)], [x, y1, 0]), ...through([off(by), -1, off(by)], [x, y0, 0]), ...side(1), ...side(-1), ...(by ? through([a, off(1.2), b], [a > 0 ? x1 - (x1 - x0) * 0.12 : x0 + (x1 - x0) * 0.12, y, b * (deep - 0.02)]) : [])];
+    };
+    const laid = (rows: number, long: number, edge: number, gap: number): Planes[] => {
+      const list: Planes[] = [];
+      let y = low;
+      const row = (n: number, from: number, top: () => number): void => {
+        for (let k = from, x = 0; x < 1; k++) {
+          const to = k + 1 < n - 0.3 ? (k + 1 + off(0.6)) / n : 1;
+          list.push(stone((x - 0.5) * X + gap, (to - 0.5) * X - gap, y + gap, top() - gap, 0)), (x = to);
+        }
+      };
+      for (let i = 1; i <= rows; i++) {
+        const to = H * 0.8 * ((i + (i < rows ? off(0.4) : 0)) / rows);
+        row(Math.round(X / (long * (1.25 - (0.45 * i) / rows))), i & 1 ? 0 : -0.5, () => to), (y = to);
+      }
+      row(Math.round(X / edge), 0, () => H * (1 - 0.08 * r()));
+      return [...list, stone(0.05 - X / 2, X / 2 - 0.05, low, H * 0.86, 0.07, 0)];
+    };
+    const f = fitted(laid(4, 0.36, 0.17, 0.006).map((p) => cutPart(p, Infinity, Z / 2)), [X, H, Z]);
+    return { ...f, low, wear: 0, unit: X, loose: true, pieces: f.parts.map((p) => planesOf(p)), fewer: [laid(2, 0.7, 0.36, -0.02), [stone(-X / 2, X / 2, low, H, 0, 0)]], solids: [{ shape: 'box', at: [0, 0, 0], size: [X, H, Z * 0.9], yaw: 0 }], tops: [{ outline: [[-X * 0.48, -Z * 0.3], [X * 0.48, -Z * 0.3], [X * 0.48, Z * 0.3], [-X * 0.48, Z * 0.3]], y: H }] };
+  },
 };
 function heap(list: Planes[], size: P3, form: RockForm, wear: number): Draft {
   const f = fitted(list.map((p) => cutPart(p, Infinity, size[0] * 0.1)), size), parts = f.parts.slice(), order = parts.map((p, i) => [volumeOf(planesOf(p)), i]).sort((a, b) => b[0] - a[0]), H = size[1], over = (t: number): MPoly => [[hullOf(parts.flatMap((p) => sectionAt(planesOf(p), H * t)))]];
@@ -598,6 +639,7 @@ export const ROCKS: RockForm[] = [
   f('shard', 'Shard', 'A splinter with sharp edges', 'stones', [[0.22, 0.75], [0.08, 0.3], [0.16, 0.5]], 0.2),
   f('rubble', 'Rubble', 'A small heap of broken stone', 'stones', [[0.9, 2.2], [0.28, 0.7], [0.8, 2]], 0.15),
   f('shingle', 'Shingle', 'A patch of flat pebbles', 'stones', [[0.8, 1.7], [0.06, 0.11], [0.7, 1.5]], 0.4),
+  f('drystone', 'Dry-stone wall', 'A length of the wall round a field, laid without mortar, stones on edge along its top', 'stones', [[1.36, 1.44], [0.93, 0.98], [0.62, 0.7]], 0.4),
   f('iceshard', 'Splinters of ice', 'Broken ice that stands on end', 'stones', [[0.4, 1.3], [0.25, 0.95], [0.35, 1.1]], 0.15, { of: 'ice' }),
 ];
 const MADE = new Map<string, Make>(Object.entries(FORMS)), kept = new Map<string, Bones>();

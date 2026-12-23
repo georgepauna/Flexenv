@@ -1,7 +1,7 @@
 // Each kind of place keeps what its name promises, in numbers, at two seeds and on a coarse raster: a fjord has the sea between
 // walls, a canyon its depth, an oasis water in a desert. And each has level ground to play on that leads somewhere.
 import { describe, expect, it } from 'vitest';
-import { firnLine, plan, PLACES, shape, LAKE, NONE, SEA, type Land, type Report, type Request } from '../src';
+import { bedAt, firnLine, plan, PLACES, rockOf, shape, LAKE, NONE, SEA, type Land, type Report, type Request } from '../src';
 import { faultsOf, levelOf, type Level } from '../scripts/support/level';
 
 interface Case {
@@ -276,6 +276,23 @@ describe('every kind of place', () => {
 });
 describe('what is said of a place', () => {
   it('a range in a warm country has no ice on it', () => expect(share(made('range', 1, { climate: { warmth: 25 } }, 110).land, (l, k) => l.ice[k] > 0)).toBe(0));
+  it('a volcano and an island stand as high as was said, to a tenth, small and large', () => {
+    for (const [place, params] of [['volcano', { stands: 'sea' }], ['volcano', { stands: 'land' }], ['island', {}]] as const) for (const size of [1024, 4096]) for (const seed of [3, 4]) {
+      const { land, chose } = made(place, seed, { size, params }, 256), said = (place === 'volcano' ? chose.high : chose.peak) as number, foot = params && 'stands' in params && params.stands === 'land' ? part(land, 0.1) : 0;
+      expect(Math.abs((land.high - foot) / said - 1), `${place} ${seed}, ${size} m, ${JSON.stringify(params)}: ${land.high - foot} for ${said}`).toBeLessThan(0.115);
+    }
+  });
+  it('the stacks before a cliff stand on the bed and come out of the water', () => {
+    for (const [seed, size] of [[28, 512], [2, 1024], [5, 2048]]) {
+      const { model } = plan({ place: 'cliffs', seed, size }), l = shape(model), things = model.works.flatMap((w) => (w.kind === 'put' ? w.things : []));
+      expect(things.length).toBeGreaterThan(1);
+      for (const t of things) {
+        const { size: s } = rockOf(t.kind, t.variant!), what = `${t.id} of ${seed}/${size}`;
+        expect(t.y! + s[1] * t.scale!, what).toBeGreaterThan(6);
+        for (let a = 0; a < 6; a += 0.5) expect(bedAt(l, t.at[0] + Math.cos(a) * s[0] * t.scale! * 0.5, t.at[1] + Math.sin(a) * s[2] * t.scale! * 0.5), what).toBeGreaterThan(t.y! + 0.5);
+      }
+    }
+  });
   for (const [place, param, low, high, of, times, more] of SAID) it(`${param} of ${place} is what the land then has`, () => {
     const [a, b] = [low, high].map((v) => made(place, 3, { params: { ...more, [param]: v } }, 64)).map((c) => (expect(faultsOf(c.land)).toEqual([]), of(c)));
     expect(b, `${a} and then ${b}`).toBeGreaterThan(a * times);

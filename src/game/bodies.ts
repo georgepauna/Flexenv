@@ -11,13 +11,16 @@ import { atan2, clamp, cos, len, sin } from '../maths';
 import { plantOf, VARIANTS } from '../flora';
 import { ROCK_VARIANTS, ROCKS, rockOf } from '../rocks';
 import { clipped } from '../rocks/cut';
-import { EDGES, idOf, PLOT, PUT, strew, strewnIn, type Strewn } from '../scatter';
+import { EDGES, idOf, PLOT, PUT, strew, type Strewn } from '../scatter';
+import { strewnIn } from '../scatter/held';
 import { lieOf } from '../scatter/lie';
 import { otherThan } from '../scatter/works';
 import type { Collider, Role } from './types';
 
 /** A step: what stands no higher is walked over. As the metrics Flexitect builds to unless it is told others. */
 export const STEP = 0.35;
+/** How far under its edge the face of a pit ends: whoever comes up a stair out of it has the edge within reach two treads before the top, a little more than a step over them. */
+const LIP = 0.1;
 /** A collider with what is asked of it a thousand times a frame worked out. */
 export interface Body {
   solid: Collider;
@@ -65,6 +68,13 @@ const flat = (r: Ring): Float64Array => Float64Array.from(r.flat());
 const bodyOf = (solid: Collider, kind: string, bears: boolean, foot: number, top: number, at: V2, slope: V2, box: Rect): Body => ({
   solid, kind, box, foot, top, x: at[0], z: at[1], gx: slope[0], gz: slope[1], bears, ring: solid.shape === 'prism' ? flat(solid.outline[0][0]) : null, s: solid.shape === 'box' ? sin(solid.yaw) : 0, c: solid.shape === 'box' ? cos(solid.yaw) : 1,
 });
+/** What a game hands over of its own, a body to each piece of it. */
+export function bodiesFrom(solid: Solid): Body[] {
+  const c = { ...solid, role: 'prop', of: '', storey: 0 } as Collider;
+  if (c.shape === 'prism') return c.outline.map(([ring]) => ({ ...bodyOf(c, '', false, c.y - c.thick, c.y, ring[0], [0, 0], boxOf(ring)), ring: flat(ring) }));
+  const [x, y, z] = c.at, r = c.shape === 'cylinder' ? c.radius : len(c.size[0], c.size[2]) / 2;
+  return [bodyOf(c, '', false, y, y + (c.shape === 'cylinder' ? c.height : c.size[1]), [x, z], [0, 0], [x - r, z - r, x + r, z + r])];
+}
 /** The solids of one thing where it stands. Each is told upright: a trunk where it is at the height of a chest, a broad thing on a slope in strips across it, each at the height it has in its middle. */
 function standing(s: Strewn, i: number, out: Body[]): void {
   const kind = s.kinds[s.kind[i]], solids = solidsOf(kind, s.variant[i]);
@@ -158,8 +168,9 @@ export function brims(land: Land, wanted?: (l: Laid) => boolean): Brim[] {
     for (let i = 0; i + 1 < line.length; i++) {
       const [ax, az] = line[i], [bx, bz] = line[i + 1], l = len(bx - ax, bz - az), mx = (ax + bx) / 2, mz = (az + bz) / 2, ox = -(bz - az) / (l || 1), oz = (bx - ax) / (l || 1);
       if (l < 1e-6 || openAt(land, mx + ox * 0.2, mz + oz * 0.2)) continue;
-      const top = Math.min(groundAt(land, ax + ox * 0.05, az + oz * 0.05), groundAt(land, mx + ox * 0.05, mz + oz * 0.05), groundAt(land, bx + ox * 0.05, bz + oz * 0.05));
-      if (top - floor > 0.05) all.push({ of: w.id, a: line[i], b: line[i + 1], out: [ox, oz], top, floor });
+      // (at a corner that goes into it the ground beside the end of a length is open itself)
+      const top = [[ax, az], [mx, mz], [bx, bz]].reduce((m, [x, z]) => (openAt(land, x + ox * 0.05, z + oz * 0.05) ? m : Math.min(m, groundAt(land, x + ox * 0.05, z + oz * 0.05))), Infinity);
+      if (top < Infinity && top - floor > 0.05) all.push({ of: w.id, a: line[i], b: line[i + 1], out: [ox, oz], top, floor });
     }
   }
   return all;
@@ -198,8 +209,8 @@ function built(land: Land): Body[] {
   // (one more house in a town changes the walls and floors of those it comes near, and to work out all of them would be seen)
   const near = other?.map((l) => grown(l.box, 1)) ?? [], named = new Set(other?.map((l) => l.work.id)), stays = new Set(other ? land.laid.filter((l) => last!.by.has(l.work.id) && !named.has(l.work.id) && !near.some((b) => meets(b, l.box))).map((l) => l.work.id) : []), lowest = new Map<string, number>();
   for (const { work: { id } } of land.laid) by.set(id, stays.has(id) ? last!.by.get(id)! : []);
-  for (const w of wallsOf(land)) if (!stays.has(w.of)) faces(w, by.get(w.of)!), lowest.set(w.of, Math.min(lowest.get(w.of) ?? Infinity, ...w.foot));
-  for (const { of, a, b, out: [ox, oz], top, floor } of brims(land, (l) => !stays.has(l.work.id))) face(of, (a[0] + b[0]) / 2 + ox * (FACE / 2), (a[1] + b[1]) / 2 + oz * (FACE / 2), len(b[0] - a[0], b[1] - a[1]), floor - 0.3, top, atan2(ox, oz), by.get(of)!);
+  for (const w of wallsOf(land, (l) => !stays.has(l.work.id))) faces(w, by.get(w.of)!), lowest.set(w.of, Math.min(lowest.get(w.of) ?? Infinity, ...w.foot));
+  for (const { of, a, b, out: [ox, oz], top, floor } of brims(land, (l) => !stays.has(l.work.id))) face(of, (a[0] + b[0]) / 2 + ox * (FACE / 2), (a[1] + b[1]) / 2 + oz * (FACE / 2), len(b[0] - a[0], b[1] - a[1]), floor - 0.3, Math.max(top - LIP, Math.min(top, floor + STEP + 0.01)), atan2(ox, oz), by.get(of)!);
   for (const d of cutsIn(land, EVERYWHERE)) {
     const w = d.laid.work;
     if ((w.kind !== 'level' && w.kind !== 'pool' && w.kind !== 'pit') || stays.has(w.id)) continue;
@@ -214,7 +225,9 @@ function built(land: Land): Body[] {
 }
 
 // ---- kept, and found ----
-const PLOTS = 700, CELLS = 16000;
+/** Of so many plots the solids are kept: all of a land of 1.6 km, or what lies within some 850 m of a place. A wooded one takes a third of a megabyte. */
+export const PLOTS = 700;
+const CELLS = 16000;
 /** Solids are found by squares of so many metres. */
 export const CELL = 8;
 /** Farther from a square than this nothing is told of it: who asks about a wider body asks more than one. */
@@ -261,9 +274,13 @@ export function worksIn(land: Land): readonly Body[] {
 export const SOLID = ['trees', 'rocks', 'under', 'stones'] as const;
 /** The solids of what was strewn in a plot, by layer: what is strewn is the same list on every land that has the same there. */
 const solid = new WeakMap<Strewn, Body[]>();
-/** Whether the solids of a plot, or of what was built, have been worked out. */
-export const isTold = (land: Land, px: number, pz: number): boolean => indexOf(land).plots.has((px + 32768) * 65536 + pz + 32768);
-export const worksTold = (land: Land): boolean => !land.laid.length || indexOf(land).works !== null;
+/** Whether the solids of a plot have been worked out. Of those that are kept, the one asked about longest ago is the first to go. */
+export function isTold(land: Land, px: number, pz: number): boolean {
+  const { plots } = indexOf(land), k = (px + 32768) * 65536 + pz + 32768, list = plots.get(k);
+  return list !== undefined && (plots.delete(k), plots.set(k, list), true);
+}
+/** Whether the solids of all that was built are known, or all but those of a work or two: a house more makes nobody wait. */
+export const worksTold = (land: Land): boolean => !land.laid.length || indexOf(land).works !== null || (otherThan(lasts.get(land.height)?.laid ?? [], land.laid)?.length ?? Infinity) < 4;
 /** Whether the solids of all that stands in a plot are known, if not yet of this very land. */
 export const isKnown = (land: Land, px: number, pz: number): boolean => SOLID.every((layer) => ((s) => s !== null && solid.has(s))(strewnIn(land, layer, px, pz)));
 /** The solids of what has its foot in a plot: the same objects each time. */

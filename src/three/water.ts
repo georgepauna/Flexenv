@@ -6,6 +6,7 @@ import { waterAt, type Tile } from '../land';
 import type { Jobs } from '../make';
 import { warmthOn, type Now } from '../sky';
 import { fallView } from './fall';
+import { straight } from './finish';
 import { foamMap } from './foam';
 import { icesOf, liquidMaterial, type LiquidOptions } from './liquid';
 import { mirrorOf } from './mirror';
@@ -30,7 +31,7 @@ const SHADES: Record<string, [number, number, number, number]> = { water: [0.02,
 /** What a metre of water takes of the red, the green and the blue, whatever is in it: so pale sand under it is turquoise. */
 const TAKES = [0.3, 0.048, 0.016] as const;
 /** What a point of the water may cost at each quality: see `LiquidOptions`. */
-const budgetOf = ({ calls, texture }: Quality): Omit<LiquidOptions, 'look' | 'of' | 'open'> =>
+const budgetOf = ({ calls, texture }: Quality): Omit<LiquidOptions, 'look' | 'of' | 'open' | 'sees'> =>
   texture <= 128 ? { few: 8, nigh: 22, sharp: 1, skies: 2, reaches: 0, steps: 0, rounds: false } : calls < 1000 ? { few: 10, nigh: 35, sharp: 2, skies: 2, reaches: 6, steps: 0, rounds: false } : calls < 2000 ? { few: 14, nigh: 50, sharp: 4, skies: 2, reaches: 7, steps: 0, rounds: true } : calls < 4000 ? { few: 18, nigh: 70, sharp: 8, skies: 3, reaches: 9, steps: 16, rounds: true } : { few: 20, nigh: 90, sharp: 8, skies: 4, reaches: 14, steps: 26, rounds: true };
 /** Tiles that are kept for a while after they are out of sight. */
 const KEPT = 24;
@@ -48,7 +49,7 @@ export function waterView(stage: Stage, told?: (far: number, seconds: number) =>
     const { look, quality, land: { model } } = stage, was = sea && [sea, wakes, ...Object.values(mats)], budget = budgetOf(quality), dense = 3 / Math.max(1, model.waters.clear);
     (sea = swells(model, quality.texture <= 128 ? 128 : 256, budget.few, budget.sharp)), (wakes = wakesOf(quality.texture <= 128 ? 160 : quality.calls < 2000 ? 256 : 384));
     Object.assign(stage.air.uniforms, sea.ripple);
-    const c = new THREE.Color(model.waters.tint), u = { ...stage.air.uniforms, ...own, ...sea.uniforms, ...shore.uniforms, ...mirror.uniforms, ...wakes.uniforms }, o = { look, of: model.waters.of, ...budget };
+    const c = new THREE.Color(model.waters.tint), u = { ...stage.air.uniforms, ...own, ...sea.uniforms, ...shore.uniforms, ...mirror.uniforms, ...wakes.uniforms }, o = { look, of: model.waters.of, ...budget, sees: !straight(stage) };
     own.uTint.value.set(c.r, c.g, c.b), own.uShadeOf.value.set(...(SHADES[o.of] ?? SHADES.water)), (near = quality.ground * (opens(stage.land) ? 0.6 : 1));
     // (what is clear hides little by itself; what is thick with mud hides all)
     const takes = o.of === 'water' ? TAKES : [0, 0, 0];

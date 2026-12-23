@@ -71,11 +71,11 @@ export interface Planned {
   report: Report;
 }
 
-/** A request that cannot be met: each conflict says what stood in the way. */
+/** A request that cannot be met, or works that cannot be laid: each conflict says what stood in the way. */
 export class PlanError extends Error {
   conflicts: string[];
-  constructor(conflicts: string[]) {
-    super(`This request cannot be met:\n  - ${conflicts.join('\n  - ')}`);
+  constructor(conflicts: string[], what = 'This request cannot be met') {
+    super(`${what}:\n  - ${conflicts.join('\n  - ')}`);
     this.conflicts = conflicts;
     this.name = 'PlanError';
   }

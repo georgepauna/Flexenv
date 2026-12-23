@@ -30,7 +30,7 @@ export interface Paint {
   /** Its colour in spring, summer, autumn and winter in place of `color`; null where it is not there. */
   turns?: [string | null, string | null, string | null, string | null];
   kind: 'matte' | 'leaf' | 'glass' | 'ice' | 'water' | 'glow' | 'metal' | 'ground';
-  /** What it is made of: an id of `SURFACES`. */
+  /** What it is made of: an id of `SURFACE_IDS`. */
   surface?: string;
   /** A picture cut out of it: a name of `LEAF_SHAPES`; `uv` is then 0 to 1 over the picture. */
   picture?: string;

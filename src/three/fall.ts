@@ -12,7 +12,7 @@ import { NOISE_GLSL } from './shaders';
 import { asked } from './liquid';
 import { GLOWING_GLSL } from './manners';
 import { AT_LAST_GLSL } from './mirror';
-import { tallOf, type Frame, type Piece, type Stage } from './types';
+import { midOf, tallOf, type Frame, type Piece, type Stage } from './types';
 
 type What = Exclude<Weather['falls'], 'none'> | 'motes';
 /** `down` m/s; `size` metres across; `long` seconds of its way that are seen as one streak; `sway` metres to and fro; `blown` how much of the wind takes it; `box` metres a side that it fills near by; `much` of all quads there are; `form` 0 a streak, 1 a flake, 2 a soft mote, 3 a spark. */
@@ -30,9 +30,16 @@ const WAYS: Record<What, Way> = {
 /** Every second one fills a box so many times as wide, for what falls farther off. */
 const WIDER = 3.1;
 const MOST = 40000, SPLASHES = 1100, SHEETS = 48, SPLASH_BOX = 22, SHEET_BOX = 70;
-/** The map of the ground near by: points a side, metres between two, and how far the eye may go from its middle before the next is made. */
-const PATCH = 64, CELL = 0.8, SLIP = 9;
+/** The map of the ground near by: points a side, metres between two (more where a picture without perspective is larger), and how many points the eye may go from its middle before the next is made. */
+const PATCH = 64, CELL = 0.8, SLIP = 11.25;
 
+/** What falls is round the eye; or for a camera without perspective all over its picture, round `uMid`, and there all is as far off (`afar`: as far as the picture is high) and looked at one way (`eyed`, of a place before the camera). */
+const MID_GLSL = /* glsl */ `
+uniform vec3 uMid;
+#define MIDDLE (isOrthographic ? uMid : cameraPosition)
+float afar(vec3 place) { return isOrthographic ? 2.0 / projectionMatrix[1][1] : distance(place, cameraPosition); }
+vec3 eyed(vec3 seen) { return isOrthographic ? vec3(0.0, 0.0, -1.0) : seen; }
+`;
 const PATCH_GLSL = /* glsl */ `
 uniform sampler2D uPatch; uniform vec4 uPatchAt;
 /* the ground or the water that is highest there, how high a roof over it is, whether it is water, and how high the trees over it are with how shut they stand as what is over a whole number; nothing is known past its edge */
@@ -47,11 +54,11 @@ float comesTo(vec3 at, vec4 g, vec3 goes) {
 const VERTEX = /* glsl */ `
 #include <common>
 #include <logdepthbuf_pars_vertex>
-attribute vec4 seed; uniform vec3 uNear, uFar, uGoes, uEyeGoes, uUnder; uniform vec4 uWay, uSay; uniform float uBox, uPoint, uTurns; varying vec3 vPlace; varying vec2 vOn; varying vec4 vSay;
-${PATCH_GLSL}
+attribute vec4 seed; uniform vec3 uNear, uFar, uGoes, uEyeGoes, uUnder; uniform vec4 uWay, uSay; uniform float uBox, uWider, uPoint, uTurns; varying vec3 vPlace; varying vec2 vOn; varying vec4 vSay;
+${MID_GLSL}${PATCH_GLSL}
 void main() {
-  bool wide = seed.w > 0.5; float own = fract(seed.w * 17.0), box = wide ? uBox * ${WIDER.toFixed(1)} : uBox; vec3 p = (fract(seed.xyz + (wide ? uFar : uNear)) - 0.5) * box, turn = 6.2831853 * vec3(own, fract(own * 7.0), fract(own * 13.0));
-  p += uWay.z * vec3(sin(uTurns * (0.9 + own) + turn.x), 0.35 * sin(uTurns * 1.7 + turn.y), cos(uTurns * (1.3 - 0.5 * own) + turn.z)); vec3 at = cameraPosition + p; float far = length(p), there = smoothstep(0.5, 0.4, max(abs(p.x), max(abs(p.y), abs(p.z))) / box), close = smoothstep(0.5, 1.6, far); if (uSay.y < 0.5) there *= close;
+  bool wide = seed.w > 0.5; float own = fract(seed.w * 17.0), box = wide ? uBox * uWider : uBox; vec3 p = (fract(seed.xyz + (wide ? uFar : uNear)) - 0.5) * box, turn = 6.2831853 * vec3(own, fract(own * 7.0), fract(own * 13.0));
+  p += uWay.z * vec3(sin(uTurns * (0.9 + own) + turn.x), 0.35 * sin(uTurns * 1.7 + turn.y), cos(uTurns * (1.3 - 0.5 * own) + turn.z)); vec3 at = MIDDLE + p; float far = afar(at), there = smoothstep(0.5, 0.4, max(abs(p.x), max(abs(p.y), abs(p.z))) / box), close = smoothstep(0.5, 1.6, far); if (uSay.y < 0.5) there *= close;
   vec4 g = landsAt(at.xz); if (uSay.w > 0.5) there *= at.y < g.x ? 0.0 : comesTo(at, g, uGoes); else if (at.y > uUnder.y - 0.1) there = 0.0;
   float size = uWay.x * (0.6 + 0.8 * fract(own * 29.0)), least = far * uPoint * (uSay.x > 0.5 ? 0.8 : 0.55), fat = max(size, least);
   // (what comes close to the eye pales; but a drawn thing has no half, and grows smaller)
@@ -60,7 +67,7 @@ void main() {
   vec4 mvPosition; vec2 q = position.xy;
   // (a flake that is drawn out is as much thinner, and has no more form than a stroke)
   bool drawn = length(go) > size * 1.2;
-  if (drawn) { if (uSay.x > 0.5 && uSay.x < 1.5) there *= mix(1.0, size * 1.2 / length(go), 0.7); vec3 side = normalize(cross(go, a) + vec3(1e-6, 0.0, 0.0)); mvPosition = vec4(a + go * q.y * 0.5 + side * q.x * fat * 0.5, 1.0); }
+  if (drawn) { if (uSay.x > 0.5 && uSay.x < 1.5) there *= mix(1.0, size * 1.2 / length(go), 0.7); vec3 side = normalize(cross(go, eyed(a)) + vec3(1e-6, 0.0, 0.0)); mvPosition = vec4(a + go * q.y * 0.5 + side * q.x * fat * 0.5, 1.0); }
   else { slim = uSay.x > 0.5 && uSay.x < 1.5 ? 0.35 + 0.65 * abs(cos(uTurns * (1.1 + 2.0 * own) + turn.y)) : 1.0; spin = turn.x + uTurns * (own - 0.5) * 2.4; q = mat2(cos(spin), sin(spin), -sin(spin), cos(spin)) * vec2(q.x, q.y * slim); mvPosition = vec4(a + vec3(q * fat * 0.5, 0.0), 1.0); }
   if (there < 0.004) mvPosition.xyz = vec3(0.0, 0.0, 1.0);
   vPlace = at; vOn = position.xy; vSay = vec4(there, own, drawn ? 0.0 : fat / max(far * uPoint, 1e-6), slim); gl_Position = projectionMatrix * mvPosition;
@@ -104,14 +111,14 @@ void main() {
 const SPLASH_VERTEX = /* glsl */ `
 #include <common>
 #include <logdepthbuf_pars_vertex>
-attribute vec4 seed; uniform vec2 uAt; uniform vec3 uGoes; uniform float uClock, uSize, uPoint, uHail; varying vec3 vPlace; varying vec2 vOn; varying vec4 vSay;
-${NOISE_GLSL}${PATCH_GLSL}
+attribute vec4 seed; uniform vec2 uAt; uniform vec3 uGoes; uniform float uClock, uSize, uPoint, uHail, uWide; varying vec3 vPlace; varying vec2 vOn; varying vec4 vSay;
+${NOISE_GLSL}${MID_GLSL}${PATCH_GLSL}
 void main() {
   // each is somewhere else every time it falls
-  float turn = uClock * (2.1 + 1.3 * seed.z) + seed.w * 31.0, n = floor(turn), f = turn - n; vec2 p = (fract(seed.xy + vec2(dice3(vec3(n, seed.w * 91.0, 1.0)), dice3(vec3(n, seed.w * 91.0, 2.0))) - uAt) - 0.5) * ${SPLASH_BOX.toFixed(1)}; vec3 at = vec3(cameraPosition.x + p.x, 0.0, cameraPosition.z + p.y);
-  vec4 g = landsAt(at.xz); float far = length(p), there = smoothstep(${(SPLASH_BOX / 2).toFixed(1)}, ${(SPLASH_BOX * 0.3).toFixed(1)}, far) * step(-9e3, g.x) * comesTo(vec3(at.x, g.x + 0.05, at.z), g, uGoes);
-  float size = uSize * (0.7 + 0.6 * seed.z); at.y = g.x + size * (uHail > 0.5 ? 0.12 + 4.0 * f * (1.0 - f) * 0.9 : 0.42); if (far < 1.0) there *= 0.5;
-  vec4 mvPosition = viewMatrix * vec4(at, 1.0); vec3 up = mat3(viewMatrix) * vec3(0.0, 1.0, 0.0); float s = uHail > 0.5 ? size * 0.16 : size * 0.5; s = max(s, length(mvPosition.xyz) * uPoint * 0.7); mvPosition.xyz += (vec3(position.x, 0.0, 0.0) + up * position.y) * s * step(0.01, there);
+  float turn = uClock * (2.1 + 1.3 * seed.z) + seed.w * 31.0, n = floor(turn), f = turn - n; vec2 p = (fract(seed.xy + vec2(dice3(vec3(n, seed.w * 91.0, 1.0)), dice3(vec3(n, seed.w * 91.0, 2.0))) - uAt) - 0.5) * uWide; vec3 at = vec3(MIDDLE.x + p.x, 0.0, MIDDLE.z + p.y);
+  vec4 g = landsAt(at.xz); float far = length(p), there = smoothstep(0.5, 0.3, far / uWide) * step(-9e3, g.x) * comesTo(vec3(at.x, g.x + 0.05, at.z), g, uGoes);
+  float size = uSize * (0.7 + 0.6 * seed.z); at.y = g.x + size * (uHail > 0.5 ? 0.12 + 4.0 * f * (1.0 - f) * 0.9 : 0.42); if (far < 1.0 && !isOrthographic) there *= 0.5;
+  vec4 mvPosition = viewMatrix * vec4(at, 1.0); vec3 up = mat3(viewMatrix) * vec3(0.0, 1.0, 0.0); float s = uHail > 0.5 ? size * 0.16 : size * 0.5; s = max(s, afar(at) * uPoint * 0.7); mvPosition.xyz += (vec3(position.x, 0.0, 0.0) + up * position.y) * s * step(0.01, there);
   vPlace = at; vOn = position.xy; vSay = vec4(there, seed.w, f, g.z); gl_Position = projectionMatrix * mvPosition;
 #include <logdepthbuf_vertex>
 }`;
@@ -133,11 +140,11 @@ void main() {
 const SHEET_VERTEX = /* glsl */ `
 #include <common>
 #include <logdepthbuf_pars_vertex>
-attribute vec4 seed; uniform vec3 uFar, uGoes; uniform float uClock; varying vec3 vPlace; varying vec2 vOn; varying vec4 vSay;
-${PATCH_GLSL}
+attribute vec4 seed; uniform vec3 uFar, uGoes; uniform float uClock, uWide; varying vec3 vPlace; varying vec2 vOn; varying vec4 vSay;
+${MID_GLSL}${PATCH_GLSL}
 void main() {
-  vec2 p = (fract(seed.xz + uFar.xz) - 0.5) * ${SHEET_BOX.toFixed(1)}; float far = length(p), size = 2.5 + 5.5 * seed.y; vec4 g = landsAt(cameraPosition.xz + p); float foot = g.x > -9e3 ? g.x : cameraPosition.y - 1.7; vec3 at = vec3(cameraPosition.x + p.x, foot + size * (0.25 + 0.55 * fract(seed.w * 7.0)), cameraPosition.z + p.y);
-  float there = smoothstep(${(SHEET_BOX / 2).toFixed(1)}, ${(SHEET_BOX * 0.3).toFixed(1)}, far) * smoothstep(1.5, 9.0, far); vec4 mvPosition = viewMatrix * vec4(at, 1.0); vec2 way = (mat3(viewMatrix) * vec3(uGoes.x, 0.0, uGoes.z)).xy; float drawn = 1.0 + min(length(way) * 0.09, 1.4);
+  vec2 p = (fract(seed.xz + uFar.xz) - 0.5) * uWide; float far = length(p), size = 2.5 + 5.5 * seed.y; vec4 g = landsAt(MIDDLE.xz + p); float foot = g.x > -9e3 ? g.x : isOrthographic ? uMid.y : cameraPosition.y - 1.7; vec3 at = vec3(MIDDLE.x + p.x, foot + size * (0.25 + 0.55 * fract(seed.w * 7.0)), MIDDLE.z + p.y);
+  float there = smoothstep(0.5, 0.3, far / uWide) * (isOrthographic ? 1.0 : smoothstep(1.5, 9.0, far)); vec4 mvPosition = viewMatrix * vec4(at, 1.0); vec2 way = (mat3(viewMatrix) * vec3(uGoes.x, 0.0, uGoes.z)).xy; float drawn = 1.0 + min(length(way) * 0.09, 1.4);
   mvPosition.xy += position.xy * size * vec2(drawn, 0.62) * step(0.01, there); vPlace = (vec4(mvPosition.xyz - viewMatrix[3].xyz, 0.0) * viewMatrix).xyz; vOn = position.xy; vSay = vec4(there, seed.w, foot, size); gl_Position = projectionMatrix * mvPosition;
 #include <logdepthbuf_vertex>
 }`;
@@ -154,8 +161,9 @@ const BOLT_VERTEX = /* glsl */ `
 #include <common>
 #include <logdepthbuf_pars_vertex>
 attribute vec3 next; attribute vec3 way; uniform float uPoint; varying vec2 vOn; varying vec3 vPlace; varying float vThick;
+${MID_GLSL}
 void main() {
-  vec4 mvPosition = viewMatrix * vec4(position, 1.0); vec3 b = (viewMatrix * vec4(next, 1.0)).xyz, along = b - mvPosition.xyz; vec3 side = normalize(cross(along, mvPosition.xyz) + vec3(1e-5)); float wide = max(way.z * 2.4, length(mvPosition.xyz) * uPoint * 2.5) * 5.0;
+  vec4 mvPosition = viewMatrix * vec4(position, 1.0); vec3 b = (viewMatrix * vec4(next, 1.0)).xyz, along = b - mvPosition.xyz; vec3 side = normalize(cross(along, eyed(mvPosition.xyz)) + vec3(1e-5)); float wide = max(way.z * 2.4, afar(position) * uPoint * 2.5) * 5.0;
   mvPosition.xyz += side * way.x * wide; vOn = vec2(way.x, way.y); vThick = way.z; vPlace = position; gl_Position = projectionMatrix * mvPosition;
 ${AT_LAST_GLSL}
 #include <logdepthbuf_vertex>
@@ -175,7 +183,9 @@ void main() {
 }`;
 /** The light in the cloud round it. */
 const GLOW_VERTEX = /* glsl */ `
-uniform vec3 uMiddle; varying vec2 vOn; void main() { vOn = position.xy; vec4 v = viewMatrix * vec4(uMiddle, 1.0); v.xy += position.xy * vec2(1.5, 0.85) * length(v.xyz) * 0.75; gl_Position = projectionMatrix * v;
+uniform vec3 uMiddle; varying vec2 vOn;
+${MID_GLSL}
+void main() { vOn = position.xy; vec4 v = viewMatrix * vec4(uMiddle, 1.0); v.xy += position.xy * vec2(1.5, 0.85) * afar(uMiddle) * 0.75; gl_Position = projectionMatrix * v;
 ${AT_LAST_GLSL}
 }`;
 const GLOW = /* glsl */ `
@@ -227,43 +237,50 @@ const quads = (many: number, seed: number): THREE.InstancedBufferGeometry => {
   return g;
 };
 const frac = (v: number): number => v - Math.floor(v);
+/** Metres a side of a box that all of a picture without perspective is well within, whichever way it is seen. (In steps, or every turn of a wheel would throw all that falls about.) */
+const pictured = (c: THREE.Camera): number => 2 ** (Math.ceil(2 * Math.log2(1.25 * Math.hypot(2 / c.projectionMatrix.elements[0], 2 / c.projectionMatrix.elements[5]))) / 2);
+/** The middle of that box: what lies at the foot of a picture that is seen aslant is nearer than its middle, and what falls is to be before that too. */
+const before = ({ camera: { matrixWorld: { elements: e }, projectionMatrix: p }, mid }: Frame, at: THREE.Vector3, box: number, to: THREE.Vector3): THREE.Vector3 => {
+  if (!mid) return to.copy(at);
+  const way = new THREE.Vector3(e[8], e[9], e[10]).normalize(), up = Math.abs(way.y), far = (e[12] - at.x) * way.x + (e[13] - at.y) * way.y + (e[14] - at.z) * way.z;
+  return to.copy(at).addScaledVector(way, Math.max(0, Math.min(Math.sqrt(1 - Math.min(up * up, 1)) / (Math.max(up, 0.1) * p.elements[5]), far - box / 2)));
+};
 
 /** The weather as a piece of its own. `foam` is the picture of `foamMap`; `told` is told of each stroke of lightning when it is seen: how far off it was, and after how many seconds its thunder comes. */
 export function fallView(stage: Stage, foam: THREE.Texture, told?: (far: number, seconds: number) => void): Piece {
   const object = new THREE.Group(), V3 = () => ({ value: new THREE.Vector3() }), V4 = () => ({ value: new THREE.Vector4() }), seed = hash(stage.land.model.seed, 'weather');
   const map = new THREE.DataTexture(new Float32Array(PATCH * PATCH * 4).fill(-1e4), PATCH, PATCH, THREE.RGBAFormat, THREE.FloatType), next = new Float32Array(PATCH * PATCH * 4), woods = new Float32Array(PATCH);
   const u: Record<string, THREE.IUniform> = {
-    ...stage.air.uniforms, uNear: V3(), uFar: V3(), uGoes: V3(), uEyeGoes: V3(), uWay: V4(), uSay: V4(), uBox: { value: 10 }, uPoint: { value: 0.001 }, uTurns: { value: 0 }, uHue: V3(), uPatch: { value: map }, uPatchAt: { value: new THREE.Vector4(0, 0, 0, 0) },
+    ...stage.air.uniforms, uNear: V3(), uFar: V3(), uGoes: V3(), uEyeGoes: V3(), uWay: V4(), uSay: V4(), uBox: { value: 10 }, uWider: { value: WIDER }, uWide: { value: SPLASH_BOX }, uMid: V3(), uPoint: { value: 0.001 }, uTurns: { value: 0 }, uHue: V3(), uPatch: { value: map }, uPatchAt: { value: new THREE.Vector4(0, 0, 0, 0) },
     uAt: { value: new THREE.Vector2() }, uClock: { value: 0 }, uSize: { value: 0.07 }, uHail: { value: 0 }, uFoamMap: { value: foam }, uStruck: { value: 0 }, uCrisp: { value: 0 }, uMiddle: V3(),
   };
   // (for the sky and its clouds: where a stroke comes down in x and z, and how bright it is just now, 0 to 1)
   const flash = (stage.air.uniforms.uFlash ??= { value: new THREE.Vector4() }).value as THREE.Vector4;
-  const own = (x: Record<string, THREE.IUniform>): Record<string, THREE.IUniform> => ({ ...u, ...x }), sheetSays = V4(), sheetHue = V3(), sheetGoes = V3(), splashSays = V4();
+  const own = (x: Record<string, THREE.IUniform>): Record<string, THREE.IUniform> => ({ ...u, ...x }), sheetSays = V4(), sheetHue = V3(), sheetGoes = V3(), sheetWide = { value: SHEET_BOX }, splashSays = V4(), lies = V3();
   const made = (many: number, vertexShader: string, fragmentShader: string, uniforms: Record<string, THREE.IUniform>, order: number): THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial> => {
     const mesh = new THREE.Mesh(quads(many, seed + order), new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader, transparent: true, premultipliedAlpha: true, depthWrite: false, side: THREE.DoubleSide }));
     (mesh.frustumCulled = false), (mesh.renderOrder = order), (mesh.visible = false), (mesh.matrixAutoUpdate = false), object.add(mesh);
     return mesh;
   };
-  const falling = made(MOST, VERTEX, FRAGMENT, u, 6), splash = made(SPLASHES, SPLASH_VERTEX, SPLASH, own({ uSay: splashSays }), 4), sheet = made(SHEETS, SHEET_VERTEX, SHEET, own({ uSay: sheetSays, uHue: sheetHue, uFar: sheetGoes }), 5);
-  const light: THREE.ShaderMaterialParameters = { uniforms: u, transparent: true, premultipliedAlpha: true, depthWrite: false, side: THREE.DoubleSide }, bolt = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ ...light, vertexShader: BOLT_VERTEX, fragmentShader: BOLT })), glow = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ ...light, vertexShader: GLOW_VERTEX, fragmentShader: GLOW }));
+  const falling = made(MOST, VERTEX, FRAGMENT, u, 6), splash = made(SPLASHES, SPLASH_VERTEX, SPLASH, own({ uSay: splashSays, uMid: lies }), 4), sheet = made(SHEETS, SHEET_VERTEX, SHEET, own({ uSay: sheetSays, uHue: sheetHue, uFar: sheetGoes, uWide: sheetWide, uMid: lies }), 5);
+  const light: THREE.ShaderMaterialParameters = { uniforms: u, transparent: true, premultipliedAlpha: true, depthWrite: false, side: THREE.DoubleSide }, bolt = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(3), 3)), new THREE.ShaderMaterial({ ...light, vertexShader: BOLT_VERTEX, fragmentShader: BOLT })), glow = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ ...light, vertexShader: GLOW_VERTEX, fragmentShader: GLOW }));
   [glow, bolt].forEach((m, i) => ((m.frustumCulled = false), (m.renderOrder = 7 + i), (m.visible = false), object.add(m)));
   map.magFilter = map.minFilter = THREE.NearestFilter;
 
-  let was: What | undefined, last = NaN, drift: [number, number, number] = [0, 0, 0], wafts: [number, number] = [0, 0], struck = -1, sky: THREE.HemisphereLight | null = null, row = -1, from: [number, number] = [0, 0], known = false, fresh = true;
+  let was: What | undefined, last = NaN, drift: [number, number, number] = [0, 0, 0], wafts: [number, number] = [0, 0], struck = -1, sky: THREE.HemisphereLight | null = null, row = -1, from: [number, number] = [0, 0], known = false, fresh = true, cell = CELL;
   const eye = new THREE.Vector3(NaN), goes = new THREE.Vector3();
   /** Goes on with the map of what lies under the sky near the eye: a few rows a frame, and the old one is seen until the new is whole. */
-  const chart = (land: Land, x: number, z: number, until: number): void => {
-    const half = (PATCH * CELL) / 2;
+  const chart = (land: Land, x: number, z: number, until: number, wide: number): void => {
     if (row < 0) {
-      if (known && !fresh && Math.abs(x - from[0]) < SLIP && Math.abs(z - from[1]) < SLIP) return;
-      (from = [Math.round(x / CELL) * CELL, Math.round(z / CELL) * CELL]), (row = 0), (fresh = false);
+      if (known && !fresh && wide === cell && Math.abs(x - from[0]) < SLIP * cell && Math.abs(z - from[1]) < SLIP * cell) return;
+      (cell = wide), (from = [Math.round(x / cell) * cell, Math.round(z / cell) * cell]), (row = 0), (fresh = false);
     }
-    const x0 = from[0] - half, z0 = from[1] - half, roofs = land.laid.flatMap(({ work: w, box }) => (w.kind === 'cover' && box[0] < x0 + 2 * half && box[2] > x0 && box[1] < z0 + 2 * half && box[3] > z0 ? [w] : []));
+    const half = (PATCH * cell) / 2, x0 = from[0] - half, z0 = from[1] - half, roofs = land.laid.flatMap(({ work: w, box }) => (w.kind === 'cover' && box[0] < x0 + 2 * half && box[2] > x0 && box[1] < z0 + 2 * half && box[3] > z0 ? [w] : []));
     do {
       // (how the trees stand is asked for at every fourth point each way: it is dear, and a wood goes on)
-      if (!(row & 3)) for (let i = 0; i < PATCH; i += 4) woods.fill(((q) => (q[0] > 0.05 ? Math.floor(q[1]) + Math.min(q[0], 0.99) : 0))(treesOver(land, x0 + (i + 2) * CELL, z0 + (row + 2) * CELL)), i, i + 4);
+      if (!(row & 3)) for (let i = 0; i < PATCH; i += 4) woods.fill(((q) => (q[0] > 0.05 ? Math.floor(q[1]) + Math.min(q[0], 0.99) : 0))(treesOver(land, x0 + (i + 2) * cell, z0 + (row + 2) * cell)), i, i + 4);
       for (let i = 0; i < PATCH; i++) {
-        const px = x0 + (i + 0.5) * CELL, pz = z0 + (row + 0.5) * CELL, w = waterAt(land, px, pz), y = Math.max(groundAt(land, px, pz), w?.level ?? -1e4), k = (row * PATCH + i) * 4;
+        const px = x0 + (i + 0.5) * cell, pz = z0 + (row + 0.5) * cell, w = waterAt(land, px, pz), y = Math.max(groundAt(land, px, pz), w?.level ?? -1e4), k = (row * PATCH + i) * 4;
         next.set([y, roofs.reduce((top, r) => (inside(r.outline, px, pz) && r.y + r.height > y ? Math.max(top, r.y + r.height) : top), -1e4), +!!w, woods[i]], k);
       }
     } while (++row < PATCH && (performance.now() < until || !known));
@@ -271,7 +288,7 @@ export function fallView(stage: Stage, foam: THREE.Texture, told?: (far: number,
     (map.image.data as Float32Array).set(next), (map.needsUpdate = true), u.uPatchAt.value.set(x0, z0, 1 / (2 * half), 0), (row = -1), (known = true);
   };
   const strike = (f: Frame): void => {
-    const { land } = stage, { thunder } = f.now.state.weather, s = strokeAt(land.model.seed, thunder, f.time), p = new THREE.Vector3().setFromMatrixPosition(f.camera.matrixWorld);
+    const { land } = stage, { thunder } = f.now.state.weather, s = strokeAt(land.model.seed, thunder, f.time), p = midOf(f, new THREE.Vector3());
     bolt.visible = glow.visible = !!s;
     flash.set(s?.at[0] ?? 0, s?.at[1] ?? 0, s?.flash ?? 0, 0);
     if (!s) return;
@@ -298,32 +315,34 @@ export function fallView(stage: Stage, foam: THREE.Texture, told?: (far: number,
     update(f) {
       const { land, look, quality: q } = stage, { now: n } = f, w = n.state.weather, under = u.uUnder.value.z > 0.5, what: What | null = under ? 'motes' : w.falls !== 'none' && w.hard > 0.01 ? w.falls : null, crisp = look.water === 'toon', pen = look.surface === 'ink' && look.line > 0;
       // (snow that is driven is seen as streaks, and goes by in sheets)
-      const driven = THREE.MathUtils.smoothstep(n.wind.speed, 7, 16), p = new THREE.Vector3().setFromMatrixPosition(f.camera.matrixWorld), dt = f.time - last;
+      const driven = THREE.MathUtils.smoothstep(n.wind.speed, 7, 16), p = midOf(f, lies.value), dt = f.time - last;
       goes.copy(p).sub(eye).divideScalar(Math.max(dt, 1e-3)), (last = f.time), eye.copy(p);
-      if (!(dt > 0 && dt < 0.25) || !(goes.length() < 60)) goes.set(0, 0, 0);
+      if (f.mid || !(dt > 0 && dt < 0.25) || !(goes.length() < 60)) goes.set(0, 0, 0);
       strike(f), (falling.visible = !!what), (splash.visible = sheet.visible = false);
       if (!what) return void (was = undefined);
       const g = WAYS[what], gust = n.wind.speed * gustAt(n, p.x, p.z), v: [number, number, number] = [n.wind.to[0] * gust * g.blown, -g.down, n.wind.to[1] * gust * g.blown], hard = under ? 0.7 : w.hard, steady = what !== was || !(dt >= 0 && dt < 1);
       // (how far it has all come: by the clock when it begins, and from then on a step at a time, so that a gust throws nothing about)
       drift = drift.map((d, k) => (steady ? (v[k] * f.time) % 1e4 : d + v[k] * dt)) as typeof drift, (was = what);
-      if (!under) chart(land, p.x, p.z, f.until);
-      const strong = Math.min(1, q.calls / 2600 + 0.06), size = crisp ? (what === 'dust' ? 1.6 : 2.6) : look.water === 'painted' ? 1.9 : 1, few = crisp ? 0.34 : look.water === 'painted' ? 0.6 : 1, box = g.box * (0.75 + 0.25 * strong), at = [p.x, p.y, p.z];
-      for (const [x, b] of [[u.uNear.value, box], [u.uFar.value, box * WIDER]] as const) x.set(...(drift.map((d, k) => frac((d - at[k]) / b)) as [number, number, number]));
-      (u.uBox.value = box), u.uGoes.value.set(...v), u.uEyeGoes.value.copy(goes), (u.uTurns.value = f.time % 4096), (u.uClock.value = f.time % 1024), (u.uPoint.value = tallOf(f.camera) / f.size[1]);
-      u.uWay.value.set(g.size * size * (what === 'snow' ? 0.75 + 0.5 * hard : 1), g.long * (what === 'snow' ? driven : 1) * (crisp ? 1.7 : 1), g.sway, 0), u.uSay.value.set(g.form, pen && what !== 'dust' ? 2 : crisp ? 1 : 0, crisp && what !== 'dust' ? 0.9 : g.hides, +(what !== 'motes'));
+      const strong = Math.min(1, q.calls / 2600 + 0.06), size = crisp ? (what === 'dust' ? 1.6 : 2.6) : look.water === 'painted' ? 1.9 : 1, few = crisp ? 0.34 : look.water === 'painted' ? 0.6 : 1, all = f.mid ? pictured(f.camera) : 0, box = all || g.box * (0.75 + 0.25 * strong), wider = all ? 1 : WIDER, at = before(f, p, all, u.uMid.value).toArray();
+      if (!under) chart(land, p.x, p.z, f.until, Math.max(CELL, all / (PATCH - 2 * SLIP)));
+      // (an eye sees most of what falls close by, and large: a picture without perspective has nothing close by, and shows it as much larger than it is as the picture is higher than what one sees of near drops)
+      const large = f.mid ? Math.max(1, 2 / f.camera.projectionMatrix.elements[5] / 14) : 1;
+      for (const [x, b] of [[u.uNear.value, box], [u.uFar.value, box * wider]] as const) x.set(...(drift.map((d, k) => frac((d - at[k]) / b)) as [number, number, number]));
+      (u.uBox.value = box), (u.uWider.value = wider), u.uGoes.value.set(...v), u.uEyeGoes.value.copy(goes), (u.uTurns.value = f.time % 4096), (u.uClock.value = f.time % 1024), (u.uPoint.value = tallOf(f.camera) / f.size[1]);
+      u.uWay.value.set(g.size * size * large * (what === 'snow' ? 0.75 + 0.5 * hard : 1), g.long * large * (what === 'snow' ? driven : 1) * (crisp ? 1.7 : 1), g.sway, 0), u.uSay.value.set(g.form, pen && what !== 'dust' ? 2 : crisp ? 1 : 0, crisp && what !== 'dust' ? 0.9 : g.hides, +(what !== 'motes'));
       falling.geometry.instanceCount = Math.max(1, Math.round(MOST * strong * g.much * few * (0.12 + 0.88 * hard)));
       const haze = new THREE.Color(w.haze ?? '#ffffff'), hue = u.uHue.value as THREE.Vector3;
       what === 'dust' ? hue.set(haze.r, haze.g, haze.b) : what === 'ash' ? hue.set(0.5, 0.48, 0.46) : what === 'spores' ? hue.set(0.55 + haze.r, 0.85 + haze.g, 0.4 + haze.b) : what === 'motes' ? hue.copy(u.uUnderColor.value).multiplyScalar(2.2).addScalar(0.05) : what === 'snow' ? hue.set(1.5, 1.54, 1.6) : hue.set(0.95, 0.98, 1);
 
       if (what === 'rain' || what === 'hail') {
-        (splash.visible = known), (u.uHail.value = +(what === 'hail')), (u.uSize.value = what === 'hail' ? 0.26 : crisp ? 0.16 : 0.075), u.uAt.value.set(frac(p.x / SPLASH_BOX), frac(p.z / SPLASH_BOX)), splashSays.value.copy(u.uSay.value), (splashSays.value.z = crisp ? 0.9 : 0.6);
+        (splash.visible = known), (u.uWide.value = all || SPLASH_BOX), (u.uHail.value = +(what === 'hail')), (u.uSize.value = (what === 'hail' ? 0.26 : crisp ? 0.16 : 0.075) * large), u.uAt.value.set(frac(p.x / u.uWide.value), frac(p.z / u.uWide.value)), splashSays.value.copy(u.uSay.value), (splashSays.value.z = crisp ? 0.9 : 0.6);
         splash.geometry.instanceCount = Math.max(1, Math.round(SPLASHES * strong * few * hard));
       }
       const blown = what === 'dust' ? hard : what === 'snow' ? hard * driven * 1.4 : 0;
       if (blown > 0.02) {
         // (they go by more slowly than the wind, as what rolls does)
         wafts = [0, 1].map((k) => (steady ? (v[k * 2] * 0.55 * f.time) % 1e4 : wafts[k] + v[k * 2] * 0.55 * dt)) as [number, number];
-        (sheet.visible = true), sheetGoes.value.set(frac((wafts[0] - p.x) / SHEET_BOX), 0, frac((wafts[1] - p.z) / SHEET_BOX)), sheetSays.value.set(0, crisp ? 1 : 0, (crisp ? 0.5 : 0.42) * blown, 0), what === 'dust' ? sheetHue.value.set(0.84, 0.78, 0.7) : sheetHue.value.set(1.12, 1.13, 1.15);
+        (sheet.visible = true), (sheetWide.value = Math.max(all, SHEET_BOX)), sheetGoes.value.set(frac((wafts[0] - p.x) / sheetWide.value), 0, frac((wafts[1] - p.z) / sheetWide.value)), sheetSays.value.set(0, crisp ? 1 : 0, (crisp ? 0.5 : 0.42) * blown, 0), what === 'dust' ? sheetHue.value.set(0.84, 0.78, 0.7) : sheetHue.value.set(1.12, 1.13, 1.15);
         sheet.geometry.instanceCount = Math.max(1, Math.round(SHEETS * (0.25 + 0.75 * strong) * (crisp ? 0.4 : 1)));
       }
     },

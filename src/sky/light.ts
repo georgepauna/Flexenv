@@ -14,8 +14,15 @@ import { snowOn } from './year';
 
 /** What the sun gives above the air, so that a white sheet facing it well up in a clear sky is 1. */
 const SUN: P3 = [1.09, 1.11, 1.15];
-/** By starlight alone (many times what a meter finds: a night without a moon is still to be played in); what an eye makes of moonlight, and of the sky it lights; what the highest air still catches when the sun is well under; a shut sky's grey. */
+/** By starlight alone (many times what a meter finds); what an eye makes of moonlight, and of the sky it lights; what the highest air still catches when the sun is well under; a shut sky's grey. */
 const STARLIT: P3 = [0.0064, 0.0092, 0.0166], MOONLIT: P3 = [1.12, 1.32, 1.6], BY_MOON: P3 = [0.56, 0.88, 1.36], DUSK: P3 = [0.0062, 0.0115, 0.031], GREY: P3 = [0.96, 1, 1.07], NONE: P3 = [0, 0, 0];
+
+/**
+ * How light the land is at the least, as the eye that has opened to it sees it: a midnight without a moon, under a storm, is still to be played in, and was black but for the sky. What is lacking comes from all round, more from above than from below, and
+ * only to what stands on the land: the sky over it is as dark as it is, or it would be no night. A storm at noon is nearly twice as light. (Not all of the lack is made up, so that a storm is still darker than a clear night.)
+ * In mist so thick that nothing stands clear of it less is given, and the mist has its part: what stands in it goes into something as light as itself.
+ */
+const LEAST = 0.15, FROM_BELOW = 0.6;
 
 /** What stands for the sun in a sky that has none, as that of a hollow world: it never comes up. */
 const SUNLESS: Body = { id: '', kind: 'sun', to: [0, -1, 0], color: [1, 1, 1], size: 0.5, full: 1, light: 0 };
@@ -110,7 +117,7 @@ export function daylight(model: Model, s: State): Daylight {
     return other ? mix(one, other[k], 0.5 * (1 - sure)) : one;
   };
   let horizon = between('horizon'), above = between('above'), direct = times(main.light, sure);
-  if (rival) above = plus(above, plus(times(main.light, clamp(to[1])), rival.light, main.b.kind === 'sun' ? clamp(rival.b.to[1]) : 0), 0.6 * (1 - sure));
+  if (rival) above = plus(above, plus(times(main.light, clamp(to[1])), rival.light, clamp(rival.b.to[1])), 0.6 * (1 - sure));
   let glow = byMoon ? mix(horizon, byMoon.glow, moonlit) : mix(horizon, (bySun ?? round(main.b)).glow, smooth(LATE, -0.06, night));
   glow = mix(horizon, glow, sure);
   const up = clamp(to[1]), others = beams.filter((x) => x !== main && x.b.kind === 'sun' && lumen(x.light) > 0).map((x) => ({ b: x.b, light: times(x.light, sure) }));
@@ -147,11 +154,12 @@ export function daylight(model: Model, s: State): Daylight {
   // (of what takes light from a clean day's view a good part is the air itself, which takes blue six times as fast as red; in mist there is nothing but mist)
   const hue: P3 = dense > 0 ? [0, 1, 2].map((q) => 1 + (Math.min(1, (RAY[1] * p.air) / 1000 / dense) * (RAY[q] - RAY[1])) / RAY[1]) as P3 : [1, 1, 1];
   const told = (c: P3): P3 => times(c, gain), bright = lumen(above) + lumen(direct) * (0.35 + 0.65 * up) + others.reduce((a, x) => a + lumen(x.light) * past * (0.35 + 0.65 * clamp(x.b.to[1])), 0), opens = Math.max(1, pow(1.2 / (bright * gain + lumen(starry) + 1e-4), 0.54 - 0.1 * w.dark * shut)), expose = (7 * opens) / (opens + 6), most = 2.2 / expose, dim = airy ? lerp(0.25, 0.8, over) : 0, rims = airy ? lerp(0.45, 0.85, thick) : 0;
+  const seen = lumen(told(above)) + lumen(starry) + lumen(told(direct)) * up, murk = airy ? 1 - smooth(200, 1200, w.sight) : 0, lack = times(STARLIT, (0.9 * Math.max(0, (LEAST * (1 - 0.4 * murk)) / expose - seen)) / lumen(STARLIT)), misty = times(lack, 0.75 * murk);
   return {
     to, sun: told(direct), night: night <= LATE, bodies: bodies.map(({ light: _, ...b }) => b), others: others.map((x) => ({ to: x.b.to, sun: told(times(x.light, past)) })),
-    above: plus(told(above), starry), below: both(plus(told(plus(times(direct, up), above)), starry), mix(p.ground, [0.8, 0.83, 0.88], snowy)),
-    zenith: plus(told(zenith), starry, dim), horizon: capped(plus(told(horizon), starry, rims), most), glow: capped(plus(told(glow), starry, rims), most), sky: { ...air, gain, most, night: times(starry, dim), edge: times(starry, rims) }, cloud: { lit: capped(plus(told(cloud.lit), starry, 0.35), most), shade: plus(told(cloud.shade), starry, 0.15), high: capped(plus(told(cloud.high), starry, 0.25), most) },
-    fog: { color: capped(plus(told(horizon), starry, rims), most), dense, hue, thins }, under: { color: both(told(plus(times(direct, up * 0.9), above)), times(p.tint, 0.9)), dense: 3 / Math.max(1, model.waters.clear), fades: p.fades },
-    stars: airy ? dark * (1 - smooth(0.1, 0.95, cover)) * smooth(1500, 9000, w.sight) * (1 - 0.45 * (main.b.kind === 'moon' ? main.b.full * smooth(0, 0.3, to[1]) : 0)) : lerp(0.55, 1, dark), aurora: auroraAt(model, s, dark * (1 - smooth(0.2, 0.9, cover)) * smooth(1500, 9000, w.sight)), expose,
+    above: plus(plus(told(above), starry), lack), below: plus(both(plus(told(plus(times(direct, up), above)), starry), mix(p.ground, [0.8, 0.83, 0.88], snowy)), lack, FROM_BELOW),
+    zenith: plus(told(zenith), starry, dim), horizon: capped(plus(plus(told(horizon), starry, rims), misty), most), glow: capped(plus(plus(told(glow), starry, rims), misty), most), sky: { ...air, gain, most, night: times(starry, dim), edge: plus(times(starry, rims), misty) }, cloud: { lit: capped(plus(told(cloud.lit), starry, 0.35), most), shade: plus(told(cloud.shade), starry, 0.15), high: capped(plus(told(cloud.high), starry, 0.25), most) },
+    fog: { color: capped(plus(plus(told(horizon), starry, rims), misty), most), dense, hue, thins }, under: { color: both(told(plus(times(direct, up * 0.9), above)), times(p.tint, 0.9)), dense: 3 / Math.max(1, model.waters.clear), fades: p.fades },
+    stars: airy ? dark * (1 - smooth(0.1, 0.95, cover)) * smooth(1500, 9000, w.sight) * (1 - 0.45 * moonlit * pale.reduce((most, b) => Math.max(most, b.full * smooth(0, 0.3, b.to[1])), 0)) : lerp(0.55, 1, dark), aurora: auroraAt(model, s, dark * (1 - smooth(0.2, 0.9, cover)) * smooth(1500, 9000, w.sight)), expose,
   };
 }

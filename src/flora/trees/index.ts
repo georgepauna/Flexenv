@@ -1,6 +1,6 @@
 // Trees with a trunk and boughs: broadleaves, conifers and dead ones.
-import type { P3, Solid } from '../../geom';
-import { clamp, cos, lerp, sin, smooth, TAU } from '../../maths';
+import type { P3, Ring, Solid, V2 } from '../../geom';
+import { atan2, clamp, cos, lerp, sin, smooth, TAU } from '../../maths';
 import type { Look } from '../../look';
 import { faceted, Sink } from '../../mesh/build';
 import type { Buffers, Mesh, Paint } from '../../mesh/types';
@@ -8,33 +8,61 @@ import { roll2 } from '../../rng';
 import { seen } from '../seen';
 import { registerGrower, registerSpecies } from '../registry';
 import type { Grower, Plant, PlantOptions, Species } from '../types';
-import { drawFruit, drawWood, footOf, type Wood } from './bark';
+import { drawFruit, drawWood, girthOf, propDeep, stiltOf, wallsOf, type Wood } from './bark';
 import { brush, STALK } from './crown';
 import { bulksOf, crownOf, foliage } from './foliage';
-import { frameOf, treeOf, type Frame, type Lobe, type Tree } from './grow';
+import { frameOf, stemAt, treeOf, type Frame, type Lobe, type Tree } from './grow';
 import { TREES } from './species';
 import { between, hexOf, linearOf, pour, tinted, tintTo } from './wood';
 
-/** What stops a body: a post, and what stands round it. */
+/** The height a post is as thick at as the trunk that is drawn, metres: a body is stopped by the widest of it between its ankles and its head, and what spreads does so towards the ground. */
+const MET = 0.5;
+/** Over this nothing stops a man, metres. */
+const HEAD = 1.9;
+/** Ways round a trunk that it is measured in. */
+const WAYS = 24;
+const mean = (r: number[]): number => r.reduce((a, b) => a + b, 0) / r.length;
+/** How thick it is drawn there, and all its stems together. */
+const thickOf = (f: Frame): number => (f.stems.length ? f.trunk * 0.5 : 0) + mean(girthOf(f, 0, MET, WAYS));
+/** The least ring about a trunk with ribs as deep as a man: its outermost points, and no more of them than show. */
+function hullOf(r: number[]): Ring {
+  const at = r.map((l, i): V2 => [cos((i / r.length) * TAU) * l, -sin((i / r.length) * TAU) * l]).reverse(), first = at.reduce((b, p, i) => (p[0] > at[b][0] ? i : b), 0), out: Ring = [];
+  for (let i = 0; i <= at.length; i++) {
+    const c = at[(first + i) % at.length];
+    while (out.length > 1) { const [a, b] = out.slice(-2); if ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) > 0.02 * dist(a, c)) break; out.pop(); }
+    out.push(c);
+  }
+  return out.slice(0, -1);
+}
+const dist = (a: V2, b: V2): number => Math.sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]));
+/** A post for one of its stems: as thick as that is drawn, and where it is at a man's chest if it leans. */
+const postOf = (f: Frame, stem: number, height: number): Extract<Solid, { shape: 'cylinder' }> => { const [x, , z] = stemAt(f, stem, 1); return { shape: 'cylinder', at: [x, 0, z], radius: mean(girthOf(f, stem, MET, WAYS)), height }; };
+/** What stops a body: a post as thick as the trunk is drawn, or one to each stem, and what stands round it. */
 function solidsOf(f: Frame): Solid[] {
-  const { p, trunk, height, clear } = f, high = Math.max(Math.min(height * 0.9, clear + (height - clear) * 0.35), 2), post: Solid = { shape: 'cylinder', at: [0, 0, 0], radius: trunk, height: high }, foot = footOf(f);
+  const { p, trunk, height, clear } = f, high = Math.max(Math.min(height * 0.9, clear + (height - clear) * 0.35), 2), ring = girthOf(f, 0, MET, WAYS), radius = mean(ring), post = postOf(f, 0, high);
+  const inner = trunk * 0.6, walls = wallsOf(f).map((w): Solid => ({ shape: 'box', at: [(cos(w.way) * (w.far + inner)) / 2, 0, (-sin(w.way) * (w.far + inner)) / 2], size: [w.far - inner, w.high, w.thick], yaw: w.way }));
   if (p.hollow) {
     // (a ring with a gap where the hollow opens, so that one can step in)
-    const out: Solid[] = [{ shape: 'cylinder', at: [0, p.hollow * height, 0], radius: trunk, height: high - p.hollow * height }];
-    for (let k = 0; k < 8; k++) { const a = -TAU / 4 + 0.72 + ((k + 0.5) / 8) * (TAU - 1.44); out.push({ shape: 'box', at: [cos(a) * trunk * 0.78, 0, -sin(a) * trunk * 0.78], size: [trunk * 0.5, p.hollow * height, trunk * 0.62], yaw: a }); }
+    const out: Solid[] = [...walls, { ...post, at: [post.at[0], p.hollow * height, post.at[2]], height: high - p.hollow * height }], within = trunk * 0.53;
+    for (let k = 0; k < 8; k++) { const a = -TAU / 4 + 0.72 + ((k + 0.5) / 8) * (TAU - 1.44), far = ring[Math.round((a / TAU + 1) * WAYS) % WAYS]; out.push({ shape: 'box', at: [(cos(a) * (far + within)) / 2, 0, (-sin(a) * (far + within)) / 2], size: [far - within, p.hollow * height, far * 0.6], yaw: a }); }
     return out;
   }
-  if (p.buttress) return [post, ...f.roots.map(([a, s]): Solid => { const far = trunk * (1 + p.buttress * s * 0.62); return { shape: 'box', at: [(cos(a) * far) / 2, 0, (-sin(a) * far) / 2], size: [far, foot * 0.42, trunk * 0.35], yaw: a }; })];
-  if (p.stilts) return [{ ...post, radius: trunk + height * 0.13, height: height * 0.2 }, post];
-  if (p.props) return [post, ...f.props.map(([x, z]): Solid => ({ shape: 'cylinder', at: [x, 0, z], radius: trunk * 0.24, height: clear }))];
-  return [p.snapped > 0.1 ? { ...post, height } : post];
+  if (p.stilts) return [post, ...Array.from({ length: p.stilts }, (_, i): Solid => {
+    // (a wall under each arch, out from where it is over a man's head)
+    const { up, thick, at } = stiltOf(f, i), a = at(up > HEAD ? Math.sqrt((1 - HEAD / up) / 1.03) : 0), b = at(1), x = b[0] - a[0], z = b[2] - a[2];
+    return { shape: 'box', at: [(a[0] + b[0]) / 2, 0, (a[2] + b[2]) / 2], size: [Math.sqrt(x * x + z * z) + thick, Math.min(up, HEAD), thick * 2], yaw: atan2(-z, x) };
+  })];
+  if (p.props) return [post, ...f.props.map(([x, z]): Solid => ({ shape: 'cylinder', at: [x, -propDeep(f, x, z), z], radius: trunk * 0.24, height: clear + propDeep(f, x, z) }))];
+  if (f.stems.length) return f.stems.map((_, k) => postOf(f, k, high));
+  if (p.snapped > 0.1) return [{ ...post, height }];
+  return [Math.max(...ring) - radius > 0.15 && !p.buttress ? { shape: 'prism', outline: [[hullOf(ring)]], y: high, thick: high } : post, ...walls];
 }
 const kept = new WeakMap<Species, Map<number, Plant>>();
 function plantOf(s: Species, variant: number): Plant {
   let of = kept.get(s);
   if (!of) kept.set(s, (of = new Map()));
   let k = of.get(variant);
-  if (!k) { const f = frameOf(s, variant); of.set(variant, (k = { species: s.id, variant, height: f.height, trunk: f.trunk, crown: f.crown, clear: f.clear, solids: solidsOf(f) })); }
+  if (!k) { const f = frameOf(s, variant); of.set(variant, (k = { species: s.id, variant, height: f.height, trunk: thickOf(f), crown: f.crown, clear: f.clear, solids: solidsOf(f) })); }
   return k;
 }
 
@@ -71,7 +99,7 @@ function woodOf(t: Tree, o: Required<PlantOptions>, lod: Level, within?: Lobe[])
   const base = { most: MOST[leaves][lod] * (bare ? 0.9 : 0.36), within, falls, reach: falls && closed ? (tiers ? 0.5 : 0.7) : 1 }, few = falls ? (leaves === 'blobs' ? 34 : 22) - 10 * lod : 1;
   if (lod === 0) return { ...base, limbs: hidden && !within ? few : within && falls ? few : column ? 40 : bare ? Math.round(lerp(1000, 60, Math.min(1, chunk * 1.15))) : chunk < 0.5 ? 1000 : Math.round(lerp(90, 14, clamp((chunk - 0.5) / 0.35))), sides: Math.round(lerp(24, 9, chunk) * (t.trunk > 1.2 ? 1.6 : 1)), least: falls ? 0 : within ? t.trunk * 0.17 : chunk * 0.055 * Math.min(1, t.trunk * 3), spare: lerp(2.2, 3.4, chunk), rough };
   if (lod === 1) return { ...base, limbs: falls ? few : hidden && !within ? 1 : cards || bare ? 34 : 9, sides: cards ? 8 : 7, least: falls ? 0 : within ? t.trunk * 0.17 : 0.012, spare: 3, rough: 0 };
-  return { ...base, limbs: bare ? 20 : Math.min(3, t.p.arms), sides: bare ? 4 : 3, least: 0, spare: bare ? 8 : 14, rough: -1 };
+  return { ...base, limbs: bare ? 24 : Math.min(3, t.p.arms), sides: 3, least: 0, spare: bare ? 5 : 14, rough: -1 };
 }
 /** The colour that a tree of a kind may lean to beside its fellows: lighter and a little warmer, and never that of another season. */
 const cousin = (hex: string): string => tinted(hex, [1.7, 1.45, 1.25]);
@@ -106,7 +134,7 @@ function mesh(s: Species, variant: number, o: Required<PlantOptions>): Mesh {
   if (!leafy) (parts.bark = make(wood)), (paints.bark = bark);
   else if (lod === 2 || (lod === 1 && !bareSome)) {
     // (right in summer: whoever turns the leaves with the year leaves out what is laid at the stalk)
-    pour(wood, leaf, picture ? STALK : null, tintTo(leaves.color, hexOf(p.wood)));
+    pour(wood, leaf, STALK, tintTo(leaves.color, hexOf(p.wood)));
     (parts.leaves = make(leaf)), (paints.leaves = { ...leaves, turns: [year[0], year[1], year[2], year[3]] });
   } else {
     if (lod === 1 && twigs.count) pour(wood, twigs, STALK, tintTo(fine.color, hexOf(p.wood))), (parts.twigs = make(twigs)), (paints.twigs = fine);

@@ -192,6 +192,16 @@ describe('rocks', () => {
       expect(paint.surface).toBe(id === 'crag' || stone === 'slate' || stone === 'lava' ? stone : 'fieldstone');
     }
   });
+  it('leave of a cliff in the sea a tower that thins as it goes up, with a broken head', () => {
+    for (const v of VARIANTS) {
+      const { size: [, H] } = rockOf('stack', v), { b } = drawn('stack', v, 'chalk', LOOKS[0], 0), wide = (from: number, to: number): number => {
+        const x: number[] = [], z: number[] = [];
+        for (let i = 0; i < b.position.length; i += 3) if (b.position[i + 1] > H * from && b.position[i + 1] < H * to) x.push(b.position[i]), z.push(b.position[i + 2]);
+        return (Math.max(...x) - Math.min(...x)) * (Math.max(...z) - Math.min(...z));
+      };
+      expect(wide(0.8, 0.95), `${v}`).toBeLessThan(0.75 * wide(0.25, 0.45)), expect(rockOf('stack', v).tops, `${v}`).toEqual([]);
+    }
+  });
   it('let a man through an arch', () => {
     for (const v of VARIANTS) {
       const { size, solids } = rockOf('arch', v), { b } = drawn('arch', v, 'sandstone', LOOKS[0], 0);

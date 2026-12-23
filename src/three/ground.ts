@@ -13,9 +13,9 @@ import type { Now } from '../sky';
 import { SURFACE_AT, surfaceInfo } from '../surface';
 import { dress } from './air';
 import { toGeometry } from './geometry';
-import { groundMore, groundShape, noises, type GroundLook, type GroundUniforms } from './groundshader';
+import { BARE, groundMore, groundShape, noises, type GroundLook, type GroundUniforms } from './groundshader';
 import { materialOf } from './materials';
-import { makeSurfaces, seasonOf } from './surfaces';
+import { makeSurfaces, seasonOf, whole } from './surfaces';
 import { eyeOf, type Frame, type Piece, type Stage } from './types';
 
 /** Metres across a facet, where a look has them. */
@@ -102,7 +102,6 @@ export function groundView(stage: Stage): Piece {
       m.steep = Math.sqrt(1 - least * least) / Math.max(least, 1e-3);
       const g = new THREE.InstancedBufferGeometry(), put = (name: string, a: Int16Array | Uint8Array | Float32Array, n: number): void => void g.setAttribute(name, new THREE.BufferAttribute(a, n, !(a instanceof Float32Array)));
       put('position', t.position, 3), put('normal', t.normal, 4), put('above', t.above, 2), put('morph', t.morph, 1), put('lies', t.lies, 4), put('lands', t.place, 4);
-      if (t.wood) put('wood', t.wood, 4);
       for (const [name, a] of [['share', t.share], ['over', t.over]] as const) {
         const b = new THREE.InterleavedBuffer(a, 8);
         g.setAttribute(`${name}A`, new THREE.InterleavedBufferAttribute(b, 4, 0, true)), g.setAttribute(`${name}B`, new THREE.InterleavedBufferAttribute(b, 4, 4, true));
@@ -114,6 +113,7 @@ export function groundView(stage: Stage): Piece {
         if (a instanceof Uint32Array) (b as unknown as { gpuType: number }).gpuType = THREE.IntType;
         g.setAttribute(name, b);
       }, layers = new Uint32Array(4);
+      if (t.wood) massed(t, side + 1, x0, z0, s), put('wood', t.wood, 4);
       t.palette.forEach((id, q) => ((layers[q >> 2] |= surfaces.layer(id, 20 + w.half * 0.05) << ((q & 3) * 8)), (layers[2 + (q >> 2)] |= SURFACE_AT[id] << ((q & 3) * 8))));
       if (stage.look.facet) m.slot = facets.put(t, side + 1);
       one('layers', layers), one('tile', Float32Array.of(1 << w.tile.level, w.country ? 2 : t.wood ? 1 : 0, Math.max(1, Math.min(side, Math.round(FACET / s))), side)), one('facet', Float32Array.of(x0, z0, s, m.slot));
@@ -276,8 +276,8 @@ export function groundView(stage: Stage): Piece {
       if (fresh || eye.distanceTo(told) > q.ground * 0.008) choose();
       if (dirty) settle(), (dirty = false);
     },
-    restyle() {
-      surfaces.restyle(), dressed(), seekLeaves(), (fresh = true), (year = -1);
+    restyle(lost) {
+      surfaces.restyle(lost), lost && facets.anew(), dressed(), seekLeaves(), (fresh = true), (year = -1);
       if (rim) rim.material = wallMat(rim.userData.paint);
       // (facets are cut from a tile's own points, which are gone from here once they are sent)
       for (const m of made.values()) if (stage.look.facet && m.mesh && m.slot < 0) m.stale = true;
@@ -299,6 +299,24 @@ export function groundView(stage: Stage): Piece {
   };
 }
 
+/**
+ * Writes into the third number of a tile's woods how much of a wood stands round each point, 0 to 1: a grove that only one point knows of would be raised to a pointed tent, and lies low. Woods are told at every second point of a lattice of `m` by `m`;
+ * at a tile's rim only the points along it are asked, which its neighbour has as well.
+ */
+export function massed(t: Pick<GroundTile, 'position' | 'place' | 'wood'>, m: number, x0: number, z0: number, step: number): void {
+  const half = (m + 1) / 2, round = new Uint8Array(half * half), rim = (v: number): boolean => v === 0 || v === half - 1, wood = t.wood!;
+  for (let j = 0; j < half; j++) for (let i = 0; i < half; i++) {
+    const a = rim(i) ? 0 : 1, b = rim(j) ? 0 : 1;
+    let sum = 0;
+    for (let v = j - b; v <= j + b; v++) for (let u = i - a; u <= i + a; u++) sum += t.place[(v * 2 * m + u * 2) * 4 + 3];
+    round[j * half + i] = sum / ((1 + 2 * a) * (1 + 2 * b));
+  }
+  const at = (v: number): number => Math.min(m - 1, Math.max(0, v)) / 2;
+  for (let k = 0; k * 4 < wood.length; k++) {
+    const u = at((t.position[k * 3] - x0) / step), v = at((t.position[k * 3 + 2] - z0) / step), i = Math.min(half - 2, Math.floor(u)), j = Math.min(half - 2, Math.floor(v)), p = u - i, q = v - j, o = j * half + i;
+    wood[k * 4 + 2] = (round[o] * (1 - p) + round[o + 1] * p) * (1 - q) + (round[o + half] * (1 - p) + round[o + half + 1] * p) * q;
+  }
+}
 /** The triangles of a tile that nothing cuts, on every second of its points. */
 const everySecond = (): THREE.BufferAttribute => {
   const m = LATTICE + 1, out: number[] = [];
@@ -309,8 +327,6 @@ const everySecond = (): THREE.BufferAttribute => {
   return new THREE.BufferAttribute(Uint16Array.from(out), 1);
 };
 
-/** How much of the ground a wood without leaves hides. */
-const BARE = 0.72;
 /** What each country's woods look like from afar at a time of the year: the colour of their leaves, as `leaves` has the paint of each kind of tree, and how much hides the ground. */
 function woodColors(land: Land, year: number, leaves: ReadonlyMap<string, Paint>, out: Float32Array): void {
   const { a, b, t } = seasonOf(year), own = new THREE.Color(), summer = new THREE.Color(), other = new THREE.Color();
@@ -331,7 +347,7 @@ function woodColors(land: Land, year: number, leaves: ReadonlyMap<string, Paint>
 }
 
 /** The corners that facets are cut from: of each tile's points the height, and the one colour that all that lies there comes to. */
-function facetsOf(stage: Stage): { texture: THREE.DataArrayTexture; put(t: GroundTile, points: number): number; free(slot: number): void; dispose(): void } {
+function facetsOf(stage: Stage): { texture: THREE.DataArrayTexture; put(t: GroundTile, points: number): number; free(slot: number): void; anew(): void; dispose(): void } {
   const m = LATTICE + 1, make = (depth: number): THREE.DataArrayTexture => {
     const t = new THREE.DataArrayTexture(new Float32Array(m * m * 4 * depth), m, m, depth);
     (t.format = THREE.RGBAFormat), (t.type = THREE.FloatType), (t.minFilter = t.magFilter = THREE.NearestFilter), (t.needsUpdate = true), (t.onUpdate = () => void (t.userData.sent = true));
@@ -364,6 +380,7 @@ function facetsOf(stage: Stage): { texture: THREE.DataArrayTexture; put(t: Groun
       return slot;
     },
     free: (slot) => void (slot >= 0 && empty.push(slot)),
+    anew: () => whole(texture),
     dispose: () => texture.dispose(),
   };
 }

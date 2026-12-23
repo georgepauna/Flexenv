@@ -6,15 +6,16 @@ import { meets, type Rect } from '../geom';
 import { speciesOf, SPECIES } from '../flora';
 import type { Land } from '../land';
 import { landAt } from '../mesh/around';
-import type { Layer } from '../model';
+import type { Layer, Model } from '../model';
 import { ROCKS } from '../rocks';
 import { PLOT, treesOver, type Standing, type Strewn } from '../scatter';
 import { snowLies } from '../sky';
 import { Batch, before, lay, off, Plots, Shelf, Sight, sortOf, type Flavour, type Lod, type Sort } from './batches';
 import { toGeometry } from './geometry';
 import { grassView } from './grass';
-import { BOLE_GLSL, materialOf, pictured, shadowOf, wooden } from './materials';
+import { materialOf, pictured, shadowOf, wooden } from './materials';
 import { BAND, boleOf, CROWD_GLSL, FAINT, LOW, Pictures, SHAPE_SHADE_GLSL, TWIGS_GLSL, type Far } from './impostors';
+import { STANDS_GLSL } from './shaders';
 import { eyeOf, type Frame, type Piece, type Stage } from './types';
 
 const LAYERS = ['trees', 'under', 'rocks', 'stones'] as const;
@@ -100,6 +101,16 @@ function crowds(land: Land, s: Strewn, round: (i: number) => number, to: Float32
   }
 }
 
+type Gone = Model['gone'];
+/** What of a list of things felled was not in the one before. A place may be in it twice: what was planted there again may be felled again. */
+function newIn(was: Gone, is: Gone): Gone {
+  const name = ({ layer, at }: Gone[number]): string => `${layer}/${at[0]}/${at[1]}`, had = new Map<string, number>();
+  let k = 0;
+  while (k < was.length && was[k] === is[k]) k++;
+  for (const g of was.slice(k)) had.set(name(g), (had.get(name(g)) ?? 0) + 1);
+  return is.slice(k).filter((g) => ((n) => !n || (had.set(name(g), n - 1), false))(had.get(name(g))));
+}
+
 const undone = (m: THREE.InstancedMesh): void => (m.geometry.dispose(), (m.material as THREE.Material).dispose(), m.customDepthMaterial?.dispose(), void m.dispose());
 /** Which plant or rock: as `thingOf` tells of one that stands on the land, or no more of it than its `kind`. */
 export type OneOf = Pick<Standing, 'kind'> & Partial<Standing>;
@@ -122,7 +133,7 @@ export class Thing extends THREE.Group {
     for (const m of [...this.children] as THREE.InstancedMesh[]) this.remove(m), undone(m);
     if (meshes.length) this.add(...meshes);
   }
-  dispose(): void {
+  override dispose(): void {
     this.wear([]), this.gone(this), this.removeFromParent();
   }
 }
@@ -137,7 +148,7 @@ export interface PlantsPiece extends Piece {
 }
 export function plantsView(stage: Stage): PlantsPiece {
   const object = new THREE.Group(), sight = new Sight(), sorts = new Map<string, Sort>(), floats = new Set(ROCKS.filter((r) => r.floats).map((r) => r.id));
-  const shelf = new Shelf(stage, sight, object, (s, lod) => (shown ? LEVEL[lod] : s.layer === 'rocks' || s.layer === 'stones' ? (floats.has(s.kind) ? PLAIN : MOSSY) : s.layer === 'under' ? shaded : lod > 0 ? wooded(s.kind) : tree), (s, lod) => ((c) => lod >= c[0] && lod <= c[1])(CASTS[s.layer as 'trees']));
+  const shelf = new Shelf(stage, sight, object, (s, lod) => (shown ? LEVEL[lod] : s.layer === 'rocks' || s.layer === 'stones' ? (floats.has(s.kind) ? PLAIN : MOSSY) : s.layer === 'under' ? (lod === 2 && !speciesOf(s.kind).leaves[3] ? hazy : shaded) : lod > 0 ? wooded(s.kind) : tree), (s, lod) => ((c) => lod >= c[0] && lod <= c[1])(CASTS[s.layer as 'trees']));
   const pictures = new Pictures(stage, shelf), grass = grassView(stage), eye = new THREE.Vector3(), count = { level: [0, 0, 0], pictures: 0, tufts: 0, plots: 0 };
   object.add(pictures.object, grass.object);
   /**
@@ -150,9 +161,10 @@ export function plantsView(stage: Stage): PlantsPiece {
       key: 'wood', own: kind,
       more(s) {
         outside(s), Object.assign(s.uniforms, { uFarCrowd: pictures.uniforms.uFarCrowd, uBole });
-        s.vertexShader = before(before(s.vertexShader, 'void main() {', `${CROWD_GLSL}\nvarying vec3 vBole;`), '#include <fog_vertex>', '{ float up = clamp((placeAt.y - footAt.y) / max(state.w, 0.1), 0.0, 1.0); vBole = vec3(up, length(transformed.xz), crowded(up, state.z, distance(footAt.xyz, cameraPosition))); }');
-        let f = before(before(s.fragmentShader, 'void main() {', `uniform vec3 uBole; varying vec3 vBole;\n${BOLE_GLSL}${TWIGS_GLSL}`), '#include <lights_physical_fragment>', 'diffuseColor.rgb *= vBole.z;');
-        f = wooden(f, 'vBole.xy, uBole.xy');
+        s.vertexShader = before(before(s.vertexShader, 'void main() {', `${STANDS_GLSL}${CROWD_GLSL}\nvarying vec3 vBole;`), '#include <fog_vertex>', '{ float up = clamp((placeAt.y - footAt.y) / max(state.w, 0.1), 0.0, 1.0); vBole = vec3(up, length(transformed.xz), crowded(up, state.z, distance(footAt.xyz, STANDS))); }');
+        s.fragmentShader = before(before(s.fragmentShader, 'void main() {', `uniform vec3 uBole; varying vec3 vBole;\n${TWIGS_GLSL}`), '#include <lights_physical_fragment>', 'diffuseColor.rgb *= vBole.z;');
+        wooden(s, 'vBole.xy, uBole.xy');
+        let f = s.fragmentShader;
         // (a haze of twigs, at the level where there are none: what was a leaf of it is there or not)
         if (f.includes('turnA')) f = before(f, '#include <alphatest_fragment>', `
 #ifdef USE_ALPHATEST
@@ -174,9 +186,22 @@ if (uBole.z > 0.0 && !bole && dice3(floor(vSpot * 5.0)) < 0.5 * bareAt(vYear.x, 
     key: 'under',
     more(s) {
       outside(s), Object.assign(s.uniforms, { uFarCrowd: pictures.uniforms.uFarCrowd });
-      s.vertexShader = before(before(s.vertexShader, 'void main() {', `${CROWD_GLSL}\nvarying float vShaded;`), '#include <fog_vertex>', `vShaded = crowded(clamp((placeAt.y - footAt.y) / max(state.w, 0.1), 0.0, 1.0) * ${LOW}, state.z, distance(footAt.xyz, cameraPosition));`);
+      s.vertexShader = before(before(s.vertexShader, 'void main() {', `${STANDS_GLSL}${CROWD_GLSL}\nvarying float vShaded;`), '#include <fog_vertex>', `vShaded = crowded(clamp((placeAt.y - footAt.y) / max(state.w, 0.1), 0.0, 1.0) * ${LOW}, state.z, distance(footAt.xyz, STANDS));`);
       // (its wood is everywhere in it, and told by its spot alone: white with blossom in spring, it had blue twigs)
-      s.fragmentShader = wooden(before(before(s.fragmentShader, 'void main() {', `varying float vShaded;${BOLE_GLSL}`), '#include <lights_physical_fragment>', 'diffuseColor.rgb *= vShaded;'), 'vec2(0.0), vec2(0.0, 1.0)');
+      s.fragmentShader = before(before(s.fragmentShader, 'void main() {', 'varying float vShaded;'), '#include <lights_physical_fragment>', 'diffuseColor.rgb *= vShaded;');
+      wooden(s, 'vec2(0.0), vec2(0.0, 1.0)');
+    },
+  };
+  /** One that is bare in winter, at the level where a haze stands for its twigs: as thin as that of the trees, and with as little snow. */
+  const hazy: Flavour = {
+    key: 'hazy',
+    more(s) {
+      shaded.more!(s);
+      const f = s.fragmentShader;
+      if (f.includes('turnA')) s.fragmentShader = before(before(f, 'void main() {', TWIGS_GLSL), '#include <alphatest_fragment>', `
+#ifdef USE_ALPHATEST
+if (dice3(floor(vSpot * 5.0)) < 0.5 * bareAt(vYear.x, vYear.y)) discard;
+#endif`), s.fragmentShader = before(s.fragmentShader, '#include <emissivemap_fragment>', 'if (uSnow.x > 0.0) ownSnow = onTwigs(normal, vPlace, vSpot, bareAt(vYear.x, vYear.y));');
     },
   };
   /** Plots of which anything may be a shape, for as long as the eye is within `CLOSE` metres of where they were looked for: most there are lie farther off and are pictures alone. */
@@ -190,7 +215,7 @@ if (uBole.z > 0.0 && !bole && dice3(floor(vSpot * 5.0)) < 0.5 * bareAt(vYear.x, 
     try {
       const m = await (rock ? stage.make.ask('rock', { form: kind, variant, stone, lod, look: stage.look }, 1) : stage.make.ask('plant', { species: kind, variant, lod, look: stage.look }, 1));
       if (!still()) return false;
-      const { own: _, ...flavour } = rock ? (floats.has(kind) ? PLAIN : MOSSY) : layer === 'under' ? shaded : layer !== 'trees' ? PLAIN : lod ? wooded(kind) : tree, size = sortOf(layer, kind, stone, stage.quality).size, place = new THREE.InstancedBufferAttribute(new Float32Array(16), 16), high = (size[variant] ?? size[0])[1] * scale;
+      const { own: _, ...flavour } = rock ? (floats.has(kind) ? PLAIN : MOSSY) : layer === 'under' ? (lod === 2 && !speciesOf(kind).leaves[3] ? hazy : shaded) : layer !== 'trees' ? PLAIN : lod ? wooded(kind) : tree, size = sortOf(layer, kind, stone, stage.quality).size, place = new THREE.InstancedBufferAttribute(new Float32Array(16), 16), high = (size[variant] ?? size[0])[1] * scale;
       const state = new THREE.InstancedBufferAttribute(Float32Array.of(tint, 1, rock && at ? mossOn(at[0], at[2], tint) : 0, high), 4);
       lay(place.array as Float32Array, 0, 0, 0, 0, turn, scale, lean[0], lean[1]);
       const meshes = m.groups.flatMap((g) => Object.entries(g.parts).map(([name, b]) => {
@@ -205,7 +230,7 @@ if (uBole.z > 0.0 && !bole && dice3(floor(vSpot * 5.0)) < 0.5 * bareAt(vYear.x, 
       coming--;
     }
   };
-  let fading = false, stirred = true, shown = false, snow = '', tallest: Record<string, number> = {};
+  let fading = false, stirred = true, shown = false, snow = '', tallest: Record<string, number> = {}, felled = stage.land.model.gone;
 
   const sortFor = (layer: Layer, kind: string, stone: string): Sort => {
     const key = `${layer}/${kind}/${stone}`;
@@ -221,7 +246,7 @@ if (uBole.z > 0.0 && !bole && dice3(floor(vSpot * 5.0)) < 0.5 * bareAt(vYear.x, 
     const ids = new Set(stand.flatMap((s) => (layer === 'trees' ? s.trees : layer === 'under' ? s.under : layer === 'rocks' ? s.rocks.of : s.stones.of).map(([id]) => id)));
     // (a hedge or a wall is no country's own, nor what somebody puts there)
     if (layer === 'under') ids.add('hedgebush').add('reeds');
-    if (layer === 'stones') ids.add(ROCKS.some((r) => r.id === 'rubble') ? 'rubble' : 'cobble');
+    if (layer === 'stones') ids.add('drystone');
     const most = [...ids].filter((id) => (rock ? ROCKS : SPECIES).some((x) => x.id === id)).map((id) => sortFor(layer, id, rock ? stage.land.model.kinds[0].stone : '').ranges.far);
     return (tallest[layer] = Math.max(layer === 'trees' ? stage.quality.far : stage.quality.plants[1], ...most));
   };
@@ -291,7 +316,7 @@ if (uBole.z > 0.0 && !bole && dice3(floor(vSpot * 5.0)) < 0.5 * bareAt(vYear.x, 
     return NONE;
   };
   const place = (b: Bed, dt: number): void => {
-    const { x: ex, y: ey, z: ez } = sight.eye, { at, variant, layer } = b.strewn, dark = !sight.split ? 0 : layer === 'rocks' ? stage.quality.shade : layer === 'stones' ? 12 : sight.shaped;
+    const { x: ex, y: ey, z: ez } = sight.eye, { at, variant, layer } = b.strewn, dark = !sight.dark ? 0 : layer === 'rocks' ? sight.dark : layer === 'stones' ? 12 : sight.shaped;
     for (let i = 0; i < b.n; i++) {
       if (b.fresh[i] === FELLED) continue;
       const s = b.sort[i], { near, pictured } = s.ranges, x = at[i * 3], y = at[i * 3 + 1], z = at[i * 3 + 2], h = b.high[i], over = ey - y, dy = over < 0 ? over : Math.max(0, over - h), d2 = (x - ex) * (x - ex) + (z - ez) * (z - ez) + dy * dy, last = near[2];
@@ -308,8 +333,10 @@ if (uBole.z > 0.0 && !bole && dice3(floor(vSpot * 5.0)) < 0.5 * bareAt(vYear.x, 
       }
       if (b.come[i] < 1) (b.come[i] = Math.min(1, b.come[i] + dt / FADE)) < 1 && (fading = true);
       else {
-        let want: number = d < near[0] ? 0 : d < near[1] ? 1 : 2;
-        if (had < want && had !== NONE && d < near[had] * BACK) want = had;
+        // (what goes to and fro about a border does not change each time. Where all is of one size only the lens moves it, and that all at once)
+        const by = sight.even || d;
+        let want: number = by < near[0] ? 0 : by < near[1] ? 1 : 2;
+        if (had < want && had !== NONE && d < near[had] * BACK && !sight.even) want = had;
         const to = want === had ? had : levelFor(s, want as Lod, variant[i], d);
         // what was not in the picture is there at once, and what could not be drawn yet comes in when it can
         if (to !== had && to !== NONE) (b.was[i] = had), (b.level[i] = to), (b.come[i] = had === NONE && !b.fresh[i] ? 1 : 0), (b.fresh[i] = 0), b.come[i] || (fading = true);
@@ -365,7 +392,7 @@ if (uBole.z > 0.0 && !bole && dice3(floor(vSpot * 5.0)) < 0.5 * bareAt(vYear.x, 
         }
         shelf.each((b) => b.end()), shelf.tidy();
       }
-      pictures.update(f, dt, sight), grass.update(f), (count.pictures = pictures.count), (count.tufts = grass.count.tufts), (count.plots = plots.reduce((s, p) => s + p.at.size, 0));
+      shelf.season(f.now.lying.year), pictures.update(f, dt, sight), grass.update(f), (count.pictures = pictures.count), (count.tufts = grass.count.tufts), (count.plots = plots.reduce((s, p) => s + p.at.size, 0));
     },
     before(f) {
       pictures.before(f);
@@ -384,13 +411,16 @@ if (uBole.z > 0.0 && !bole && dice3(floor(vSpot * 5.0)) < 0.5 * bareAt(vYear.x, 
       for (const t of things) if (t.children.length) draw(t).catch(console.error);
     },
     changed(dirty: Rect[]) {
-      // (what was felled is not waited for: its plot is asked for anew, and it is gone before that comes)
-      for (const { layer, at: [x, z] } of stage.land.model.gone) {
-        const of = plots[LAYERS.indexOf(layer as 'trees')];
-        if (of && dirty.some((d) => meets(d, [x, z, x, z]))) for (const { px, pz, made: b } of of.at.values()) if (off(px, pz, x, z) < 1) for (let i = 0; i < b.n; i++) {
-          const dx = b.strewn.at[i * 3] - x, dz = b.strewn.at[i * 3 + 2] - z;
-          if (dx * dx + dz * dz <= 0.25) (b.fresh[i] = FELLED), (b.born[i] = 1e9), pictures.again(b), (stirred = true);
+      // (what was felled is not waited for: its plot is asked for anew, and it is gone before that comes. Each place takes one thing, the nearest within half a metre, as in `strew`; and those of before have taken theirs: what stands there now was put there since)
+      for (const { layer, at: [x, z] } of newIn(felled, (felled = stage.land.model.gone))) {
+        const b = dirty.some((d) => meets(d, [x, z, x, z])) && plots[LAYERS.indexOf(layer as 'trees')]?.of(Math.floor(x / PLOT), Math.floor(z / PLOT));
+        if (!b) continue;
+        let best = -1, far = 0.25;
+        for (let i = 0; i < b.n; i++) {
+          const d = (b.strewn.at[i * 3] - x) ** 2 + (b.strewn.at[i * 3 + 2] - z) ** 2;
+          if (b.fresh[i] !== FELLED && (d < far || (d === far && best < 0))) (best = i), (far = d);
         }
+        if (best >= 0) (b.fresh[best] = FELLED), (b.born[best] = 1e9), pictures.again(b), (stirred = true);
       }
       plots.forEach((p) => p.change(dirty)), grass.changed(dirty);
     },

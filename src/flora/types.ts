@@ -41,7 +41,7 @@ export interface Plant {
   species: string;
   variant: number;
   height: number;
-  /** Radius of the trunk at a man's chest. */
+  /** Radius of the trunk as it is drawn between a man's ankles and his head, in the mean of all looks. */
   trunk: number;
   /** Radius of the crown, and how far up it begins. */
   crown: number;

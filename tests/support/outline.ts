@@ -1,5 +1,7 @@
 // What a plant covers of a picture of itself, seen from the side: to hold two levels of it to one outline, and to one colour.
 import { linearOf } from '../../src/flora/trees/wood';
+import type { Plant } from '../../src/flora/types';
+import type { Ring, Solid } from '../../src/geom';
 import type { Mesh } from '../../src/mesh/types';
 import { leafPicture } from '../../src/surface';
 
@@ -66,4 +68,49 @@ export function spans(m: Mesh): { high: number; wide: number } {
     }
   }
   return { high, wide };
+}
+const WAYS = 48, turnOf = (q: number): [number, number] => { const a = ((q + 0.37) / WAYS) * Math.PI * 2; return [Math.cos(a), Math.sin(a)]; };
+/** How far out from a place what is drawn there goes on, so many ways round and at a height: from its middle to the first air a hand wide. Of the parts named alone. */
+function girthAt(m: Mesh, parts: readonly string[], y: number, [cx, cz]: readonly [number, number]): number[] {
+  const met: [far: number, step: number][][] = Array.from({ length: WAYS }, () => []);
+  for (const [name, b] of m.groups.flatMap((g) => Object.entries(g.parts))) {
+    if (!parts.includes(name)) continue;
+    const P = b.position, idx = b.index ?? Uint32Array.from({ length: P.length / 3 }, (_, i) => i);
+    for (let t = 0; t < idx.length; t += 3) {
+      const v = [0, 1, 2].map((k) => { const i = idx[t + k] * 3; return [P[i] - cx, P[i + 1] - y, P[i + 2] - cz]; }), cut = v.flatMap((a, k) => { const d = v[(k + 1) % 3], s = a[1] / (a[1] - d[1]); return a[1] > 0 !== d[1] > 0 ? [[a[0] + (d[0] - a[0]) * s, a[2] + (d[2] - a[2]) * s]] : []; });
+      if (cut.length < 2) continue;
+      const [[ax, az], [bx, bz]] = cut, [o, p, q] = v, nx = (p[1] - o[1]) * (q[2] - o[2]) - (p[2] - o[2]) * (q[1] - o[1]), nz = (p[0] - o[0]) * (q[1] - o[1]) - (p[1] - o[1]) * (q[0] - o[0]);
+      for (let w = 0; w < WAYS; w++) {
+        const [x, z] = turnOf(w), sa = ax * z - az * x, sb = bx * z - bz * x, u = sa / (sa - sb), far = (ax + (bx - ax) * u) * x + (az + (bz - az) * u) * z;
+        if (sa > 0 !== sb > 0 && far > 0) met[w].push([far, nx * x + nz * z > 0 ? -1 : 1]);
+      }
+    }
+  }
+  return met.map((h) => {
+    h.sort((a, b) => a[0] - b[0]);
+    let within = -h.reduce((s, x) => s + x[1], 0), far = 0;
+    for (const [d, step] of h) { if (within <= 0 && d > far + 0.12) break; (within += step), (far = d); }
+    return far;
+  });
+}
+/** The same of what stops a body there. */
+function stopsAt(solids: readonly Solid[], y: number, [cx, cz]: readonly [number, number]): number[] {
+  const within = (s: Solid, x: number, z: number): boolean => {
+    if (s.shape === 'prism') return y <= s.y && y >= s.y - s.thick && inRing(s.outline[0][0], x, z);
+    const X = x - s.at[0], Z = z - s.at[2];
+    if (s.shape === 'cylinder') return y >= s.at[1] && y <= s.at[1] + s.height && X * X + Z * Z <= s.radius * s.radius;
+    const c = Math.cos(s.yaw), n = Math.sin(s.yaw);
+    return y >= s.at[1] && y <= s.at[1] + s.size[1] && Math.abs(X * c - Z * n) <= s.size[0] / 2 && Math.abs(X * n + Z * c) <= s.size[2] / 2;
+  };
+  return Array.from({ length: WAYS }, (_, w) => { const [x, z] = turnOf(w); let far = 0; while (solids.some((s) => within(s, cx + x * (far + 0.01), cz + z * (far + 0.01)))) far += 0.01; return far; });
+}
+const inRing = (r: Ring, x: number, z: number): boolean => r.reduce((on, a, i) => { const b = r[(i + r.length - 1) % r.length]; return a[1] > z !== b[1] > z && x < ((b[0] - a[0]) * (z - a[1])) / (b[1] - a[1]) + a[0] ? !on : on; }, false);
+/** How far from there a body so wide comes to stand on each of the ways, when it walks in on what goes out so far. */
+const comesTo = (far: readonly number[], body = 0.3): number[] => far.map((_, i) => far.reduce((most, l, k) => { const a = ((k - i) / far.length) * Math.PI * 2, aside = l * Math.sin(a), on = l * Math.cos(a); return l && Math.abs(aside) < body ? Math.max(most, on + Math.sqrt(body * body - aside * aside)) : most; }, 0));
+/** Where a body is stopped by a trunk, mean of all ways, and how much farther out (or in, below 0) it stands of what is drawn there, between its ankles and its head. */
+export function heldOff(p: Plant, m: Mesh, parts: readonly string[] = ['bark', 'stalk', 'coat', 'wood', 'flesh', 'earth']): { stop: number; off: number } {
+  const post = p.solids.find((s) => s.shape !== 'box')!, at = post.shape === 'cylinder' ? ([post.at[0], post.at[2]] as const) : ([0, 0] as const), high = [0.5, 1, 1.5].filter((y) => y < p.height * 0.6), ys = high.length ? high : [p.height / 2];
+  const all = (of: (y: number) => number[]): number => ((a) => comesTo(a[0].map((_, i) => Math.max(...a.map((r) => r[i])))).reduce((s, x) => s + x, 0) / a[0].length - 0.3)(ys.map(of));
+  const stop = all((y) => stopsAt(p.solids, y, at));
+  return { stop, off: all((y) => girthAt(m, parts, y, at)) - stop };
 }

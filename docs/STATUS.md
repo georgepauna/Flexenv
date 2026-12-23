@@ -17,33 +17,40 @@ them, people before the door): yards, floors, ways, colliders and light fit, and
 ## What is known to be weak
 
 **Land and water**
-- Small steps where one water comes to another, up to 1.7 m, that are no fall in the list; water that hangs half a metre at its side in a few places.
-- Steps of 1 to 4 m in steep rock at the edge of a place, where the country round it begins.
-- A pit stays open under a level that is laid over it later. A pool dug on a slope can stand in the air where a later work digs its rim away.
-- A volcano in a small place is up to a quarter higher than asked.
+- Where one water comes to another there may be a step that is no fall in the list, in a few lands: most under 0.7 m, 1.5 to 3.7 m in two of those looked at (falls 8 and volcano 5, 1024 m). Water hangs up to 0.6 m at its side in as few.
+- `high` of dunes, spires, karst and coast, and the walls of a valley or hills of 4 km, come out up to a third or so higher than said, for the roll and the tilt of the land come on top; hills of 512 m may be half as high.
+- Where works are heaped on one another at dug water (a hole half in a ditch, a pit or a walled pool in its way) water may stand upright at an edge, in a few places of ten thousand.
+- A pond at the upper end of a ditch that falls stays full where the ditch is dug away more than some 3 m from it. A smooth hollow dug within some two metres of a pond draws its water down, though a low bank stands between; a cellar or a walled yard does not.
+- A hole dug by a lake or the sea may have its water in one part and be dry in the other: that water goes on 24 m under the bank and no farther.
+- The waterline on ledges of rock is toothed: the ground there is triangles of 1 m.
 
 **What stands on it**
-- In some places kept land has a few fields nobody can get into, and one may begin in one (valley, seed 1, 1024 m).
-- Some trees stand in a boulder, and logs lie on hillsides over the tree line.
-- `routeFor` finds no way from a door that lies far inside its own large yard, and there is no path-finding for a body that goes round trees and hedges: `reach` says whether one gets there, not how.
-- The trunk of a sequoia or a kapok is drawn thicker than what stops a body.
+- `reach` steps over a cleft that is narrower than its raster, and `pathFor` may find no way up steep, broken ground where there is one.
+- Between a stone and ground too steep to climb a body may stand where `pathFor` finds no way out.
+- A road laid to a door on steep ground may cut some decimetres into the edge of the level ground beside it with its bank.
+- A stair that comes up out of a pit to the land's own ground may rise by 0.21 m a tread; where it is steeper `pathFor` may give null.
+- Where every beginning of a land is built up all round, `spawn` may stand close against something.
+- A field whose only gate a road goes through may be told with none.
+- Fields beyond a river stay fields, and no bridge leads to them.
 
 **Drawing**
 - `real` is as real as rules alone get. Bark, faces of rock and leaves within some three metres of the eye show that no camera took them: art of one's own goes in there by `bringOwn`.
-- Lone trees far off are painted as small pointed tents. Some shrubs and flowers change plainly from one level to the next.
-- A new look, the first night and the first rain compile their shaders in the frame that first shows them, which may be felt. `settle` behind a loading screen avoids it for a look.
-- `real` in a storm at midnight without a moon shows a figure as a silhouette only, and on a phone less than that.
-- Foam on broad rivers lies in rows; sharp white blots of sun on near water at `low`.
+- Woods past `far` have slanting sides where they end, and a lone grove there is a low patch. Reeds, papyrus, corn and coral are the same in colour and thickness from one level to the next, and not in every stalk; banana, agave, yucca and aloe change plainly.
+- Bushes that are bare in winter are a brown haze from 35 to 70 m on, as trees are farther off; in `toon` and `lowpoly` a solid one.
+- Another look asks for all its shaders together in its first frame, which may be felt. `settle` behind a loading screen avoids it. Rain, lightning and night have theirs beforehand, but for one that the shadows by the moon want.
+- `ink` has single dots on small leaves with snow on them. `real` has rows of small dark dashes on water under leaves.
 - Without a worker (`ViewOptions.worker`) making a tile of ground takes 40 to 70 ms of a frame.
+- Before a camera without perspective water shows no bed and mirrors nothing that stands by, and at less than some ten degrees the far end of the ground has no shadows. Two cameras drawn in turn by one view share one map of where rain splashes.
 - A view stands at the origin of its scene. A game that moves the world and not the camera is not served.
 - Past the edge of a place there is country to look at, not to play in.
 
 ## What an update changes
 
-**`RULES` is 3.** `shape` refuses a model of other rules (`shape(model, { anyway: true })` makes it all the same, and other than it was): plan it anew from its request.
+**`RULES` is 4.** `shape` refuses a model of other rules (`shape(model, { anyway: true })` makes it all the same, and other than it was): plan it anew from its request.
 
 | | What moved |
 |---|---|
+| 4 | levels of rivers and where their arms come in; volcanoes, islands, the stacks and beds before cliffs; country by world: no sage, yucca or cactus where the New World was not known, and nothing dry where it rains; the moon grey and Mars red; gates and fields, where one begins; trees out of rocks, no logs or reeds over the last trees, fewer sea stacks and heads of coral, junipers of other shapes; trunks stop a body where they are drawn, by more and other solids than one cylinder. A pit is shut by what is laid over it later. Works stand on ice as on earth; banks of canals and ponds go down to the ground, and a ditch between two waters is level with each; dug water runs out where its rim was dug lower, into pits as well; a river that would have to stand higher than the lake it leaves is not there. Field walls are dry-stone walls that stop a body, their lengths numbered anew; fewer icebergs and floes, none through another; no log or rock in the hanging roots or buttresses of a jungle's trees, so some of those are others; marks of falls on the water above the lip |
 | 3 | rivers that are said, or leave the place and come in again, are whole; a held lake is as large as it is said to be; rock beside rivers, cascades, the heads of small fjords and the arms of deltas; numbers of a place may be pinned less far in a small one; one entry of `gone` fells one thing; trees are rooted on both sides of a ledge; colliders and marks go with all that |
 | 2 | all rules for land, water, rock and country |
 

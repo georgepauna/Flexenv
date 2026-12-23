@@ -66,8 +66,21 @@ export interface Frame {
   /** Ways its roots go, and how strong each is; feet of what props it. */
   roots: [angle: number, strong: number][];
   props: V2[];
+  /** Where it has several stems: the way each leans out, and by how much to a metre. */
+  stems: [angle: number, out: number][];
   /** How wide the crown is at a height of it, 0 to 1 of `crown`. */
   outline: (t: number) => number;
+}
+/** How thick a trunk is at a height beside `trunk`, for as long as it carries the whole of the tree: it thins a little as it goes up, or swells to a bottle, and a pole runs out to its end. */
+export function taper({ s, p, height, clear }: Pick<Frame, 's' | 'p' | 'height' | 'clear'>, y: number): number {
+  const k = s.form === 'boughs' || s.form === 'forks' ? 1.06 - (p.bottle ? 0.1 : 0.25) * clamp(y / Math.max(clear, height * 0.3)) : s.form === 'tiers' ? lerp(1.05, 0.02, pow(y / height, 0.9)) : lerp(1.05, p.snapped, pow(y / height, 1.25));
+  return k * bottled(p, y / clear);
+}
+const bottled = (p: Numbers, t: number): number => (p.bottle ? 1 + p.bottle * smooth(0, 0.4, t) * smooth(1.45, 0.55, t) : 1);
+/** Where the middle of a stem is at a height: of one alone that of the trunk, of several each its own. */
+export function stemAt(f: Pick<Frame, 'axis' | 'stems' | 'trunk'>, k: number, y: number): P3 {
+  const o = f.axis(y), [a, out] = f.stems[k] ?? [0, 0], d = f.stems.length ? f.trunk * 0.5 + out * y : 0;
+  return [o[0] + cos(a) * d, y, o[2] + sin(a) * d];
 }
 /** Where a spray of leaves sits: it grows along `way`, and light falls on it as on what faces `out`. */
 export interface Site {
@@ -159,7 +172,7 @@ export function frameOf(s: Species, variant: number): Frame {
     const a = turn + i * GOLDEN, d = crown * r.range(0.24, 0.72);
     props.push([cos(a) * d, sin(a) * d]);
   }
-  f = { s, p, seed, height, trunk, crown, clear, axis, lead: height * p.lead, lobes: [], skirts: [], roots, props, outline: outlineOf(p) };
+  f = { s, p, seed, height, trunk, crown, clear, axis, lead: height * p.lead, lobes: [], skirts: [], roots, props, stems: p.stems > 1 ? Array.from({ length: p.stems }, (_, k) => [(roll2(seed, 0, 81) * 0.5 + k + roll2(seed, k, 82) * 0.4) * (TAU / p.stems), lerp(0.16, 0.34, roll2(seed, k, 83))]) : [], outline: outlineOf(p) };
   if (s.form === 'boughs') {
     f.lobes = lobesOf(f);
     // (drawn out until the farthest of them is as far as the crown is wide)
@@ -235,15 +248,17 @@ interface Grown {
   thin?: number;
 }
 function boughs(f: Frame): Grown {
-  const { p, seed, crown, height, clear, lobes, axis, trunk } = f, n = new Nodes(), buds: Bud[] = [], step = Math.max(crown, (height - clear) / 2) / 15, r = stream(seed, 'limbs'), low = clear * p.fork;
+  const { p, seed, crown, height, clear, lobes, axis } = f, n = new Nodes(), buds: Bud[] = [], step = Math.max(crown, (height - clear) / 2) / 15, r = stream(seed, 'limbs'), low = clear * p.fork;
   // the trunk, or several
   const starts: number[] = [];
+  // (a number that nothing asks for any more: without it every limb of every tree would grow another way)
+  r();
   for (let k = 0; k < p.stems; k++) {
-    const a = r() * TAU + (k / p.stems) * TAU, off = p.stems > 1 ? trunk * 0.5 : 0, many = Math.ceil(f.lead / step), out = p.stems > 1 ? r.range(0.16, 0.34) : 0;
+    const many = Math.ceil(f.lead / step);
     let at = -1;
     for (let i = 0; i <= many; i++) {
-      const y = (i / many) * f.lead * (k ? r.range(0.97, 1) : 1), o = axis(y);
-      at = n.add([o[0] + cos(a) * (off + out * y), y, o[2] + sin(a) * (off + out * y)], at, -1);
+      const y = (i / many) * f.lead * (k ? r.range(0.97, 1) : 1);
+      at = n.add(stemAt(f, k, y), at, -1);
       if (y >= low || i === many) starts.push(at);
     }
   }
@@ -436,12 +451,11 @@ export function treeOf(s: Species, variant: number): Tree {
     if (!flow[i]) flow[i] = 0.5;
     if (n.up[i] >= 0) (flow[n.up[i]] += flow[i]), kids[n.up[i]].push(i);
   }
-  const bottled = (y: number): number => 1 + p.bottle * smooth(0, 0.4, y / clear) * smooth(1.45, 0.55, y / clear);
   const all = p.stems > 1 ? n.up.reduce((sum, u, i) => sum + (u < 0 ? flow[i] : 0), 0) * 0.7 : flow[0];
   for (let i = 0; i < N; i++) {
     const y = n.y[i];
-    if (s.form === 'boughs' || s.form === 'forks') r[i] = trunk * pow(Math.min(1, flow[i] / all), 1 / p.pipe) * (n.bough[i] < 0 ? 1.06 - (p.bottle ? 0.1 : 0.25) * clamp(y / Math.max(clear, height * 0.3)) : 0.92);
-    else if (n.bough[i] < 0) r[i] = trunk * lerp(1.05, s.form === 'tiers' ? 0.02 : p.snapped, pow(y / height, s.form === 'tiers' ? 0.9 : 1.25));
+    if (s.form === 'boughs' || s.form === 'forks') r[i] = trunk * pow(Math.min(1, flow[i] / all), 1 / p.pipe) * (n.bough[i] < 0 ? taper(f, y) : 0.92);
+    else if (n.bough[i] < 0) r[i] = trunk * taper(f, y);
     else {
       // (a bough of a pole: by how long it is from here to its end)
       let end = i, d = 0;
@@ -450,8 +464,7 @@ export function treeOf(s: Species, variant: number): Tree {
     }
     if (i >= thin) r[i] = Math.min(r[i], 0.013);
     // (it has shoulders, and no steps, where limbs leave it)
-    if (n.bough[i] < 0 && n.up[i] >= 0) r[i] = Math.max(r[i], r[n.up[i]] / (p.bottle ? bottled(n.y[n.up[i]]) : 1) - (y - n.y[n.up[i]]) * 0.55);
-    if (p.bottle && n.bough[i] < 0) r[i] *= bottled(y);
+    if (n.bough[i] < 0 && n.up[i] >= 0) { const on = bottled(p, y / clear), was = bottled(p, n.y[n.up[i]] / clear); r[i] = Math.max(r[i], (r[n.up[i]] / was - (y - n.y[n.up[i]]) * 0.55) * on); }
   }
   // limbs: along the thickest wood from each parting to the end
   const limbs: Tree['limbs'] = [], cut = stream(seed, 'broken'), open: number[] = [];

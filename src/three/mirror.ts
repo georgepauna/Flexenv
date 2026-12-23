@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { SKY_GLSL, type Now } from '../sky';
 import { AIR_GLSL } from './air';
 import { CLOUDS_SEEN_GLSL } from './clouds';
-import type { Frame, Stage } from './types';
+import { eyeOf, type Frame, type Stage } from './types';
 
 const WIDE = 512, HIGH = 128;
 /** `skySeen(way, blur)`: the sky with its clouds towards a way, `blur` 0 sharp to 1 as wide as a hand held out. `skyOver(way, dev)` wants `SKIES`, how many places of it are looked at. */
@@ -21,14 +21,25 @@ vec3 skyOver(vec3 way, float dev) {
   for (int i = 0; i < SKIES; i++) { float k = (float(i) + 0.5) / float(SKIES) * 2.0 - 1.0, w = exp(-1.6 * k * k); sum += w * skySeen(vec3(way.x, abs(way.y + 2.2 * dev * k), way.z) + vec3(side.x, 0.0, side.y) * dev * 0.55 * sin(float(i) * 2.4 + 0.6), blur); all += w; }
   return sum / all;
 }`;
-/** `seenFar(uv)`: how far off, along the way the eye looks, the scene is that was drawn already, at a place of the picture; a million metres where nothing is. `uSeen` is one over the picture's size, and in z whether there is one. */
+/**
+ * `seenFar(uv)`: how far off, along the way the eye looks, the scene is that was drawn already, at a place of the picture; a million metres where nothing is. `seenHue(uv)`: its light there. `uSeen` is one over the picture's size, and in z whether there is one.
+ * Where there never is (`straight`), `BLIND` says so, and the two pictures leave their places to a game's own.
+ */
 export const SEEN_FAR_GLSL = /* glsl */ `
-uniform sampler2D uSeenDepth; uniform vec4 uSeen; uniform vec3 uSight;
+uniform vec4 uSeen; uniform vec3 uSight;
+#ifdef BLIND
+float seenFar(vec2 uv) { return 1e6; }
+vec3 seenHue(vec2 uv) { return vec3(0.0); }
+#else
+uniform sampler2D uSeenDepth, uSeenColor;
+vec3 seenHue(vec2 uv) { return textureLod(uSeenColor, uv, 0.0).rgb; }
 float seenFar(vec2 uv) {
   float d = textureLod(uSeenDepth, uv, 0.0).r;
   if (uSight.z > 1.5) return d <= 0.0 ? 1e6 : 1.0 / (d * (uSight.y - uSight.x) / (uSight.x * uSight.y) + 1.0 / uSight.y);
   if (d >= 1.0) return 1e6; return uSight.z > 0.5 ? exp2(d * log2(uSight.y + 1.0)) - 1.0 : uSight.x * uSight.y / (uSight.y - d * (uSight.y - uSight.x));
-}`;
+}
+#endif
+`;
 /** Keeps what is past a camera's sight at the end of it, in place of nothing. For the end of a vertex shader. */
 export const AT_LAST_GLSL = /* glsl */ `
 #ifdef USE_REVERSED_DEPTH_BUFFER
@@ -36,7 +47,9 @@ export const AT_LAST_GLSL = /* glsl */ `
 #else
   gl_Position.z = min(gl_Position.z, gl_Position.w * 0.99999);
 #endif`;
-const PAINT = /* glsl */ `${AIR_GLSL}${SKY_GLSL}${CLOUDS_SEEN_GLSL}
+const PAINT = /* glsl */ `
+#define STANDS cameraPosition
+${AIR_GLSL}${SKY_GLSL}${CLOUDS_SEEN_GLSL}
 varying vec2 vUv; uniform vec3 uTo[2], uLight[2]; uniform vec3 uZenith, uHorizon, uGlow; uniform float uClear;
 void main() {
   float a = vUv.x * 6.283185307, y = vUv.y * vUv.y, r = sqrt(max(1.0 - y * y, 0.0)); vec3 w = vec3(sin(a) * r, y, cos(a) * r), c;
@@ -90,7 +103,7 @@ export function mirrorOf(stage: Stage): Mirror {
       if (m.defines.MANNER !== manner) (m.defines.MANNER = manner), (m.needsUpdate = true);
       // (the air it is seen through is the air's over the water, wherever the eye is)
       const r = f.renderer, was = r.getRenderTarget(), clear = r.autoClear, xr = r.xr.enabled, under = stage.air.uniforms.uUnder.value as THREE.Vector3, z = under.z;
-      eye.position.setFromMatrixPosition(f.camera.matrixWorld), (eye.position.y = Math.max(eye.position.y, 1)), eye.updateMatrixWorld(), (under.z = 0);
+      eyeOf(f, eye.position), (eye.position.y = Math.max(eye.position.y, 1)), eye.updateMatrixWorld(), (under.z = 0);
       (r.autoClear = false), (r.xr.enabled = false), r.setRenderTarget(painted), r.render(card, eye), r.setRenderTarget(was), (r.autoClear = clear), (r.xr.enabled = xr), (under.z = z);
       (last = mood), (clock = f.time);
     },

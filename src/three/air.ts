@@ -17,7 +17,7 @@ export { AIR_GLSL, CLOCK, TREADS } from './shaders';
  * One set of uniforms for every material of a place, told once a frame. Any shader may take what it needs by name:
  * `uTime` s, less whole `CLOCK`s; `uWind` (the way it blows to in x and z, m/s, gusts) and `uRun` (metres of air gone by, less whole `GUST_LOOP`s): what
  * `GUST_GLSL` takes; `uSunTo`, `uSun`, `uAbove`, `uBelow`: the way to the main light, its light, the sky's from above and the ground's from below;
- * `uFogColor`, `uFogGlow`, `uFog` (dense, thins), `uFogFloor` (the height it is told at); `uUnder` (how thick water is, a metre; its level where the eye is; 1 when the eye is under it),
+ * `uStands` (`STANDS_GLSL`); `uFogColor`, `uFogGlow`, `uFog` (dense, thins), `uFogFloor` (the height it is told at); `uUnder` (how thick water is, a metre; its level where the eye is; 1 when the eye is under it),
  * `uUnderColor`, `uUnderFades`; `uYear` 0 to 4; `uSnow` (metres, its line) and `uSeed` (what its edge is ragged by); `uWet` (wet, pools);
  * `uTread` (up to `TREADS` places grass is trodden: x, z, radius, how hard); `uExpose`; `uHills` (`HILLS_GLSL`); `uRipple` (`RIPPLE_GLSL`) and `uNet`, 1 where the materials are to lay the net of light on what lies under water; and the look's `uShade`, `uShadowTint`, `uGrade`, `uPoster`, `uMore`, `uLine`.
  */
@@ -36,11 +36,11 @@ const linear = (hex: string): THREE.Vector3 => {
 };
 export function makeAir(): Air {
   const v = () => new THREE.Vector3(), line = new THREE.Vector3(), luma = (c: readonly number[]): number => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-  let shadowed = 0;
+  let shadowed = 0, fill = 0;
   const u: Record<string, THREE.IUniform> = {
     uTime: { value: 0 }, uWind: { value: new THREE.Vector4(1, 0, 0, 0) }, uRun: { value: 0 }, uAbove: { value: v() }, uBelow: { value: v() },
     uUnder: { value: v() }, uUnderColor: { value: v() }, uUnderFades: { value: v() }, uYear: { value: 1.5 }, uSnow: { value: new THREE.Vector2() }, uSeed: { value: hash(0, 'snowline') }, uWet: { value: new THREE.Vector2() }, uPoster: { value: 0 },
-    uTread: { value: Array.from({ length: TREADS }, () => new THREE.Vector4()) }, uSunTo: { value: new THREE.Vector3(0, 1, 0) }, uSun: { value: v() }, uExpose: { value: 1 },
+    uTread: { value: Array.from({ length: TREADS }, () => new THREE.Vector4()) }, uSunTo: { value: new THREE.Vector3(0, 1, 0) }, uStands: { value: v() }, uSun: { value: v() }, uExpose: { value: 1 },
     uFogColor: { value: v() }, uFogGlow: { value: v() }, uFogHue: { value: new THREE.Vector3(1, 1, 1) }, uFog: { value: new THREE.Vector2(0, 0.001) }, uFogFloor: { value: 0 },
     // shade: 0 real, 1 soft, 2 cel; bands; edge; hatch
     uShade: { value: new THREE.Vector4() }, uShadowTint: { value: new THREE.Vector4() }, uGrade: { value: new THREE.Vector4(1, 1, 0, 1) },
@@ -54,7 +54,7 @@ export function makeAir(): Air {
     setLook(l) {
       u.uShade.value.set(l.shade === 'real' ? 0 : l.shade === 'soft' ? 1 : 2, l.bands, l.edge, l.hatch);
       const s = linear(l.shadow);
-      u.uShadowTint.value.set(s.x, s.y, s.z, (shadowed = l.shadowed)), u.uMore.value.set(l.fill, l.rim, 0, 0), line.copy(linear(l.lineColor));
+      u.uShadowTint.value.set(s.x, s.y, s.z, (shadowed = l.shadowed)), u.uMore.value.set((fill = l.fill), l.rim, 0, 0), line.copy(linear(l.lineColor));
       u.uGrade.value.set(l.saturation, l.contrast, l.warm, l.haze), (u.uPoster.value = l.poster);
     },
     setLand(land) {
@@ -71,6 +71,9 @@ export function makeAir(): Air {
       // (a painter's shade is blue beside the light of a sun; under a shut sky all is shade, and snow would be blue under grey)
       const sunny = luma(d.sun) / (luma(d.sun) + luma(d.above) + 1e-6);
       u.uShadowTint.value.w = shadowed * (0.3 + 0.7 * THREE.MathUtils.smoothstep(sunny, 0.03, 0.4));
+      // (a look that keeps its shade light keeps all light under a shut sky, for all is shade there: and where the land is white too, nothing would be left to tell a tree from it)
+      const white = THREE.MathUtils.smoothstep(y.snow, 0, 0.1) * (1 - THREE.MathUtils.smoothstep(y.line - u.uFogFloor.value, 0, 300));
+      u.uMore.value.x = fill * (1 - 0.65 * THREE.MathUtils.smoothstep(state.weather.cloud, 0.42, 1) * white);
       u.uFogColor.value.set(...d.fog.color), u.uFogGlow.value.set(...d.glow), u.uFogHue.value.set(...d.fog.hue), u.uFog.value.set(d.fog.dense, d.fog.thins);
     },
   };
@@ -337,7 +340,7 @@ if (uMore.y > 0.0) {
 if (uShade.w > 0.0 && uOwn.y <= 0.0) {
   // (a pen lays its strokes on what turns away from the light and from the sky, so that they tell its form; the shade that lies on open ground is colour, with a few of them here and there)
   float sunny = lumaOf(uSun), shut = 1.0 - smoothstep(0.1, 0.6, litAll + lumaOf(totalEmissiveRadiance) * uExpose * 2.0), up = dot(plainFace, upView), away = smoothstep(0.1, -0.7, dot(plainFace, mat3(viewMatrix) * uSunTo)) * (1.0 - 0.7 * smoothstep(0.4, 0.9, up));
-  float dark = shut * max(max(away, smoothstep(0.1, -0.6, up)), 0.42 * smoothstep(0.58, 0.76, patch3(vSpot * 0.31))) * mix(0.4, 1.0, smoothstep(0.1, 0.6, sunny / (sunny + lumaOf(uAbove) + 1e-6))), far = length(vPlace - cameraPosition), wide = isOrthographic ? max(vSeen.x * 0.019, 5.5 * abs(dFdy(vViewPosition.y))) : far * max(vSeen.x * 0.019, 5.5 * abs(dFdy(vViewPosition.y / vViewPosition.z)));
+  float dark = shut * max(max(away, smoothstep(0.1, -0.6, up)), 0.42 * smoothstep(0.58, 0.76, patch3(vSpot * 0.31))) * mix(0.4, 1.0, smoothstep(0.1, 0.6, sunny / (sunny + lumaOf(uAbove) + 1e-6))), far = distance(vPlace, STANDS), wide = isOrthographic ? max(vSeen.x * 0.019, 5.5 * abs(dFdy(vViewPosition.y))) : far * max(vSeen.x * 0.019, 5.5 * abs(dFdy(vViewPosition.y / vViewPosition.z)));
   outgoingLight = mix(outgoingLight, uLine, hatched(vSpot, abs((vec4(plainFace, 0.0) * viewMatrix).xyz), dark, wide) * uShade.w * (1.0 - airGone(vPlace)) * (1.0 - 0.5 * min(lumaOf(diffuseColor.rgb), 1.0)) * (1.0 - 0.85 * smoothstep(30.0, 170.0, far)));
 }`;
 

@@ -4,20 +4,25 @@
 import pc from 'polygon-clipping';
 import { boxOf, grown, inside, meets, type Poly, type Rect, type Ring, type V2 } from '../geom';
 import { cubic, blur } from '../land/raster';
+import { wildGoing } from '../game/wild';
 import { bodyAt, riversAt, wildAt } from '../land/sample';
 import { LAKE, NONE, SEA, type Laid, type Land } from '../land/types';
 import { atan2, clamp, len, lerp, PI, smooth } from '../maths';
 import type { Use } from '../model';
 import { hash, hash2, roll2 } from '../rng';
 import { lieOf, pointOf, type Lie } from '../scatter/lie';
+import { slow } from '../scatter/slow';
+import { GATE, mainland, wanting } from './pens';
 import { hang, layout, TRACK, type Layout, type Plot } from './plots';
 import { rings, thinned, turnOf } from './trace';
 import { cropOf, steepest, type Bound, type Field } from './types';
 
+export { shutBy } from './pens';
 export { cropOf, type Bound, type Crop, type Field } from './types';
 
-const BUCKET = 32, GATE = 3.6;
-const key = (i: number, j: number): number => (i + 32768) * 65536 + j + 32768;
+const BUCKET = 32;
+const key = (i: number, j: number): number => (i + 32768) * 65536 + j + 32768, bucketOf = (x: number, z: number): number => key(Math.floor(x / BUCKET), Math.floor(z / BUCKET));
+const NONE_NEAR: readonly never[] = [];
 interface Steps {
   rise: number;
   smooth: Float32Array;
@@ -35,23 +40,23 @@ interface Kept {
   bounds: Map<number, Bound[]>;
   gates: Map<number, V2[]>;
 }
-const NOBODY = new Set(['icecap', 'snowfield', 'highrock', 'tundra', 'beach', 'palmshore', 'mangrove', 'swampwood', 'saltflat', 'seafloor', 'reef', 'volcanic', 'burnt', 'gloomwood', 'elderwood', 'deadland', 'barren', 'crystalwaste', 'otherworld']);
-const kept = new WeakMap<Float32Array, Kept>(), told = new WeakMap<Laid[], Field[]>();
+const NOBODY = new Set(['icecap', 'snowfield', 'highrock', 'tundra', 'beach', 'palmshore', 'mangrove', 'swampwood', 'saltflat', 'seafloor', 'reef', 'volcanic', 'burnt', 'gloomwood', 'elderwood', 'deadland', 'barren', 'redwaste', 'crystalwaste', 'otherworld']);
+const told = new WeakMap<Laid[], Field[]>();
 
-function keptOf(land: Land): Kept | null {
-  const { use } = land.model;
-  if (!use || !(use.share > 0)) return null;
-  let k = kept.get(land.height);
-  if (!k || k.use !== use) kept.set(land.height, (k = share(lieOf(land), use)));
-  return k;
-}
+const isTilled = ({ model: { use } }: Land): boolean => use !== undefined && use.share > 0;
+/** Fields are cut in so many goes: one for each four hectares there may be of them. */
+const goes = ({ model: { size, use } }: Land): number => Math.max(1, Math.ceil((size[0] * size[1] * clamp(use!.share)) / 40000));
+const kept = slow((land) => goes(land) + 7, share, (k: Kept, land) => k.use === land.model.use);
+/** How many steps it still takes to know the fields of a land, and one of them. */
+export const fieldsLeft = (land: Land): number => (isTilled(land) ? kept.left(land) : 0), fieldsStep = kept.step;
+const keptOf = (land: Land): Kept | null => (isTilled(land) ? kept.of(land) : null);
 /** How good each point of the land is for a field, 0 to 255. */
 function goodness(l: Lie, use: Use): Uint8Array {
   const { land } = l, { nx, nz, height, soil, damp, body, lakes } = land, out = new Uint8Array(nx * nz), steep = use.lay === 'terrace' ? 0.5 : Math.max(...use.crops.map(([c]) => steepest(cropOf(c)))), paddies = use.crops.some(([c]) => c === 'paddy');
   // (a raster may run on past the edge of the place: what lies there is nobody's, and no part of what there is to share)
-  const ni = Math.min(nx, Math.floor(land.model.size[0] / land.cell) + 1), nj = Math.min(nz, Math.floor(land.model.size[1] / land.cell) + 1);
+  const main = mainland(land), ni = Math.min(nx, Math.floor(land.model.size[0] / land.cell) + 1), nj = Math.min(nz, Math.floor(land.model.size[1] / land.cell) + 1);
   for (let k = 0; k < out.length; k++) {
-    if (k % nx >= ni || k >= nj * nx) continue;
+    if (k % nx >= ni || k >= nj * nx || !main[k]) continue;
     const c = l.countries[l.kind[k]], b = body[k], y = height[k], wet = damp[k] / 255;
     if (NOBODY.has(c.biome.id) || (b !== NONE && y < (b === SEA ? 1.6 : lakes[b - LAKE].level + 0.7)) || land.ice[k] > 0 || l.slope[k] > steep) continue;
     const warm = c.line === Infinity ? 1 : smooth(60, 240, c.line - y);
@@ -59,9 +64,15 @@ function goodness(l: Lie, use: Use): Uint8Array {
   }
   return out;
 }
-function share(l: Lie, use: Use): Kept {
-  const { land } = l, good = goodness(l, use), k: Kept = { use, fields: [], near: new Map(), bounds: new Map(), gates: new Map() };
+function* share(land: Land): Generator<undefined, Kept> {
+  const l = lieOf(land), use = land.model.use!;
+  wildGoing(land);
+  yield;
+  mainland(land);
+  yield;
+  const good = goodness(l, use), k: Kept = { use, fields: [], near: new Map(), bounds: new Map(), gates: new Map() };
   let all = 0;
+  yield;
   for (const g of good) all += g / 255;
   const want = clamp(use.share) * all * land.cell * land.cell, rate = (x: number, z: number, wide: number): number => {
     const u = (x + land.model.size[0] / 2) / land.cell, v = (z + land.model.size[1] / 2) / land.cell;
@@ -70,8 +81,8 @@ function share(l: Lie, use: Use): Kept {
   };
   // (people settle together: what is kept lies in a few great patches, and what is left over is as whole)
   const settled = (x: number, z: number, r: number): number => l.wide(x / 620 + 71, z / 620) * 1.1 + r * 0.12;
-  if (use.lay === 'terrace') terraces(l, use, k, want, rate, settled);
-  else shared(l, use, k, want, good, rate, settled);
+  if (use.lay === 'terrace') yield* terraces(l, use, k, want, rate, settled);
+  else yield* shared(l, use, k, want, good, rate, settled);
   return k;
 }
 /** The crop of a field, by share, by how it lies, and by what its neighbours have. */
@@ -102,7 +113,7 @@ const meanOf = (land: Land, f: ArrayLike<number>, box: Rect): number => {
 };
 
 // ---- fields between tracks ----
-function shared(l: Lie, use: Use, k: Kept, want: number, good: Uint8Array, rate: (x: number, z: number, wide: number) => number, settled: (x: number, z: number, r: number) => number): void {
+function* shared(l: Lie, use: Use, k: Kept, want: number, good: Uint8Array, rate: (x: number, z: number, wide: number) => number, settled: (x: number, z: number, r: number) => number): Generator<undefined, void> {
   const { land } = l, { seed, size } = land.model, turn = hang(land.height, good, land.nx, land.nz), lay = layout(seed, use, turn, [size[0] / 2, size[1] / 2]), cropSeed = hash(seed, 'fields/crops'), strip = use.lay === 'strip';
   // the best ground first, until there is enough of it
   const rated = lay.plots.map((p, at) => {
@@ -129,16 +140,29 @@ function shared(l: Lie, use: Use, k: Kept, want: number, good: Uint8Array, rate:
     return i >= 0 && j >= 0 && i < land.nx && j < land.nz && l.slope[at] < 0.4 && (b === NONE || land.height[at] > (b === SEA ? 0 : land.lakes[b - LAKE].level) + 0.5);
   };
   let number = 0;
-  for (const p of [...order.keys()].sort((a, b) => order.get(a)! - order.get(b)!)) {
+  const main = mainland(land), lies = (ring: Ring): boolean => {
+    // (what a river cuts off can be a strip between it and a cliff)
+    const [x0, z0, x1, z1] = boxOf(ring);
+    let on = 0, all = 0;
+    for (let q = 0; q < 64; q++) {
+      const x = lerp(x0, x1, ((q & 7) + 0.5) / 8), z = lerp(z0, z1, ((q >> 3) + 0.5) / 8);
+      if (inside(ring, x, z)) all++, (on += main[pointOf(land, x, z)]);
+    }
+    return on * 2 > all;
+  };
+  yield;
+  const each = Math.ceil(order.size / goes(land));
+  for (const [at, p] of [...order.keys()].sort((a, b) => order.get(a)! - order.get(b)!).entries()) {
+    if (at && at % each === 0) yield;
     const side = (b: number): number => (strip && !(p.edge & b) ? 0.2 : inset), r: Rect = [p.u0 + side(1), p.v0 + side(4), p.u1 - side(2), p.v1 - side(8)], outline = around(lay, r), box = boxOf(outline), id = `field.${p.bi}.${p.bj}.${p.n}`;
     const slope = meanOf(land, l.slope, box), wet = meanOf(land, land.damp, box) / 255, crop = strip && roll2(cropSeed + 1, p.bi * 64 + p.n, p.bj) < 0.72 ? cropFor(use, cropSeed + 2, p.bi, p.bj, slope, wet) : cropFor(use, cropSeed, p.bi * 64 + p.n, p.bj, slope, wet);
     const a = lay.to((p.u0 + p.u1) / 2, (p.v0 + p.v1) / 2), b = lay.to((p.u0 + p.u1) / 2 + (p.down ? 0 : 6), (p.v0 + p.v1) / 2 + (p.down ? 6 : 0)), turnOfField = atan2(b[0] - a[0], b[1] - a[1]);
     // a gate, onto a track where there is one
     const sides = [1, 2, 4, 8].filter((s) => (p.track || p.edge) & s && (!p.track || p.track & s)), s = sides.length ? sides[Math.floor(roll2(gateSeed, p.bi * 64 + p.n, p.bj) * sides.length)] : 1, t = lerp(0.2, 0.8, roll2(gateSeed + 1, p.bi * 64 + p.n, p.bj));
-    const gate = lay.to(s === 1 ? p.u0 : s === 2 ? p.u1 : lerp(p.u0, p.u1, t), s === 4 ? p.v0 : s === 8 ? p.v1 : lerp(p.v0, p.v1, t)), gates = use.bounds === 'none' ? [] : [{ at: gate, width: GATE }];
-    if (gates.length) put(k.gates, grown([gate[0], gate[1], gate[0], gate[1]], GATE), gate);
-    for (const [n, ring] of dry(land, outline, box).entries()) {
-      const f: Field = { id: n ? `${id}.${n}` : id, outline: ring, crop, bounds: use.bounds, gates, turn: turnOfField, thin: thinOf(cropSeed, p.bi * 64 + p.n, p.bj), box: boxOf(ring) };
+    const gate = lay.to(s === 1 ? p.u0 : s === 2 ? p.u1 : lerp(p.u0, p.u1, t), s === 4 ? p.v0 : s === 8 ? p.v1 : lerp(p.v0, p.v1, t));
+    if (use.bounds !== 'none') gated(k, gate);
+    for (const [n, ring] of dry(land, outline, box).entries()) if (lies(ring)) {
+      const f: Field = { id: n ? `${id}.${n}` : id, outline: ring, crop, bounds: use.bounds, gates: [], turn: turnOfField, thin: thinOf(cropSeed, p.bi * 64 + p.n, p.bj), box: boxOf(ring) };
       k.fields.push(f), put(k.near, f.box, f);
     }
     if (use.bounds !== 'none') number = edges(lay, k, fit, mine, order, p, use.bounds, strip, number);
@@ -148,6 +172,19 @@ function shared(l: Lie, use: Use, k: Kept, want: number, good: Uint8Array, rate:
     if (!by(t.bi, t.bj) && !(t.down ? by(t.bi - 1, t.bj) : by(t.bi, t.bj - 1))) continue;
     number = line(lay, k, fit, 'track', t.a, t.b, TRACK, number);
   }
+  if (use.bounds === 'none') return;
+  yield;
+  if (use.bounds === 'hedge' || use.bounds === 'wall') for (const at of yield* wanting(land, [...new Set([...k.bounds.values()].flat())], (x, z) => k.gates.get(bucketOf(x, z)) ?? NONE_NEAR, (x, z) => k.bounds.get(bucketOf(x, z)) ?? NONE_NEAR, (x, z) => k.near.get(bucketOf(x, z))?.some((f) => holds(f, x, z)) ?? false)) gated(k, at);
+  // (each field is told of all that are open in what is round it, a neighbour's too, and of none that a river has cut off from it)
+  for (const f of k.fields) for (const at of new Set(gatesIn(k, f.box))) if (within(f.outline, ...at, EDGE, true) < EDGE) f.gates.push({ at, width: GATE });
+}
+/** A gate stands no farther than this from the outline of a field it opens, metres. */
+const EDGE = 2.4;
+const gated = (k: Kept, at: V2): void => put(k.gates, grown([at[0], at[1], at[0], at[1]], GATE), at);
+function gatesIn(k: Kept, box: Rect): V2[] {
+  const out: V2[] = [];
+  for (let i = Math.floor(box[0] / BUCKET); i <= Math.floor(box[2] / BUCKET); i++) for (let j = Math.floor(box[1] / BUCKET); j <= Math.floor(box[3] / BUCKET); j++) out.push(...(k.gates.get(key(i, j)) ?? NONE_NEAR));
+  return out;
 }
 /** The outline of a rectangle of the plane on the ground, with a point every 14 m or less. */
 function around(lay: Layout, [u0, v0, u1, v1]: Rect): Ring {
@@ -233,7 +270,7 @@ function dry(land: Land, ring: Ring, box: Rect): Ring[] {
     }
     done();
   }
-  return without(ring, cuts);
+  return without(ring, cuts.filter((c) => meets(boxOf(c[0]), box)));
 }
 
 // ---- steps along the hill ----
@@ -262,16 +299,20 @@ function offWater(land: Land, x: number, z: number, y: number): number {
   return off;
 }
 const named = (s: Step): string => `${s.b}.${s.p}.${s.q}`;
-function terraces(l: Lie, use: Use, k: Kept, want: number, rate: (x: number, z: number, wide: number) => number, settled: (x: number, z: number, r: number) => number): void {
+function* terraces(l: Lie, use: Use, k: Kept, want: number, rate: (x: number, z: number, wide: number) => number, settled: (x: number, z: number, r: number) => number): Generator<undefined, void> {
   const { land } = l, { seed, size } = land.model, s: Steps = { rise: clamp(use.parcel * 0.06, 0.8, 2.5), smooth: blur(land.height, land.nx, land.nz, Math.max(1, Math.round(9 / land.cell))), kept: new Map(), seed: hash(seed, 'fields/steps'), long: use.parcel * 1.8 };
   const near = Math.max(3, use.parcel / 6), pieces = new Map<string, { step: Step; n: number; g: number; x: number; y: number; z: number; low: number; high: number; box: Rect }>(), at: Step = { b: 0, p: 0, q: 0 };
-  for (let z = -size[1] / 2 + near; z < size[1] / 2; z += near) for (let x = -size[0] / 2 + near; x < size[0] / 2; x += near) {
-    const g = rate(x, z, 1);
-    if (g < 0.1) continue;
-    if (stepAt(l, s, x, z, at) <= 0) continue;
-    const id = named(at), e = pieces.get(id), y = cubic(land.height, land.nx, land.nz, (x + size[0] / 2) / land.cell, (z + size[1] / 2) / land.cell);
-    if (e) e.n++, (e.g += g), (e.x += x), (e.y += y), (e.z += z), (e.low = Math.min(e.low, y)), (e.high = Math.max(e.high, y)), (e.box = [Math.min(e.box[0], x), Math.min(e.box[1], z), Math.max(e.box[2], x), Math.max(e.box[3], z)]);
-    else pieces.set(id, { step: { ...at }, n: 1, g, x, y, z, low: y, high: y, box: [x, z, x, z] });
+  const each = Math.ceil(size[1] / near / goes(land));
+  for (let z = -size[1] / 2 + near, row = 1; z < size[1] / 2; z += near, row++) {
+    if (row % each === 0) yield;
+    for (let x = -size[0] / 2 + near; x < size[0] / 2; x += near) {
+      const g = rate(x, z, 1);
+      if (g < 0.1) continue;
+      if (stepAt(l, s, x, z, at) <= 0) continue;
+      const id = named(at), e = pieces.get(id), y = cubic(land.height, land.nx, land.nz, (x + size[0] / 2) / land.cell, (z + size[1] / 2) / land.cell);
+      if (e) e.n++, (e.g += g), (e.x += x), (e.y += y), (e.z += z), (e.low = Math.min(e.low, y)), (e.high = Math.max(e.high, y)), (e.box = [Math.min(e.box[0], x), Math.min(e.box[1], z), Math.max(e.box[2], x), Math.max(e.box[3], z)]);
+      else pieces.set(id, { step: { ...at }, n: 1, g, x, y, z, low: y, high: y, box: [x, z, x, z] });
+    }
   }
   // (over broken ground no step is level)
   const cropSeed = hash(seed, 'fields/crops'), rated = [...pieces].filter(([, e]) => e.g / e.n > 0.3 && e.n > 2 && e.high - e.low < s.rise * 2.5).map(([id, e]) => ({ id, e, rank: settled(e.x / e.n, e.z / e.n, 0) + (e.g / e.n) * 0.3 })).sort((a, b) => b.rank - a.rank || (a.id < b.id ? -1 : 1));
@@ -316,7 +357,7 @@ export function fieldAt(land: Land, x: number, z: number): Field | null {
   if (k.steps) return stepAt(lieOf(land), k.steps, x, z, here) < BUND ? null : (k.steps.kept.get(named(here)) ?? null);
   // (who asks for one place asks next for the one beside it, and no two fields lie over one another: so the last one found is tried first)
   if (last && lastOf === k && holds(last, x, z)) return last;
-  const list = k.near.get(key(Math.floor(x / BUCKET), Math.floor(z / BUCKET)));
+  const list = k.near.get(bucketOf(x, z));
   if (list) for (let i = 0; i < list.length; i++) if (list[i] !== last && holds(list[i], x, z)) return (lastOf = k), (last = list[i]);
   return null;
 }
@@ -351,7 +392,7 @@ export function isKept(land: Land, x: number, z: number, by: number): boolean {
     }
     return false;
   }
-  const at = key(Math.floor(x / BUCKET), Math.floor(z / BUCKET));
+  const at = bucketOf(x, z);
   for (const f of k.near.get(at) ?? []) {
     if (x < f.box[0] - by || x > f.box[2] + by || z < f.box[1] - by || z > f.box[3] + by) continue;
     if (inside(f.outline, x, z) || (by > 0 && within(f.outline, x, z, by, true) < by)) return true;
@@ -359,11 +400,12 @@ export function isKept(land: Land, x: number, z: number, by: number): boolean {
   for (const b of k.bounds.get(at) ?? []) if (within(b.line, x, z, b.width / 2 + by * 0.5) < b.width / 2 + by * 0.5) return true;
   return false;
 }
-const NONE_NEAR: readonly never[] = [];
-export const fieldsNear = (land: Land, x: number, z: number): readonly Field[] => keptOf(land)?.near.get(key(Math.floor(x / BUCKET), Math.floor(z / BUCKET))) ?? NONE_NEAR;
-export const boundsNear = (land: Land, x: number, z: number): readonly Bound[] => keptOf(land)?.bounds.get(key(Math.floor(x / BUCKET), Math.floor(z / BUCKET))) ?? NONE_NEAR;
+export const fieldsNear = (land: Land, x: number, z: number): readonly Field[] => keptOf(land)?.near.get(bucketOf(x, z)) ?? NONE_NEAR;
+export const boundsNear = (land: Land, x: number, z: number): readonly Bound[] => keptOf(land)?.bounds.get(bucketOf(x, z)) ?? NONE_NEAR;
+/** The gates about a place, each where it stands in its hedge or wall. */
+export const gatesNear = (land: Land, x: number, z: number): readonly V2[] => keptOf(land)?.gates.get(bucketOf(x, z)) ?? NONE_NEAR;
 /** Whether a place on a hedge or a wall is left open for a gate. */
-export const isGate = (land: Land, x: number, z: number): boolean => (keptOf(land)?.gates.get(key(Math.floor(x / BUCKET), Math.floor(z / BUCKET))) ?? NONE_NEAR).some(([gx, gz]: V2) => (gx - x) * (gx - x) + (gz - z) * (gz - z) < (GATE / 2) * (GATE / 2));
+export const isGate = (land: Land, x: number, z: number): boolean => gatesNear(land, x, z).some(([gx, gz]) => (gx - x) * (gx - x) + (gz - z) * (gz - z) < (GATE / 2) * (GATE / 2));
 /** The way the furrows run at a place, as a turn about +Y that lays +Z along them; null where nothing is ploughed. */
 export function furrowAt(land: Land, x: number, z: number): number | null {
   const f = fieldAt(land, x, z), s = keptOf(land)?.steps;
@@ -403,7 +445,7 @@ export function parcelsOf(land: Land): Field[] {
     // (to clip is dear, and one more house in a town is by few of its fields)
     const by = [...near];
     let had = left.get(f);
-    if (!had || had.by.length !== by.length || had.by.some((c, i) => c !== by[i])) left.set(f, (had = { by, of: without(f.outline, by.map((c) => c.poly)).map((r, n) => (r === f.outline ? f : { ...f, id: n ? `${f.id}/${n}` : f.id, outline: r, box: boxOf(r) })) }));
+    if (!had || had.by.length !== by.length || had.by.some((c, i) => c !== by[i])) left.set(f, (had = { by, of: without(f.outline, by.map((c) => c.poly)).map((r, n) => (r === f.outline ? f : { ...f, id: n ? `${f.id}/${n}` : f.id, outline: r, box: boxOf(r), gates: f.gates.filter(({ at }) => within(r, ...at, EDGE, true) < EDGE) })) }));
     out.push(...had.of);
   }
   told.set(land.laid, out);

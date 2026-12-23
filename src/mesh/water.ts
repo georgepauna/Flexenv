@@ -3,7 +3,7 @@
 // across. Where a river is too narrow for the squares of a level it is a ribbon along its line, and where it falls, a sheet.
 import type { V2 } from '../geom';
 import { LATTICE, stepOf } from '../land';
-import { bodyAt, buried, cutsIn, drowned, DUG, groundAt, levelBeside, RIMMED, rimmedOf, RIVER, slimTo, streamsOf, wet, wetAt, type Stream } from '../land/sample';
+import { bodyAt, buried, cutsIn, drowned, DUG, flooded, groundAt, levelBeside, RIMMED, rimmedOf, RIVER, slimTo, standsAt, streamsOf, wet, wetAt, type Stream } from '../land/sample';
 import { DRY, LAKE, NONE, SEA, type Land, type River, type Tile } from '../land/types';
 import { cutAt, type Done } from '../land/works';
 import { clamp, len, lerp } from '../maths';
@@ -25,7 +25,7 @@ const SAME = 0.02, TIED = 0.25;
 
 export function waterMesh(land: Land, tile: Tile, o: WaterOptions = {}): Mesh | null {
   const m = LATTICE + 1, M = m * m, s = stepOf(land, tile), x0 = tile.i * LATTICE * s, z0 = tile.j * LATTICE * s, rim = rimmedOf(land, tile), rect = [x0, z0, x0 + LATTICE * s, z0 + LATTICE * s] as const, [hx, hz] = [land.model.size[0] / 2, land.model.size[1] / 2];
-  const sink = new Sink(), who = new Int32Array(M), level = new Float32Array(M), flow = new Float32Array(M * 2), cuts = cutsIn(land, [...rect]).filter((d) => !drowned(land, d)), slim = tile.level ? s : 0;
+  const sink = new Sink(), who = new Int32Array(M), level = new Float32Array(M), flow = new Float32Array(M * 2), cuts = cutsIn(land, [...rect]).filter((d) => !drowned(land, d) && !flooded(land, d, o.now)), slim = tile.level ? s : 0;
   let any = false;
   for (let k = 0; k < M; k++) {
     const x = x0 + (k % m) * s, z = z0 + ((k / m) | 0) * s, w = wetAt(land, x, z, o.now, slim);
@@ -95,7 +95,7 @@ export function waterMesh(land: Land, tile: Tile, o: WaterOptions = {}): Mesh | 
   // what stands in walls, or in a pit, ends at their outline
   if (mark) for (const d of cuts) {
     if (!d.wets || (d.laid.work.kind === 'pit' && !o.pits)) continue;
-    const y = d.laid.work.kind === 'pit' ? d.y - d.laid.work.water! : d.y + (d.laid.tied === 'sea' ? (o.now?.state.tide ?? 0) : d.laid.tied ? (o.now?.state.flood ?? 0) : 0), deep = y - d.y + (d.laid.work as { depth: number }).depth, own = new Uint8Array(LATTICE * LATTICE), b = d.laid.box;
+    const y = d.laid.work.kind === 'pit' ? d.y - d.laid.work.water! : standsAt(land, d, o.now), deep = y - d.y + (d.laid.work as { depth: number }).depth, own = new Uint8Array(LATTICE * LATTICE), b = d.laid.box;
     squaresOn(d.ring, x0, z0, s, own);
     for (let j = Math.max(0, Math.floor((b[1] - z0) / s)); j < Math.min(LATTICE, Math.ceil((b[3] - z0) / s)); j++)
       for (let i = Math.max(0, Math.floor((b[0] - x0) / s)); i < Math.min(LATTICE, Math.ceil((b[2] - x0) / s)); i++) {

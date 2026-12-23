@@ -51,7 +51,7 @@ function deepIn(ring: Ring, x: number, z: number, way: V2, most: number, free: (
   while (d < most && inside(ring, x + way[0] * (d + 0.1), z + way[1] * (d + 0.1)) && free(x + way[0] * (d + 0.1), z + way[1] * (d + 0.1))) d += 0.1;
   return d;
 }
-/** The edges somebody can get up onto in a box: of the level tops of rocks, of what was built with walls, and out of pits. Heights are of the ground outside them as it is, without snow. */
+/** The edges somebody can get up onto in a box: of the level tops of rocks and of field walls, of what was built with walls, and out of pits. Heights are of the ground outside them as it is, without snow. */
 export function ledgesIn(land: Land, r: Rect): Ledge[] {
   const out: Ledge[] = [], by = reachIn(land), add = (ax: number, ay: number, az: number, bx: number, by2: number, bz: number, inward: V2, depth: number, of: string, before: number): void => {
     const mx = (ax + bx) / 2, mz = (az + bz) / 2, y = (ay + by2) / 2;
@@ -60,8 +60,7 @@ export function ledgesIn(land: Land, r: Rect): Ledge[] {
     if (over >= LOW && over <= HIGH) out.push({ a: [ax, ay, az], b: [bx, by2, bz], inward, depth, of });
   };
   for (let pz = Math.floor((r[1] - by) / PLOT); pz <= Math.floor((r[3] + by) / PLOT); pz++) for (let px = Math.floor((r[0] - by) / PLOT); px <= Math.floor((r[2] + by) / PLOT); px++) {
-    const s = strew(land, 'rocks', px, pz);
-    for (let i = 0; i < s.count; i++) {
+    for (const s of [strew(land, 'rocks', px, pz), strew(land, 'stones', px, pz)]) for (let i = 0; i < s.count; i++) {
       // (a top that leans more than a hand's breadth in a metre is a slope to scramble up and no ledge)
       if (len(s.lean[i * 2], s.lean[i * 2 + 1]) > 0.27) continue;
       const { tops } = rockOf(s.kinds[s.kind[i]], s.variant[i]), pose = poseOf(s, i);

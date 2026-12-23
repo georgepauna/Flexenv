@@ -10,7 +10,7 @@ import { snowAt } from '../sky/lying';
 import type { Now } from '../sky/types';
 import { looseOf, SURFACE_AT, SURFACE_IDS } from '../surface/ids';
 import { cubic } from './raster';
-import { bodyAt, heightAt, ledgeAt, riversAt } from './sample';
+import { bodyAt, heightAt, iceAt, ledgeAt, riversAt } from './sample';
 import { LAKE, NONE, SEA, type Land } from './types';
 
 /** Shares of surfaces, by their place in `SURFACE_IDS`, adding to 1: four at the most, the greatest first. Gone through, it gives pairs of surface and share. */
@@ -195,7 +195,8 @@ function wild(land: Land, x: number, z: number, wide: number, y0?: number): void
       over(S.moss, smooth(0.5, 1.15, damp * 0.75 + shut * 0.7 + clamp(north) * 0.3 + rough * 0.7) * 0.55);
     }
   }
-  const ice = read(land, land.ice, x, z);
+  // (where works cut it, what they left)
+  const lies = read(land, land.ice, x, z), ice = lies > 0.02 && land.laid.length && Math.abs(x) < land.model.size[0] / 2 && Math.abs(z) < land.model.size[1] / 2 ? Math.min(lies, iceAt(land, x, z)) : lies;
   if (ice > 0.02) glacier(ice, cold, slope, rough, own.gravel);
   else if (cold + land.model.climate.swing < 4.5 && main.biome.only !== 'asked' && land.model.waters.of !== 'lava') {
     // (where little falls the wind keeps the backs bare, and what lies lies in the hollows)

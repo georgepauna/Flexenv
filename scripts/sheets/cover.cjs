@@ -24,7 +24,7 @@ const COUNTRIES = {
   },
   coverodd: {
     'thorn country': wild('thornland', climate(24, 5, 0.12, -10)),
-    gloomwood: wild('gloomwood', climate(6, 8, 0.8, 52)), deadland: wild('deadland', climate(15, 12, 0.15, 35)), barren: wild('barren', climate(-10, 15, 0, 20)),
+    gloomwood: wild('gloomwood', climate(6, 8, 0.8, 52)), deadland: wild('deadland', climate(15, 12, 0.15, 35)), barren: wild('barren', climate(-10, 15, 0, 20)), redwaste: wild('redwaste', climate(-10, 15, 0, 20)),
     crystalwaste: wild('crystalwaste', climate(-4, 12, 0.2, 20)), otherworld: wild('otherworld', climate(16, 5, 0.6, 20)),
   },
 };

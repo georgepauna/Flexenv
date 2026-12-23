@@ -3,7 +3,7 @@
 // Who moves is what a game tells the grass of too (`View.tread`).
 import * as THREE from 'three';
 import { TREADS } from './shaders';
-import type { Frame } from './types';
+import { midOf, type Frame } from './types';
 
 /** Metres a side of that sheet; steps a second, and the most that one frame may take; and seconds after which nothing is left of a mark. */
 const SPAN = 64, BEAT = 60, MOST = 40, LASTS = 16;
@@ -45,7 +45,7 @@ export function wakesOf(size: number): Wakes {
   const clear = (r: THREE.WebGLRenderer): void => to.forEach((t) => (r.setRenderTarget(t), r.clear(true, false, false)));
   return {
     uniforms,
-    paint({ renderer: r, camera, dt }, treads) {
+    paint({ renderer: r, camera, mid, dt }, treads) {
       const here = treads.filter((t) => t.z > 0), at = uniforms.uWakeAt.value;
       quiet = here.length ? 0 : quiet + dt;
       if (quiet >= LASTS) return void ((at.w = 0), (last = []), (left = 0));
@@ -58,7 +58,7 @@ export function wakesOf(size: number): Wakes {
       if (!to.length) to = [0, 1].map(() => new THREE.WebGLRenderTarget(size, size, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter }));
       if (fresh) r.setClearColor(0, 0), clear(r), r.setClearColor(color, alpha);
       // (it goes by whole points, or it would be smeared by every step of the eye)
-      eye.setFromMatrixPosition(camera.matrixWorld);
+      midOf({ camera, mid }, eye);
       const x = Math.round((eye.x - SPAN / 2) / cell) * cell, z = Math.round((eye.z - SPAN / 2) / cell) * cell;
       fresh ? own.uSlip.value.set(0, 0) : own.uSlip.value.set((x - at.x) / SPAN, (z - at.y) / SPAN);
       own.uAt.value.set(x, z, SPAN, 4 * ((RUNS / BEAT / cell) ** 2)), at.set(x, z, 1 / SPAN, 1);

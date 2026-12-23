@@ -1,21 +1,23 @@
 // What in a land is worth a name, found by rule: each kind of mark from what makes one. They are found in the land as it was
 // before anything was built, once, so a mark keeps its name whatever a game lays on the land; only the bridges, the heights
 // of the ground and the place one begins go by what is there now.
-import type { V2 } from '../geom';
+import { inside, type V2 } from '../geom';
 import { groundAt, waterAt } from '../land';
 import { blur, linear } from '../land/raster';
 import type { Land, River } from '../land/types';
 import type { Layer } from '../model';
-import { clamp, cos, len, sin, smooth, TAU } from '../maths';
+import { clamp, cos, len, lerp, sin, smooth, TAU } from '../maths';
 import { isKept } from '../fields';
 import { plantOf, speciesOf } from '../flora';
 import { ROCKS, rockOf } from '../rocks';
 import { thingsNear, treesOver } from '../scatter';
 import { groveAt, heightLeaves, lieOf, shutAt } from '../scatter/lie';
+import { nearAny } from '../scatter/works';
 import { STEP } from './bodies';
-import { BUILT, DAMP, distances, goingOf, pointAt, spotOf, wildGoing, type Going } from './going';
-import { legsOf, parts, slopeAt } from './reach';
+import { goingOf } from './going';
+import { legsOf, reach, slopeAt, type Reached } from './reach';
 import type { Mark } from './types';
+import { BUILT, DAMP, distances, parts, pointAt, spotOf, wildGoing, type Going } from './wild';
 
 type Found = Omit<Mark, 'at' | 'id'> & { at: V2; id?: string; /** Its height, where that is not the ground's. */ y?: number };
 const unit = (x: number, z: number): V2 => {
@@ -115,6 +117,23 @@ const wayOf = (r: River, i: number): V2 => {
   const a = r.line[Math.max(0, i - 1)], b = r.line[Math.min(r.line.length - 1, i + 1)];
   return unit(b[0] - a[0], b[1] - a[1]);
 };
+/** Where the water last stands as high as it goes over a fall, and how high: at the lip itself the ground is already on its way down to the foot. Between two falls that follow close it may stand so high nowhere, and it is where it stands highest. */
+function brinkOf(land: Land, r: River, n: number): { at: V2; y: number } {
+  const { at, top } = r.falls[n], first = n ? r.falls[n - 1].at + 1 : 0;
+  let gone = 0, best: { at: V2; y: number } | null = null;
+  for (let i = at; i > first && gone < BACK; i--) {
+    const [ax, az] = r.line[i], [bx, bz] = r.line[i - 1], l = len(bx - ax, bz - az), m = Math.max(1, Math.ceil(l / 0.25));
+    for (let k = 0; k < m; k++) {
+      const p: V2 = [lerp(ax, bx, k / m), lerp(az, bz, k / m)], y = waterAt(land, ...p)?.level ?? -Infinity;
+      if (y > (best?.y ?? -Infinity)) best = { at: p, y };
+      if (y > top - 0.1) return best!;
+    }
+    gone += l;
+  }
+  return best ?? { at: r.line[at], y: top };
+}
+/** Farther up from its lip than this no fall is looked for, metres. */
+const BACK = 12;
 function rivers(land: Land, g: Going): Found[] {
   const out: Found[] = [], [hx, hz] = [land.model.size[0] / 2 - 2, land.model.size[1] / 2 - 2], named = new Map(land.rivers.map((r) => [r.id, r])), within = (p: V2): boolean => Math.abs(p[0]) < hx && Math.abs(p[1]) < hz;
   for (const r of land.rivers) {
@@ -126,7 +145,7 @@ function rivers(land: Land, g: Going): Found[] {
     if (named.has(r.into)) within(end) && r.width[n - 1] >= 2 && out.push({ ...last, id: `meeting/${r.id}`, kind: 'meeting' });
     else if (r.into !== 'out' && r.into !== 'ice' && within(end)) out.push({ ...last, id: `mouth/${r.id}`, kind: 'mouth' });
     r.falls.forEach((f, q) => {
-      if (f.top - f.foot >= 1.5 && within(r.line[f.at])) out.push({ id: `fall/${r.id}.${q + 1}`, kind: 'fall', at: r.line[f.at], y: f.top, facing: wayOf(r, f.at), size: f.top - f.foot, of: r.id });
+      if (f.top - f.foot >= 1.5 && within(r.line[f.at])) out.push({ id: `fall/${r.id}.${q + 1}`, kind: 'fall', ...brinkOf(land, r, q), facing: wayOf(r, f.at), size: f.top - f.foot, of: r.id });
     });
     fords(land, g, r).forEach((f, q) => out.push({ ...f, id: `ford/${r.id}.${q + 1}` }));
   }
@@ -374,9 +393,17 @@ function begins(land: Land, c: Coarse, w: Woods, marks: readonly Found[]): Found
 }
 
 interface Wild {
+  /** The land without anything built, put or felled. */
+  bare: Land;
   marks: Found[];
   begins: Found[];
+  /** The clear spot at each of the places to begin that was asked for. */
+  rooms: Map<Found, Room>;
+  /** Where fields have hedges or walls: what is come to from the first of these. */
+  come: Reached | null;
 }
+/** How much of the ground one is to come to from where one begins. */
+const FAIR = 0.2;
 const kept = new WeakMap<Float32Array, Wild>();
 function wildMarks(land: Land): Wild {
   let k = kept.get(land.height);
@@ -386,8 +413,8 @@ function wildMarks(land: Land): Wild {
   // (five of them; a ledge under a rock face or a thicket is no view, whatever is behind it)
   let left = 5;
   for (const v of views(bare, c, w, found)) {
-    const { clear, ...room } = roomAt(bare, v.at, v.facing!, TAU / 10, 4, ['trees', 'under', 'rocks']);
-    if (clear > OPEN / 3) found.push({ ...v, ...room }), left--;
+    const { at, facing, clear } = roomAt(bare, about(bare, v.at, 4, ['trees', 'under', 'rocks']), v.at, v.facing!, TAU / 10, 4);
+    if (clear > OPEN / 3) found.push({ ...v, at, facing }), left--;
     if (!left) break;
   }
   // (what no river, no lake and no way gave a name is numbered, the greatest of its kind first)
@@ -396,26 +423,53 @@ function wildMarks(land: Land): Wild {
     const n = (count.get(m.kind) ?? 0) + 1;
     count.set(m.kind, n), (m.id = `${m.kind}${n}`);
   }
-  k = { marks: found, begins: begins(bare, c, w, found) };
+  // (nobody begins in a pen, if there is another place: the first that a fair share of the land is come to from, or else the one with the most. Without hedges and walls they are all on ground that hangs together)
+  const list = begins(bare, c, w, found), pens = land.model.use && /hedge|wall/.test(land.model.use.bounds);
+  let come: Reached | null = null, first = 0;
+  if (pens) for (let i = 0; i < list.length && !(come && come.share >= FAIR); i++) {
+    if (come?.has(...list[i].at)) continue;
+    const r = reach(bare, list[i].at);
+    if (!come || r.share > come.share) (come = r), (first = i);
+  }
+  k = { bare, rooms: new Map(), marks: found, begins: first ? [...list.slice(first), ...list.slice(0, first)] : list, come };
   kept.set(land.height, k);
   return k;
 }
 /** Every mark of a land, and last where one begins. */
 export function marksOf(land: Land): Mark[] {
-  const { marks, begins: list } = wildMarks(land), g = goingOf(land), stand = (m: Found): Mark => {
+  const wild = wildMarks(land), { marks, begins: list } = wild, g = goingOf(land), stand = (m: Found): Mark => {
     const { at, y, id, ...rest } = m;
     return { ...rest, id: id!, at: [at[0], y ?? groundAt(land, at[0], at[1]), at[1]] };
   }, out = marks.map(stand);
   for (const l of land.laid) l.crossings?.forEach((c, i) => out.push({ id: `crossing/${l.work.id}.${i + 1}`, kind: 'crossing', at: [c.at[0], c.level + c.over, c.at[1]], facing: [sin(c.turn), cos(c.turn)], size: c.to - c.from, of: l.work.id }));
   // the first beginning that no yard or pit was made of (a way to it leaves it where it is), moved off whatever tree or stone stands there
-  let spawn = list.find((s) => {
-    const k = pointAt(g, ...s.at);
-    return g.built[k] !== BUILT && g.deep[k] <= DAMP;
-  }) ?? list[0];
-  if (!spawn) spawn = { kind: 'spawn', at: [0, 0], facing: [0, -1], size: 6 };
-  const room = roomAt(land, spawn.at, spawn.facing ?? [0, -1], TAU / 5, 12, ['trees', 'under', 'rocks', 'stones']), wet = waterAt(land, ...room.at);
-  out.push(stand({ ...spawn, id: 'spawn', at: room.at, facing: room.facing, ...(wet ? { y: wet.level } : {}) }));
+  let spawn = list[0] ?? MIDDLE, room: Room | null = null;
+  for (const s of list) {
+    if (!isOpen(land, g, ...s.at) || g.deep[pointAt(g, ...s.at)] > DAMP) continue;
+    const r = clearAt(land, g, wild, s), clear = r.worth > -Infinity;
+    if (!room || clear) (spawn = s), (room = r);
+    // (nor is it one that is built up all round; but in a thicket there never was a clear spot)
+    if (clear || r === wild.rooms.get(s)) break;
+  }
+  const { at, facing } = room ?? clearAt(land, g, wild, spawn), wet = waterAt(land, ...at);
+  out.push(stand({ ...spawn, id: 'spawn', at, facing, ...(wet ? { y: wet.level } : {}) }));
   return out;
+}
+/** Whether no yard, pool or pit was made of a place: the raster knows no better than to the half of its cell. */
+const isOpen = (land: Land, g: Going, x: number, z: number): boolean => g.built[pointAt(g, x, z)] !== BUILT && !land.laid.some(({ work: w, box: [x0, z0, x1, z1] }) => (w.kind === 'level' || w.kind === 'pool' || w.kind === 'pit') && x >= x0 && x <= x1 && z >= z0 && z <= z1 && inside(w.outline, x, z));
+const MIDDLE: Found = { kind: 'spawn', at: [0, 0], facing: [0, -1], size: 6 };
+/** The spot at a place to begin that is clear of trunks and stones: as the wild land has it, whatever was felled about it, unless something that was built or put there now stands in it or before it. */
+function clearAt(land: Land, g: Going, { bare, rooms, come }: Wild, begin: Found): Room {
+  const by = 12, comes = come?.has(...begin.at) ? come.has : undefined, free = (x: number, z: number): boolean => isOpen(land, g, x, z), stood = (l: Land): Near[] => about(l, begin.at, by, ['trees', 'under', 'rocks', 'stones']);
+  let room = rooms.get(begin);
+  if (!room) rooms.set(begin, (room = roomAt(bare, stood(bare), begin.at, begin.facing!, TAU / 5, by, comes)));
+  if (!nearAny(land.laid, ...begin.at, by * 2 + OPEN)) return room;
+  const now = land.model.gone.length ? { ...land, model: { ...land.model, gone: [] } } : land, near = stood(now), [x, z] = room.at, may = (px: number, pz: number): boolean => (!comes || comes(px, pz)) && free(px, pz);
+  // (in a thicket there is no clear spot, and only what is new in it counts)
+  const shut = room.worth > -Infinity ? null : stood(bare), stays = shut ? !near.some((t) => len(t.x - x, t.z - z) < t.r + 2 && !shut.some((o) => o.x === t.x && o.z === t.z)) : roomAt(now, near, room.at, room.facing, 0, 0).worth > room.worth - 1e-6;
+  if (stays && free(x, z)) return room;
+  const next = roomAt(now, near, begin.at, begin.facing!, TAU / 5, by, may);
+  return next.worth > -Infinity || now === land ? next : roomAt(land, stood(land), begin.at, begin.facing!, TAU / 5, by, may);
 }
 /** What stands near a place and is higher than a step: how high, and how wide about its middle at the height of an eye. */
 interface Near {
@@ -426,23 +480,31 @@ interface Near {
 }
 /** How far one is to see past what stands near, metres. */
 const OPEN = 16;
+/** A place to stand and the way to look from it: how far one sees that way, OPEN at the most, and what the place is worth by that and by how level it is. */
+interface Room {
+  at: V2;
+  facing: V2;
+  clear: number;
+  worth: number;
+}
+/** What of these layers matters to whoever stands up to `by` metres from a place. Only what is round it is asked for: to grow every plant of a land takes longer than all the rest of this. */
+const about = (land: Land, [x, z]: V2, by: number, layers: readonly Layer[]): Near[] => layers.flatMap((layer) => thingsNear(land, layer, x, z, by + (layer === 'rocks' || layer === 'trees' ? 14 : 4)).flatMap((t) => {
+  const r = ROCKS.some((f) => f.id === t.kind) ? rockOf(t.kind, t.variant) : null, p = r ? null : plantOf(t.kind, t.variant), h = (r ? r.size[1] : p!.height) * t.scale;
+  // (a tree whose boughs hang to where an eye is stands in the way as wide as its crown)
+  return h < STEP ? [] : [{ x: t.at[0], z: t.at[2], h, r: (r ? len(r.size[0], r.size[2]) / 2 : layer === 'trees' && p!.clear * t.scale > 2 ? p!.trunk : p!.crown * 0.85) * t.scale }];
+}));
 /**
  * The nearest place to one from which the way ahead is open, with two metres clear about it of trunks, bushes and rocks, level enough and not far up or down from it; and the way to look from there, turned
- * no more than it must be, and `most` radians at the most, for nothing to stand before the eyes. Where all is shut it is the place, and the way, that sees farthest. `clear` is how far that is, OPEN at the most.
- * Only what is round it is asked for: to grow every plant of a land takes longer than all the rest of this.
+ * no more than it must be, and `most` radians at the most, for nothing to stand before the eyes. Where all is shut it is the place, and the way, that sees farthest.
+ * `may` says where it may be moved to: not over a hedge.
  */
-function roomAt(land: Land, [x, z]: V2, [fx, fz]: V2, most: number, by: number, layers: readonly Layer[]): { at: V2; facing: V2; clear: number } {
-  const near: Near[] = layers.flatMap((layer) => thingsNear(land, layer, x, z, by + (layer === 'rocks' || layer === 'trees' ? 14 : 4)).flatMap((t) => {
-    const r = ROCKS.some((f) => f.id === t.kind) ? rockOf(t.kind, t.variant) : null, p = r ? null : plantOf(t.kind, t.variant), h = (r ? r.size[1] : p!.height) * t.scale;
-    // (a tree whose boughs hang to where an eye is stands in the way as wide as its crown)
-    return h < STEP ? [] : [{ x: t.at[0], z: t.at[2], h, r: (r ? len(r.size[0], r.size[2]) / 2 : layer === 'trees' && p!.clear * t.scale > 2 ? p!.trunk : p!.crown * 0.85) * t.scale }];
-  }));
+function roomAt(land: Land, near: readonly Near[], [x, z]: V2, [fx, fz]: V2, most: number, by: number, may?: (x: number, z: number) => boolean): Room {
   const steps = Math.round(most / (TAU / 30)), y = groundAt(land, x, z), steep = (a: number, b: number): number => len(groundAt(land, a + 1.5, b) - groundAt(land, a - 1.5, b), groundAt(land, a, b + 1.5) - groundAt(land, a, b - 1.5)) / 3;
-  let at: V2 = [x, z], facing: V2 = [fx, fz], open = -Infinity, seen = 0;
+  let room: Room = { at: [x, z], facing: [fx, fz], clear: 0, worth: -Infinity }, open = -Infinity;
   for (let r = 0; r <= by; r += 2) for (let a = 0; a < (r ? 12 : 1); a++) {
     const px = x + r * cos((a * TAU) / 12), pz = z + r * sin((a * TAU) / 12), h = groundAt(land, px, pz);
-    if (!near.every((t) => len(t.x - px, t.z - pz) > t.r + 2) || Math.abs(h - y) > r * 0.4 || waterAt(land, px, pz)) continue;
-    const less = r * 0.2 + 15 * Math.max(0, steep(px, pz) - 0.25);
+    if (!near.every((t) => len(t.x - px, t.z - pz) > t.r + 2) || Math.abs(h - y) > r * 0.4 || (r && may && !may(px, pz)) || waterAt(land, px, pz)) continue;
+    const slope = 15 * Math.max(0, steep(px, pz) - 0.25), less = r * 0.2 + slope;
     // (a turn of 12 degrees to one side, to the other, then twice that)
     for (let i = 0; i <= steps * 2; i++) {
       const n = (i + 1) >> 1, b = ((i & 1 ? 1 : -1) * n * TAU) / 30, dx = fx * cos(b) - fz * sin(b), dz = fx * sin(b) + fz * cos(b);
@@ -453,9 +515,9 @@ function roomAt(land: Land, [x, z]: V2, [fx, fz]: V2, most: number, by: number, 
         const u = (t.x - px) * dx + (t.z - pz) * dz, off = Math.abs((t.x - px) * dz - (t.z - pz) * dx);
         if (t.h > 1.2 && u > 0 && u - t.r < clear && off < t.r + 0.6 + u * 0.1) clear = Math.max(0, u - t.r);
       }
-      if (clear - n * 0.7 - less > open) (open = clear - n * 0.7 - less), (at = [px, pz]), (facing = [dx, dz]), (seen = clear);
+      if (clear - n * 0.7 - less > open) (open = clear - n * 0.7 - less), (room = { at: [px, pz], facing: [dx, dz], clear, worth: clear - slope });
     }
     if (open >= OPEN - steps * 0.35 - r * 0.2) break;
   }
-  return { at, facing, clear: seen };
+  return room;
 }

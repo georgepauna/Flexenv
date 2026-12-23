@@ -53,7 +53,8 @@ export function sward(b: Bunch, style: Look['grass']): void {
   // blades stand lower than the seed heads above them
   const under = p.ear && !(b.lod === 2 && style === 'spikes') ? p.sward : 1;
   if (b.lod === 2 && style !== 'spikes') {
-    cards(b, style === 'blades' ? 2 : 1);
+    // (there are half as many of them from here on: each stands for two. A picture is denser than a tuft of blades)
+    style === 'blades' && p.foot < 0.7 ? cards(b, 1, 1.25) : cards(b, 2);
   } else if (style === 'blades') {
     const near = b.lod === 0, n = near ? p.blades : big ? 16 : 8 - (p.ear ? 2 : 0);
     for (const s of stalks(b, n, foot, p.least)) {

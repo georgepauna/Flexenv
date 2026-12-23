@@ -19,7 +19,7 @@ export function bulksOf(t: Tree, lod: 0 | 1 | 2): Lobe[] {
   const { p } = t, { tiers, column, weeps, plates } = crownOf(t);
   if (tiers || column) return [];
   const squat = p.flat < 0.6 ? p.flat * 1.1 : clamp((0.3 * (t.height - t.clear)) / t.crown, 0.74, 1.25);
-  const many = lod === 2 ? (weeps ? 1 : p.arms > 2 || p.stilts || p.props || p.stems > 1 ? 3 : 4) : (p.tuft && p.about ? [18, 11] : plates ? [11, 9] : p.flat < 0.6 ? [8, 7] : weeps ? [6, 3] : t.height - t.clear > t.crown * 2.6 ? [7, 5] : [10, 7])[lod];
+  const many = lod === 2 ? (weeps ? 1 : p.arms > 2 || p.stilts || p.props || p.stems > 1 ? 3 : plates ? 5 : 4) : (p.tuft && p.about ? [18, 11] : plates ? [11, 9] : p.flat < 0.6 ? [8, 7] : weeps ? [6, 3] : t.height - t.clear > t.crown * 2.6 ? [7, 5] : [10, 7])[lod];
   const all = masses(t, many, squat).map((l) => ({ ...l, wide: l.wide * lerp(1.04, 0.84, p.airy), high: l.high * lerp(1.04, 0.86, p.airy) }));
   return (plates ? all : joined(all, lod === 2 ? 0.72 : 0.86)).concat(weeps ? drapes(t, 9 - 3 * lod) : []);
 }

@@ -22,7 +22,7 @@ const handOf = (l: Look): Hand => {
 /** Two faces that turn from one another by more than this keep an edge between them: its cosine. */
 const creaseOf = (l: Look): number => (l.surface === 'ink' ? 0.88 : 0.8 - 0.35 * l.chunk);
 /** Triangles for each level at the most; the finest by how much of life the look has in it. */
-const BUDGET: Record<string, [number, number, number]> = { boulder: [2800, 420, 54], cobble: [360, 80, 24], shard: [220, 60, 24], slab: [2400, 420, 54], iceblock: [1800, 360, 54], drift: [900, 240, 48], floe: [1800, 360, 54], hoodoo: [5000, 500, 58], tor: [5200, 520, 60], outcrop: [5200, 520, 60], crag: [5600, 540, 60], coralrock: [4200, 480, 56], column: [6000, 700, 58], crystal: [600, 400, 56], iceshard: [240, 140, 40], rubble: [1600, 180, 40], shingle: [1600, 260, 40] };
+const BUDGET: Record<string, [number, number, number]> = { boulder: [2800, 420, 54], cobble: [360, 80, 24], shard: [220, 60, 24], slab: [2400, 420, 54], iceblock: [1800, 360, 54], drift: [900, 240, 48], floe: [1800, 360, 54], hoodoo: [5000, 500, 58], tor: [5200, 520, 60], outcrop: [5200, 520, 60], crag: [5600, 540, 60], coralrock: [4200, 480, 56], column: [6000, 700, 58], crystal: [600, 400, 56], iceshard: [240, 140, 40], rubble: [1600, 180, 40], shingle: [1600, 260, 40], drystone: [1600, 260, 40] };
 const GREAT = [6800, 560, 60];
 const most = (form: string, l: Look, lod: 0 | 1 | 2): number => {
   const b = BUDGET[form] ?? GREAT, share = l.facet ? 0.055 : 0.25 + 0.75 * l.rough;

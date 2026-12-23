@@ -8,7 +8,7 @@ import type { Land } from '../land';
 import { cubic } from '../land/raster';
 import { skyAt, type Daylight, type Now } from '../sky';
 import type { Air } from './air';
-import type { Frame, Quality, Stage } from './types';
+import { groundFar, type Frame, type Quality, type Stage } from './types';
 
 /**
  * `hillsLit(place)`: how much of the main light the hills let come to a place, 0 to 1. The land's own height is swept once along
@@ -27,6 +27,8 @@ export const SHADOWS_GLSL = (): string => THREE.ShaderChunk.shadowmap_pars_fragm
 const SWEEP = 256, MOVED = 0.012;
 /** How much of its colour the sky's light loses on what it falls on. */
 const PALE = 0.35;
+/** Points of a picture that tell how near and how far off the ground in it is. */
+const RIMS = [[-1, -1], [0, -1], [1, -1], [-1, 0], [0, 0], [1, 0], [-1, 1], [0, 1], [1, 1]] as const;
 
 /** Fills `out` with two numbers a point: how high the shade stands, metres over the sea, and over how many metres its edge is soft. `to` is the way to the light. */
 export function shadeOfHills(h: Float32Array, nx: number, nz: number, cell: number, to: P3, out: Float32Array): void {
@@ -67,20 +69,47 @@ const same = (a: THREE.Vector3, b: P3, by: number): boolean => Math.abs(a.x - b[
 
 export function makeLamps(stage: Stage): Lamps {
   const object = new THREE.Group(), second = new THREE.DirectionalLight(0xffffff, Math.PI), sky = new THREE.HemisphereLight(0xffffff, 0xffffff, Math.PI), hills = hillsOf(stage.air), around = environment();
-  let sun!: Lamps['sun'];
+  let sun!: Lamps['sun'], flat: THREE.Camera | null = null, off = 0, deep = 0, wide = 0;
   const shadows = (q: Quality): void => {
     const s = sun.shadow;
     if (s.mapSize.x !== q.shadow) s.map?.dispose(), (s.map = null), s.mapSize.set(q.shadow, q.shadow);
     // (three.js fits both its maps to what is seen as far as this)
-    (s.camera as THREE.OrthographicCamera).far = q.shade;
-    (s.bias = -0.0001), (s.normalBias = (1.3 * q.shade) / q.shadow), (s.radius = q.shadow >= 2048 ? 1.6 : 1.2);
+    const far = ((s.camera as THREE.OrthographicCamera).far = deep || q.shade);
+    (s.bias = -0.0001), (s.normalBias = (1.3 * (wide || far)) / q.shadow), (s.radius = q.shadow >= 2048 ? 1.6 : 1.2);
   };
   const lamp = (): void => {
     const q = stage.quality, was = sun;
     sun = q.shadow ? new SunLight(0xffffff, Math.PI) : new THREE.DirectionalLight(0xffffff, Math.PI);
     if (was) object.remove(was), was.dispose();
     object.add(sun);
-    if (q.shadow) (sun.castShadow = true), shadows(q);
+    if (q.shadow) (sun.castShadow = true), shadows(q), nearer((sun as SunLight).shadow);
+  };
+  /**
+   * A camera without perspective shows as much from any distance and is mostly put far off, where three.js, which fits its maps to what lies before a camera, would find air alone. So it is shown one that stands `off` metres nearer and begins
+   * to see there, whatever its own `near` is, and how far things are (`_cascadeData`: where each map begins and ends) is told again as from where the camera is.
+   */
+  const nearer = (s: SunLight['shadow'] & { _cascadeData?: THREE.Vector4[] }): void => {
+    const fit = s.updateMatrices, at = new THREE.Matrix4(), lens = new THREE.Matrix4();
+    s.updateMatrices = (light, camera) => {
+      if (!camera || camera !== flat) return fit.call(s, light, camera);
+      const l = off / Math.hypot(...([8, 9, 10] as const).map((k) => camera.matrixWorld.elements[k]));
+      at.copy(camera.matrixWorld), [12, 13, 14].forEach((k) => (at.elements[k] -= at.elements[k - 4] * l));
+      lens.copy(camera.projectionMatrixInverse), (lens.elements[10] = lens.elements[14] = 0);
+      fit.call(s, light, Object.create(camera, { matrixWorld: { value: at }, projectionMatrixInverse: { value: lens }, near: { value: 0 }, far: { value: deep } }) as THREE.Camera);
+      s._cascadeData?.forEach((c, i) => c.set(i ? c.x + off : c.x, c.y + off, c.z + off, c.w));
+    };
+  };
+  /** How deep the ground in the picture of a camera without perspective lies, from the nearest of it and the trees that stand there to the farthest, and how far off that begins. */
+  const flatly = (f: Frame): void => {
+    const q = stage.quality, was = `${deep}/${wide}`, far = f.mid && q.shadow ? RIMS.map(([x, y]) => groundFar(stage.land, f.camera, x, y)).filter((d) => d < Infinity) : [];
+    (flat = far.length ? f.camera : null), (off = deep = wide = 0);
+    if (flat) {
+      const p = f.camera.projectionMatrix.elements, e = f.camera.matrixWorld.elements, across = Math.hypot(2 / p[0], 2 / p[5]), from = Math.min(...far) - 6 - (30 * Math.abs(e[9])) / Math.hypot(e[8], e[9], e[10]), to = Math.max(...far) + 6;
+      // (in steps, or their points would crawl over the ground with every step of the camera; and no deeper than leaves them fine enough: what is nearest is kept)
+      deep = Math.min(2 ** (Math.ceil(4 * Math.log2(Math.max(q.shade, to - from))) / 4), Math.max(3 * q.shade, 2 * across));
+      (off = from), (wide = Math.hypot(across, deep / 2) / 2);
+    }
+    if (was !== `${deep}/${wide}` && q.shadow) shadows(q);
   };
   lamp(), object.add(sky, second), object.add(second.target);
   return {
@@ -100,7 +129,7 @@ export function makeLamps(stage: Stage): Lamps {
       const two = l.others[0];
       second.visible = !!two;
       if (two) second.color.setRGB(...two.sun), second.position.set(...two.to);
-      hills.update(l.to), around.update(f);
+      flatly(f), hills.update(l.to), around.update(f);
     },
     restyle() {
       if (!!stage.quality.shadow !== sun instanceof SunLight) lamp();
@@ -146,7 +175,7 @@ export function makeLamps(stage: Stage): Lamps {
 function environment(): { readonly texture: THREE.Texture | null; update(f: Frame): void; dispose(): void } {
   const W = 48, H = 24, data = new Uint16Array(W * H * 4), picture = new THREE.DataTexture(data, W, H, THREE.RGBAFormat, THREE.HalfFloatType), seen = new THREE.Vector3(9, 9, 9), was = new THREE.Vector3();
   (picture.mapping = THREE.EquirectangularReflectionMapping), (picture.minFilter = picture.magFilter = THREE.LinearFilter), (picture.wrapS = THREE.RepeatWrapping);
-  let make: THREE.PMREMGenerator | null = null, target: THREE.WebGLRenderTarget | null = null, mist = -1;
+  let make: THREE.PMREMGenerator | null = null, target: THREE.WebGLRenderTarget | null = null, mist = -1, kept: object | undefined;
   const paint = (l: Daylight, n: Now): void => {
     const cloud = n.state.weather.cloud * n.state.weather.cloud * 0.85, put = THREE.DataUtils.toHalfFloat;
     for (let j = 0, k = 0; j < H; j++) for (let i = 0; i < W; i++, k += 4) {
@@ -162,6 +191,8 @@ function environment(): { readonly texture: THREE.Texture | null; update(f: Fram
     },
     update({ renderer, now: n }) {
       const l = n.light, bright = Math.max(...l.above, 1e-4);
+      // (on another card, or on this one after its context was lost, there is nothing of it)
+      if (kept !== renderer.properties) (kept = renderer.properties), make?.dispose(), target?.dispose(), (make = target = null);
       // (made anew when the light has turned by a degree or two, or is so much stronger or weaker that one would see it)
       if (target && same(seen, l.to, 0.03) && was.distanceTo(new THREE.Vector3(...l.above)) < bright * 0.06 && Math.abs(mist - n.state.weather.cloud) < 0.05) return;
       seen.set(...l.to), was.set(...l.above), (mist = n.state.weather.cloud);

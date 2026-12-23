@@ -1,18 +1,20 @@
 // A way somebody could make from one place to another. The least dear line over a coarse lattice, where steep ground, ground
 // that falls away to one side, soft ground, water and sharp turns all cost metres and a way that is there already saves
 // them; then drawn round, square to the rivers it goes over, and given as works to lay.
-import { alongLine, type V2 } from '../geom';
+import { alongLine, boxOf, grown, inside, offRing, type Rect, type Ring, type V2 } from '../geom';
 import { isKept } from '../fields';
-import { riverAt, waterAt } from '../land';
+import { openAt, riverAt, waterAt } from '../land';
 import { linear } from '../land/raster';
 import type { Land } from '../land/types';
 import { clamp, len, lerp } from '../maths';
 import type { Work } from '../model';
 import { fbm2 } from '../noise';
 import { hash } from '../rng';
-import { BRIDGE, BUILT, DAMP, goingOf, pointAt, WAY, wildGoing } from './going';
+import { goingOf } from './going';
+import { Heap } from './heap';
 import { shutBy, woodsOf } from './marks';
 import { footOn } from './reach';
+import { BRIDGE, DAMP, pointAt, WAY, wildGoing, type Going } from './wild';
 
 export type Way = Extract<Work, { kind: 'way' }>;
 export interface RouteOptions {
@@ -51,37 +53,54 @@ interface Move {
   each: number;
 }
 
-/** The least of a heap of numbers with a point to each. */
-class Heap {
-  private f: number[] = [];
-  private k: number[] = [];
-  get size(): number {
-    return this.f.length;
-  }
-  push(f: number, k: number): void {
-    let i = this.f.length;
-    this.f.push(f), this.k.push(k);
-    while (i > 0) {
-      const p = (i - 1) >> 1;
-      if (this.f[p] <= f) break;
-      (this.f[i] = this.f[p]), (this.k[i] = this.k[p]), (i = p);
+/** What somebody built and a way keeps off, by where it is: `raster` is 1 for each point in it or a little farther than `clear` from it. */
+interface Yards {
+  raster: Uint8Array;
+  /** How far its middle keeps from an outline, or its bank digs into what lies there. */
+  clear: number;
+  /** Those that a place nearest to a point may have to do with. */
+  near: Map<number, Yard[]>;
+}
+interface Yard {
+  kind: Work['kind'];
+  ring: Ring;
+  box: Rect;
+  mine: boolean;
+}
+function yardsOf(land: Land, g: Going, width: number, ends: readonly V2[]): Yards {
+  const raster = new Uint8Array(g.nx * g.nz), clear = width / 2 + 1, room = Math.max(clear + 1, g.cell * 0.75), far = Math.max(room, clear + g.cell * 0.75), near: Yards['near'] = new Map();
+  for (const { work: w } of land.laid) {
+    if (w.kind !== 'level' && w.kind !== 'pool' && w.kind !== 'pit' && w.kind !== 'cover') continue;
+    const ring = w.outline, box = boxOf(ring), yard: Yard = { kind: w.kind, ring, box, mine: ends.some((p) => inside(ring, ...p)) }, [x0, z0, x1, z1] = grown(box, far);
+    for (let j = Math.max(0, Math.ceil((z0 - g.z0) / g.cell)); j <= Math.min(g.nz - 1, Math.floor((z1 - g.z0) / g.cell)); j++) for (let i = Math.max(0, Math.ceil((x0 - g.x0) / g.cell)); i <= Math.min(g.nx - 1, Math.floor((x1 - g.x0) / g.cell)); i++) {
+      const k = j * g.nx + i, d = offRing(ring, g.x0 + i * g.cell, g.z0 + j * g.cell), list = near.get(k);
+      if (d <= far) list ? list.push(yard) : near.set(k, [yard]);
+      if (d <= room && w.kind !== 'cover') raster[k] = 1;
     }
-    (this.f[i] = f), (this.k[i] = k);
   }
-  pop(): number {
-    const top = this.k[0], f = this.f.pop()!, k = this.k.pop()!, n = this.f.length;
-    if (!n) return top;
-    let i = 0;
-    for (;;) {
-      let c = 2 * i + 1;
-      if (c >= n) break;
-      if (c + 1 < n && this.f[c + 1] < this.f[c]) c++;
-      if (this.f[c] >= f) break;
-      (this.f[i] = this.f[c]), (this.k[i] = this.k[c]), (i = c);
+  return { raster, clear, near };
+}
+/** How many metres more than it is long a straight piece of way counts for the yard an end lies in, for what has a roof there, and for going with its edge over the edge of anything built. Over an open pit, through anybody else's yard or nearer than `least` to one there is none. */
+function trespass(land: Land, g: Going, { raster, clear, near }: Yards, [ax, az]: V2, [bx, bz]: V2, least = 0): number {
+  const l = len(bx - ax, bz - az), n = Math.max(1, Math.ceil(l * 2));
+  let sum = 0;
+  for (let i = 0; i <= n; i++) {
+    const x = lerp(ax, bx, i / n), z = lerp(az, bz, i / n), k = pointAt(g, x, z);
+    // (where a way goes through already, there is one)
+    if (!raster[k] || g.built[k] === WAY) continue;
+    for (const { kind, ring, box, mine } of near.get(k) ?? []) {
+      if (x < box[0] - clear || x > box[2] + clear || z < box[1] - clear || z > box[3] + clear) continue;
+      const d = offRing(ring, x, z);
+      if (d <= 0) {
+        if (!mine && (kind === 'pit' ? openAt(land, x, z) : kind !== 'cover')) return Infinity;
+        sum += (l / (n + 1)) * (kind === 'cover' && !mine ? 20 : 5);
+      } else if (d < clear && !mine && kind !== 'cover') {
+        if (d < least) return Infinity;
+        sum += (l / (n + 1)) * 8 * (1 - d / clear);
+      }
     }
-    (this.f[i] = f), (this.k[i] = k);
-    return top;
   }
+  return sum;
 }
 
 /** The way from one place to another, or null where there is none: over water wider than `span`, up a cliff, or off the land. */
@@ -96,7 +115,7 @@ export function routeFor(land: Land, from: V2, to: V2, o: RouteOptions = {}): Ro
   const node = (p: V2): number => {
     const k = footOn(g, p[0], p[1], DAMP);
     return clamp(Math.round((k % nx) / by), 0, mx - 1) + clamp(Math.round(((k / nx) | 0) / by), 0, mz - 1) * mx;
-  }, start = node(from), goal = node(to), ways = land.laid.filter((l) => l.work.kind === 'way' && l.line && l.line.length > 1), here = (n: number): V2 => [g.x0 + (n % mx) * side, g.z0 + ((n / mx) | 0) * side];
+  }, ways = land.laid.filter((l) => l.work.kind === 'way' && l.line && l.line.length > 1), here = (n: number): V2 => [g.x0 + (n % mx) * side, g.z0 + ((n / mx) | 0) * side];
   // (over open ground every way costs much the same and the shortest is ruled with a ruler: ground is a little better and a little worse from place to place, as whoever trod it out first found it)
   const uneven = fbm2(hash(land.model.seed, 'route'), { octaves: 2 }), woods = woodsOf(land, wildGoing(land)), dearer = new Float32Array(mx * mz), dear = (n: number): number => {
     if (dearer[n]) return dearer[n];
@@ -108,32 +127,42 @@ export function routeFor(land: Land, from: V2, to: V2, o: RouteOptions = {}): Ro
     const [x, z] = here(n);
     return snags.reduce((m, p) => Math.max(m, 1 - len(p[0] - x, p[1] - z) / 45), 0);
   };
-  const cost = new Float32Array(mx * mz).fill(Infinity), came = new Int32Array(mx * mz).fill(-1), last = new Int8Array(mx * mz).fill(-1), shut = new Uint8Array(mx * mz), heap = new Heap(), since = new Float32Array(mx * mz).fill(BANK), crossed = new Float32Array(mx * mz), [gx, gz] = here(goal), least = ways.length ? 0.35 : 1, left = (n: number): number => {
+  // (a yard is gone round with room to spare, for a way that only grazes its corner cuts into its bank; between two rows of houses there may be no more than its own width, and near an end that lies at one, or in it, a door in the midst of it, not even that)
+  const yards = yardsOf(land, g, width, [from, to]), yard = yards.raster, at = (n: number): number => ((n / mx) | 0) * by * nx + (n % mx) * by, ends = [from, to].map((p) => {
+    const n = node(p), leads = new Map<number, number>();
+    if (!yard[pointAt(g, ...p)] && !yard[at(n)]) return { p, home: side * 2.5, leads: leads.set(n, 0), bare: true };
+    let open = Infinity;
+    for (let q = 0; q < mx * mz; q++) if (!yard[at(q)] && deep[at(q)] <= DAMP) open = Math.min(open, len(here(q)[0] - p[0], here(q)[1] - p[1]));
+    const home = Math.max(side * 2.5, (open < Infinity ? open : 0) + side * 1.5);
+    // (straight out to where it can go on, by the points of the lattice that are nearest)
+    for (let r = side * 1.5; !leads.size && r < home * 2; r *= 2) for (let q = 0; q < mx * mz; q++) {
+      const h = here(q), l = len(h[0] - p[0], h[1] - p[1]), more = l > r || deep[at(q)] > DAMP ? Infinity : trespass(land, g, yards, p, h);
+      if (more < Infinity) leads.set(q, l * 3 + more);
+    }
+    return { p, home, leads: leads.size ? leads : leads.set(n, 0), bare: false };
+  }), [start, goal] = ends, own = (n: number): boolean => ends.some(({ p, home }) => len(here(n)[0] - p[0], here(n)[1] - p[1]) < home);
+  const cost = new Float32Array(mx * mz).fill(Infinity), came = new Int32Array(mx * mz).fill(-1), last = new Int8Array(mx * mz).fill(-1), shut = new Uint8Array(mx * mz), heap = new Heap(), since = new Float32Array(mx * mz).fill(BANK), crossed = new Float32Array(mx * mz), [gx, gz] = goal.bare ? here([...goal.leads.keys()][0]) : to, least = ways.length ? 0.35 : 1, left = (n: number): number => {
     const [x, z] = here(n);
     return len(x - gx, z - gz) * least;
-  }, own = (n: number): boolean => {
-    const [x, z] = here(n);
-    return Math.min(len(x - from[0], z - from[1]), len(x - to[0], z - to[1])) < side * 2.5;
   };
   /** Whether it is steeper than it may be over the last `REACH` metres and more of the way to a point `s` metres past `n`: over less, what is uneven is dug away. */
   const cliff = (n: number, k: number, s: number): boolean => {
     while (s < REACH && last[n] >= 0) (s += len(MOVES[last[n]][0], MOVES[last[n]][1]) * side), (n = came[n]);
     return s >= REACH && Math.abs(high[k] - high[((n / mx) | 0) * by * nx + (n % mx) * by]) > most * s;
   };
-  // (a yard is gone round with room to spare, and a way that only grazes its corner would cut into its bank)
-  const yard = new Uint8Array(nx * nz), room = Math.ceil((width / 2 + 1) / cell);
-  if (land.laid.length) for (let k = 0; k < yard.length; k++) if (built[k] === BUILT) for (let b = -room; b <= room; b++) for (let a = -room; a <= room; a++) if (k % nx >= -a && (k % nx) + a < nx && k + b * nx >= 0 && k + b * nx < yard.length) yard[k + b * nx + a] = 1;
-  (cost[start] = 0), heap.push(left(start), start);
+  for (const [n, c] of start.leads) (cost[n] = c), heap.push(c + left(n), n);
+  let best = Infinity, end = -1;
   while (heap.size) {
     const n = heap.pop();
     if (shut[n]) continue;
     shut[n] = 1;
-    if (n === goal) break;
+    if (cost[n] + (goal.leads.get(n) ?? Infinity) < best) (best = cost[n] + goal.leads.get(n)!), (end = n);
+    if (cost[n] + left(n) >= best) break;
     const a = n % mx, b = (n - a) / mx, i0 = a * by, j0 = b * by, k0 = j0 * nx + i0, was = last[n];
     for (let m = 0; m < 16; m++) {
       const { way, over, each } = moves[m], turn = was < 0 ? 0 : 1 - (way[0] * moves[was].way[0] + way[1] * moves[was].way[1]);
       // (up a slope that is too steep a way goes in long legs with a bend between, and not to and fro: a bend is dear, half of one is not)
-      let c = a, d = b, q = n, h = high[k0], sum = side * turn * (0.6 + 3 * turn), paid = 0, wet = 0, gap = 0, gone = 0, stop = false;
+      let c = a, d = b, q = n, h = high[k0], sum = side * turn * (0.6 + 3 * turn), paid = 0, wet = 0, gap = 0, gone = 0, stop = false, met = false;
       // a step on dry ground, or one from bank to bank: no step ends in water, so nothing goes along a river to be out of the way of a cliff
       do {
         const i1 = c * by, j1 = d * by;
@@ -154,13 +183,14 @@ export function routeFor(land: Land, from: V2, to: V2, o: RouteOptions = {}): Ro
             paid += each * 0.35;
             continue;
           }
-          if ((stop = yard[k] === 1 && !own(q))) break;
+          if (yard[k]) (met = true), (paid += own(q) ? 0 : each * 12);
           // (what is steeper than it may go has to be cut or filled, and so has the uphill side of a way along a slope)
           const sx = i > 0 && i < nx - 1 ? (high[k + 1] - high[k - 1]) / (2 * cell) : 0, sz = j > 0 && j < nz - 1 ? (high[k + nx] - high[k - nx]) / (2 * cell) : 0, across = Math.abs(sx * way[1] - sz * way[0]), steep = rise / grade;
           paid += each * (rough + 0.45 * Math.min(1, steep) + (steep > 1 ? 7 * (steep - 1) + 3 * Math.min(4, (steep - 1) * (steep - 1)) : 0) + across * (0.5 + 0.12 * width) + (across > 0.7 ? 6 * (across - 0.7) : 0) + (land.damp[k] > 215 ? 0.5 : 0) + (shore[k] < 14 ? 0.8 * (1 - shore[k] / 14) : 0) + (i < 3 || j < 3 || i > nx - 4 || j > nz - 4 ? 1.5 : 0));
         }
-      } while (!stop && q !== goal && deep[d * by * nx + c * by] > DAMP);
+      } while (!stop && !goal.leads.has(q) && deep[d * by * nx + c * by] > DAMP);
       if (stop || shut[q] || cliff(n, d * by * nx + c * by, len(c - a, d - b) * side)) continue;
+      if (met) paid += trespass(land, g, yards, here(n), here(q), own(n) || own(q) ? 0 : width / 2);
       sum += paid + (wet ? (ford ? 10 + wet * 4 : 30 + wet * 10) * (1 + 4 * snag(q)) : 0);
       const all = cost[n] + sum;
       if (all < cost[q] - 1e-3) {
@@ -169,15 +199,21 @@ export function routeFor(land: Land, from: V2, to: V2, o: RouteOptions = {}): Ro
       }
     }
   }
-  if (goal !== start && came[goal] < 0) return null;
-  const nodes: number[] = [];
-  for (let n = goal; n >= 0; n = n === start ? -1 : came[n]) nodes.push(n);
-  nodes.reverse();
-  const raw = nodes.map(here);
-  (raw[0] = [...from]), raw.length > 1 ? (raw[raw.length - 1] = [...to]) : raw.push([...to]);
-  // (drawn round it may come over ground that the search went by: then it keeps to what was found)
-  const how = { ...o, width, ways: ways.map((l) => l.line!) }, route = drawn(land, raw, side, how);
-  return route.steepest > most ? drawn(land, raw, side, how, true) : route;
+  if (end < 0) return null;
+  const raw: V2[] = [];
+  for (let n = end; n >= 0; n = came[n]) raw.push(here(n));
+  raw.reverse();
+  start.bare ? (raw[0] = [...from]) : raw.unshift([...from]);
+  goal.bare && raw.length > (start.bare ? 1 : 2) ? (raw[raw.length - 1] = [...to]) : raw.push([...to]);
+  // (drawn round it may come over ground that the search went by, or over a yard: then it keeps closer to what was found)
+  const how = { ...o, width, ways: ways.map((l) => l.line!) }, over = (line: readonly V2[]): number => line.reduce((s, p, i) => (i ? s + trespass(land, g, yards, line[i - 1], p) : 0), 0), bad = (r: Route): number => over(r.line) + 1e3 * Math.max(0, r.steepest - most), found = over(raw);
+  let route = drawn(land, raw, side, how, Math.max(side * 2.5, width * 4)), worst = bad(route);
+  for (const r of [side, side * 0.4, side * 0.1]) {
+    if (worst <= found * 1.2 + 1) break;
+    const next = drawn(land, raw, side, how, r), w = bad(next);
+    if (w < worst) (route = next), (worst = w);
+  }
+  return route;
 }
 
 /** A line without the small to and fro that the ways of a lattice give it: what bends in less than some four steps is drawn straight. Its ends stay. */
@@ -248,7 +284,7 @@ function evenlyAt(line: readonly V2[], step: number): { at: V2; s: number }[] {
   return out;
 }
 
-function drawn(land: Land, raw: V2[], side: number, o: RouteOptions & { width: number; ways: V2[][] }, close = false): Route {
+function drawn(land: Land, raw: V2[], side: number, o: RouteOptions & { width: number; ways: V2[][] }, round: number): Route {
   // where it keeps to a way that is there it goes along that, and only what lies between is laid
   const near = (p: V2): V2 | null => {
     let best = side * 0.9, at: V2 | null = null;
@@ -259,7 +295,7 @@ function drawn(land: Land, raw: V2[], side: number, o: RouteOptions & { width: n
     return at;
   };
   const on = raw.map((p) => (o.ways.length ? near(p) : null)), works: Way[] = [], line: V2[] = [], id = o.id ?? 'route', lay = (piece: V2[]): void => {
-    const p = rounded(squared(land, close ? piece : plain(eased(piece, side), side * 0.2), o.width), close ? side * 0.4 : Math.max(side * 2.5, o.width * 4)), total = evenlyAt(p, 1e9).pop()!.s;
+    const p = rounded(squared(land, round < side ? piece : plain(eased(piece, side), side * 0.2), o.width), round), total = evenlyAt(p, 1e9).pop()!.s;
     if (total > 1.5) works.push({ id: works.length ? `${id}/${works.length + 1}` : id, kind: 'way', line: p, width: o.width, skirt: { slope: 32 }, surface: o.surface ?? 'track', even: 0.6, grade: Math.max(o.grade ?? 0.12, 0.01), over: o.over ?? 'gap' });
     line.push(...p);
   };

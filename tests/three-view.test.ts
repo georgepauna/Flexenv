@@ -1,13 +1,15 @@
 // A view as a game holds it: for hours, through every look and quality, with its card lost and given back, with others beside it
 // and after it. Drawn on a card that draws nothing (`support/gl.ts`), so that what is made, kept and let go of can be counted.
 import * as THREE from 'three';
+import type { SunLight } from 'three/addons/lights/SunLight.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { groundAt, makeHere, plan, plantMesh, rectangle, shape, thingsNear, withGone, withWorks, type Land, type Maker } from '../src';
+import { groundAt, LATTICE, makeHere, plan, plantMesh, rectangle, shape, thingsNear, withGone, withWorks, type Land, type Maker } from '../src';
 import { answerer, type Told } from '../src/make';
 import { View, type ViewOptions } from '../src/three';
 import { lay } from '../src/three/batches';
+import { massed } from '../src/three/ground';
 import { makeAway, type WorkerLike } from '../src/three/maker';
-import { qualityOf, type Quality } from '../src/three/types';
+import { groundFar, qualityOf, standsAt, type Quality } from '../src/three/types';
 import { cardOf, rendererOn, type Card } from './support/gl';
 
 /** The same machine in a world a few times smaller, with small pictures. */
@@ -16,6 +18,12 @@ const kept = new Map<string, Land>(), rest = (): Promise<void> => new Promise((r
 const landOf = (place: 'hills' | 'meadow'): Land => {
   if (!kept.has(place)) kept.set(place, shape(plan({ place, seed: 2, size: 256, use: false }).model));
   return kept.get(place)!;
+};
+/** The uniforms of every shader of a scene that is written whole. */
+const found = function* (scene: THREE.Scene): Generator<Record<string, THREE.IUniform>> {
+  const all: THREE.Material[] = [];
+  scene.traverse((o) => void ((m) => m && all.push(...(Array.isArray(m) ? m : [m])))((o as THREE.Mesh).material));
+  for (const m of all) if (m && (m as THREE.ShaderMaterial).uniforms) yield (m as THREE.ShaderMaterial).uniforms;
 };
 class Game {
   card: Card = cardOf();
@@ -151,9 +159,41 @@ describe('workers', () => {
 
 describe('a job that fails', () => {
   // (pictures are kept from view to view: those that fail are of a size nobody asked for before)
-  for (const [kind, place, texture] of [['ground', 'meadow', 16], ['sheets', 'meadow', 16], ['rock', 'hills', 16], ['leaf', 'meadow', 8], ['surface', 'meadow', 32]] as const) it(`(${kind}) is told of and holds nobody up`, async () => {
+  for (const [kind, place, texture] of [['ground', 'meadow', 16], ['sheets', 'meadow', 16], ['rock', 'hills', 16], ['plant', 'hills', 16], ['leaf', 'meadow', 8], ['surface', 'meadow', 32]] as const) it(`(${kind}) is told of and holds nobody up`, async () => {
     const said = vi.spyOn(console, 'error').mockImplementation(() => {}), land = landOf(place), g = new Game(land, { maker: failing(land, kind), quality: { ...small('low'), texture } });
     await g.calm(), expect(said).toHaveBeenCalled(), g.view.dispose();
+  }, 60000);
+});
+
+describe('ground whose picture failed', () => {
+  it('has the plain colour of what lies there, and is not black', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    // (what a surface is, a column to each: the last number of the first row says whether its picture is there, and one that is there and empty is black)
+    const shown = async (maker?: Maker): Promise<number[][]> => {
+      const g = await new Game(landOf('meadow'), { ...(maker ? { maker } : {}), quality: { ...small('low'), texture: 64 } }).calm(), ground = g.view.object.getObjectByName('ground')!.children.find((m) => (m as THREE.Mesh).isMesh && m.visible) as THREE.Mesh;
+      const { data, width } = (g.r.properties.get(ground.material) as { uniforms: { uKinds: { value: THREE.DataTexture } } }).uniforms.uKinds.value.image as unknown as { data: Float32Array; width: number }, out: number[][] = [];
+      for (let l = 0; data[l * 4]; l++) out.push([data[l * 4 + 3], ...data.slice((2 * width + l) * 4, (2 * width + l) * 4 + 3)]);
+      return g.view.dispose(), out;
+    };
+    const none = await shown(failing(landOf('meadow'), 'surface')), all = await shown();
+    expect(none.length).toBeGreaterThan(2), expect(none.every(([there, r, g, b]) => there === 0 && r + g + b > 0.02)).toBe(true), expect(all.every(([there]) => there === 1)).toBe(true);
+  }, 60000);
+});
+
+describe('shaders', () => {
+  it('are asked for before anything is drawn with them, and those of rain, of lightning and of the night while the sun shines', async () => {
+    const card = cardOf(), g = new Game(landOf('hills'), {}, rendererOn(card)), own = card.gl.linkProgram.bind(card.gl), late: number[] = [];
+    let links = 0;
+    // (how many draws there were in this frame when a shader was made: each is waited for in the midst of the picture)
+    card.gl.linkProgram = (p) => (links++, g.r.info.render.calls && late.push(g.r.info.render.calls), own(p));
+    await g.calm(), late.length = links = 0;
+    const goes = (...all: Parameters<View['set']>[0][]): void => all.forEach((s) => { g.view.set(s); for (let i = 0; i < 4; i++) g.frame(0.5); });
+    goes({ weather: 'rain' }, { weather: 'snow' }, { weather: 'fog' }, { weather: 'storm' }, { weather: 'clear' }), expect(links).toBe(0);
+    // (the ground throws a shadow by the moon that it did not by the sun, and what is made for shadows alone three.js makes when it is wanted)
+    goes({ hour: 0 }, { hour: 12 }), expect(links).toBeLessThan(2);
+    g.view.setLook('ink'), g.frame();
+    // (but for the few for shadows)
+    expect(links).toBeGreaterThan(8), expect(late.length).toBeLessThan(5), g.view.dispose();
   }, 60000);
 });
 
@@ -170,6 +210,99 @@ describe('odd frames', () => {
     g.frame(), expect(warned).not.toHaveBeenCalled();
     g.scene.position.x = 100, g.frame(), g.frame(), expect(warned).toHaveBeenCalledTimes(1), g.view.dispose();
   });
+  it('draw an object of the game whose list of materials has a gap in it, as three.js does', async () => {
+    const g = new Game(landOf('meadow')), m = new THREE.MeshStandardMaterial(), box = new THREE.Mesh(new THREE.BoxGeometry(), [m, m, undefined, m, m, m] as THREE.Material[]);
+    g.scene.add(box), box.position.copy(g.camera.position).add(new THREE.Vector3(0, 0, -4)), expect(() => (g.frame(), g.frame())).not.toThrow();
+    await expect(g.view.settle(g.r, g.scene, g.camera)).resolves.toBeUndefined();
+    // (and whatever does throw leaves the renderer's own count as it was)
+    box.onBeforeRender = () => { throw new Error('a fault of the game'); };
+    expect(() => g.frame()).toThrow(/a fault of the game/), expect(g.r.info.autoReset).toBe(true), g.view.dispose();
+  });
+});
+
+describe('a camera without perspective, wherever it is put', () => {
+  const land = landOf('hills'), mid = new THREE.Vector3(10, groundAt(land, 10, 20), 20), flat = (far: number, high: number): THREE.OrthographicCamera => {
+    const c = new THREE.OrthographicCamera(-high * 0.8, high * 0.8, high / 2, -high / 2, 0.1, 4000);
+    c.position.set(1, 1.1, 0.8).normalize().multiplyScalar(far).add(mid), c.lookAt(mid), c.updateMatrixWorld(), c.updateProjectionMatrix();
+    return c;
+  };
+  it('has shadows all over its picture, as fine from 1500 m as from 60', () => {
+    const g = new Game(land, { quality: { ...small('low'), shadow: 1024, shade: 90 } }), fine: number[] = [];
+    for (const far of [60, 110, 400, 1500]) {
+      const c = flat(far, 40), way = c.getWorldDirection(new THREE.Vector3());
+      g.view.update(g.r, g.scene, c, 0.03), g.scene.updateMatrixWorld();
+      const sun = g.scene.getObjectsByProperty('isSunLight', true)[0] as SunLight, s = sun.shadow as SunLight['shadow'] & { _cascadeData: THREE.Vector4[] };
+      s.updateMatrices(sun, c);
+      for (const [x, z] of [[0, 0], [20, 10], [-14, 12], [4, -22], [-8, -8]]) {
+        const p = new THREE.Vector3(mid.x + x, groundAt(land, mid.x + x, mid.z + z), mid.z + z), deep = p.clone().sub(c.position).dot(way), which = s._cascadeData.findIndex((d) => deep >= d.x && deep < d.y);
+        expect(which, `${far} m off, at ${x}, ${z}: ${deep}`).toBeGreaterThanOrEqual(0);
+        const q = p.applyMatrix4(s.getMatrix(which)).toArray();
+        expect(Math.min(...q), `${far} m off`).toBeGreaterThan(0), expect(Math.max(...q), `${far} m off`).toBeLessThan(1);
+      }
+      fine.push((s.getCamera(1).right - s.getCamera(1).left) / 1024);
+    }
+    expect(Math.max(...fine)).toBeLessThan(Math.min(...fine) * 1.35), g.view.dispose();
+    // (and one with perspective beside it has them as ever)
+    const h = new Game(land, { quality: { ...small('low'), shadow: 1024, shade: 90 } });
+    h.view.update(h.r, h.scene, flat(400, 40), 0.03), h.view.update(h.r, h.scene, h.camera, 0.03);
+    expect((h.scene.getObjectsByProperty('isSunLight', true)[0] as SunLight).shadow.camera.far).toBe(90), h.view.dispose();
+  });
+  it('has shadows on all the ground it shows, seen from any height, high and low land alike, and whatever its `near`', () => {
+    const steep = shape(plan({ place: 'gorge', seed: 3, size: 1024, use: false }).model), g = new Game(steep, { quality: { ...small('low'), shadow: 1024, shade: 90 } });
+    for (const near of [0.1, 150, -800]) for (const high of [40, 200]) for (const up of [90, 50, 25]) {
+      const c = new THREE.OrthographicCamera(-high * 0.8, high * 0.8, high / 2, -high / 2, near, 3000), at = new THREE.Vector3(20, groundAt(steep, 20, -40), -40), a = (up * Math.PI) / 180;
+      c.position.set(Math.cos(a) * 0.6, Math.sin(a), Math.cos(a) * 0.8).multiplyScalar(700).add(at), up === 90 && c.up.set(0, 0, -1), c.lookAt(at), c.updateMatrixWorld();
+      g.view.update(g.r, g.scene, c, 0.03), g.scene.updateMatrixWorld();
+      const sun = g.scene.getObjectsByProperty('isSunLight', true)[0] as SunLight, s = sun.shadow as SunLight['shadow'] & { _cascadeData: THREE.Vector4[] }, way = c.getWorldDirection(new THREE.Vector3());
+      s.updateMatrices(sun, c);
+      let all = 0, dark = 0;
+      for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) {
+        const deep = groundFar(steep, c, i / 3.2, j / 3.2), p = new THREE.Vector3((i / 3.2) * high * 0.8, (j / 3.2) * (high / 2), -deep).applyMatrix4(c.matrixWorld);
+        expect(Math.abs(p.y - groundAt(steep, p.x, p.z))).toBeLessThan(1.5), expect(p.clone().sub(c.position).dot(way)).toBeCloseTo(deep, 3);
+        const which = s._cascadeData.findIndex((d) => deep >= d.x && deep < d.y), q = which < 0 ? [-1] : p.applyMatrix4(s.getMatrix(which)).toArray();
+        all++, (dark += +(Math.min(...q) > 0 && Math.max(...q) < 1));
+      }
+      expect(dark / all, `${high} m high, seen from ${up} degrees up, near ${near}`).toBeGreaterThan(0.97);
+    }
+    g.view.dispose();
+  }, 30000);
+  it('has rain all over it, and is told of those who walk in it and not of those near the camera', () => {
+    const g = new Game(land);
+    g.view.set({ weather: 'rain' });
+    for (const [far, high] of [[60, 40], [400, 40], [400, 120]]) {
+      const c = flat(far, high);
+      for (let i = 0; i < 8; i++) g.view.tread(mid.x + i * 0.3, mid.z, 0.4), g.view.tread(c.position.x + i * 0.3, c.position.z, 0.4);
+      g.view.update(g.r, g.scene, c, 0.03);
+      // (what falls, before all the ground that is seen; and where it comes down, on it)
+      const all = [...found(g.scene)].filter((x) => x.uNear && x.uBox && x.uAt), [falls, lands] = [Math.max, Math.min].map((most) => ((far) => all.find((x) => (x.uMid.value as THREE.Vector3).distanceTo(mid) === far)!)(most(...all.map((x) => (x.uMid.value as THREE.Vector3).distanceTo(mid)))));
+      expect((lands.uMid.value as THREE.Vector3).distanceTo(mid)).toBeLessThan(1), expect(falls.uBox.value * 0.8, `${high} m high`).toBeGreaterThan(Math.hypot(high, high * 1.6) * 0.95), expect(falls.uBox.value).toBeLessThan(high * 4);
+      const { x: x0, y: z0, z: one } = lands.uPatchAt.value as THREE.Vector4, w = lands.uWide.value as number;
+      expect(w * 0.8, `splashes, ${high} m high`).toBeGreaterThan(Math.hypot(high, high * 1.6) * 0.95), expect(Math.min(mid.x - x0, mid.z - z0)).toBeGreaterThan(w / 2 - 1), expect(Math.max(mid.x - x0, mid.z - z0)).toBeLessThan(1 / one - w / 2 + 1);
+      const at = (falls.uMid.value as THREE.Vector3).clone().applyMatrix4(c.matrixWorldInverse.copy(c.matrixWorld).invert());
+      expect(Math.hypot(at.x, at.y)).toBeLessThan(1);
+      if (far > 100) for (const y of [-0.95, 0, 0.95]) expect(groundFar(land, c, 0, y), `at ${y} of ${high} m`).toBeGreaterThan(-at.z - high * 0.1);
+      const treads = g.view.air.uniforms.uTread.value as THREE.Vector4[];
+      expect(treads.filter((t) => t.z > 0 && Math.hypot(t.x - mid.x, t.y - mid.z) < 5)).toHaveLength(8);
+    }
+    g.view.dispose();
+  });
+  it('looks at the middle of its own picture where that is a part of a larger one, and at what is near by where it looks along the ground', () => {
+    const c = flat(300, 60), eye = new THREE.Vector3(), seen = new THREE.Vector3(), part = flat(300, 60);
+    // (the lowest of nine)
+    part.setViewOffset(960, 600, 320, 400, 320, 200), part.updateProjectionMatrix(), standsAt(land, part, eye, seen);
+    const want = new THREE.Vector3(0, -20, -groundFar(land, c, 0, -2 / 3)).applyMatrix4(c.matrixWorld);
+    expect(seen.distanceTo(want)).toBeLessThan(0.7), expect(eye.distanceTo(seen)).toBeCloseTo(20, 5);
+    const side = new THREE.OrthographicCamera(-32, 32, 20, -20, 0.1, 4000);
+    side.position.set(0, land.high + 15, 150), side.updateMatrixWorld(), standsAt(land, side, eye, seen);
+    expect(seen.y).toBeCloseTo(side.position.y, 5), expect(eye.distanceTo(seen)).toBeCloseTo(40, 5), expect(150 - seen.z).toBeLessThan(groundFar(land, side, 0, -1) + 81);
+  });
+});
+
+describe('a card whose depth is told the other way round', () => {
+  it('has all drawn on it as any other', async () => {
+    const g = await new Game(landOf('hills'), {}, rendererOn(cardOf(), { reversedDepthBuffer: true })).calm();
+    expect(g.r.capabilities.reversedDepthBuffer).toBe(true), expect(g.view.stats.things.pictures).toBeGreaterThan(0), g.view.dispose();
+  }, 60000);
 });
 
 describe('a card that is lost and given back', () => {
@@ -182,6 +315,34 @@ describe('a card that is lost and given back', () => {
     expect(drawn()).toBe(quiet), expect(g.held.geometries).toBeLessThanOrEqual(was.geometries), expect(g.held.geometries).toBeGreaterThan(was.geometries * 0.7), expect(g.view.stats.things.pictures).toBeGreaterThan(0);
     g.view.dispose();
   }, 60000);
+  it('is sent the ground of a faceted look whole, though one walked on while it was away: what had been sent before was black for good', async () => {
+    const g = await new Game(landOf('meadow'), { look: 'lowpoly' }).calm(), gl = g.card.gl as unknown as Record<string, (...a: number[]) => void>, sent = new Set<number>(), own = gl.texSubImage3D, room = gl.texStorage3D;
+    let depth = 0;
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    g.card.lose();
+    for (let i = 0; i < 24; i++) g.at(i * 4, 20 - i * 4), g.frame(), await rest();
+    g.card.restore();
+    // (width, depth: the pictures that facets are cut from have a point for each of a tile's)
+    gl.texSubImage3D = (...a) => { if (a[5] === LATTICE + 1) for (let l = 0; l < a[7]; l++) sent.add(a[4] + l); own?.apply(gl, a); };
+    gl.texStorage3D = (...a) => { if (a[3] === LATTICE + 1) depth = a[5]; room?.apply(gl, a); };
+    await g.calm();
+    expect(depth).toBeGreaterThan(1), expect(sent.size).toBe(depth), g.view.dispose();
+  }, 60000);
+  it('is sent nothing again for more or less asked of it, or another look: of what has layers there are a hundred megabytes at `ultra`', async () => {
+    const g = await new Game(landOf('meadow'), { look: 'lowpoly' }).calm(), gl = g.card.gl as unknown as Record<string, (...a: number[]) => void>, own = gl.texSubImage3D, went = new Map<number, number>();
+    gl.texSubImage3D = (...a) => { went.set(a[5], Math.max(went.get(a[5]) ?? 0, a[7])), own?.apply(gl, a); };
+    g.view.setQuality({ ...g.view.quality, grass: 4 }), g.frame();
+    expect(went.get(LATTICE + 1) ?? 0).toBeLessThan(64), g.view.setLook('toon'), await g.calm(), went.clear();
+    g.view.setQuality({ ...g.view.quality, grass: 3 }), g.frame(), expect(went.get(16) ?? 0).toBe(0), g.view.dispose();
+  }, 60000);
+  it('has the sky painted again that a game\'s metal mirrors, also when it is another card', () => {
+    const g = new Game(landOf('meadow')), painted = vi.spyOn(THREE.PMREMGenerator.prototype, 'fromEquirectangular');
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    g.frame(0), g.frame(0), expect(painted).toHaveBeenCalledTimes(1);
+    const was = g.view.environment;
+    g.card.lose(), g.card.restore(), g.frame(0), g.frame(0), expect(painted).toHaveBeenCalledTimes(2), expect(g.view.environment).not.toBe(was);
+    g.r = rendererOn(cardOf()), g.frame(0), g.frame(0), expect(painted).toHaveBeenCalledTimes(3), g.view.dispose();
+  });
 });
 
 describe('woods past where trees are drawn', () => {
@@ -196,6 +357,21 @@ describe('woods past where trees are drawn', () => {
     });
     g.view.dispose();
   }, 60000);
+});
+
+describe('a grove that one point of the ground stands for', () => {
+  it('is told from a wood, or it would be raised to a pointed tent; and two tiles that meet agree on it', () => {
+    // two tiles of 8 m squares side by side, and what the trees over a place shut out: a wood in the north, and two trees by themselves, one of them where the tiles meet
+    const m = 65, half = 33, over = (x: number, z: number): number => (z < 100 ? 230 : (x === 640 && z === 320) || (x === 512 && z === 320) ? 230 : 0);
+    const [west, east] = [0, 512].map((x0) => {
+      const position = new Float32Array(m * m * 3), place = new Uint8Array(m * m * 4), wood = new Uint8Array(m * m * 4);
+      for (let j = 0, k = 0; j < m; j++) for (let i = 0; i < m; i++, k++) position.set([x0 + i * 8, 0, j * 8], k * 3), (place[k * 4 + 3] = over(x0 + i * 8, j * 8));
+      return massed({ position, place, wood }, m, x0, 0, 8), (i: number, j: number): number => wood[(j * 2 * m + i * 2) * 4 + 2] / 255;
+    });
+    // (0.2 is where its height begins to rise, 0.5 where it is all there)
+    expect(east(8, 20)).toBeLessThan(0.2), expect(east(8, 3)).toBeGreaterThan(0.5), expect(east(8, 6)).toBeGreaterThan(0.5), expect(east(8, 12)).toBe(0), expect(east(0, 20)).toBeLessThan(0.45);
+    for (let j = 0; j < half; j++) expect(west(half - 1, j), `${j}`).toBe(east(0, j));
+  });
 });
 
 describe('one thing by itself', () => {

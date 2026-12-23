@@ -72,15 +72,20 @@ view.change(change);                                             // or draw anew
 ```
 
 A place may have works of its own from the start (the great tree of a meadow), which is why the old ones are always handed on. Every work has an `id`, which no other has, and may have `of`, whose it is: to take a
-house away is `land.model.works.filter((w) => w.of !== 'house')`. A height that was left open is settled when the work is laid, and is in the model from then on; where one goes or changes, what was laid on it is settled anew, but for the heights that were said.
+house away is `land.model.works.filter((w) => w.of !== 'house')`. **The order counts**: a level, a way, a pool or a channel with its slopes shuts a pit that was laid before it, where it lies over that; so the ground of a yard first and its cellar after. A height that was left open is settled when the work is laid, and is in the model from then on; where one goes or changes, what was laid on it is settled anew, but for the heights that were said.
+Where something is dug beside a pool or a canal after it was laid, its water runs out to the lowest place that leaves of its rim, through all the ponds and ditches that hang together with it, and comes back when that is taken up: `waterAt` tells how it stands. A pit is dug ground like any other: its floor is the rim, and none of the pool's water is told inside it; it has water only by its own `water`.
+
+On ice works do what they do on earth: the ice is cut and filled as ground is, and there is none left where one goes down to the rock.
+
+What cannot be laid (an outline of two points or with nothing inside it, a line whose points are all one, a word there is none for, a road that goes on for more than 512 m past the edge) is not laid: `withWorks` throws a `PlanError`, whose `conflicts` say what is wrong with which work. It looks only at works that are new.
 
 | `kind` | Needs | May have | |
 |---|---|---|---|
 | `level` | `outline`, `skirt` | `y`, `wall`, `margin` | level ground: a yard, a terrace, a quay. It falls back to the land over `skirt` metres, or `{ slope }` in degrees; with `wall`, a surface, its sides stand upright |
 | `way` | `line`, `width`, `skirt`, `surface` | `grade`, `over`, `ys`, `even`, `bank`, `loop` | a road or a path. At a river it leaves a gap for a bridge, or goes through (`over: 'ford'`) or dams it (`'fill'`). `routeFor` makes them |
 | `pit` | `outline`, `depth` | `y`, `water` | the ground is open: a cellar, a shaft, a cave's mouth. Its sides are the game's to draw |
-| `pool` | `outline`, `depth`, `edge` | `level`, `wall` | water somebody dug: a pond, a harbour basin. By the sea or a lake it takes their level; over `edge` metres from its rim the bed goes down to `depth` |
-| `channel` | `line`, `width`, `depth`, `sides` | `water`, `surface` | a ditch, or a canal: wet to `water` metres under its banks, or `'joins'` the water it comes to |
+| `pool` | `outline`, `depth`, `edge` | `level`, `wall` | water somebody dug: a pond, a harbour basin. By the sea, a lake or a river it takes their level and goes with their tide or flood, and so does what is dug from it; over `edge` metres from its rim the bed goes down to `depth` |
+| `channel` | `line`, `width`, `depth`, `sides` | `water`, `surface` | a ditch, or a canal: wet to `water` metres under its banks, which are built up where the land beside it is lower; or `'joins'` the water it comes to: level with it at each end, and sloping between two of different height |
 | `raise` | `outline`, `by`, `skirt` | | a mound, or below 0 a hollow |
 | `lay` | `outline` (`[[ring]]`), `surface` | `edge` | another surface on the ground as it lies |
 | `clear` | `outline` (`[[ring]]`) | `layers`, `margin` | nothing grows or lies there, or not those layers |
@@ -101,8 +106,8 @@ What a map, a minimap or a renderer of a game's own reads. A raster has `nx` by 
 | `height`, `ice` | the earth, or the bed under water, metres over the sea; ice that lies on it the year round, metres |
 | `body` | whose water is over a point: 0 none, 1 the sea, `2 + n` lake number `n`. It goes on some way under the banks: whether a place is wet is `waterAt`'s to say |
 | `drain`, `soil`, `damp`, `open`, `kind` | km² that drain through it; metres of loose ground; how damp, and how much sky it sees, 0 to 255; its country, a place in `model.kinds` |
-| `rivers` | one that leaves the place and comes in again is as many, the longest with the plain id and the others `id/2`, `id/3` along the way. `line` with the `level`, `width`, `bank`, `depth` and `speed` at each of its points, the upper end first; `falls`. `from` is `spring`, `in` (over the edge of the place), a lake's id, or **another river's id: then it is an arm of that one**. `into` is `sea`, a lake's or a river's id, **`ice`, which it goes in under**, or `out` |
-| `lakes` | `level`, `middle`, `deep`, `area`, `out` (the river that leaves it), `salt` |
+| `rivers` | one that leaves the place and comes in again is as many, the longest with the plain id and the others `id/2`, `id/3` along the way. `line` with the `level`, `width`, `bank`, `depth` and `speed` at each of its points, the upper end first, and `level` is what `waterAt` tells, but at the very lip of a fall, where the ground is already on its way down; `falls`, 3 m or more of them, or 1.2 m where one leaves a lake. `from` is `spring`, `in` (over the edge of the place), a lake's id, or **another river's id: then it is an arm of that one**. `into` is `sea`, a lake's or a river's id, **`ice`, which it goes in under**, or `out` |
+| `lakes` | `level`, `middle`, `deep`, `area`, `out` (the river that leaves it, if one does: a lake with nothing lower to run into has none), `salt` |
 | `beyond` | the country round the place on a coarser raster four times as wide: `height`, `body`, `kind`, and `ice` (how much of that height is ice) where there is any. `beyondAt(land, x, z)` is the height there |
 | `laid` | the works, each with what it left open settled |
 
@@ -110,7 +115,7 @@ What a map, a minimap or a renderer of a game's own reads. A raster has `nx` by 
 |---|---|
 | `groundAt` | the ground as it is walked and drawn near by: flat triangles `land.step` metres wide. **What stands on the ground stands on this** |
 | `heightAt`, `normalAt` | the smooth land those are taken from, and the way it faces |
-| `bedAt`, `iceAt` | the rock and earth under ice and water; the ice |
+| `bedAt`, `iceAt` | the rock and earth under ice and water; the ice, as much as works have left of it. The two together are `heightAt` |
 | `coverAt(land, x, z)` | what the ground is of there: pairs of a surface's number and its share; `SURFACE_IDS[number]` is its word |
 | `openAt` | whether a pit is open there |
 
@@ -125,7 +130,7 @@ worker that shaped the land.
 | `bounds.rect` | the place in plan, `[x0, z0, x1, z1]` |
 | `bounds.low`, `high` | the least and the greatest height in it, the bed of the sea too |
 | `marks` | what is worth a name; below |
-| `parcels` | fields: `id`, `outline`, `crop` (a surface id: `wheat`, `pasture`, `paddy`), `bounds` (`hedge` `wall` `ditch` `trees` `none`), `gates` (`at`, `width`: the openings in what bounds it) |
+| `parcels` | fields: `id`, `outline`, `crop` (a surface id: `wheat`, `pasture`, `paddy`), `bounds` (`hedge` `wall` `ditch` `trees` `none`), `gates` (`at`, `width`: every opening in what bounds it, a neighbour's gate into it too; there may be none where a river leaves a side open) |
 | `rivers` | `id`, `line` (points in space on the water, the upper end first, no more of them than a map needs), `width` at each point, `from` and `into` as of the land's own |
 | `lakes` | `id`, `middle`, `level`, `deep` (at its deepest), `area` in m² |
 | `crossings` | where a way comes to water: `id`, `way` and `of` (the way's and the river's ids), `at` (the middle, as high as the way), `turn` (of a bridge whose length lies along z), `span` from bank to bank, `wide` (the way), `reach` (how far a deck goes from `at` against `turn` and along it, to end where a foot can step onto it), `level` and `deep` of the water |
@@ -135,7 +140,7 @@ worker that shaped the land.
 `{ id, kind, at, facing?, size, of? }`. `at` is on the ground, or on the water of a river, a lake or a mouth. `facing` is a level unit vector `[x, z]`.
 `size` is metres and means what the table says. Marks are found in the land as it was before anything was built, so **a mark
 keeps its name and its place whatever a game lays on the land or fells**; `crossing` comes and goes with its way, and `spawn` moves to the next best
-place if a yard or a pit is made of the first. What belongs to a river or a lake is named after it (`fall/river3.1`, `lake/lake1`); the rest is
+place if a yard or a pit is made of the first, and a few metres aside if something is put in its spot or before it. What belongs to a river or a lake is named after it (`fall/river3.1`, `lake/lake1`); the rest is
 numbered, the best of its kind first (`summit1`).
 
 | Kind | Where | `facing` | `size` |
@@ -144,7 +149,7 @@ numbered, the best of its kind first (`summit1`).
 | `summit` | higher than all it is joined to by at least 7 % of the land's relief (and 5 m) | | how far one must come down from it to go up to anything higher |
 | `pass` | the lowest way between two such | through it | how far the lower of the two stands over it |
 | `spring`, `mouth`, `meeting` | where a river begins; where it comes to the sea or a lake (one that goes in under ice has none); where one 2 m wide or more joins another | downstream | the river's width |
-| `fall` | 1.5 m or more | downstream | how far it drops |
+| `fall` | 1.5 m or more; `at` is on the water just above the lip, where it still stands level | downstream | how far it drops |
 | `ford` | water under 0.75 m, slow, between low banks, on a river 3 m wide or more | across | the river's width |
 | `beach` | gentle shore that goes on for 40 m or more | over the water | half its length |
 | `cove`, `headland` | where the land holds the water, and where the water holds the land | over the water | the reach at which it is one |
@@ -172,16 +177,16 @@ type Collider =
 
 | `role` | What | A walker's controller | A physics engine |
 |---|---|---|---|
-| `post` | trunks, great cacti | keeps out | static |
+| `post` | trunks, great cacti, as thick as they are drawn between ankles and head | keeps out | static |
 | `prop` | rocks, taller stones, stumps, logs | keeps out, or stands on (`floorAt` knows) | static |
-| `rail` | lengths of hedge, stones of a field's wall | keeps out | static |
-| `wall` | upright faces of works: terraces, quays, pits | keeps out | static |
+| `rail` | lengths of hedge, and of a field's dry-stone wall, 0.9 to 1.1 m high | keeps out; a wall can be stood on by whoever climbs it | static |
+| `wall` | upright faces of works: terraces, quays, pits (of a pit up to 0.1 m under its edge, for who comes up a stair) | keeps out | static |
 | `floor` | what is stood on and gone under: the slab of an arch; the floor of a yard, a pool or a pit that has upright sides | leaves alone: asks `floorAt` | static |
 
 - `of` is the id of the thing (`trees.3.-2.17`) or of the work. `thingOf(land, of)` says what it is and where. To fell it:
   `land = withGone(land, [...land.model.gone, { layer: t.layer, at: [t.at[0], t.at[2]] }]).land`, and its collider goes with it. Each entry takes one thing, the nearest within half a metre, so hand on
   the place as it was given; what is put there afterwards stands. A request takes the same list (`gone`), for a place that is planned anew with what a player had felled.
-- **The sides of every solid are upright**, though a rock lies with the slope it is on. A trunk that leans is put where it is at the height of a chest. A broad
+- **The sides of every solid are upright**, though a rock lies with the slope it is on. A trunk that leans is put where it is at the height of a chest. **A tree may bring several**, and of any shape: a post for each stem, off its middle, boxes for the buttresses of a kapok, posts for a fig's hanging roots that begin under its foot. A broad
   rock on a slope is told in strips across the slope, no more than 0.3 m one over the next (in a very large one, a little more).
 - **`tops`** is there where a prism lies with a slope: the height of its top at each corner of `outline[0][0]`, in one plane. With them the strips make one smooth
   slope, the one `floorAt` stands on; whoever leaves them out has level steps at `y`.
@@ -202,10 +207,10 @@ has pushed it out, the way it had along a wall kept. `radius` is a metre at the 
 // a walker, whole: no engine
 const [x, z] = keepOut(land, [body.x + vx * dt, body.y, body.z + vz * dt], 0.3, 1.8);
 const y = floorAt(land, x, z, body.y), by = 0.5 / (Math.hypot(vx, vz) || 1), ahead = floorAt(land, x + vx * by, z + vz * by, body.y);  // half a metre on
-if (y - body.y <= 0.35 && ahead - body.y <= 0.55) (body.x = x), (body.z = z), (body.y = Math.max(y, body.y - 9 * dt));
+if (y - body.y <= 0.35 && ahead - body.y <= 0.64) (body.x = x), (body.z = z), (body.y = Math.max(y, body.y - 9 * dt));
 ```
 
-The look ahead is what keeps it off a cliff: from one frame to the next even a rock face rises by less than a step. As it stands here it goes up slopes to some 45 degrees.
+The look ahead is what keeps it off a cliff: from one frame to the next even a rock face rises by less than a step. As it stands here it goes up slopes to some 50 degrees, and up the last treads of a stair out of a cellar, where they rise by 0.21 m at the most. Up floors of the game's own it goes step by step: with `own` (below) the look ahead is for the land alone.
 
 ## The ground for a physics engine
 
@@ -240,9 +245,9 @@ fields with their hedges, and hills with a yard, a cellar, a pit and a pond:
 
 ## Country ahead: `prepare`
 
-The first question about what stands in a land grows its plants and shapes its rocks (0.2 to 0.4 s, once, and the first call here is the longest), and the first about a stretch of country strews it: 8 to 20 ms for a plot of 64 m, in one go.
-`prepare(land, [x, z], far): number` does one piece of that, some milliseconds, and says about how many are left: first the plants and rocks, a few at a time, then whatever lies within `far` metres and is
-not ready, the nearest first. `derive` before it: of the two, the first to be asked lays out which country is where, 0.1 s in one go.
+The first question about what stands in a land lays out its country and its fields, grows its plants and shapes its rocks (0.3 to 0.7 s, once), and the first about a stretch of country strews it: 8 to 20 ms for a plot of 64 m, in one go.
+`prepare(land, [x, z], far): number` does one piece of that, some milliseconds, and says about how many are left: first what the whole land needs, then whatever lies within `far` metres and is
+not ready, the nearest first. The very first piece is the longest, 0.1 s for a land of 1 km: let it be behind the loading screen even where nothing else is.
 
 ```ts
 let left;
@@ -250,7 +255,7 @@ do left = prepare(land, [body.x, body.z], 100);
 while (left && performance.now() < until); // in what a frame has to spare: one piece a frame keeps up with a runner
 ```
 
-Run until it gives 0 it belongs behind the loading screen. `prepared(land, [x, z], far)` says whether there is nothing left to do there, and does nothing about it.
+Run until it gives 0 it belongs behind the loading screen. No more than the nearest 700 plots are kept ready, all of a land of 1.6 km or some 850 m about a place: a greater `far` is taken as that, and comes to 0 all the same. `prepared(land, [x, z], far)` says whether there is nothing left to do there, and does nothing about it.
 
 ## What is underfoot
 
@@ -296,7 +301,7 @@ a swimmer's head, and `waveNormalOver` the way the water faces there.
 
 | | |
 |---|---|
-| `strew(land, layer, px, pz): Strewn` | everything of a layer (`trees` `under` `rocks` `stones` `small` `grass`) with its foot in a plot, as long lists of numbers: what each is, where, how large, turned and leaned; and of rocks and stones, of what (`stones[stone[i]]`, a surface: what a pick strikes there) |
+| `strew(land, layer, px, pz): Strewn` | everything of a layer (`trees` `under` `rocks` `stones` `small` `grass`) with its foot in a plot, as long lists of numbers: what each is, where, how large, turned and leaned; and of rocks and stones, of what (`stones[stone[i]]`, a surface: what a pick strikes there). A word that is no layer throws |
 | `thingsNear(land, layer, x, z, r)`, `thingOf(land, id)` | the same as one object a thing, the nearest first; one by its id |
 | `treesOver(land, x, z): [shut, high]` | how much of the sky the crowns shut out, 0 to 1, and how high they stand, metres: from how the woods are laid out, so it costs little and strews nothing |
 | `parcelsOf(land)` | the fields, with more than `derive` tells of them: `turn` of the furrows, `level` of a terrace |
@@ -313,7 +318,7 @@ A thing's id is `idOf(strewn, i)`: `trees.3.-2.17`, or the name it was put there
 
 ## Edges to climb: `ledgesIn`
 
-`ledgesIn(land, rect): Ledge[]`: the edges of rocks' level tops, of walls of works and out of pits, that stand 0.4 to 3.4 m over what is before them. `a` and `b` are its ends along the top, `inward` the level unit
+`ledgesIn(land, rect): Ledge[]`: the edges of rocks' level tops and of field walls, of walls of works and out of pits, that stand 0.4 to 3.4 m over what is before them. `a` and `b` are its ends along the top, `inward` the level unit
 vector onto it, `depth` the metres of floor behind it, `of` whose it is. Its height is true to about 0.15 m on a rock; feel for the edge with `rayThings` if hands must lie on it.
 
 ## Rays and sight
@@ -356,12 +361,38 @@ const g = rayGround(land, eye, way, 300), t = rayThings(land, eye, way, g ? g.fa
 
 `routeFor(land, from, to, { width, grade, steepest, surface, span, over, id })` finds the way somebody would have **made**, to be laid: it goes through what a work clears away (trees, rocks, hedges), so a body follows its `line` only once
 `works` are laid. It runs along the slope rather than up it, on what ways there are, over
-water where it is narrow and square to it, never through a yard (its ends may lie at the edge of one). It gives `{ line, long, steepest, works }`, or null where there is no way. `steepest` is what the land made of it: where that is half as much again as `grade` or more there was no gentler way, and the works are let be steeper too rather than dig. Up ground steeper than the `steepest` that is asked (1, 45 degrees) there is no way; what comes back may be a quarter over it on a short piece. `works` are of kind `way`; `withWorks` evens them, and says in `laid[i].crossings` (and `derive` in
+water where it is narrow and square to it, never through a yard and never over an open pit. An end may lie at the edge of a yard, before the door of a house, and then it comes round the house to it; or in one, and then it goes out by the nearest way that crosses no pit. Between two rows of houses it goes where there is room for its own width. It gives `{ line, long, steepest, works }`, or null where there is no way. `steepest` is what the land made of it: where that is half as much again as `grade` or more there was no gentler way, and the works are let be steeper too rather than dig. Up ground steeper than the `steepest` that is asked (1, 45 degrees) there is no way; what comes back may be a quarter over it on a short piece. `works` are of kind `way`; `withWorks` evens them, and says in `laid[i].crossings` (and `derive` in
 `crossings`) where it left a gap for a bridge. `span` (40 m) is the widest water it goes over (a crossing's own `span` has the banks in it, and is longer; waters with less than 30 m of land between them count as one), `over: 'ford'` goes through.
 
 `reach(land, from, { climb, wade, things })` floods the land's raster (2 to 4 m between points) from a place: `has(x, z)`, `share` of all the ground one could stand on, `area`, and the `mask`. A slope over `climb` (40 degrees),
-water over `wade` (0.9 m; fast water counts for deeper), cliffs, walls of works and the edges of pits higher than a step, hedges and field walls stop it; it goes in by gates and along ways. Bridges are taken to stand wherever a way
+water over `wade` (0.9 m; fast water counts for deeper), cliffs, walls of works and the edges of pits higher than a step, hedges and field walls stop it; it goes in by gates, along ways, and where a length of them was cleared or felled. Bridges are taken to stand wherever a way
 left a gap for one. Rocks and trunks are gone round and not looked at, unless `things` is true: then no point is reached that one of them stands on, and the whole of the land is strewn for it, some 10 ms for each 64 m, so that is for small lands and loading screens.
+
+`pathFor(land, from, to, { radius, steepest, wade, solids, own, within })` finds how a body gets there over the land **as it is**: round trunks, rocks and walls, in by the gates of fields, over what is no higher than a step. It gives `{ line, long }`, or null.
+Either end is `[x, y, z]`, the floor a body stands on that comes down there from height `y`, or `[x, z]`, the ground or the floor on it (and only where nobody can stand on that the topmost, as of a bridge). Hand over the height of whoever may be upstairs, on a deck or on a stone. `line` is in plan: where a way goes over floors one above the other, whoever follows it is on the right one by his own `floorAt` from where he is.
+`routeFor` finds what somebody would have made; this is for whoever walks now.
+
+```ts
+const p = pathFor(land, [body.x, body.y, body.z], goal, { radius: 0.3, solids: houses.flatMap((h) => h.colliders), own });
+let at = 1;                                                      // of `p.line`, whose first point is where one stands
+function onward() {                                              // each frame
+  if (!p || at >= p.line.length) return void (vx = vz = 0);
+  const dx = p.line[at][0] - body.x, dz = p.line[at][1] - body.z, d = Math.hypot(dx, dz);
+  if (d < 0.05) return void at++;                                // no sooner: a corner cut short may be a trunk
+  const v = Math.min(pace, d / dt);                              // and no farther in a frame than the corner, or who is fast goes to and fro over it for ever
+  (vx = (dx / d) * v), (vz = (dz / d) * v);                      // then the walker of `keepOut`, looking ahead `Math.min(d, 0.5)`
+}
+```
+
+| Asked | |
+|---|---|
+| `radius` (0.3) | how far a body reaches from its middle; a metre at the most |
+| `steepest` (0.84), `wade` (0.9) | metres a metre, 40 degrees, of the land's ground: the game's own floors are gone up as steep as they were built, a step of 0.35 m at a time; metres of water, `Infinity` for who swims |
+| `solids` | the game's own colliders, where they stand in the land. Hand over the same list as long as it is the same: it is sorted once |
+| `own` | its floors, as for `floorAt`: without them a way ends at the gap of a bridge |
+| `within` | goes no farther than so many metres aside of the straight line, or gives null |
+
+The way ends at the nearest place to `to` where a body can stand with its feet on the ground or the floor there, 1.5 m off at the most: beside a stone, not on top of one it might not get up on. The first question about a stretch of country strews it: `prepare` first, or ask behind a loading screen. On steep, broken ground it may find no way where there is one. A body that has not moved for half a second (another stands in its way, or a door was shut) asks again from where it is.
 
 ## With a structure of Flexitect
 
@@ -402,12 +433,15 @@ Flexitect's `groundAt` answers with the lowest floor where all are too high to s
 const HEAD = 1.8;
 const own: Floors = (x, z, from) => {
   for (const h of houses) {
+    const { min, max } = h.bounds;                                 // it is asked often: a house one is not in costs nothing
+    if (x < min[0] || x > max[0] || z < min[2] || z > max[2]) continue;
     const y = groundAt(h.walk, x, z, from);                        // Flexitect's
     if (y !== null && y < from + HEAD) return { y, on: h.id, surface: 'paving' };
   }
   return null;
 };
 const underfoot = (x, z, from = Infinity) => floorAt(land, x, z, from, n, own);   // Flexenv's; `footing` takes `own` too
+const lookAhead = (x, z, y) => (own(x, z, y) ? y : underfoot(x, z, y));           // the walker's `ahead`
 ```
 
 (The two libraries both have a `groundAt` and a `derive`: import one of them by another name.)
@@ -467,7 +501,7 @@ One clock, numbers alone: a `State` is plain JSON, and what a server sends.
 | `to`, `sun`, `night` | the main light. **`night` begins when the sun is seven degrees under the horizon**, and `to` and `sun` are then the moon's; at dusk before that they are still the sun's, though it gives nothing |
 | `others` | other suns that are up, as `to` and `sun`: none on Earth |
 | `bodies` | everything in the sky: `kind`, `to`, `color`, `size` in degrees, how `full`, `rings` |
-| `above`, `below` | light from the sky and light thrown back from the ground |
+| `above`, `below` | light from the sky and light thrown back from the ground; by night never less than an eye that has got used to the dark makes something of |
 | `zenith`, `horizon`, `glow` | the sky's colour overhead, at its edge, and round the sun |
 | `sky` | what the clear sky is made of: `skyAt(light.sky, way)` is its colour any way one looks |
 | `cloud` | how bright a cloud is where the sun is on it (`lit`), underneath (`shade`), and one of ice far up (`high`) |
@@ -486,7 +520,7 @@ Worlds are asked for by the same word in all three: `plan({ world: 'norse' })` h
 |---|---|
 | `worker` | a function that makes a worker, and several are asked for; or workers a game has already, which stay when the view goes and may be given to the next. What is slow is done there; without any the page's own thread does it, in the time a frame can spare |
 | `wander`, `hoursPerSecond` | lets the weather go by itself, as the climate has it, and the clock with it; or the clock alone, so many hours of the place's day in a second. Both can be changed as it runs. Left out, hour and weather are the game's to set |
-| `update(renderer, scene, camera, dt, time?)`, `render(…)` | each frame; `time` is the game's own clock where it keeps one. The camera is one with perspective or without: of the second, how finely things are made goes by how much of the land it shows, not by how far off it was put. Let its `far` reach the skyline (40 000 m does with a `near` of 0.1): what lies past it is cut off |
+| `update(renderer, scene, camera, dt, time?)`, `render(…)` | each frame; `time` is the game's own clock where it keeps one. The camera is one with perspective or without: of the second, how finely things are made goes by how much of the land it shows, not by how far off it was put; shadows, what falls and wakes are where it looks; and its water shows no bed and mirrors nothing that stands by. Let its `far` reach the skyline (40 000 m does with a `near` of 0.1): what lies past it is cut off |
 | `now`, `state`, `set(state)` | the moment as it was last settled: hand `view.now` to `floorAt`, `footing` and `waterAt`, so that what is walked on is what is seen |
 | `change(withWorks(…))` | the land with something built on it, or felled (`withGone`): only what was touched is made again |
 | `settle(renderer, scene, camera, tell?)` | makes everything in sight and its shaders, letting the page breathe between: for a loading screen, and the first frame after it is a quick one. `ready` says whether all is there; it is false again after a lost context, until the view has drawn anew what it needs, by itself |
@@ -543,6 +577,7 @@ The processor's own time on one core of a server that had other work, in Node, f
 | `footing` | 3 µs, 10 µs with a moment: once a step, not once a frame |
 | `rayThings` over 50 m, `rayGround` over 200 m, `sees` over 200 m | 2, 7 and 7 µs |
 | `collidersIn`, a new plot | 8 ms in the mean, 20 in a jungle: ask ahead with `prepare`. Nothing after, and 0.3 ms on the land a new work makes, where nothing near was changed |
-| `prepare`, a piece | 2 ms in the mean, some of the first 20 to 35; 10 to 13 at the most once the plants of the land are grown |
+| `prepare`, a piece | 1 to 3 ms in the middle; the very first 0.1 s, some that follow 40 to 80 ms; 10 to 13 at the most once the plants of the land are grown |
+| `pathFor` over 50, 200, 500 m | 1 to 8, 2 to 11, 7 to 30 ms where the country is strewn (more on a mountain of ledges), and it strews what it comes through: 0.1 to 0.2 s the first time |
 | `heightfield`, `groundTriangles` | 2 ms a tile; 6 ms |
 | `reach`, `sitesFor`, `routeFor` | 20 ms, 20 ms, 30 to 400 ms: not in a frame |

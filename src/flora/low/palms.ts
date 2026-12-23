@@ -6,7 +6,7 @@ import { roll2, stream, hash } from '../../rng';
 import { registerGrower } from '../registry';
 import type { Grower, Plant, Species } from '../types';
 import { crozier } from './fronds';
-import { add, apart, arc, between, combAlong, GOLD, grey, hoop, Kit, leafAlong, mass, reach, skin, UP, way, whorl, type Along, type Arc, type Whorl } from './kit';
+import { add, apart, arc, between, MET, combAlong, GOLD, grey, hoop, Kit, leafAlong, mass, postOf, reach, skin, stout, UP, way, whorl, type Along, type Arc, type Whorl } from './kit';
 
 // ---- on a trunk ------------------------------------------------------------------------------------------
 /** The head of leaves of each, as a whorl for leaves one metre long. */
@@ -19,12 +19,22 @@ const HEADS: Record<string, Whorl> = {
 };
 interface Palm {
   plant: Plant;
+  /** Its radius, before it swells anywhere. */
+  trunk: number;
   /** The trunk, foot to heart. */
   line: P3[];
   /** Metres its longest leaf is, and how far the head reaches from the heart. */
   leaf: number;
   head: number;
 }
+/** How thick the trunk of a kind is along it, beside its radius, and how much stouter it is where all is chunk. */
+const swells: Record<string, (t: number) => number> = {
+  palm: (t) => lerp(1.55, 1, smooth(0, 0.09, t)) * lerp(1, 0.8, t),
+  treefern: (t) => lerp(1.9, 0.9, smooth(0, 0.35, t)) * lerp(1, 1.35, smooth(0.6, 1, t)),
+  datepalm: (t) => lerp(1.25, 1, smooth(0, 0.07, t)) * lerp(1, 1.12, smooth(0.75, 1, t)),
+};
+const swellOf = (s: Species) => swells[s.id] ?? ((t: number): number => lerp(1.1, 1, t));
+const STOUT = 0.6;
 const palms = new Map<string, Palm>();
 /** How high and how wide a head is for leaves of one metre: what the trunk must be shorter by. */
 const headOf = (form: string): { high: number; wide: number } => {
@@ -39,12 +49,14 @@ function palmOf(s: Species, variant: number): Palm {
   // it grew towards the light and then up: a palm's lean is all in its lower half
   const lean = top * s.p.lean * r.range(0.5, 1), turn = r.range(0, TAU), wave = r.range(-0.35, 0.35), n = 12;
   const line = Array.from({ length: n + 1 }, (_, i): P3 => { const t = i / n, o = lean * (t * (2 - t)) * (1 - 0.15 * t), w = lean * wave * sin(t * PI); return add(add([0, top * t, 0], way(turn), o), way(turn + TAU / 4), w); });
-  const solids: Solid[] = [], rise = top * 0.95, each = Math.max(1, Math.ceil(lean / 0.7)), pieces = Math.min(5, each);
-  for (let i = 0; i < pieces; i++) {
-    const a = along(line, (i / pieces) * 0.95), b = along(line, ((i + 1) / pieces) * 0.95);
-    solids.push({ shape: 'cylinder', at: [(a[0] + b[0]) / 2, (i / pieces) * rise, (a[2] + b[2]) / 2], radius: trunk * 1.1, height: rise / pieces });
+  const thick = postOf(trunk * swellOf(s)(Math.min(1, MET / top)), STOUT) + (s.p.stubs ? 0.03 : 0), solids: Solid[] = [], rise = top * 0.95, pieces = Math.min(3, Math.ceil(lean / 0.7));
+  // (one that leans is told in lengths, the first two as high as a man: that is where he meets it)
+  const cuts = lean > 0.3 ? [0, 1, 2, ...Array.from({ length: pieces }, (_, i) => lerp(2, rise, (i + 1) / pieces))] : [0, rise];
+  for (let i = 1; i < cuts.length; i++) {
+    const [x, , z] = along(line, (cuts[i - 1] + cuts[i]) / 2 / top);
+    solids.push({ shape: 'cylinder', at: [x, cuts[i - 1], z], radius: thick, height: cuts[i] - cuts[i - 1] });
   }
-  const p: Palm = { plant: { species: s.id, variant, height, trunk, crown: crown + Math.sqrt(line[n][0] * line[n][0] + line[n][2] * line[n][2]), clear: top - leaf * 0.25, solids }, line, leaf, head: crown };
+  const p: Palm = { trunk, plant: { species: s.id, variant, height, trunk: thick, crown: crown + Math.sqrt(line[n][0] * line[n][0] + line[n][2] * line[n][2]), clear: top - leaf * 0.25, solids }, line, leaf, head: crown };
   palms.set(key, p);
   return p;
 }
@@ -91,10 +103,10 @@ const palmish = (wide: number, stalk = 0.12) => (t: number): number => wide * sm
 const headed: Grower = {
   plant: (s, variant) => palmOf(s, variant).plant,
   mesh(s, variant, { look, lod }) {
-    const { plant: p, line, leaf, head } = palmOf(s, variant), k = new Kit(s, variant, look, lod), r = k.dice('leaves'), id = s.id;
-    const bark = k.part('bark', { color: s.id === 'treefern' ? '#4a3a2b' : s.id === 'cycad' ? '#6a553e' : s.id === 'datepalm' ? '#7d6549' : '#8d7a60', varies: '#6f5e49', kind: 'matte', surface: s.bark }), leaves = k.leaves(), fat = k.by(1, 1.75), heart = line[line.length - 1];
+    const { plant: p, trunk, line, leaf, head } = palmOf(s, variant), k = new Kit(s, variant, look, lod), r = k.dice('leaves'), id = s.id;
+    const bark = k.part('bark', { color: s.id === 'treefern' ? '#4a3a2b' : s.id === 'cycad' ? '#6a553e' : s.id === 'datepalm' ? '#7d6549' : '#8d7a60', varies: '#6f5e49', kind: 'matte', surface: s.bark }), leaves = k.leaves(), wood = stout(trunk, STOUT, k.chunk), heart = line[line.length - 1];
     const sway = (t: number): P3 => [p.height * 0.03 * t * t, 0, 0.3], top = sway(1)[0];
-    const swell = (t: number): number => p.trunk * fat * (id === 'palm' ? lerp(1.55, 1, smooth(0, 0.09, t)) * lerp(1, 0.8, t) : id === 'treefern' ? lerp(1.9, 0.9, smooth(0, 0.35, t)) * lerp(1, 1.35, smooth(0.6, 1, t)) : id === 'datepalm' ? lerp(1.25, 1, smooth(0, 0.07, t)) * lerp(1, 1.12, smooth(0.75, 1, t)) : lerp(1.1, 1, t));
+    const swell = (t: number): number => stout(trunk * swellOf(s)(t), STOUT, k.chunk);
     const sides = k.at(look.facet ? 6 : k.chunk > 0.7 ? 9 : 10, 5, 3), rows = Math.max(3, Math.round((apart(line[0], heart) / (k.by(0.34, 0.95) * (id === 'cycad' ? 0.6 : 1)))));
     if (lod) bark.tube(Array.from({ length: k.at(0, 5, 2) + 1 }, (_, i) => along(line, i / k.at(0, 5, 2))), Array.from({ length: k.at(0, 5, 2) + 1 }, (_, i) => swell(i / k.at(0, 5, 2))), sides, (i) => sway(i / k.at(0, 5, 2)), (i) => grey(lerp(0.7, 0.95, i / 3)));
     else if (s.p.stubs) stubbed(bark, line, Math.round(k.by(s.p.stubs, s.p.stubs * 0.45)), 8, swell, k.by(0.62, 0.95), sway);
@@ -104,7 +116,7 @@ const headed: Grower = {
     const many = Math.round(k.at(k.by(s.p.leaves, s.p.leaves * 0.36), k.by(s.p.leaves * 0.62, s.p.leaves * 0.34), s.layer === 'trees' ? (k.drawn ? Math.min(15, s.p.leaves * 0.62) : Math.min(8, s.p.leaves * 0.42)) : 5)), wide = leaf * s.p.wide * k.by(1, k.drawn ? 1.35 : 1.7) * k.at(1, 1.12, 1.4);
     const steps = k.at(look.facet ? 4 : k.drawn ? 8 : 6, k.drawn ? 4 : 3, 2);
     whorl(k.seed, many, HEADS[id]).forEach((l) => {
-      const a = arc({ ...l.bent, long: l.bent.long * leaf, at: add(heart, way(l.bent.turn), p.trunk * fat * lerp(0.25, 0.72, l.age)) }, steps), o = leafy(s, k, a, wide, l.roll, l.age, top);
+      const a = arc({ ...l.bent, long: l.bent.long * leaf, at: add(heart, way(l.bent.turn), wood * lerp(0.25, 0.72, l.age)) }, steps), o = leafy(s, k, a, wide, l.roll, l.age, top);
       if (k.drawn) leafAlong(leaves, a, { ...o, strips: k.at(many * steps * 8 < 2100 ? 2 : 1, 1, 0) });
       else if (lod === 2) leafAlong(leaves, a, { ...o, strips: s.layer === 'trees' ? 1 : 0, wide: (t) => palmish(wide, 0.05)(t) * 0.8 + 0.02 });
       else combAlong(leaves, a, lod ? 3 : Math.max(4, Math.round(s.p.teeth)), { ...o, wide: palmish(wide), cut: 0.55 });
@@ -113,11 +125,11 @@ const headed: Grower = {
     if (lod < 2 && s.p.skirt) {
       const dead = k.part('skirt', { color: '#8a7049', varies: '#6d583c', kind: 'leaf', both: true, ...(k.drawn ? { picture: s.leaf } : {}) }), n = Math.round(k.at(k.by(s.p.skirt, s.p.skirt * 0.5), s.p.skirt * 0.35, 0));
       for (let i = 0; i < n; i++) {
-        const turn = i * GOLD + r.range(-0.3, 0.3), a = arc({ at: add(add(heart, UP, -p.trunk), way(turn), p.trunk * fat * 0.6), turn, rise: -0.5 - 0.3 * roll2(k.seed, i, 51), bend: 0.95, late: 0.6, long: leaf * lerp(0.4, 0.62, roll2(k.seed, i, 50)) }, k.at(4, 2, 1)), o = leafy(s, k, a, wide * 0.62, roll2(k.seed, i, 52), 0.8, top);
+        const turn = i * GOLD + r.range(-0.3, 0.3), a = arc({ at: add(add(heart, UP, -trunk), way(turn), wood * 0.6), turn, rise: -0.5 - 0.3 * roll2(k.seed, i, 51), bend: 0.95, late: 0.6, long: leaf * lerp(0.4, 0.62, roll2(k.seed, i, 50)) }, k.at(4, 2, 1)), o = leafy(s, k, a, wide * 0.62, roll2(k.seed, i, 52), 0.8, top);
         k.drawn ? leafAlong(dead, a, { ...o, hang: () => 0.6 }) : combAlong(dead, a, 4, { ...o, wide: palmish(wide * 0.62), cut: 0.5 });
       }
     }
-    if (lod < 2) (fruits[id] ?? (() => {}))(k, heart, p.trunk * fat, leaf, top);
+    if (lod < 2) (fruits[id] ?? (() => {}))(k, heart, wood, leaf, top);
     return k.mesh({ height: p.height });
   },
 };

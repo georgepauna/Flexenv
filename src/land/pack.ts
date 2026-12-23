@@ -6,7 +6,7 @@ const KINDS = { Float32Array, Float64Array, Int32Array, Uint32Array, Uint16Array
 type KindName = keyof typeof KINDS;
 const kindOf = (v: unknown): KindName | null => (ArrayBuffer.isView(v) ? ((Object.keys(KINDS) as KindName[]).find((k) => v instanceof KINDS[k]) ?? null) : null);
 
-/** Sixteen hexadecimal digits that stand for a land: every raster to its last bit, the rivers and the lakes. Two machines that made the same land print the same. */
+/** Sixteen hexadecimal digits that stand for a land: every raster to its last bit, the rivers and the lakes. Two machines that made the same land print the same. What was built on it and what was felled (`works` and `gone` of its model) is not in them. */
 export function printOf(land: Land): string {
   let a = 0x811c9dc5, b = 0x9e3779b9;
   const eat = (n: number): void => {

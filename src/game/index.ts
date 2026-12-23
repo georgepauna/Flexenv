@@ -14,6 +14,7 @@ export { STEP } from './bodies';
 export { boxed, collidersIn, ledgesIn, type Plot } from './colliders';
 export { BEARS, floorAt, footing, keepOut } from './footing';
 export { groundTriangles, heightfield, type Heightfield } from './heightfield';
+export { pathFor, type Path, type PathOptions } from './path';
 export { prepare, prepared } from './prepare';
 export { rayGround, rayThings, sees, type Met, type MetThing } from './rays';
 export { reach, type Reached, type ReachOptions } from './reach';

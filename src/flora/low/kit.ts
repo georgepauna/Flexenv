@@ -6,10 +6,16 @@ import { clamp, cos, lerp, pow, sin, smooth, TAU } from '../../maths';
 import { ball, cross, faceted, Sink, unit } from '../../mesh/build';
 import type { Buffers, Mesh, Paint } from '../../mesh/types';
 import { hash, hash2, roll2, stream, type Rng } from '../../rng';
-import { PLAIN } from '../../surface';
+import { HEART, PLAIN } from '../../surface';
 import { seen } from '../seen';
 import type { Species } from '../types';
 
+/** A trunk of a radius as a look has it: up to `most` stouter than it is (0 to 1), and by no more than a hand, for one post stops a body in every look. */
+export const stout = (r: number, most: number, chunk: number): number => r + Math.min(r * most, Math.max(0.08, r * 0.2)) * chunk;
+/** The radius of that post: midway between the finest and the fattest. */
+export const postOf = (r: number, most: number): number => stout(r, most, 0.45);
+/** The height it is as thick at as what it stands for, metres: a body is stopped by the widest of a trunk between its ankles and its head, and what spreads does so towards the ground. */
+export const MET = 0.6;
 /** The turn from one leaf to the next that never comes round to the same place. */
 export const GOLD = 2.399963229728653;
 export const UP: P3 = [0, 1, 0];
@@ -97,7 +103,9 @@ export class Kit {
   /** The finished plant, drawn out by what little it is off the height and the reach it is said to have, so that no look or level is a different size. */
   mesh(to: { height: number; crown?: number; /** Its leaves are cards, from afar as large as boughs: it is measured by what their pictures cover, at every level alike, and that reaches so much of the way to the rim of a card. */ boughs?: number }): Mesh {
     trim(this.parts, to);
-    const parts = (this.lod ? [grown(this.parts)] : this.parts.filter((p) => p.sink.idx.length)).map(within);
+    // (a bush that drops its leaves keeps its wood apart one level on, or a hedge in January is bare as far as sixteen metres and green behind)
+    const wood = this.lod === 1 && this.parts.some((p) => p.name === 'leaves' && p.paint.turns?.includes(null)) ? this.parts.filter((p) => WOOD.has(p.name)) : [];
+    const parts = (this.lod ? [...wood.filter((p) => p.sink.idx.length), grown(this.parts, wood.length > 0)] : this.parts.filter((p) => p.sink.idx.length)).map(within);
     const groups = [{ name: this.s.id, layer: 'plant' as const, parts: Object.fromEntries(parts.map((p) => [p.name, this.look.facet && !p.paint.picture ? cut(p.sink.buffers(), this.seed) : p.sink.buffers()])) }];
     return { groups, paints: Object.fromEntries(parts.map(({ name, paint: { share: _, ...paint } }) => [name, paint])), triangles: parts.reduce((n, p) => n + p.sink.idx.length / 3, 0), lod: this.lod };
   }
@@ -134,25 +142,26 @@ function darkest(own: string[], on: string[]): P3 {
   const [r, g] = [0, 1].map((k) => Math.min(...own.map((c, i) => ratio(c, on[i])[k])));
   return [r, g, Math.min(...own.map((c, i) => { const is = light(c), p = light(on[i]); return ((g * p[1]) / Math.max(is[1], 0.004)) * (is[2] / Math.max(p[2], 0.004)); }))];
 }
-/** Every part on the leaves' paint. A season the leaves are dropped in takes the colour of the twigs: a bare bush far off is a brown haze and not nothing. */
-function grown(parts: { name: string; sink: Sink; paint: PartPaint }[]): { name: string; sink: Sink; paint: PartPaint } {
+const WOOD = new Set(['bark', 'twigs']);
+/** Every part on the leaves' paint, but for the wood where that stands `apart`. A season the leaves are dropped in takes the colour of the twigs: a bare bush far off is a brown haze and not nothing (with a quarter of the leaves' own colour in it, it was a bush in leaf). */
+function grown(parts: { name: string; sink: Sink; paint: PartPaint }[], apart: boolean): { name: string; sink: Sink; paint: PartPaint } {
   const main = parts.find((p) => p.name === 'leaves') ?? parts.find((p) => p.sink.idx.length)!, out = main.sink, stem = parts.find((p) => p.name === 'bark')?.paint.color ?? '#6b5a48';
-  const leaf = (main.paint.turns ?? [0, 1, 2, 3].map(() => main.paint.color)).map((c) => c ?? blend(stem, main.paint.color, 0.25));
+  const leaf = (main.paint.turns ?? [0, 1, 2, 3].map(() => main.paint.color)).map((c) => c ?? blend(stem, main.paint.color, 0.05));
   // (flowers that are not out are leaves)
-  const yearOf = (p: PartPaint): string[] => (p.turns ?? [p.color, p.color, p.color, p.color]).map((c, i) => c ?? (p.share ? leaf[i] : blend(stem, p.color, 0.25))), shared = parts.filter((p) => p.paint.share);
+  const yearOf = (p: PartPaint): string[] => (p.turns ?? [p.color, p.color, p.color, p.color]).map((c, i) => c ?? (p.share ? leaf[i] : blend(stem, p.color, 0.05))), shared = parts.filter((p) => p.paint.share);
   // the paint is the whole bush's, flowers and all; where its flowers are drawn, each part is tinted back to its own colour, as near as one tint can be in every season
   const all = shared.reduce((y, p) => yearOf(p.paint).map((c, i) => blend(y[i], c, p.paint.share!)), leaf), back = (y: string[]): P3 => y.reduce((k, c, i) => add(k, ratio(c, all[i]), i === 1 ? 0.7 : 0.1), [0, 0, 0] as P3);
   const own = shared.some((p) => p.sink.idx.length) ? back(leaf) : ([1, 1, 1] as P3);
   for (let i = 0; i < out.col.length; i++) out.col[i] *= own[i % 3];
   for (const p of parts) {
-    if (p === main || !p.sink.idx.length) continue;
-    // (what lies at the plain spot of the leaves' picture does not turn with them: its tint is right in summer, and so all the year. Where there is no picture
-    // wood turns as the leaves do: it is too dark now and then, where a mean of the seasons made it violet in most of them)
-    const s = p.sink, first = out.count, plain = !!main.paint.picture && !p.paint.picture, year = yearOf(p.paint), k = p.paint.share === 0 ? own : plain ? ratio(year[1], all[1]) : p.paint.share === undefined ? darkest(year, all) : back(year);
-    for (let i = 0; i < s.count; i++) out.vertex([s.pos[i * 3], s.pos[i * 3 + 1], s.pos[i * 3 + 2]], [s.nor[i * 3], s.nor[i * 3 + 1], s.nor[i * 3 + 2]], plain ? STALK : [s.uv[i * 2], s.uv[i * 2 + 1]], [s.col[i * 3] * k[0], s.col[i * 3 + 1] * k[1], s.col[i * 3 + 2] * k[2]], [s.sway[i * 3], s.sway[i * 3 + 1], s.sway[i * 3 + 2]]);
+    if (p === main || !p.sink.idx.length || (apart && WOOD.has(p.name))) continue;
+    // (what lies at the plain spot of the leaves' picture does not turn with them: its tint is right in summer, and so all the year. Wood lies there also where the
+    // leaves have no picture; flowers do not, which come and go. A dead frond has a picture itself and turns: it is too dark now and then, where a mean of the seasons made it violet in most of them. The dark heart of a hedge turns with its leaves, and lies beside that spot)
+    const s = p.sink, first = out.count, plain = !p.paint.picture && (!!main.paint.picture || (main.paint.kind === 'leaf' && p.paint.share === undefined && !p.paint.turns)), year = yearOf(p.paint), k = p.paint.share === 0 ? own : plain ? ratio(year[1], all[1]) : p.paint.share === undefined ? darkest(year, all) : back(year);
+    for (let i = 0; i < s.count; i++) out.vertex([s.pos[i * 3], s.pos[i * 3 + 1], s.pos[i * 3 + 2]], [s.nor[i * 3], s.nor[i * 3 + 1], s.nor[i * 3 + 2]], plain ? p.paint.share === 0 && p.paint.turns ? [HEART[0], HEART[1]] : STALK : [s.uv[i * 2], s.uv[i * 2 + 1]], [s.col[i * 3] * k[0], s.col[i * 3 + 1] * k[1], s.col[i * 3 + 2] * k[2]], [s.sway[i * 3], s.sway[i * 3 + 1], s.sway[i * 3 + 2]]);
     for (const i of s.idx) out.idx.push(first + i);
   }
-  const { turns: _, ...rest } = main.paint, turns = all.some((c) => c !== all[1]) ? { turns: all as Year } : {};
+  const { turns: _, ...rest } = main.paint, turns = all.some((c) => c !== all[1]) ? { turns: all.map((c, i) => (apart && !main.paint.turns?.[i] ? null : c)) as Year } : {};
   return { name: main.name, sink: out, paint: { ...rest, color: all[1], ...turns, ...(parts.some((p) => p.paint.both && p.sink.idx.length) ? { both: true } : {}) } };
 }
 /** A part whose tints go far above 1 (pale stems on the paint of dark leaves) gets the brighter paint and the darker tints that come to the same: a tint that has to go into a byte, or into a file that allows none above 1, still can. */
@@ -354,6 +363,12 @@ export function whorl(seed: number, n: number, w: Whorl): OfWhorl[] {
     const age = n > 1 ? i / (n - 1) : 0, r = (k: number) => hash2(seed, i, k) / 4294967296, on = (p: [number, number], loose: number) => lerp(p[0], p[1], age) + (r(3) - 0.5) * loose * (p[1] - p[0]);
     return { age, roll: r(9), bent: { turn: i * GOLD + (r(1) - 0.5) * 0.5, rise: on(w.rise, 0.12), bend: on(w.bend, 0.2), long: lerp(w.long[0], w.long[1], age) * (0.94 + 0.12 * r(2)), late: w.late, veer: (r(4) - 0.5) * 0.5 } };
   });
+}
+/** A stem or a limb far off, one flat triangle: `r` to either side at its foot, and nothing at its end; as light as is said at both. */
+export function sliver(out: Sink, foot: P3, end: P3, r: number, light: readonly [number, number], moved: P3): void {
+  const up = add(end, foot, -1), side = unit(cross(up, dot(up, up) - up[1] * up[1] > 0.04 * up[1] * up[1] ? UP : [0.7, 0, 0.7])), face = unit(cross(side, up)), first = out.count;
+  out.vertex(add(foot, side, -r), face, [0, 0], grey(light[0]), [0, 0, moved[2]]), out.vertex(add(foot, side, r), face, [1, 0], grey(light[0]), [0, 0, moved[2]]), out.vertex(end, face, [0.5, 1], grey(light[1]), moved);
+  out.tri(first, first + 1, first + 2);
 }
 /** A card for a picture: its foot at `at`, along `up`, its face turned to the side `out` is on and lit as if it faced there. Darker at the foot than at the tip, as a twig is that comes out of the shade. */
 export function spray(out: Sink, at: P3, up: P3, side: P3, high: number, wide: number, normal: P3, foot: P3, tip: P3, still: P3, moved: P3, bend = 0): void {

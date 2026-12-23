@@ -65,6 +65,8 @@ describe('a land', () => {
   });
   it('refuses a model of other rules', () => {
     expect(() => shape({ ...BONES.hills(1), rules: 0 })).toThrow(/rules 0/);
+    // (what is no model at all is mostly the request, or all that `plan` gives)
+    for (const no of [undefined, null, {}, { place: 'hills' }, plan({ place: 'hills' })]) expect(() => shape(no as never)).toThrow('this is no model: give it `plan(request).model`');
   });
   it('stays as its bones are where no water was at it', () => {
     const l = shape(modelOf(3, { size: 512, forms: [{ kind: 'base', height: 50 }, { kind: 'peak', at: [0, 0], radius: 150, height: 90, shape: 'dome', rough: 0 }], age: { water: 0, loose: 0 }, waters: { rivers: 0, lakes: 0 } }));
@@ -112,7 +114,8 @@ describe('rivers', () => {
         }
         if (l.lakes.some((q) => q.id === r.from)) expect(r.level[0], what).toBeCloseTo(levelOf(l, r.from), 3);
         for (const f of r.falls) {
-          expect(f.top - f.foot, what).toBeGreaterThanOrEqual(2.9);
+          // (the lip of a lake stays where it is, and what is low right behind it is a small one)
+          expect(f.top - f.foot, what).toBeGreaterThanOrEqual(l.lakes.some((q) => q.id === r.from) && r.level[f.at] === r.level[0] ? 1.2 : 2.9);
           expect([r.level[f.at], r.level[f.at + 1]], what).toEqual([f.top, f.foot].map(Math.fround));
           expect(Math.hypot(r.line[f.at + 1][0] - r.line[f.at][0], r.line[f.at + 1][1] - r.line[f.at][1]), what).toBeLessThan(4);
         }
@@ -134,6 +137,31 @@ describe('rivers', () => {
       }
       expect(over / Math.max(1, all), name).toBeLessThan(0.02);
     }
+  });
+  it('drop nowhere but at a fall that is told, stand where their levels say, also where one joins another, and do not hang at their sides', () => {
+    // (what a boat would have been dropped over, or have floated beside: hidden falls of 2 to 10 m where an arm joins, a loop higher than the next)
+    for (const [place, seed, size] of [['falls', 4, 512], ['falls', 6, 512], ['valley', 7, 512], ['valley', 9, 512], ['greatriver', 4, 1024], ['gorge', 2, 512]] as const) {
+      const l = shape(plan({ place, seed, size }).model), falls = l.rivers.flatMap((r) => r.falls.flatMap((f) => [f.at, f.at + 1].map((i) => [...r.line[i], r.width[f.at] * 0.6]))), clear = ([x, z]: V2, by: number): boolean => falls.every(([a, b, w]) => Math.hypot(a - x, b - z) > w + by) && Math.abs(x) < size / 2 - 2 && Math.abs(z) < size / 2 - 2;
+      for (const r of l.rivers) for (let i = 0; i + 1 < r.line.length; i++) {
+        const [a, b] = [r.line[i], r.line[i + 1]], long = Math.hypot(b[0] - a[0], b[1] - a[1]), what = `${place} ${seed}: ${r.id} at ${a.map(Math.round)}`;
+        if (!r.falls.some((f) => f.at === i)) expect(r.level[i] - r.level[i + 1], what).toBeLessThan(0.65 * long + 0.1);
+        const p: V2 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], there = waterAt(l, ...p);
+        if (!there || !clear(p, 3)) continue;
+        if (there.kind === 'river') expect(Math.abs(there.level - (r.level[i] + r.level[i + 1]) / 2), what).toBeLessThan(0.3);
+        for (const side of [-1, 1]) for (let t = 0.25, was: typeof there | null = there; was && t < r.width[i] / 2 + 4; t += 0.25) {
+          const q: V2 = [p[0] - ((b[1] - a[1]) / long) * t * side, p[1] + ((b[0] - a[0]) / long) * t * side], w = waterAt(l, ...q);
+          if (!clear(q, 5)) break;
+          if (w) expect(Math.abs(w.level - was.level), `${what}, ${t} m to its side`).toBeLessThan(0.4);
+          else expect(was.level - groundAt(l, ...q), `${what}, ${t} m to its side`).toBeLessThan(0.35);
+          was = w;
+        }
+      }
+    }
+  });
+  it('that come in where they were said to come in alone, and not a second time beside themselves', () => {
+    // (the country round has the same river in its raster: it was found again, 52 m wide, a hand's breadth from the one that was said and 0.7 m under it)
+    const l = shape(plan({ place: 'delta', seed: 3, size: 1024 }).model);
+    expect(l.rivers.filter((r) => Math.max(...r.width) > 20).map((r) => r.id)).toEqual(['river']);
   });
   it('run in the lowest of the ground beside them, and not along a dam between the clefts of a face of rock', () => {
     // (what the raster has as a gully the rock over it must not turn round)
@@ -176,6 +204,22 @@ describe('rivers', () => {
       const f = shape(coarse(plan({ place: 'fjord', seed, size: 1024 }).model)), river = f.rivers.find((q) => q.id === 'river')!;
       expect([river.from, river.into], `fjord ${seed}`).toEqual(['in', 'sea']), expect(river.line.length).toBeGreaterThan(60);
     }
+  });
+  it('that leave a lake begin at its level, or are not there where all they could run into stands higher', () => {
+    const by = (place: string, seed: number, line: V2[], width: number, at: V2, radius: number): Model => coarse(plan({ place, seed, size: 512, waters: { said: [{ id: 'main', line, width }], held: [{ id: 'tarn', at, radius }] } }).model);
+    let left = 0;
+    for (const m of [plan({ place: 'karst', seed: 2, size: 512 }).model, by('plains', 16, [[-256, -94], [184, 41], [-256, 181]], 5, [166, 166], 38), by('plains', 31, [[-208, -256], [-164, -94], [71, 138], [-202, 256]], 13, [2, 27], 16)]) {
+      const l = shape(m);
+      for (const r of l.rivers) {
+        const from = l.lakes.find((q) => q.id === r.from);
+        if (from) left++, expect(r.level[0], r.id).toBeCloseTo(from.level, 3);
+      }
+      for (const q of l.lakes) expect(q.out).toBe(l.rivers.find((r) => r.from === q.id)?.id);
+    }
+    expect(left).toBeGreaterThan(1);
+    // (and none is left out for a step of some centimetres where it comes in)
+    const l = shape(plan({ place: 'hills', seed: 3, size: 384 }).model), r = l.rivers.find((q) => q.from === 'pond')!;
+    expect(r.level[0]).toBeCloseTo(l.lakes[0].level, 3), expect(l.lakes[0].out).toBe(r.id);
   });
   it('are many where they are asked for and none where they are not', () => {
     const of = (rivers: number): number => shape(coarse(modelOf(5, { forms: BONES.hills(5).forms, waters: { rivers } }))).rivers.length;

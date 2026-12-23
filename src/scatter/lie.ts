@@ -8,6 +8,7 @@ import { noise2, type Noise2 } from '../noise';
 import { hash } from '../rng';
 import { linear } from '../land/raster';
 import { NONE, type Land } from '../land/types';
+import { slow } from './slow';
 
 /** A kind of country with what is asked of it at every place settled once. */
 export interface Country {
@@ -62,13 +63,7 @@ export function rank(z: number): number {
 /** The width of that bell for one layer of `noise2`. */
 export const WIDTH = 0.324;
 
-const kept = new WeakMap<Float32Array, Lie>();
-export function lieOf(land: Land): Lie {
-  let l = kept.get(land.height);
-  if (!l) kept.set(land.height, (l = work(land)));
-  return l;
-}
-function work(land: Land): Lie {
+function* work(land: Land): Generator<undefined, Lie> {
   const { nx, nz, cell, height: h, model } = land, N = nx * nz, slope = new Float32Array(N), up = new Int32Array(N), seed = (name: string): Noise2 => noise2(hash(model.seed, `lie/${name}`));
   for (let k = 0; k < N; k++) {
     const i = k % nx, j = (k - i) / nx, w = i > 0 ? k - 1 : k, e = i < nx - 1 ? k + 1 : k, n = j > 0 ? k - nx : k, s = j < nz - 1 ? k + nx : k;
@@ -78,6 +73,7 @@ function work(land: Land): Lie {
     const x = Math.abs(dx) * 2 > Math.abs(dz) ? (dx > 0 ? e : w) - k : 0, z = Math.abs(dz) * 2 > Math.abs(dx) ? (dz > 0 ? s : n) - k : 0;
     up[k] = k + x + z;
   }
+  yield;
   // what stands steeper than loose rock can lie sheds on what is under it, less and less as far as sixty metres down
   const coarse = 1 - 0.3 * smooth(3, 16, cell), steps = clamp(Math.round(64 / cell), 2, 14), fallen = new Uint8Array(N);
   for (let k = 0; k < N; k++) {
@@ -89,13 +85,16 @@ function work(land: Land): Lie {
     }
     fallen[k] = clamp(most) * 255;
   }
+  yield;
   const kind = banked(land), edge = new Uint8Array(N), near = new Uint8Array(N), lo = new Uint8Array(N), hi = new Uint8Array(N);
+  yield;
   for (let k = 0; k < N; k++) {
     const i = k % nx;
     let a = 255, b = 0;
     for (let q = Math.max(0, i - 2); q <= Math.min(nx - 1, i + 2); q++) (a = Math.min(a, kind[k - i + q])), (b = Math.max(b, kind[k - i + q]));
     (lo[k] = a), (hi[k] = b);
   }
+  yield;
   for (let k = 0; k < N; k++) {
     const i = k % nx, j = (k - i) / nx;
     let a = 255, b = 0;
@@ -104,15 +103,21 @@ function work(land: Land): Lie {
     // (and a square on: the ground between the points goes under the water of points that far off)
     if (land.body[k] !== NONE) for (let q = Math.max(-2, -j); q <= 1 && j + q < nz; q++) for (let p = Math.max(-2, -i); p <= 1 && i + p < nx; p++) near[k + q * nx + p] = 1;
   }
+  yield;
   const [hx, hz] = [model.size[0] / 2, model.size[1] / 2];
   for (const r of land.rivers) for (let q = 0; q < r.line.length; q++) {
     const reach = r.width[q] / 2 + r.bank[q] + cell * 2, [x, z] = r.line[q];
     for (let j = Math.max(0, Math.floor((z + hz - reach) / cell)); j <= Math.min(nz - 1, (z + hz + reach) / cell); j++) near.fill(1, j * nx + clamp(Math.floor((x + hx - reach) / cell), 0, nx - 1), j * nx + clamp(Math.floor((x + hx + reach) / cell) + 1, 0, nx));
   }
-  const countries = model.kinds.map((k, at) => country(land, k, at)), warmth = model.climate.warmth, bed = warmth > 20 ? 'reef' : warmth < -5 ? 'icesea' : 'seafloor';
+  return { land, ...countriesOf(land), kind, icy: land.ice.some((v) => v > 0.3), slope, fallen, edge, near, wide: seed('woods'), groves: seed('groves'), a: seed('a'), b: seed('b'), c: seed('c'), du: seed('du'), dv: seed('dv') };
+}
+export const lying = slow(() => 5, work), lieOf = lying.of;
+/** The kinds of country of a land, and what it has under its sea. */
+export function countriesOf(land: Land): Pick<Lie, 'countries' | 'sea'> {
+  const { model } = land, countries = model.kinds.map((k, at) => country(land, k, at)), warmth = model.climate.warmth, bed = warmth > 20 ? 'reef' : warmth < -5 ? 'icesea' : 'seafloor';
   // (a model that says what its sea has is taken at its word)
   const sea = countries.find((c) => c.biome.id === bed) ?? country(land, { biome: bed, stand: biomeOf(bed).stand, stone: model.kinds[0]?.stone ?? 'granite' }, -1);
-  return { land, countries, kind, icy: land.ice.some((v) => v > 0.3), sea, slope, fallen, edge, near, wide: seed('woods'), groves: seed('groves'), a: seed('a'), b: seed('b'), c: seed('c'), du: seed('du'), dv: seed('dv') };
+  return { countries, sea };
 }
 /** A river's banks are of the country that weather would make there without it: rushes and a rowan on a moor, figs on a savanna. */
 function banked(land: Land): Uint8Array {

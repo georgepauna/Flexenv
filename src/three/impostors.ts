@@ -313,8 +313,7 @@ if (uSnow.x > 0.0) ownSnow = onTwigs(normal, vPlace, vSpot, vBare.x);`);
     this.uniforms.uFarClock.value = this.clock += dt;
     eyeOf(f, this.uniforms.uFarEye.value);
     this.uniforms.uFarSun.value.copy(this.stage.air.uniforms.uSunTo.value);
-    this.uniforms.uFarCrowd.value.set(this.stage.quality.shadow ? this.stage.quality.shade * 0.7 : -2, this.stage.quality.shadow ? this.stage.quality.shade : -1);
-    this.uniforms.uFarShade.value.set(sight.shaped, sight.split ? this.stage.quality.shade : 0, sight.wide);
+    this.uniforms.uFarCrowd.value.set(sight.dark ? sight.dark * 0.7 : -2, sight.dark || -1), this.uniforms.uFarShade.value.set(sight.shaped, sight.dark, sight.wide);
     let filled = false;
     for (const b of this.blocks.values()) if (b.anew) {
       if (filled && performance.now() >= f.until) break;
@@ -348,12 +347,13 @@ if (uSnow.x > 0.0) ownSnow = onTwigs(normal, vPlace, vSpot, vBare.x);`);
     }
     for (const { sort, at } of this.kinds.values()) if (!s.done.has(at) && !s.asked.has(at)) {
       s.asked.add(at);
-      void this.stage.make.ask('plant', { species: sort.kind, variant: 0, lod: 2, look: this.stage.look }, 30).then(async (m) => {
+      void this.stage.make.ask('plant', { species: sort.kind, variant: 0, lod: 2, look: this.stage.look }, () => (this.lost ? Infinity : 30)).then(async (m) => {
         const parts = this.shelf.partsOf(m, sort);
         await Promise.all(parts.map((p) => pictured(p.material)));
         if (!this.lost && (s === this.now || s === this.next)) s.wait.set(at, parts);
         else parts.forEach((p) => p.geometry.dispose());
-      });
+        // (one that nobody can draw has no picture, and the others are not kept waiting for it)
+      }).catch((e) => (s.done.add(at), console.error(e)));
     }
   }
   private sheets(): Sheets {
@@ -375,7 +375,7 @@ if (uSnow.x > 0.0) ownSnow = onTwigs(normal, vPlace, vSpot, vBare.x);`);
     for (const [at, parts] of s.wait) {
       const kind = [...this.kinds.values()].find((k) => k.at === at)!;
       this.painter ??= new Painter();
-      const { look } = this.stage, bole = boleOf(kind.sort.kind), tall = plantOf(kind.sort.kind, 0).height, box = this.painter.paint(f.renderer, s.target, at, s.ways, parts, parts.length > 1 ? null : { x: bole.x * tall, y: bole.y }, look.surface === 'real' ? 1 : Math.max(look.grain, 0.5)), t = s.table.image.data as Float32Array, put = (row: number, v: readonly number[]): void => t.set(v, (row * s.room + at) * 4), { near, far } = kind.sort.ranges;
+      const { look } = this.stage, bole = boleOf(kind.sort.kind), tall = plantOf(kind.sort.kind, 0).height, box = this.painter.paint(f.renderer, s.target, at, s.ways, parts, parts.length > 1 || kind.sort.layer !== 'trees' ? null : { x: bole.x * tall, y: bole.y }, look.surface === 'real' ? 1 : Math.max(look.grain, 0.5)), t = s.table.image.data as Float32Array, put = (row: number, v: readonly number[]): void => t.set(v, (row * s.room + at) * 4), { near, far } = kind.sort.ranges;
       put(0, [box.wide, box.high, box.middle, tall]), put(1, [near[2] * (1 - BAND), near[2], kind.sort.layer === 'trees' ? 1 : Number(LOW), far]);
       for (let i = 0; i < 2; i++) colours((parts[i] ?? parts[0]).paint).forEach((c, j) => put(2 + i * 5 + j, !parts[i] ? [1, 1, 1, 1] : [c[0], c[1], c[2], !i && j === 3 ? bole.z : 0]));
       s.table.needsUpdate = true;
@@ -441,7 +441,8 @@ function shadowed(uniforms: Record<string, THREE.IUniform>): THREE.MeshDepthMate
 /** Draws a plant from every way at once, three times as sharp as is kept, and lays it down on its two sheets: colour, and the way it faces. */
 class Painter {
   private scene = new THREE.Scene();
-  private camera = new THREE.Camera();
+  /** (Looked through by nobody. But of every camera three.js asks its projection anew where depth is told the other way round, and the plainest has none to give.) */
+  private camera = new THREE.OrthographicCamera();
   private big: THREE.WebGLRenderTarget | null = null;
   private draw = new Map<string, THREE.ShaderMaterial>();
   private lay = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, uniforms: { uFrom: { value: null } },
@@ -479,7 +480,7 @@ void main() {
 #ifdef PICTURE
   uv = vAt; vec4 p = texture(uMap, vAt); if (p.a < 0.4) discard; c *= mix(vec3(1.0), p.rgb, uGrain);
 #endif
-  tint = vec4(sqrt(clamp(c * uColor, 0.0, 1.0)), 1.0); faces = vec4(normalize(vFaces) * 0.5 + 0.5, isBole(vStem, uBole, uv) ? 1.0 : uSecond);
+  tint = vec4(sqrt(clamp(c * uColor, 0.0, 1.0)), 1.0); faces = vec4(normalize(vFaces) * 0.5 + 0.5, isBole(vStem, uBole, uv) || isBole(vStem, uBole, vAt) ? 1.0 : uSecond);
 }` })));
     const u = m.uniforms;
     (u.uMap.value = map), (u.uWays.value = ways), u.uBox.value.copy(box), (u.uSecond.value = second ? 1 : 0), (u.uGrain.value = grain), u.uColor.value.set(color), u.uBole.value.set(bole?.x ?? 0, bole?.y ?? 0);
