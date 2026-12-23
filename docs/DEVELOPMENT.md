@@ -12,6 +12,8 @@
 | `npm run survey` | what `derive` finds in every place: where levels, ways and water are missing |
 | `npm run catalogue` | writes `docs/CATALOGUE.md` from the registries. A test fails while it is out of date |
 | `npm run dev` | the pages: `/sheet.html`, `/preview.html` |
+| `npm run build:preview` | the preview page as files, into `dist-preview/`. In its console `flexenv` has the view, the land and the game data |
+| `node scripts/shots-preview.cjs <folder> [walk build water phone panel gallery]` | uses that page as a person would, and keeps pictures of it. After a change to land look at `gallery`: its views are fixed places |
 
 ## How to go about a change
 
@@ -50,4 +52,4 @@ After a change to a shader draw at least `lookshills` and one sheet of what was 
 
 ## Tests
 
-`tests/support/` has a land made by hand (`madeLand`), so a test of water or works need not find a river first. Do not make a test measure seconds: other programs run on the machine too (`tests/game.test.ts` shows a way to compare with a yardstick).
+`tests/support/` has a land made by hand (`madeLand`), so a test of water or works need not find a river first, and a graphics card that draws nothing (`gl.ts`), so that a whole `View` runs in Node and what it holds can be counted. `tests/docs.test.ts` compiles and runs the code in README and CONTRACT. Do not make a test measure seconds: other programs run on the machine too (`tests/game.test.ts` shows a way to compare with a yardstick).

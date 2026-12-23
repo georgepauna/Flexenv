@@ -9,6 +9,7 @@ import { LOOKS } from '../src/look';
 import { linearOf } from '../src/flora/trees/wood';
 import type { Buffers, Mesh } from '../src/mesh/types';
 import { leafPicture, LEAF_SHAPES, SURFACE_AT } from '../src/surface';
+import { alike, outlineOf, spans } from './support/outline';
 
 const NAMES = 'oak beech birch maple redmaple ash rowan linden poplar willow alder plane olive apple cherry ginkgo eucalyptus fig teak kapok acacia baobab mangrove greatoak dragontree spruce pine fir larch stonepine cypress sequoia cedar yew araucaria deadtree snag burnttree'.split(' ');
 const trees = SPECIES.filter((s) => NAMES.includes(s.id)), of = (id: string): Species => trees.find((s) => s.id === id)!, LODS = [0, 1, 2] as const;
@@ -116,6 +117,7 @@ function faults(s: Species, v: number, m: Mesh, lod: number): string[] {
     }
     if (wrong > seen * 0.03 + 2) bad.push(`${name}: ${wrong} of ${seen} triangles face the wrong way`);
   }
+  if (lod === 2) ({ high, wide } = spans(m));
   if (Math.round(n) !== m.triangles) bad.push(`says ${m.triangles} triangles and has ${n}`);
   if (Math.abs(high / p.height - 1) > 0.05) bad.push(`is ${high.toFixed(1)} m high and not ${p.height.toFixed(1)}`);
   if (wide > p.crown * 1.06 + 0.02 && wide > p.trunk * 5) bad.push(`is ${wide.toFixed(1)} m wide and not ${p.crown.toFixed(1)}`);
@@ -203,6 +205,31 @@ describe('the levels of a tree', () => {
     }
     expect(all).toEqual([]);
   }, 60000);
+});
+describe('the outline of a tree', () => {
+  /** How far a level has the outline of the one before it, from two sides, 0 to 1. */
+  const same = (s: Species, v: number, look: (typeof LOOKS)[number], lod: 1 | 2): number => {
+    const side = Math.max(plant(s, v).height * 1.1, plant(s, v).crown * 2.3), at = (l: 0 | 1 | 2, turn: number) => outlineOf(mesh(s, v, look, l), side, turn);
+    return Math.min(...[0.3, 1.9].map((turn) => alike(at((lod - 1) as 0 | 1, turn), at(lod, turn))));
+  };
+  // (what has no leaves is all twigs thinner than a cell of the grid it is measured on)
+  const leafy = trees.filter((s) => treeOf(s, 0).sites.length);
+  it('is still its own from across a clearing to a far hill, where all the woods of a place are drawn by the last level', () => {
+    const all: string[] = [];
+    for (const [id, least] of [['natural', 0.62], ['ink', 0.62], ['toon', 0.52]] as const) for (const s of leafy) for (const v of [0, 1]) {
+      const k = same(s, v, LOOKS.find((l) => l.id === id)!, 2);
+      if (k < least) all.push(`${s.id} ${v}, ${id}: ${k.toFixed(2)}`);
+    }
+    expect(all).toEqual([]);
+  }, 60000);
+  it('has the shelves of a spruce and the sky between them a step back too', () => {
+    const all: string[] = [];
+    for (const id of ['spruce', 'fir', 'larch']) for (const v of [0, 1, 2]) {
+      const k = same(of(id), v, LOOKS[1], 1);
+      if (k < 0.74) all.push(`${id} ${v}: ${k.toFixed(2)}`);
+    }
+    expect(all).toEqual([]);
+  });
 });
 describe('near the eye', () => {
   it('a card is the end of a bough, and there are enough of them', () => {

@@ -1,9 +1,9 @@
 // What a game would put on the land itself, for the land only leaves room for it: a bridge of planks at each crossing, and
 // sides and a floor in each open pit. Dressed by the view, so that they stand in the same light, rain and look.
 import * as THREE from 'three';
-import { groundAt, surfaceMaps, type Land, type P3, type V2 } from '../../src';
+import { groundAt, surfaceMaps, type Floors, type Land, type P3, type V2 } from '../../src';
 import type { View } from '../../src/three';
-import { bridgeAt, deckAt, type Bridge, type Crossing } from './bridges';
+import { bridgeAt, decksOf, type Bridge, type Crossing } from './bridges';
 
 /** Boxes and strips in one mesh, with a picture laid on them by the metre. */
 class Boards {
@@ -48,10 +48,13 @@ export class Stands {
   readonly object = new THREE.Group();
   private bridges: Bridge[] = [];
   private maps = new Map<string, THREE.DataTexture>();
-  constructor(private view: View) {}
+  private view: View;
+  constructor(view: View) {
+    this.view = view;
+  }
 
-  /** The deck under a foot: what `About.deck` asks. */
-  readonly deck = (x: number, z: number, from: number): number | null => deckAt(this.bridges, x, z, from);
+  /** What a foot finds that the land has not: what `About.own` asks. */
+  readonly own: Floors = (x, z, from) => decksOf(this.bridges)(x, z, from);
   private picture(surface: string): THREE.DataTexture {
     const style = this.view.look.surface, key = `${surface}/${style}`;
     let t = this.maps.get(key);
@@ -72,7 +75,7 @@ export class Stands {
   build(land: Land, crossings: readonly Crossing[]): void {
     this.clear();
     const wood = new Boards(), earth = new Boards();
-    this.bridges = crossings.map((c) => bridgeAt(land, c)), this.bridges.forEach((q, i) => this.bridge(wood, q, crossings[i].level - crossings[i].deep));
+    this.bridges = crossings.map(bridgeAt), this.bridges.forEach((q, i) => this.bridge(wood, q, crossings[i].level - crossings[i].deep));
     for (const l of land.laid) if (l.work.kind === 'pit') this.pit(earth, land, l.work.outline, (l.y ?? 0) - l.work.depth);
     this.put(wood, 'deadwood'), this.put(earth, 'dirt');
   }

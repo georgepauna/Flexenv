@@ -63,14 +63,19 @@ function stillAt(land: Land, x: number, z: number): number {
   for (const r of riversAt(land, x, z)) v = Math.max(v, r.speed);
   return smooth(1.4, 0.5, v);
 }
-/** How high a place of the wild land is over the water there, metres, under 0 in it; `Infinity` away from any. A river's own banks count. */
-export function overWater(l: Lie, x: number, z: number): number {
+/** How high the water stands at a place of the wild land, whether the ground is over it or under; `-Infinity` away from any. A river's own banks count. */
+export function waterLevel(l: Lie, x: number, z: number): number {
   const { land } = l;
-  if (!l.near[pointOf(land, x, z)]) return Infinity;
+  if (!l.near[pointOf(land, x, z)]) return -Infinity;
   const b = bodyAt(land, x, z);
   let level = b === NONE ? -Infinity : b === SEA ? 0 : land.lakes[b - LAKE].level;
   for (const r of riversAt(land, x, z)) if (r.far < r.width / 2 + r.bank) level = Math.max(level, r.level);
-  return level === -Infinity ? Infinity : wildAt(land, x, z) - level;
+  return level;
+}
+/** How high a place of the wild land is over the water there, metres, under 0 in it; `Infinity` away from any. */
+export function overWater(l: Lie, x: number, z: number): number {
+  const level = waterLevel(l, x, z);
+  return level === -Infinity ? Infinity : wildAt(l.land, x, z) - level;
 }
 export const heightOf = (land: Land, x: number, z: number): number => cubic(land.height, land.nx, land.nz, (x + land.model.size[0] / 2) / land.cell, (z + land.model.size[1] / 2) / land.cell);
 /** A swell of noise as how much of something is there: mostly little, here and there much, 1 in the mean. */
@@ -179,7 +184,7 @@ function rules(l: Lie): Rules {
     if (!thrown(sg, i, j, CELLS.great, s)) return false;
     const { x, z } = s, over = overWater(l, x, z), c = over < -1.3 && bodyAt(land, x, z) === SEA ? l.sea : countryAt(l, x, z, roll2(sg + 2, i, j)), list = listsOf(c).great, share = c.kind.stand.rocks.share;
     if (!list.length || !share) return false;
-    const slope = read(land, l.slope, x, z), fallen = read(land, l.fallen, x, z) / 255, crowd = rank(l.groves(x / 75 - 50, z / 75) / WIDTH), water = land.model.waters.of === 'water', y = heightOf(land, x, z), { white } = listsOf(c);
+    const slope = read(land, l.slope, x, z), crowd = rank(l.groves(x / 75 - 50, z / 75) / WIDTH), water = land.model.waters.of === 'water', y = heightOf(land, x, z), { white } = listsOf(c);
     let all = 0, total = 0, juts = -1;
     for (const [, v] of c.kind.stand.rocks.of) all += v;
     for (let k = 0; k < list.length; k++) {
@@ -274,7 +279,9 @@ function rules(l: Lie): Rules {
     if (!kind || (!kind.cold && snowed(l, c, x, z) && !offCliff(l, x, z, heightOf(land, x, z) + 4, 30))) return false;
     const g = roll2(ss + 6, i, j);
     (s.kind = kind.id), (s.variant = hash2(ss + 5, i, j) % ROCK_VARIANTS), (s.scale = 0.55 + 0.9 * g * g), (s.room = sizeOf(s.kind, s.variant) * s.scale), (s.rank = s.room);
-    return blocks.off(x, z, s.room, 1) >= 0 && !isKept(land, x, z, 0.4);
+    // (a heap of rubble is longer than it is wide, and no trunk comes up through it)
+    const heap = s.room * 1.3 + 0.3;
+    return blocks.off(x, z, s.room, 1) >= 0 && !isKept(land, x, z, 0.4) && (s.room < 0.5 || trees.off(x, z, heap, 0) >= heap);
   });
   return { lie: l, trees, under, great, blocks, stones };
 }

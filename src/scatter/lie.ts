@@ -101,7 +101,8 @@ function work(land: Land): Lie {
     let a = 255, b = 0;
     for (let q = Math.max(0, j - 2); q <= Math.min(nz - 1, j + 2); q++) (a = Math.min(a, lo[q * nx + i])), (b = Math.max(b, hi[q * nx + i]));
     edge[k] = a === b ? 0 : 1;
-    if (land.body[k] !== NONE) for (let q = -1; q <= 0; q++) for (let p = -1; p <= 0; p++) if (i + p >= 0 && j + q >= 0) near[k + q * nx + p] = 1;
+    // (and a square on: the ground between the points goes under the water of points that far off)
+    if (land.body[k] !== NONE) for (let q = Math.max(-2, -j); q <= 1 && j + q < nz; q++) for (let p = Math.max(-2, -i); p <= 1 && i + p < nx; p++) near[k + q * nx + p] = 1;
   }
   const [hx, hz] = [model.size[0] / 2, model.size[1] / 2];
   for (const r of land.rivers) for (let q = 0; q < r.line.length; q++) {

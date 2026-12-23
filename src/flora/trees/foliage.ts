@@ -2,10 +2,10 @@
 import type { P3 } from '../../geom';
 import type { Look } from '../../look';
 import { clamp, lerp, smooth } from '../../maths';
-import { Sink } from '../../mesh/build';
+import { Sink, unit } from '../../mesh/build';
 import { hash, roll2 } from '../../rng';
 import { HEART } from '../../surface';
-import { dabs, drapes, flame, joined, lump, masses, shingles, skirts, sprays, trays } from './crown';
+import { beads, dabs, drapes, flame, joined, lump, masses, puffs, roofs, shingles, skirts, sprays } from './crown';
 import type { Lobe, Tree } from './grow';
 import { long, pour } from './wood';
 
@@ -15,13 +15,13 @@ export function crownOf(t: Tree): { tiers: boolean; column: boolean; weeps: bool
   return { tiers, column, weeps: p.hang > 0.3, plates: p.flat < 0.45 && !tiers && !column };
 }
 /** The masses that stand for a crown: enough for the shape its nature gives it, and no more. None for one that is a stack of skirts or a flame. */
-export function bulksOf(t: Tree, lod: 0 | 1 | 2, picture: boolean): Lobe[] {
+export function bulksOf(t: Tree, lod: 0 | 1 | 2): Lobe[] {
   const { p } = t, { tiers, column, weeps, plates } = crownOf(t);
   if (tiers || column) return [];
   const squat = p.flat < 0.6 ? p.flat * 1.1 : clamp((0.3 * (t.height - t.clear)) / t.crown, 0.74, 1.25);
   const many = lod === 2 ? (weeps ? 1 : p.arms > 2 || p.stilts || p.props || p.stems > 1 ? 3 : 4) : (p.tuft && p.about ? [18, 11] : plates ? [11, 9] : p.flat < 0.6 ? [8, 7] : weeps ? [6, 3] : t.height - t.clear > t.crown * 2.6 ? [7, 5] : [10, 7])[lod];
   const all = masses(t, many, squat).map((l) => ({ ...l, wide: l.wide * lerp(1.04, 0.84, p.airy), high: l.high * lerp(1.04, 0.86, p.airy) }));
-  return (plates ? all : joined(all, lod === 2 ? 0.72 : 0.86)).concat(weeps ? drapes(t, lod === 2 ? (picture ? 0 : 3) : 9 - 3 * lod) : []);
+  return (plates ? all : joined(all, lod === 2 ? 0.72 : 0.86)).concat(weeps ? drapes(t, 9 - 3 * lod) : []);
 }
 /** Puts the leaves of a tree into `leaf`. `left` is how many cards there may still be. */
 export function foliage(t: Tree, leaf: Sink, o: { look: Look; lod: 0 | 1 | 2; picture: boolean; bulks: Lobe[]; left: () => number }): void {
@@ -30,7 +30,7 @@ export function foliage(t: Tree, leaf: Sink, o: { look: Look; lod: 0 | 1 | 2; pi
   // (the dark heart of a crown, that stops the sky from showing through all of it; flat beneath, where one who stands under it would see it bare)
   const heart = (many: number, cuts: number, size: number, dark: number, rough = 0.2): void => {
     const core = new Sink(), tint = (w: P3): P3 => { const l = dark * (0.8 + 0.3 * w[1]); return [l * 0.92, l, l * 1.06]; };
-    if (column) flame(t, core, { sides: 8, rings: 6, grow: size, rough: 0.1, tint: (h) => tint([0, h, 0]) });
+    if (column) flame(t, core, { sides: lod === 2 ? 4 : 8, rings: lod === 2 ? 4 : 6, grow: size, rough: 0.1, tint: (h) => tint([0, h, 0]) });
     else masses(t, many).forEach((l, i) => lump(t, core, l, cuts, { rough, under: 0.3, grow: size * (p.tuft ? 0.7 : 1), tint, seed: hash(t.seed, `heart${i}`) }));
     pour(core, leaf, picture ? [HEART[0], HEART[1]] : null), (plain = leaf.col.length);
   };
@@ -45,22 +45,19 @@ export function foliage(t: Tree, leaf: Sink, o: { look: Look; lod: 0 | 1 | 2; pi
   };
   if (picture && lod === 2) {
     // from afar: large cards all round, over a dim heart that keeps the sky out
-    const core = new Sink(), paint = look.leaves === 'clumps' ? 1 : 0;
-    if (plates) {
-      const cards = new Sink();
-      trays(t, { solid: core, cards }, masses(t, p.arms > 3 ? 4 : 5), (k) => left() - k.idx.length / 6, paint);
-      pour(core, leaf, [HEART[0], HEART[1]]), (plain = leaf.col.length), pour(cards, leaf, null);
-    } else {
-      if (column || weeps) solid(core, 0.52, 0.42), pour(core, leaf, [HEART[0], HEART[1]]), (plain = leaf.col.length);
-      if (tiers) shingles(t, leaf, left(), paint);
-      else if (column) sprays(t, leaf, left(), look, 1.3);
-      else dabs(t, leaf, weeps ? bulks.concat(drapes(t, 9)) : masses(t, 24), left(), { paint, fill: lerp(3.4, 2.4, p.airy), most: 0.7, ...(weeps ? {} : { inset: 0.36, loose: 0.85 }) });
+    const paint = look.leaves === 'clumps' ? 1 : 0, many = (each: number): number => Math.max(1, Math.floor(left() / each)), o = { paint, dim: 0.93 };
+    if (tiers) shingles(t, leaf, left(), paint);
+    else if (column) heart(1, 0, 0.6, 0.36), ((n) => puffs(t, leaf, beads(t, n), left(), { paint, dim: 0.86, way: () => [0, 1, 0] }))(many(4));
+    else if (weeps) heart(1, 0, 0.6, 0.36), ((n) => puffs(t, leaf, masses(t, n >> 1), n, o))(many(2.4)), ((n) => puffs(t, leaf, drapes(t, n), left(), { ...o, way: (l) => unit([(l.at[0] - t.axis(l.at[1])[0]) * 0.1, -t.crown, (l.at[2] - t.axis(l.at[1])[2]) * 0.1]) }))(many(3));
+    else {
+      if (p.airy < 0.6 && !plates) heart(1, 0, 0.5, 0.36);
+      puffs(t, leaf, masses(t, many(2)), left(), o);
     }
   } else if (look.leaves === 'cards') {
     if (lod === 0) sprays(t, leaf, left(), look);
     else {
       if (p.airy < 0.6 && !tiers) heart(10, 0, 0.5, 0.36);
-      tiers ? shingles(t, leaf, Math.min(420, left()), 0) : sprays(t, leaf, Math.min(850, left()), look);
+      tiers ? roofs(t, leaf, Math.min(420, left()), look) : sprays(t, leaf, Math.min(850, left()), look);
     }
   } else if (look.leaves === 'clumps') {
     const k = lod && !plates ? 7 : clamp(Math.round(t.lobes.length * 0.75), 5, 20);

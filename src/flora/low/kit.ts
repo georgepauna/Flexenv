@@ -7,6 +7,7 @@ import { ball, cross, faceted, Sink, unit } from '../../mesh/build';
 import type { Buffers, Mesh, Paint } from '../../mesh/types';
 import { hash, hash2, roll2, stream, type Rng } from '../../rng';
 import { PLAIN } from '../../surface';
+import { seen } from '../seen';
 import type { Species } from '../types';
 
 /** The turn from one leaf to the next that never comes round to the same place. */
@@ -60,7 +61,12 @@ export class Kit {
   /** How few and thick its shapes are, 0 to 1. */
   readonly chunk: number;
   readonly seed: number;
-  constructor(readonly s: Species, readonly variant: number, readonly look: Look, readonly lod: 0 | 1 | 2) {
+  readonly s: Species;
+  readonly variant: number;
+  readonly look: Look;
+  readonly lod: 0 | 1 | 2;
+  constructor(s: Species, variant: number, look: Look, lod: 0 | 1 | 2) {
+    (this.s = s), (this.variant = variant), (this.look = look), (this.lod = lod);
     this.drawn = look.leaves === 'cards' || look.leaves === 'clumps', this.chunk = look.chunk, this.seed = hash(variant, s.id);
   }
   dice(what: string): Rng {
@@ -89,7 +95,7 @@ export class Kit {
     return this.part('leaves', { color: b, varies: blend(b, a, 0.6), ...(turns ? { turns } : {}), kind: 'leaf', both: true, ...(this.drawn ? { picture } : {}), ...more });
   }
   /** The finished plant, drawn out by what little it is off the height and the reach it is said to have, so that no look or level is a different size. */
-  mesh(to: { height: number; crown?: number }): Mesh {
+  mesh(to: { height: number; crown?: number; /** Its leaves are cards, from afar as large as boughs: it is measured by what their pictures cover, at every level alike, and that reaches so much of the way to the rim of a card. */ boughs?: number }): Mesh {
     trim(this.parts, to);
     const parts = (this.lod ? [grown(this.parts)] : this.parts.filter((p) => p.sink.idx.length)).map(within);
     const groups = [{ name: this.s.id, layer: 'plant' as const, parts: Object.fromEntries(parts.map((p) => [p.name, this.look.facet && !p.paint.picture ? cut(p.sink.buffers(), this.seed) : p.sink.buffers()])) }];
@@ -98,12 +104,15 @@ export class Kit {
 }
 /** Below this nothing is drawn: what goes deeper is cut off or flattened there. */
 const UNDER = -0.06;
-function trim(parts: { sink: Sink; paint: PartPaint }[], to: { height: number; crown?: number }): void {
+function trim(parts: { sink: Sink; paint: PartPaint }[], to: { height: number; crown?: number; boughs?: number }): void {
   const sinks = parts.map((p) => p.sink);
   let top = 0, wide = 0, low = Infinity;
   for (const s of sinks) {
     s.idx = s.idx.filter((_, i) => { const t = i - (i % 3); return s.pos[s.idx[t] * 3 + 1] > UNDER || s.pos[s.idx[t + 1] * 3 + 1] > UNDER || s.pos[s.idx[t + 2] * 3 + 1] > UNDER; });
-    for (const q of s.idx) (top = Math.max(top, s.pos[q * 3 + 1])), (low = Math.min(low, s.pos[q * 3 + 1])), (wide = Math.max(wide, Math.sqrt(s.pos[q * 3] * s.pos[q * 3] + s.pos[q * 3 + 2] * s.pos[q * 3 + 2])));
+    const see = (x: number, y: number, z: number): void => void ((top = Math.max(top, y)), (low = Math.min(low, y)), (wide = Math.max(wide, Math.sqrt(x * x + z * z))));
+    const k = to.boughs;
+    if (k) seen(s, (x, y, z) => see(x * k, y * k, z * k));
+    else for (const q of s.idx) see(s.pos[q * 3], s.pos[q * 3 + 1], s.pos[q * 3 + 2]);
   }
   // (a far level has no stalks: its leaves come down to the ground)
   low = clamp(low, 0, top * 0.3);
@@ -120,6 +129,11 @@ function trim(parts: { sink: Sink; paint: PartPaint }[], to: { height: number; c
     if (dot(f, add(add(p(a, s.nor), p(b, s.nor)), p(c, s.nor))) < 0) (s.idx[t + 1] = c), (s.idx[t + 2] = b);
   }
 }
+/** One tint for all seasons that leaves nothing lighter in red or in green than it is by itself in any of them, and no bluer beside its green. */
+function darkest(own: string[], on: string[]): P3 {
+  const [r, g] = [0, 1].map((k) => Math.min(...own.map((c, i) => ratio(c, on[i])[k])));
+  return [r, g, Math.min(...own.map((c, i) => { const is = light(c), p = light(on[i]); return ((g * p[1]) / Math.max(is[1], 0.004)) * (is[2] / Math.max(p[2], 0.004)); }))];
+}
 /** Every part on the leaves' paint. A season the leaves are dropped in takes the colour of the twigs: a bare bush far off is a brown haze and not nothing. */
 function grown(parts: { name: string; sink: Sink; paint: PartPaint }[]): { name: string; sink: Sink; paint: PartPaint } {
   const main = parts.find((p) => p.name === 'leaves') ?? parts.find((p) => p.sink.idx.length)!, out = main.sink, stem = parts.find((p) => p.name === 'bark')?.paint.color ?? '#6b5a48';
@@ -127,12 +141,14 @@ function grown(parts: { name: string; sink: Sink; paint: PartPaint }[]): { name:
   // (flowers that are not out are leaves)
   const yearOf = (p: PartPaint): string[] => (p.turns ?? [p.color, p.color, p.color, p.color]).map((c, i) => c ?? (p.share ? leaf[i] : blend(stem, p.color, 0.25))), shared = parts.filter((p) => p.paint.share);
   // the paint is the whole bush's, flowers and all; where its flowers are drawn, each part is tinted back to its own colour, as near as one tint can be in every season
-  const all = shared.reduce((y, p) => yearOf(p.paint).map((c, i) => blend(y[i], c, p.paint.share!)), leaf), back = (y: string[]): P3 => y.reduce((k, c, i) => add(k, ratio(c, all[i]), i === 1 ? 0.4 : 0.2), [0, 0, 0] as P3);
+  const all = shared.reduce((y, p) => yearOf(p.paint).map((c, i) => blend(y[i], c, p.paint.share!)), leaf), back = (y: string[]): P3 => y.reduce((k, c, i) => add(k, ratio(c, all[i]), i === 1 ? 0.7 : 0.1), [0, 0, 0] as P3);
   const own = shared.some((p) => p.sink.idx.length) ? back(leaf) : ([1, 1, 1] as P3);
   for (let i = 0; i < out.col.length; i++) out.col[i] *= own[i % 3];
   for (const p of parts) {
     if (p === main || !p.sink.idx.length) continue;
-    const k = p.paint.share === 0 ? own : back(yearOf(p.paint)), first = out.count, s = p.sink, plain = !!main.paint.picture && !p.paint.picture;
+    // (what lies at the plain spot of the leaves' picture does not turn with them: its tint is right in summer, and so all the year. Where there is no picture
+    // wood turns as the leaves do: it is too dark now and then, where a mean of the seasons made it violet in most of them)
+    const s = p.sink, first = out.count, plain = !!main.paint.picture && !p.paint.picture, year = yearOf(p.paint), k = p.paint.share === 0 ? own : plain ? ratio(year[1], all[1]) : p.paint.share === undefined ? darkest(year, all) : back(year);
     for (let i = 0; i < s.count; i++) out.vertex([s.pos[i * 3], s.pos[i * 3 + 1], s.pos[i * 3 + 2]], [s.nor[i * 3], s.nor[i * 3 + 1], s.nor[i * 3 + 2]], plain ? STALK : [s.uv[i * 2], s.uv[i * 2 + 1]], [s.col[i * 3] * k[0], s.col[i * 3 + 1] * k[1], s.col[i * 3 + 2] * k[2]], [s.sway[i * 3], s.sway[i * 3 + 1], s.sway[i * 3 + 2]]);
     for (const i of s.idx) out.idx.push(first + i);
   }
@@ -211,10 +227,6 @@ export function mass(out: Sink, at: P3, x: P3, y: P3, z: P3, cuts: number, o: { 
     out.vertex(v, m, [v[0] + v[2], v[1]], o.tint?.(v, m), o.moves?.(v));
   });
   for (const [a, b, c] of faces) out.tri(first + a, first + b, first + c);
-}
-/** A lozenge: the fewest faces that have a round look from afar. */
-export function lozenge(out: Sink, at: P3, r: number, high: number, tone: number, sides = 4): void {
-  skin(out, [-1, 0, 1].map((k) => hoop(add(at, UP, k * high), sides, () => (k ? 0 : r), [0.8, 0, 0.6], [0.6, 0, -0.8])), { round: true, tint: (j) => grey(tone * [0.62, 0.9, 1.05][j]) });
 }
 /** A button: a low cone of so many sides that looks `out`. A flower's head, a berry, a knot, seen from any distance. */
 export function button(out: Sink, at: P3, face: P3, r: number, sides: number, high = 0.6, rim?: P3): void {

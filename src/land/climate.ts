@@ -156,7 +156,7 @@ export function fields(model: Model, g: Ground, ice: Float32Array, w: Lying, fou
     }
     kind[k] = best;
   }
-  return { soil, damp, open, kind, ...(wide ? { beyond: round(model, wide, rains, choose) } : {}) };
+  return { soil, damp, open, kind, ...(wide ? { beyond: round(model, wide, g, rains, choose) } : {}) };
 }
 /** How far each point is from the nearest river's edge, how high over its water, and how wide that river is. */
 function banks(g: Ground, found: readonly River[]): { far: Float32Array; over: Float32Array; wide: Float32Array } {
@@ -171,11 +171,22 @@ function banks(g: Ground, found: readonly River[]): { far: Float32Array; over: F
   return { far, over, wide };
 }
 /** The country round the place: which kinds, and the sea. */
-function round(model: Model, wide: Ground, rains: Float32Array, choose: ReturnType<typeof chooser>): Land['beyond'] {
-  const { nx, nz, cell, h } = wide, { climate } = model, sea = seaOf(h, wide, model.waters.sea), kind = new Uint8Array(nx * nz), body = new Uint16Array(nx * nz), ragged = grain(hash(model.seed, 'kinds'), wide, 230, 0.66);
+function round(model: Model, wide: Ground, place: Ground, rains: Float32Array, choose: ReturnType<typeof chooser>): Land['beyond'] {
+  const { nx, nz, cell, h } = wide, { climate } = model, own: number[] = [];
+  // (an arm of the sea that has its end just past the edge is the place's sea, though no water of the country round comes to it)
+  for (let j = 0; j < place.nz; j++) for (let i = 0; i < place.nx; i++) if (place.sea[j * place.nx + i]) {
+    const u = ((i - (place.nx - 1) / 2) * place.cell) / cell + (nx - 1) / 2, v = ((j - (place.nz - 1) / 2) * place.cell) / cell + (nz - 1) / 2;
+    if (Number.isInteger(u) && Number.isInteger(v)) own.push(v * nx + u);
+  }
+  const sea = seaOf(h, wide, model.waters.sea, own), kind = new Uint8Array(nx * nz), body = new Uint16Array(nx * nz), ragged = grain(hash(model.seed, 'kinds'), wide, 230, 0.66);
   for (let j = 0, k = 0; j < nz; j++) for (let i = 0; i < nx; i++, k++) {
     body[k] = sea[k] ? SEA : NONE;
     kind[k] = choose(climate.warmth - Math.max(0, h[k]) * 0.0065 + ragged[k] * 3.2, clamp(climate.rain * rains[k] * 0.95), undefined);
+  }
+  // (it goes on under its shore as `Land.body` does: between a point in the sea and one on land the ground says where the water ends)
+  for (let pass = 0; pass < 2; pass++) {
+    const was = body.slice();
+    for (let j = 1; j < nz - 1; j++) for (let i = 1, k = j * nx + 1; i < nx - 1; i++, k++) if (was[k] === NONE && h[k] >= 0) for (let d = 0; d < 8 && body[k] === NONE; d++) body[k] = was[k + DI[d] + DJ[d] * nx];
   }
   return { nx, nz, cell, height: Float32Array.from(h), body, kind };
 }

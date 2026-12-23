@@ -37,7 +37,10 @@ export class Input {
   private lean: [number, number] = [0, 0];
   private held = { up: 0, run: false };
 
-  constructor(private view: HTMLElement, private knob: HTMLElement) {
+  private view: HTMLElement;
+  private knob: HTMLElement;
+  constructor(view: HTMLElement, knob: HTMLElement) {
+    (this.view = view), (this.knob = knob);
     addEventListener('keydown', (e) => {
       const to = e.target as HTMLElement, types = to.matches?.('input:not([type=range]):not([type=checkbox]):not([type=radio]), select, textarea'), steers = GOES[e.code];
       if (e.ctrlKey || e.metaKey || e.altKey || types || to.closest?.('dialog')) return;

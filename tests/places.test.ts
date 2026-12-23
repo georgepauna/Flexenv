@@ -1,7 +1,7 @@
 // Each kind of place keeps what its name promises, in numbers, at two seeds and on a coarse raster: a fjord has the sea between
 // walls, a canyon its depth, an oasis water in a desert. And each has level ground to play on that leads somewhere.
 import { describe, expect, it } from 'vitest';
-import { biomeOf, firnLine, plan, PLACES, shape, LAKE, NONE, SEA, type Land, type Report, type Request } from '../src';
+import { firnLine, plan, PLACES, shape, LAKE, NONE, SEA, type Land, type Report, type Request } from '../src';
 import { faultsOf, levelOf, type Level } from '../scripts/support/level';
 
 interface Case {

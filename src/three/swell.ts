@@ -83,7 +83,7 @@ export function swells(model: Model, size: number, few = TRAINS, sharp = 8): Swe
   // the moment's force: over which pinch of a crest it breaks, and how sharply; how much of the sea is white; whether it is drawn out by a gale. How high its waves are; and how steep, all of them and those a shader that asks for `few` leaves out
   const u: Record<string, THREE.IUniform> = { ...ripple, uWaves: { value: table }, uWaveAgo: { value: ago }, uWaveTime: clock, uWaveCount: { value: TRAINS }, uChop: chop, uFoam: { value: new THREE.Vector4() }, uSurf: { value: 0 }, uSteep: { value: new THREE.Vector2() } };
   const eye = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), card = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ uniforms: { uTrains: { value: shots[0].trains }, uWaveTime: clock }, vertexShader: 'varying vec2 vUv; void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: PAINT, depthTest: false, depthWrite: false, blending: THREE.NoBlending }));
-  let painted = NaN;
+  let painted = NaN, on: object | undefined;
   return {
     uniforms: u, ripple,
     update(n) {
@@ -98,10 +98,10 @@ export function swells(model: Model, size: number, few = TRAINS, sharp = 8): Swe
       u.uSteep.value.set(steep, left), u.uFoam.value.set(over * dev, 1 / Math.max(dev * 0.75, 1e-4), white, THREE.MathUtils.smoothstep(n.wind.speed, 12, 24)), (u.uSurf.value = Math.max(0.16, Math.min(2.6, waveHeight(n.wind.speed) * 0.7 + 0.12)));
     },
     paint(r) {
-      if (painted === clock.value) return;
+      if (painted === clock.value && on === r.properties) return;
       const was = r.getRenderTarget(), clear = r.autoClear, xr = r.xr.enabled;
       (r.autoClear = false), (r.xr.enabled = false), shots.forEach(({ to, trains }) => ((card.material.uniforms.uTrains.value = trains), r.setRenderTarget(to), r.render(card, eye))), r.setRenderTarget(was), (r.autoClear = clear), (r.xr.enabled = xr);
-      (painted = clock.value), (ripple.uRipple.value = shots[0].to.texture), (chop.value = shots[1].to.texture);
+      (on = r.properties), (painted = clock.value), (ripple.uRipple.value = shots[0].to.texture), (chop.value = shots[1].to.texture);
     },
     dispose: () => (shots.forEach((x) => x.to.dispose()), card.geometry.dispose(), card.material.dispose(), (ripple.uRipple.value = chop.value = nothing)),
   };

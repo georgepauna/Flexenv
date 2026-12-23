@@ -14,8 +14,11 @@ import { snowOn } from './year';
 
 /** What the sun gives above the air, so that a white sheet facing it well up in a clear sky is 1. */
 const SUN: P3 = [1.09, 1.11, 1.15];
-/** By starlight alone; what an eye makes of moonlight, and of the sky it lights; what the highest air still catches when the sun is well under; a shut sky's grey. */
-const STARLIT: P3 = [0.0028, 0.0042, 0.0082], MOONLIT: P3 = [0.78, 0.92, 1.12], BY_MOON: P3 = [0.56, 0.88, 1.36], DUSK: P3 = [0.0062, 0.0115, 0.031], GREY: P3 = [0.96, 1, 1.07], NONE: P3 = [0, 0, 0];
+/** By starlight alone (many times what a meter finds: a night without a moon is still to be played in); what an eye makes of moonlight, and of the sky it lights; what the highest air still catches when the sun is well under; a shut sky's grey. */
+const STARLIT: P3 = [0.0064, 0.0092, 0.0166], MOONLIT: P3 = [1.12, 1.32, 1.6], BY_MOON: P3 = [0.56, 0.88, 1.36], DUSK: P3 = [0.0062, 0.0115, 0.031], GREY: P3 = [0.96, 1, 1.07], NONE: P3 = [0, 0, 0];
+
+/** What stands for the sun in a sky that has none, as that of a hollow world: it never comes up. */
+const SUNLESS: Body = { id: '', kind: 'sun', to: [0, -1, 0], color: [1, 1, 1], size: 0.5, full: 1, light: 0 };
 
 /** How far under the sun has gone (a sine) when the lamp becomes the moon's: seven degrees, when neither gives any light. */
 const LATE = -0.12;
@@ -70,8 +73,8 @@ function auroraAt(m: Model, s: State, dark: number): number {
 }
 
 export function daylight(model: Model, s: State): Daylight {
-  const p = placeOf(model), airy = p.air > 0, w = s.weather, cover = airy ? clamp(w.cloud) : 0, bodies = bodiesAt(model, s), suns = bodies.filter((b) => b.kind === 'sun'), upper = (a: Body, b: Body): Body => (b.to[1] > a.to[1] ? b : a), highest = suns.reduce(upper), night = highest.to[1], pale = bodies.filter((b) => b.kind !== 'sun');
-  const tints = w.haze ? (w.tints ?? 1) : 0, tone: P3 = w.haze ? mix([1, 1, 1], times(lightOf(w.haze), 1 / Math.max(...lightOf(w.haze))), tints) : [1, 1, 1];
+  const p = placeOf(model), airy = p.air > 0, w = s.weather, cover = airy ? clamp(w.cloud) : 0, bodies = bodiesAt(model, s), suns = bodies.filter((b) => b.kind === 'sun'), upper = (a: Body, b: Body): Body => (b.to[1] > a.to[1] ? b : a), highest = suns.length ? suns.reduce(upper) : SUNLESS, night = highest.to[1], pale = bodies.filter((b) => b.kind !== 'sun');
+  const tints = w.haze ? (w.tints ?? 1) : 0, hazy: P3 = w.haze ? lightOf(w.haze) : NONE, tone: P3 = w.haze ? mix([1, 1, 1], times(hazy, 1 / Math.max(...hazy, 1e-3)), tints) : [1, 1, 1];
   // by day the suns; as they go under, what shines by their light. The one is gone before the other comes, so a lamp can go from one to the other unseen
   const dark = smooth(-0.06, -0.19, night), moonlit = smooth(LATE, -0.2, night), own = p.own ? { ...p.own, low: (1 - smooth(0.02, 0.4, night)) * smooth(-0.29, -0.16, night) } : undefined, air = airOf(p.air, w.sight, [], w.haze ? tone : undefined);
   // (an eye opens as light goes, but not so far that dusk is day: some of that is told in the light, `gain`, and the rest is for the picture, `expose`)
@@ -113,7 +116,9 @@ export function daylight(model: Model, s: State): Daylight {
   const up = clamp(to[1]), others = beams.filter((x) => x !== main && x.b.kind === 'sun' && lumen(x.light) > 0).map((x) => ({ b: x.b, light: times(x.light, sure) }));
 
   // clouds: through a shut sky comes an even grey light, less of it the thicker they are; through a broken one the sun comes whole, now and then
-  const shut = smooth(0.42, 1, cover), all = plus(times(direct, up), above), under = both(times([1, 1, 1], lumen(all) * lerp(0.62, 0.065, pow(clamp(w.dark), 0.7))), GREY), past = 1 - shut * (1 - 0.12 * (1 - w.dark) * (1 - w.dark));
+  // (the ground throws back what falls on it, and snow nearly all; a shut sky throws that down again, which is why a snowy day is light)
+  const snowy = smooth(0.01, 0.12, s.snow ?? Math.max(snowOn(model, s.day + s.hour / 24, 0), w.falls === 'snow' ? 0.14 * smooth(0, 0.35, w.hard) : 0));
+  const shut = smooth(0.42, 1, cover), all = plus(times(direct, up), above), under = both(times([1, 1, 1], lumen(all) * lerp(0.62, 0.065, pow(clamp(w.dark), 0.7)) * (1 + 0.6 * snowy * shut)), GREY), past = 1 - shut * (1 - 0.12 * (1 - w.dark) * (1 - w.dark));
   // (the higher a cloud, the longer it has the sun: ice eight kilometres up burns red when the land has been in the shade for a quarter of an hour)
   const sunny = main.b.kind === 'sun', upThere = (h: number, sinks: number): P3 => times(sunny ? both(both(through(air, h > 4 ? to[1] : Math.max(to[1] + 0.02, 0), h), SUN), times(main.b.color, 1 / Math.max(...main.b.color))) : MOONLIT, sure * (sunny ? main.b.light * smooth(sinks, 0.03, to[1]) : (main.b.light * main.b.full * moonlit * smooth(0, 0.16, to[1])) / gain));
   const topLight = airy ? plus(times(upThere(2, -0.035), 1.05), above, 0.5) : NONE, high = airy ? plus(upThere(8.5, -0.09), above, 0.3) : NONE;
@@ -122,29 +127,31 @@ export function daylight(model: Model, s: State): Daylight {
   const veiled = shut * 0.96;
   (zenith = mix(zenith, times(under, 0.94), veiled)), (horizon = mix(horizon, mix(cloud.shade, under, 0.4), 0.96 * smooth(0.3, 0.9, cover))), (glow = mix(glow, plus(times(under, 1.06), direct, 0.2), veiled));
 
-  // haze, mist and dust: nearer than some kilometres it is what one sees instead of the sky, lit by all there is
-  const dense = airy ? 3 / Math.max(w.sight, 1) : 0, thins = lerp(0.0004, 0.02, w.lies), thick = 1 - exp(-Math.max(0, 4500 / w.sight - 0.12)), deep = dense / thins, white = both(plus(times(above, 0.95), direct, 0.34 * Math.sqrt(up)), tone);
+  // haze, mist and dust: nearer than some kilometres it is what one sees instead of the sky, lit by all there is (and pales a little by what goes from grain to grain)
+  const dense = airy ? 3 / Math.max(w.sight, 1) : 0, thins = lerp(0.0004, 0.02, w.lies), thick = 1 - exp(-Math.max(0, 4500 / w.sight - 0.12)), deep = dense / thins, lit = plus(times(above, 0.95), direct, 0.34 * Math.sqrt(up)), white = both(mix(lit, [lumen(lit), lumen(lit), lumen(lit)], tints), mix([1, 1, 1], tone, 0.85));
+  // (how much of a night's own light the sky has: less than falls from all of it on the land, or no tree would stand out dark against it; but mist is as light as what it hangs over)
+  let over = 0;
   if (airy) {
-    const over = 1 - exp(-0.55 * Math.max(0, deep - 0.05)), left = exp((-0.32 * Math.max(0, deep - 0.05)) / Math.max(to[1], 0.12));
+    over = 1 - exp(-0.55 * Math.max(0, deep - 0.05));
+    const left = exp((-0.32 * Math.max(0, deep - 0.05)) / Math.max(to[1], 0.12));
     (horizon = mix(horizon, white, thick)), (glow = mix(glow, plus(times(white, 1.12), both(direct, tone), 0.3), thick)), (zenith = mix(zenith, white, over));
     (above = mix(above, plus(white, direct, 0.1 * up), over * 0.8)), (direct = both(times(direct, left), mix([1, 1, 1], tone, clamp(deep))));
   }
 
-  // under a dark ceiling the edge of the sky, where the clouds end, is what is light, and yellowish beside the slate of what hangs overhead
-  const brood = shut * w.dark * w.dark, slate: P3 = mix([1, 1, 1], [0.6, 0.67, 0.78], brood), rim: P3 = mix([1, 1, 1], [1.45, 1.42, 1.26], brood);
+  // under a dark ceiling the edge of the sky, where the clouds end, is what is light, and yellowish beside the slate of what hangs overhead (but not where nobody sees so far)
+  const brood = shut * w.dark * w.dark * (1 - thick), slate: P3 = mix([1, 1, 1], [0.6, 0.67, 0.78], brood), rim: P3 = mix([1, 1, 1], [1.45, 1.42, 1.26], brood);
   (zenith = both(zenith, slate)), (horizon = both(horizon, rim)), (glow = both(glow, rim)), (cloud.lit = both(cloud.lit, slate)), (cloud.shade = both(cloud.shade, slate));
 
-  // the ground throws back what falls on it, and snow nearly all
-  const snow = s.snow ?? (w.falls === 'snow' ? 0.1 : snowOn(model, s.day + s.hour / 24, 0)), starry = times(plus(times(STARLIT, dark), DUSK, airy ? smooth(0.03, -0.1, night) * smooth(-0.3, -0.11, night) : 0), 1 - 0.55 * cover * (0.4 + w.dark));
+  const starry = times(plus(times(STARLIT, dark), DUSK, airy ? smooth(0.03, -0.1, night) * smooth(-0.3, -0.11, night) : 0), 1 - 0.12 * cover * (0.4 + w.dark));
 
   // (of what takes light from a clean day's view a good part is the air itself, which takes blue six times as fast as red; in mist there is nothing but mist)
   const hue: P3 = dense > 0 ? [0, 1, 2].map((q) => 1 + (Math.min(1, (RAY[1] * p.air) / 1000 / dense) * (RAY[q] - RAY[1])) / RAY[1]) as P3 : [1, 1, 1];
-  const told = (c: P3): P3 => times(c, gain), bright = lumen(above) + lumen(direct) * (0.35 + 0.65 * up) + others.reduce((a, x) => a + lumen(x.light) * past * (0.35 + 0.65 * clamp(x.b.to[1])), 0), opens = Math.max(1, pow(1.2 / (bright * gain + lumen(starry) + 1e-4), 0.54 - 0.1 * w.dark * shut)), expose = (7 * opens) / (opens + 6), most = 2.2 / expose, dim = airy ? 0.5 : 0;
+  const told = (c: P3): P3 => times(c, gain), bright = lumen(above) + lumen(direct) * (0.35 + 0.65 * up) + others.reduce((a, x) => a + lumen(x.light) * past * (0.35 + 0.65 * clamp(x.b.to[1])), 0), opens = Math.max(1, pow(1.2 / (bright * gain + lumen(starry) + 1e-4), 0.54 - 0.1 * w.dark * shut)), expose = (7 * opens) / (opens + 6), most = 2.2 / expose, dim = airy ? lerp(0.25, 0.8, over) : 0, rims = airy ? lerp(0.45, 0.85, thick) : 0;
   return {
     to, sun: told(direct), night: night <= LATE, bodies: bodies.map(({ light: _, ...b }) => b), others: others.map((x) => ({ to: x.b.to, sun: told(times(x.light, past)) })),
-    above: plus(told(above), starry), below: both(plus(told(plus(times(direct, up), above)), starry), mix(p.ground, [0.8, 0.83, 0.88], smooth(0.01, 0.12, snow))),
-    zenith: plus(told(zenith), starry, dim), horizon: capped(plus(told(horizon), starry, 1.8 * dim), most), glow: capped(plus(told(glow), starry, 1.8 * dim), most), sky: { ...air, gain, most, night: times(starry, dim), edge: times(starry, 1.8 * dim) }, cloud: { lit: capped(plus(told(cloud.lit), starry, 0.7), most), shade: plus(told(cloud.shade), starry, 0.3), high: capped(plus(told(cloud.high), starry, 0.5), most) },
-    fog: { color: capped(plus(told(horizon), starry, 1.8 * dim), most), dense, hue, thins }, under: { color: both(told(plus(times(direct, up * 0.9), above)), times(p.tint, 0.9)), dense: 3 / Math.max(1, model.waters.clear), fades: p.fades },
+    above: plus(told(above), starry), below: both(plus(told(plus(times(direct, up), above)), starry), mix(p.ground, [0.8, 0.83, 0.88], snowy)),
+    zenith: plus(told(zenith), starry, dim), horizon: capped(plus(told(horizon), starry, rims), most), glow: capped(plus(told(glow), starry, rims), most), sky: { ...air, gain, most, night: times(starry, dim), edge: times(starry, rims) }, cloud: { lit: capped(plus(told(cloud.lit), starry, 0.35), most), shade: plus(told(cloud.shade), starry, 0.15), high: capped(plus(told(cloud.high), starry, 0.25), most) },
+    fog: { color: capped(plus(told(horizon), starry, rims), most), dense, hue, thins }, under: { color: both(told(plus(times(direct, up * 0.9), above)), times(p.tint, 0.9)), dense: 3 / Math.max(1, model.waters.clear), fades: p.fades },
     stars: airy ? dark * (1 - smooth(0.1, 0.95, cover)) * smooth(1500, 9000, w.sight) * (1 - 0.45 * (main.b.kind === 'moon' ? main.b.full * smooth(0, 0.3, to[1]) : 0)) : lerp(0.55, 1, dark), aurora: auroraAt(model, s, dark * (1 - smooth(0.2, 0.9, cover)) * smooth(1500, 9000, w.sight)), expose,
   };
 }

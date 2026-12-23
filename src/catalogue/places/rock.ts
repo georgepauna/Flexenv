@@ -12,7 +12,7 @@ const inside = (c: PlaceContext, [x, z]: V2, edge: number): boolean => Math.abs(
 export const ROCK: PlaceDef[] = [{
   id: 'dunes', label: 'Dunes', says: 'A sea of sand: ridges a hundred metres high and kilometres long, small ones on their backs, hard flat pans between, and rock that shows through', size: { usual: 4096, least: 256, most: 8192 },
   params: {
-    high: { says: 'How high the greatest dunes stand, metres', range: [42, 100], pin: [2, 240], grows: 0.6 },
+    high: { says: 'How high the greatest dunes stand, metres', unit: 'm', range: [42, 100], pin: [2, 240], grows: 0.6 },
     shape: { says: 'What the wind makes of them: `barchan` horned dunes on open ground, `line` long ridges, `star` great heaps', of: ['barchan', 'line', 'star'] },
     pans: { says: 'How many hard flat pans lie between them', range: [1, 3], pin: [0, 9], whole: true },
     rock: { says: 'Whether rock stands out of the sand', chance: 0.5 },
@@ -20,7 +20,7 @@ export const ROCK: PlaceDef[] = [{
   climate: { rain: [0, 0.2] }, usual: { warmth: [21, 27], swing: [8, 12], rain: [0.01, 0.06], latitude: [18, 32] },
   bones: (c) => {
     const r = c.rng('dunes'), l = layOf(c), S = c.least, high = c.num('high'), shape = c.word('shape'), long = clamp(high * (shape === 'star' ? 8 : shape === 'line' ? 7 : 8.5), 60, S * 0.34), forms: Form[] = [{ kind: 'base', height: 180, tilt: l.at(0, 0.003) }, rolls(4 + high * 0.1, S * 0.4, { crest: 0, rough: 0.3 })];
-    const pans = apart(r, c.num('pans'), anywhere(c, r, 0.14), S * 0.24), fade = clamp(long * 0.4, 30, 320), rings = pans.map((at) => blob(r, at, S * r.range(0.07, 0.12) + 24, 0.25, { long: r.range(1, 1.9) })), field = rings.length ? { within: around(c, ...rings), fade } : {}, to = c.climate.wind.to;
+    const pans = apart(c.num('pans'), anywhere(c, r, 0.14), S * 0.24), fade = clamp(long * 0.4, 30, 320), rings = pans.map((at) => blob(r, at, S * r.range(0.07, 0.12) + 24, 0.25, { long: r.range(1, 1.9) })), field = rings.length ? { within: around(c, ...rings), fade } : {}, to = c.climate.wind.to;
     if (c.yes('rock')) {
       const at = l.at((r.chance(0.5) ? 1 : -1) * S * r.range(0.2, 0.34), r.range(-0.3, 0.3) * S);
       for (let i = 0; i < 3; i++) forms.push({ kind: 'peak', at: [at[0] + r.range(-0.06, 0.06) * S * i, at[1] + r.range(-0.06, 0.06) * S * i], radius: (S * r.range(0.045, 0.075) + 14) / (1 + i * 0.4), height: (high * r.range(1.1, 1.7)) / (1 + i * 0.3), shape: r.pick(['butte', 'mesa'] as const), rough: 0.9 });
@@ -34,7 +34,7 @@ export const ROCK: PlaceDef[] = [{
 }, {
   id: 'mesa', label: 'Mesas', says: 'Flat-topped rocks and their fallen stones on a wide dry plain, with room to ride between', size: { usual: 4096, least: 512, most: 8192 },
   params: {
-    high: { says: 'How high the greatest stand, metres', range: [120, 260], grows: 0.5 },
+    high: { says: 'How high the greatest stand, metres', unit: 'm', range: [120, 260], grows: 0.5 },
     many: { says: 'How many tables and towers there are', range: [5, 9], pin: [1, 24], whole: true },
     wash: { says: 'Whether a dry river bed winds between them', chance: 0.7 },
   },
@@ -47,7 +47,7 @@ export const ROCK: PlaceDef[] = [{
       const q = (i - (parts - 1) / 2) * big * 1.05, bend = r.range(-0.35, 0.35) * big;
       stands([lead[0] + cos(turn) * q - sin(turn) * bend, lead[1] + sin(turn) * q + cos(turn) * bend], big * r.range(0.8, 1.15) + high * 0.35, high, 'mesa');
     }
-    const rest = apart(r, many - 1, anywhere(c, r, 0.07), S * 0.14, (p) => len(p[0] - lead[0], p[1] - lead[1]) > big * (1 + parts * 0.55) + S * 0.07 && offLine(way, p) > S * 0.07);
+    const rest = apart(many - 1, anywhere(c, r, 0.07), S * 0.14, (p) => len(p[0] - lead[0], p[1] - lead[1]) > big * (1 + parts * 0.55) + S * 0.07 && offLine(way, p) > S * 0.07);
     for (const [i, at] of rest.entries()) {
       const tall = high * r.range(0.6, 1.02), slim = i >= 2 && r.chance(0.6);
       stands(at, S * (slim ? r.range(0.014, 0.022) : r.range(0.034, 0.06)) + tall * 0.45, tall, slim ? 'butte' : 'mesa');
@@ -63,8 +63,8 @@ export const ROCK: PlaceDef[] = [{
 }, {
   id: 'canyon', label: 'Canyon', says: 'A river far below its rim, benches of rock between, side canyons that lead down, and a level floor to stand on', size: { usual: 4096, least: 1024, most: 8192 },
   params: {
-    deep: { says: 'From the rim to the river, metres', range: [260, 480], grows: 0.6 },
-    floor: { says: 'How wide the floor is, metres', range: [170, 360], pin: [20, 1500], grows: 0.7 },
+    deep: { says: 'From the rim to the river, metres', unit: 'm', range: [260, 480], grows: 0.6 },
+    floor: { says: 'How wide the floor is, metres', unit: 'm', range: [170, 360], pin: [20, 1500], grows: 0.7 },
     sides: { says: 'How many side canyons come into it', range: [3, 5], pin: [0, 10], whole: true },
   },
   usual: { warmth: [16, 21], swing: [9, 13], rain: [0.1, 0.22], latitude: [30, 40] },
@@ -86,7 +86,7 @@ export const ROCK: PlaceDef[] = [{
 }, {
   id: 'badlands', label: 'Badlands', says: 'Soft striped hills cut into a thousand gullies, with flat pale washes between them that lead everywhere', size: { usual: 1024, least: 256, most: 4096 },
   params: {
-    relief: { says: 'How high the hills stand over the washes, metres', range: [38, 85], grows: 0.4 },
+    relief: { says: 'How high the hills stand over the washes, metres', unit: 'm', range: [38, 85], grows: 0.4 },
     washes: { says: 'How many washes run through them', range: [2, 4], pin: [0, 9], whole: true },
   },
   usual: { warmth: [11, 18], swing: [10, 14], rain: [0.1, 0.24], latitude: [36, 48] },
@@ -107,7 +107,7 @@ export const ROCK: PlaceDef[] = [{
   id: 'karst', label: 'Karst', says: 'Towers of limestone, green to their tops, out of flat fields with a slow river between them; or high bare rock full of sinks', size: { usual: 2048, least: 512, most: 4096 },
   params: {
     lie: { says: 'What the rain made of it: `towers`, or `sinks` in high ground', of: ['towers', 'sinks'] },
-    high: { says: 'How high the towers stand, or the high ground over its low edge, metres', range: [70, 160], grows: 0.4 },
+    high: { says: 'How high the towers stand, or the high ground over its low edge, metres', unit: 'm', range: [70, 160], grows: 0.4 },
     many: { says: 'How many towers or sinks there are', range: [24, 44], pin: [2, 120], whole: true },
   },
   usual: { warmth: [17, 23], swing: [5, 9], rain: [0.62, 0.8], latitude: [18, 28] },
@@ -116,7 +116,7 @@ export const ROCK: PlaceDef[] = [{
     if (c.word('lie') === 'sinks') {
       const v = -S * r.range(0.2, 0.3), forms: Form[] = [{ kind: 'base', height: 190, tilt: l.at(0, -0.008) }, rolls(high * 0.16, S * 0.16, { crest: 0, rough: 0.7 })];
       forms.push({ kind: 'shelf', outline: landward(l, winding(r, [-l.out * 1.4, v], [l.out * 1.4, v + r.range(-0.1, 0.1) * S], 4, S * 0.06)), height: high, edge: high * 1.1, steps: 2, rough: 0.8 });
-      const sinks = apart(r, many, () => l.at(r.range(-0.46, 0.46) * S, r.range(-0.12, 0.46) * S), S * 0.085, (p) => inside(c, p, 0.03));
+      const sinks = apart(many, () => l.at(r.range(-0.46, 0.46) * S, r.range(-0.12, 0.46) * S), S * 0.085, (p) => inside(c, p, 0.03));
       const pools: Waters['held'] = [], field = l.at(r.range(-0.2, 0.2) * S, r.range(0.06, 0.2) * S);
       // most are dry and have earth in them; the roof of a few fell in down to the water
       for (const at of sinks) {
@@ -129,7 +129,7 @@ export const ROCK: PlaceDef[] = [{
     }
     const way = curve(l.line(winding(r, [r.range(-0.2, 0.2) * S, -l.out], [r.range(-0.2, 0.2) * S, l.out], 4, S * 0.12)), 5), flow = clamp(S * 0.018, 9, 60), forms: Form[] = [{ kind: 'base', height: 42, tilt: l.at(0, 0.0012) }, rolls(3, S * 0.2, { crest: 0, rough: 0.4 }), { kind: 'valley', line: way, floor: flow * 3, depth: 4, sides: S * 0.05, round: 0.4 }];
     // they stand in groups, some run together into one wall with many heads, and open fields lie between
-    const groups = apart(r, clamp(Math.round(many / 6), 2, 9), anywhere(c, r, 0.04), S * 0.24, (p) => offLine(way, p) > S * 0.12), towers = apart(r, many, () => {
+    const groups = apart(clamp(Math.round(many / 6), 2, 9), anywhere(c, r, 0.04), S * 0.24, (p) => offLine(way, p) > S * 0.12), towers = apart(many, () => {
       const g = r.pick(groups), a = r() * TAU, q = S * 0.16 * Math.sqrt(r());
       return [g[0] + cos(a) * q, g[1] + sin(a) * q];
     }, S * 0.042, (p) => offLine(way, p) > flow + S * 0.045 && inside(c, p, 0.01));
@@ -143,8 +143,8 @@ export const ROCK: PlaceDef[] = [{
   id: 'craters', label: 'Cratered ground', says: 'Pits of every age and size on pits, wide old plains between the great ones', size: { usual: 4096, least: 512, most: 16384 },
   params: {
     count: { says: 'How many craters show', range: [90, 240], pin: [0, 900], whole: true },
-    great: { says: 'Metres across the greatest', range: [900, 1700], pin: [40, 9000], grows: 1 },
-    relief: { says: 'How far the ground under them goes up and down, metres', range: [30, 110], pin: [0, 600], grows: 0.5 },
+    great: { says: 'Metres across the greatest', unit: 'm', range: [900, 1700], pin: [40, 9000], grows: 1 },
+    relief: { says: 'How far the ground under them goes up and down, metres', unit: 'm', range: [30, 110], pin: [0, 600], grows: 0.5 },
   },
   usual: { warmth: [-40, -10], swing: [30, 60], rain: [0, 0.01], latitude: [-20, 20] }, own: { sky: [['airless', 3], ['rust', 1]], dry: true, only: ['barren'] },
   bones: (c) => {
@@ -158,8 +158,8 @@ export const ROCK: PlaceDef[] = [{
 }, {
   id: 'crater', label: 'Crater', says: 'One great ring wall with level ground inside it, a gap to come in by, and perhaps a lake', size: { usual: 2048, least: 512, most: 8192 },
   params: {
-    wide: { says: 'Metres across from rim to rim', range: [950, 1350], pin: [80, 7000], grows: 1 },
-    wall: { says: 'How high the wall stands over the floor, metres', range: [90, 190], grows: 0.6 },
+    wide: { says: 'Metres across from rim to rim', unit: 'm', range: [950, 1350], pin: [80, 7000], grows: 1 },
+    wall: { says: 'How high the wall stands over the floor, metres', unit: 'm', range: [90, 190], grows: 0.6 },
     inside: { says: 'What lies in it: a `lake`, a `hill` in the middle, or `open` ground', of: ['lake', 'hill', 'open'] },
   },
   bones: (c) => {
@@ -175,16 +175,16 @@ export const ROCK: PlaceDef[] = [{
 }, {
   id: 'spires', label: 'Spires', says: 'A wood of rock needles over green ground, passages between them, and an open floor in the midst', size: { usual: 1024, least: 256, most: 4096 },
   params: {
-    high: { says: 'How high the greatest stand, metres', range: [55, 120], grows: 0.4 },
+    high: { says: 'How high the greatest stand, metres', unit: 'm', range: [55, 120], grows: 0.4 },
     close: { says: 'How close together they stand, 0 to 1', range: [0.35, 0.8], pin: [0.05, 1] },
-    floor: { says: 'Metres across the open ground between them', range: [170, 280], pin: [30, 1600], grows: 0.8 },
+    floor: { says: 'Metres across the open ground between them', unit: 'm', range: [170, 280], pin: [30, 1600], grows: 0.8 },
   },
   usual: { warmth: [10, 17], swing: [8, 12], rain: [0.42, 0.7], latitude: [24, 40] },
   bones: (c) => {
     const r = c.rng('spires'), l = layOf(c, true), S = c.least, high = c.num('high'), close = c.num('close'), open = Math.min(c.num('floor') / 2, S * 0.3), hall = l.at(r.range(-0.08, 0.08) * S, r.range(-0.1, 0.1) * S), way = curve(l.line([[r.range(-0.24, 0.24) * S, -l.out], [r.range(-0.2, 0.2) * S, -0.27 * S], l.back(hall), [r.range(-0.2, 0.2) * S, 0.27 * S], [r.range(-0.24, 0.24) * S, l.out]])), forms: Form[] = [{ kind: 'base', height: 420, tilt: l.at(0, 0.012) }, rolls(high * 0.2, S * 0.26, { crest: 0.2, rough: 0.5 })];
     const free = (p: V2, room: number): boolean => len(p[0] - hall[0], p[1] - hall[1]) > open + room && offLine(way, p) > S * 0.022 + room;
     // thin walls of rock, all the way the cracks in it ran; blocks and needles are what is left of others
-    const grain = r() * TAU, many = Math.round(lerp(20, 72, close)), gap = S * lerp(0.095, 0.05, close), rows = apart(r, many, anywhere(c, r, 0.02), gap, (p) => free(p, S * 0.035)), fins: V2[] = [];
+    const grain = r() * TAU, many = Math.round(lerp(20, 72, close)), gap = S * lerp(0.095, 0.05, close), rows = apart(many, anywhere(c, r, 0.02), gap, (p) => free(p, S * 0.035)), fins: V2[] = [];
     for (const at of rows) {
       const tall = high * r.range(0.4, 1), a = grain + r.range(-0.16, 0.16), long = S * r.range(0.022, 0.055), [dx, dz] = [cos(a) * long, sin(a) * long];
       if (r.chance(0.45)) forms.push({ kind: 'peak', at, radius: S * r.range(0.022, 0.04) + 5, height: tall, shape: 'butte', rough: 1 });

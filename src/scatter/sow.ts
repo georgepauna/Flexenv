@@ -35,7 +35,13 @@ export class Sower {
   private last = -1;
   private lastPlot!: Plot;
   /** `n` cells along the side of a plot, and `most` the greatest room any of them asks for. */
-  constructor(readonly n: number, private readonly most: number, private readonly draw: Draw, private readonly keep = 700) {}
+  readonly n: number;
+  private readonly most: number;
+  private readonly draw: Draw;
+  private readonly keep: number;
+  constructor(n: number, most: number, draw: Draw, keep = 700) {
+    (this.n = n), (this.most = most), (this.draw = draw), (this.keep = keep);
+  }
   private plot(i: number, j: number): Plot {
     const px = Math.floor(i / this.n), pz = Math.floor(j / this.n), k = (px + 32768) * 65536 + pz + 32768;
     if (k === this.last) return this.lastPlot;

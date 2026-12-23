@@ -5,10 +5,10 @@ import type { V2 } from '../geom';
 import { boundsNear, isGate, type Bound } from '../fields';
 import { groundAt, wallsOf } from '../land';
 import type { Land } from '../land/types';
-import { clamp, PI, tan } from '../maths';
+import { clamp, len, PI, tan } from '../maths';
 import { PLOT } from '../scatter';
 import { bodiesOf, brims, over, STEP, topOf } from './bodies';
-import { BRIDGE, goingOf, pointAt, WADE, WAY, type Going } from './going';
+import { along, BRIDGE, goingOf, pointAt, WADE, WAY, type Going } from './going';
 
 export interface ReachOptions {
   /** The steepest it goes up or down, degrees. */
@@ -48,9 +48,9 @@ function barsOf(land: Land, g: Going): Uint8Array {
   if (bars) return bars;
   const { nx, nz, cell, x0, z0, built } = g, b = (bars = new Uint8Array(nx * nz));
   barred.set(land, b);
-  const paved = (k: number): boolean => built[k] === WAY || built[k] === BRIDGE;
-  // `open`: whether it is so at a place of the line that one gets through
-  const line = ([ax, az]: V2, [bx, bz]: V2, open?: (x: number, z: number) => boolean): void => {
+  // `open`: whether it is so at a place of the line that one gets through; `by`: points from which one does wherever it is
+  const line = ([ax, az]: V2, [bx, bz]: V2, open?: (x: number, z: number) => boolean, by?: Uint8Array): void => {
+    const paved = (k: number): boolean => built[k] === WAY || built[k] === BRIDGE || by![k] === 1;
     const u0 = (ax - x0) / cell, v0 = (az - z0) / cell, du = (bx - ax) / cell, dv = (bz - az) / cell;
     for (let j = Math.max(0, Math.floor(Math.min(v0, v0 + dv))); j <= Math.min(nz - 1, Math.floor(Math.max(v0, v0 + dv))); j++) for (let i = Math.max(0, Math.floor(Math.min(u0, u0 + du))); i <= Math.min(nx - 1, Math.floor(Math.max(u0, u0 + du))); i++) {
       const k = j * nx + i;
@@ -67,14 +67,15 @@ function barsOf(land: Land, g: Going): Uint8Array {
   };
   for (const w of wallsOf(land)) for (let i = 0; i + 1 < w.line.length; i++) if (Math.min(w.top[i] - w.foot[i], w.top[i + 1] - w.foot[i + 1]) > STEP) line(w.line[i], w.line[i + 1]);
   for (const e of brims(land)) if (e.top - e.floor > STEP) line(e.a, e.b);
-  const seen = new Set<Bound>(), [hx, hz] = [-x0, -z0];
-  if (land.model.use) for (let z = -hz; z <= hz; z += 16) for (let x = -hx; x <= hx; x += 16) for (const h of boundsNear(land, x, z)) if ((h.kind === 'hedge' || h.kind === 'wall') && !seen.has(h)) {
-    seen.add(h);
-    for (let i = 0; i + 1 < h.line.length; i++) {
-      // (points far apart may all miss a gate: then the ones nearest it are let through)
-      const [a, c] = [h.line[i], h.line[i + 1]], l = Math.max(1e-9, Math.sqrt((c[0] - a[0]) * (c[0] - a[0]) + (c[1] - a[1]) * (c[1] - a[1]))), ex = (((c[0] - a[0]) / l) * cell) / 2, ez = (((c[1] - a[1]) / l) * cell) / 2;
-      line(a, c, (x, z) => isGate(land, x, z) || (cell > 2 && (isGate(land, x + ex, z + ez) || isGate(land, x - ex, z - ez))));
-    }
+  if (!land.model.use) return b;
+  const all = new Set<Bound>(), coarse = cell > 2, lane = new Uint8Array(coarse ? nx * nz : 0);
+  for (let z = z0; z <= -z0; z += 16) for (let x = x0; x <= -x0; x += 16) for (const h of boundsNear(land, x, z)) all.add(h);
+  // (a lane between two hedges slips through between points far apart, and with it every field that opens on it: there the points it goes by are the lane)
+  if (coarse) for (const h of all) if (h.kind === 'track') for (let i = 0; i + 1 < h.line.length; i++) along(g, h.line[i], h.line[i + 1], (k) => void (lane[k] = 1));
+  for (const h of all) if (h.kind === 'hedge' || h.kind === 'wall') for (let i = 0; i + 1 < h.line.length; i++) {
+    // (points far apart may all miss a gate: then the ones nearest it are let through)
+    const [a, c] = [h.line[i], h.line[i + 1]], l = Math.max(1e-9, len(c[0] - a[0], c[1] - a[1])), ex = (((c[0] - a[0]) / l) * cell) / 2, ez = (((c[1] - a[1]) / l) * cell) / 2;
+    line(a, c, (x, z) => isGate(land, x, z) || (coarse && (isGate(land, x + ex, z + ez) || isGate(land, x - ex, z - ez))), lane);
   }
   return b;
 }

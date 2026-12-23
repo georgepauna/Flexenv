@@ -1,10 +1,9 @@
 // The page's one state and its frames: which place is shown and how, where the eye is, what was built. The panel reads it
 // and calls it, and is told when it has changed. What is slow is done in workers; until a new place is ready the old one stays.
 import * as THREE from 'three';
-import { blend, coverAt, footing, landFrom, packLand, plantOf, prepare, rayGround, rayThings, ROCKS, SPECIES, SURFACE_IDS, surfaceInfo, thingOf, thingsNear, waterAt, weatherAt, WEATHERS, withGone, withWorks, type GameData, type Land, type Met, type Model, type Now, type P3, type Report, type Request, type Standing, type V2, type Weather, type Work } from '../../src';
+import { blend, coverAt, footing, landFrom, packLand, plantOf, prepare, rayGround, rayThings, ROCKS, SPECIES, SURFACE_IDS, surfaceInfo, thingOf, thingsNear, waterAt, weatherAt, WEATHERS, withGone, withWorks, type GameData, type Land, type Met, type Model, type Now, type P3, type Report, type Standing, type V2, type Weather, type Work } from '../../src';
 import { View } from '../../src/three';
 import { Away, Dropped, pool, Refused } from './away';
-import { cleared } from './bridges';
 import { Input, type Clicked, type Wants } from './input';
 import { hashOf, type Eye, type Kept, type Mode } from './kept';
 import type { MapStyle, Washes } from './map';
@@ -106,7 +105,9 @@ export class App {
   private seen = true;
   private holds = 0;
 
-  constructor(private canvas: HTMLCanvasElement, knob: HTMLElement, marks: HTMLElement) {
+  private canvas: HTMLCanvasElement;
+  constructor(canvas: HTMLCanvasElement, knob: HTMLElement, marks: HTMLElement) {
+    this.canvas = canvas;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     (this.renderer.shadowMap.enabled = true), (this.renderer.shadowMap.type = THREE.PCFShadowMap), (this.renderer.info.autoReset = false), (this.camera.rotation.order = 'YXZ');
     this.input = new Input(canvas, knob), (this.input.onClick = (c) => this.click(c));
@@ -130,7 +131,7 @@ export class App {
   }
   private get about(): About {
     const { land, now } = this.next;
-    return { land, now, deck: this.coming ? undefined : this.stands?.deck };
+    return { land, now, own: this.coming ? undefined : this.stands?.own };
   }
 
   // ---- a place
@@ -466,7 +467,7 @@ export class App {
       if (this.view?.land !== land) return;
       if (!r) return this.onSay('There is no way there: water too wide, or ground too steep.');
       if (!r.works.length) return this.onSay('A way goes there already.');
-      this.lay([...this.works, ...r.works, ...cleared(land, r.works)]);
+      this.lay([...this.works, ...r.works]);
       return this.onSay(`${Math.round(r.long)} m of road, ${Math.round(r.steepest * 100)} in a hundred at the steepest.`);
     }
     const works = tool.lay!(land, at, -this.way, this.values[tool.id], this.words[tool.id], id);

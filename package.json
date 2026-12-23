@@ -9,6 +9,10 @@
     "./three": "./src/three/index.ts",
     "./worker": "./src/worker.ts"
   },
+  "files": [
+    "src",
+    "docs"
+  ],
   "sideEffects": [
     "./src/index.ts",
     "./src/worker.ts",
@@ -35,7 +39,7 @@
     "url": "git+https://github.com/georgepauna/Flexenv.git"
   },
   "dependencies": {
-    "earcut": "^3.2.4",
+    "earcut": "^3.3.0",
     "polygon-clipping": "^0.15.7"
   },
   "peerDependencies": {
@@ -47,7 +51,6 @@
     }
   },
   "devDependencies": {
-    "@types/earcut": "^3.2.4",
     "@types/node": "^26.6.12",
     "@types/three": "^0.187.0",
     "three": "^0.187.0",

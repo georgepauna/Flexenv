@@ -9,6 +9,7 @@ import { CLOUD_SHADE_GLSL } from '../src/three/clouds';
 import { makeFinish } from '../src/three/finish';
 import { toGeometry } from '../src/three/geometry';
 import { materialOf, pictured, shadowOf } from '../src/three/materials';
+import { skyView } from '../src/three/sky';
 import { CLOUDY_GLSL, FACING_GLSL } from '../src/three/shaders';
 import { qualityOf, type Quality, type Stage } from '../src/three/types';
 
@@ -133,6 +134,12 @@ describe('the air', () => {
     const by = u.uLine.value.x * day.light.expose;
     air.setNow(night), expect(u.uLine.value.x * night.light.expose).toBeCloseTo(by, 6);
   });
+  it('has a painter’s blue shade beside the sun, and not on all there is under a shut sky', () => {
+    const air = makeAir(), tint = (hour: number, weather: string): number => (air.setNow(now(model, stateOf(model, { hour, weather }))), air.uniforms.uShadowTint.value.w);
+    air.setLook(lookOf('toon'));
+    const { shadowed } = lookOf('toon');
+    expect(tint(11, 'clear')).toBeCloseTo(shadowed, 2), expect(tint(11, 'blizzard')).toBeLessThan(shadowed * 0.4), expect(tint(11, 'overcast')).toBeLessThan(shadowed * 0.5), expect(tint(11, 'fair')).toBeCloseTo(shadowed, 1);
+  });
   it('has clouds throw the shade on things that they throw on the ground and the water', () => {
     // (one is for a corner of a mesh and leaves the finest part out: every other number is the same)
     const numbers = (s: string): string[] => [...s.matchAll(/(?<![\w.])\d+\.\d+/g)].map((m) => String(Number(m[0]))), fine = ['4', '2', '0.5', '0.16'];
@@ -233,6 +240,25 @@ function fake(w = 640, h = 360) {
   };
   return r;
 }
+describe('the painted sky', () => {
+  it('is another at once after a jump, and strip by strip while a day goes by in a minute', () => {
+    const stage: Stage = { land, look: lookOf('real'), quality: qualityOf('low'), air: makeAir(), make: makeHere(land, () => 0) }, sky = skyView(stage), camera = new THREE.PerspectiveCamera(), parts: number[] = [];
+    let into: THREE.WebGLRenderTarget | null = null, time = 100;
+    const renderer = { autoClear: true, xr: { enabled: false }, getRenderTarget: () => null, setRenderTarget: (t: THREE.WebGLRenderTarget | null) => void (into = t), render: () => void parts.push(into!.scissor.z / into!.width) } as unknown as THREE.WebGLRenderer;
+    const frame = (hour: number, dt: number, weather = 'cloudy'): number[] => {
+      const f = { renderer, scene: new THREE.Scene(), camera, size: [100, 60] as [number, number], dt, time: (time += dt), now: now(model, { ...stateOf(model, { hour, day: 172, weather }), time }), until: 0 };
+      return (parts.length = 0), sky.update(f), sky.before!(f), [...parts];
+    };
+    expect(frame(12, 0.016)).toEqual([1]), expect(frame(12, 0.016)).toEqual([1 / 32]), expect(frame(12, 0)).toEqual([]);
+    // the hour is set to night, the weather turns over, and a page whose clock stands is told of another hour
+    expect(frame(23.5, 0.016)).toEqual([1]), expect(frame(23.5, 0.016, 'storm')).toEqual([1]), expect(frame(18, 0.016, 'storm')).toEqual([1]), expect(frame(19.5, 0, 'storm')).toEqual([1]);
+    let most = 0, all = 0;
+    frame(20.5, 0.016);
+    for (let i = 0; i < 60 * 60; i++) for (const part of frame((20.5 + (i / 60 / 60) * 24) % 24, 1 / 60)) (most = Math.max(most, part)), (all += part);
+    // (never the whole of it in one frame, and all of it often enough that a sunset is seen in it)
+    expect(most).toBeLessThan(0.25), expect(all).toBeGreaterThan(3600 / 32), sky.dispose();
+  });
+});
 describe('what a point says of its lines', () => {
   // (the shader's own rule, `toldTwice`, as numbers)
   const [, by, and] = /mod\(v \* \((\d+)\.0 \* v \+ (\d+)\.0\), 256\.0\)/.exec(FACING_GLSL)!.map(Number), twice = (v: number): number => 255 - ((v * (by * v + and)) % 256);

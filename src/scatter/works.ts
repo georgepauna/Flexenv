@@ -97,21 +97,25 @@ const beyond = (b: Rect, x: number, z: number, by: number): boolean => x < b[0] 
 export function barred(land: Land, layer: Layer, x: number, z: number, foot: number, crown: number): boolean {
   const list = partsAt(land, x, z);
   if (!list.length) return false;
-  const low = layer === 'grass' || layer === 'small', clear = low ? 0.05 : Math.max(foot + (layer === 'trees' ? 1 : 0.4), crown / 2);
+  const low = layer === 'grass' || layer === 'small', clear = low ? 0.05 : Math.max(foot + (layer === 'trees' ? 1 : 0.4), crown / 2), boards = layer === 'under' ? Math.max(clear, crown + 0.5) : clear;
   for (const p of list) {
     const w = p.laid.work;
     if (w.kind === 'clear') {
       if ((!w.layers || w.layers.includes(layer)) && !beyond(p.box, x, z, 0.01) && offMPoly(w.outline, x, z) <= (w.margin ?? 0)) return true;
       continue;
     }
-    if (beyond(p.box, x, z, clear)) continue;
+    if (beyond(p.box, x, z, p.laid.gaps ? boards : clear)) continue;
     switch (w.kind) {
       case 'level':
         // (turf goes on over ground that was made level; what is laid or built on it says for itself)
         if (!low && offRing(w.outline, x, z) - (w.margin ?? 0) < clear) return true;
         break;
       case 'way':
-        if (!(low && TUFTS[w.surface]?.much === 1) && alongLine(p.line!, x, z).far - w.width / 2 < clear) return true;
+        if (!(low && TUFTS[w.surface]?.much === 1)) {
+          const { far, at } = alongLine(p.line!, x, z), i = p.first! + at;
+          // (what leans in over a road would come up through the boards of a bridge)
+          if (far - w.width / 2 < (p.laid.gaps?.some(([a, b]) => i >= a && i < b) ? boards : clear)) return true;
+        }
         break;
       case 'channel':
         // (its sides are cut as well: grass goes down them, trees do not stand on them)
@@ -154,28 +158,38 @@ function reachOf(laid: Laid): Rect[] {
   reached.set(laid, l);
   return l;
 }
-/** What was built and what was taken away where it could make a difference to what stands in a plot. */
-export function doneBy(land: Land, px: number, pz: number): { laid: Laid[]; gone: Model['gone'] } {
+/** What was built where it could make a difference to what stands in a plot. */
+export function builtBy(land: Land, px: number, pz: number): Laid[] {
   const box: Rect = [px * PLOT - HEED, pz * PLOT - HEED, (px + 1) * PLOT + HEED, (pz + 1) * PLOT + HEED];
-  return { laid: land.laid.filter((l) => reachOf(l).some((b) => meets(b, box))), gone: land.model.gone.filter(({ at: [x, z] }) => x > box[0] && x < box[2] && z > box[1] && z < box[3]) };
+  return land.laid.filter((l) => reachOf(l).some((b) => meets(b, box)));
 }
+/** What one of two lists of works has and the other has not; null where those of both do not stand in the same order. */
+export function otherThan(a: readonly Laid[], b: readonly Laid[]): Laid[] | null {
+  const had = new Set(a), has = new Set(b), stay = a.filter((l) => has.has(l));
+  return b.filter((l) => had.has(l)).every((l, i) => l === stay[i]) ? [...b.filter((l) => !had.has(l)), ...a.filter((l) => !has.has(l))] : null;
+}
+/** Whether anything within `by` metres of a place could be other than it was without these works. */
+export const nearAny = (works: readonly Laid[], x: number, z: number, by: number): boolean => works.some((l) => reachOf(l).some((b) => !beyond(b, x, z, by)));
 
-const goneBy = new WeakMap<Land['model']['gone'], Map<number, V2[]>>();
+type Gone = Model['gone'];
 const LAYER_AT: Record<Layer, number> = { trees: 0, under: 1, rocks: 2, stones: 3, small: 4, grass: 5 };
-const goneKey = (layer: Layer, i: number, j: number): number => ((i + 65536) * 131072 + j + 65536) * 8 + LAYER_AT[layer];
-/** Whether a thing of this layer that stood within half a metre was taken away. */
-export function isGone(land: Land, layer: Layer, x: number, z: number): boolean {
-  const { gone } = land.model;
-  if (!gone.length) return false;
-  let m = goneBy.get(gone);
-  if (!m) {
-    goneBy.set(gone, (m = new Map()));
-    for (const g of gone) {
-      const k = goneKey(g.layer, Math.floor(g.at[0]), Math.floor(g.at[1])), l = m.get(k);
-      l ? l.push(g.at) : m.set(k, [g.at]);
+const goneBy = new WeakMap<Gone, Map<number, V2[]>>();
+/** The list asked about last, by plot and layer: one that only goes on from it, as when tree after tree is felled, takes over all but the plots of what is new. */
+let last: { gone: Gone; by: Map<number, V2[]> } | null = null;
+/** The places in a plot from which something of a layer was taken away. */
+export function goneIn({ model: { gone } }: Land, layer: Layer, px: number, pz: number): readonly V2[] {
+  if (!gone.length) return NOTHING;
+  let by = goneBy.get(gone);
+  if (!by) {
+    const on = last && last.gone.length <= gone.length && last.gone.every((g, i) => g === gone[i]) ? last : null, fresh = new Set<number>();
+    by = new Map(on?.by);
+    for (let i = on?.gone.length ?? 0; i < gone.length; i++) {
+      const { layer: of, at } = gone[i], k = keyOf(Math.floor(at[0] / PLOT), Math.floor(at[1] / PLOT)) * 8 + LAYER_AT[of], l = by.get(k);
+      // (the lists of the one before are its own)
+      if (l && fresh.has(k)) l.push(at);
+      else by.set(k, l ? [...l, at] : [at]), fresh.add(k);
     }
+    goneBy.set(gone, by), (last = { gone, by });
   }
-  const i = Math.floor(x - 0.5), j = Math.floor(z - 0.5);
-  for (let q = 0; q < 4; q++) for (const [gx, gz] of m.get(goneKey(layer, i + (q & 1), j + (q >> 1))) ?? NOTHING) if ((gx - x) * (gx - x) + (gz - z) * (gz - z) <= 0.25) return true;
-  return false;
+  return by.get(keyOf(px, pz) * 8 + LAYER_AT[layer]) ?? NOTHING;
 }

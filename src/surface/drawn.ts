@@ -57,7 +57,11 @@ class Hand {
   readonly side: number;
   /** The thickness of a middling line, metres. */
   readonly line: number;
-  constructor(readonly s: Sheet, readonly ink: Rgb, readonly inked: boolean) {
+  readonly s: Sheet;
+  readonly ink: Rgb;
+  readonly inked: boolean;
+  constructor(s: Sheet, ink: Rgb, inked: boolean) {
+    (this.s = s), (this.ink = ink), (this.inked = inked);
     (this.side = s.metres), (this.line = Math.max(s.metres * 0.0058, s.px * 1.15));
   }
   stroke(p: readonly number[], w0: number, w1: number, a = 1, color = this.ink): void {

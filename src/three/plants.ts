@@ -3,16 +3,17 @@
 // of it, or handed to the pictures (`impostors.ts`) from where its shapes end. Grass and flowers are `grass.ts`.
 import * as THREE from 'three';
 import { meets, type Rect } from '../geom';
-import { SPECIES } from '../flora';
+import { speciesOf, SPECIES } from '../flora';
 import type { Land } from '../land';
 import { landAt } from '../mesh/around';
 import type { Layer } from '../model';
 import { ROCKS } from '../rocks';
-import { PLOT, treesOver, type Strewn } from '../scatter';
+import { PLOT, treesOver, type Standing, type Strewn } from '../scatter';
 import { snowLies } from '../sky';
 import { Batch, before, lay, off, Plots, Shelf, Sight, sortOf, type Flavour, type Lod, type Sort } from './batches';
+import { toGeometry } from './geometry';
 import { grassView } from './grass';
-import { BOLE_GLSL, wooden } from './materials';
+import { BOLE_GLSL, materialOf, pictured, shadowOf, wooden } from './materials';
 import { BAND, boleOf, CROWD_GLSL, FAINT, LOW, Pictures, SHAPE_SHADE_GLSL, TWIGS_GLSL, type Far } from './impostors';
 import { eyeOf, type Frame, type Piece, type Stage } from './types';
 
@@ -99,7 +100,36 @@ function crowds(land: Land, s: Strewn, round: (i: number) => number, to: Float32
   }
 }
 
+const undone = (m: THREE.InstancedMesh): void => (m.geometry.dispose(), (m.material as THREE.Material).dispose(), m.customDepthMaterial?.dispose(), void m.dispose());
+/** Which plant or rock: as `thingOf` tells of one that stands on the land, or no more of it than its `kind`. */
+export type OneOf = Pick<Standing, 'kind'> & Partial<Standing>;
+/**
+ * A plant or a rock as an object of a game's own (`View.thing`). Its place is its foot; how it is turned, leaned and scaled is inside it, so a game may turn, throw and carry it as it likes. It takes another look when the view
+ * does. To be disposed of when it is done with; what is left goes with the view.
+ */
+export class Thing extends THREE.Group {
+  readonly of: OneOf;
+  readonly lod: Lod;
+  private gone: (t: Thing) => void;
+  constructor(of: OneOf, lod: Lod, gone: (t: Thing) => void) {
+    super();
+    (this.of = of), (this.lod = lod), (this.gone = gone);
+    this.name = of.id ?? of.kind;
+    if (of.at) this.position.set(...of.at);
+  }
+  /** Puts on what it is drawn by, and lets go of what it was drawn by before. */
+  wear(meshes: THREE.InstancedMesh[]): void {
+    for (const m of [...this.children] as THREE.InstancedMesh[]) this.remove(m), undone(m);
+    if (meshes.length) this.add(...meshes);
+  }
+  dispose(): void {
+    this.wear([]), this.gone(this), this.removeFromParent();
+  }
+}
+
 export interface PlantsPiece extends Piece {
+  /** One plant or rock by itself, once it is made. */
+  thing(of: OneOf, lod: Lod): Promise<Thing>;
   /** Paints each thing by the level it is at, to see how they are laid out: red, orange, yellow, and blue what is a picture. */
   levels(on: boolean): void;
   /** How many things in the picture are shapes of each level, how many plants round the eye are pictures from where those end, tufts of grass, and plots held. */
@@ -151,6 +181,30 @@ if (uBole.z > 0.0 && !bole && dice3(floor(vSpot * 5.0)) < 0.5 * bareAt(vYear.x, 
   };
   /** Plots of which anything may be a shape, for as long as the eye is within `CLOSE` metres of where they were looked for: most there are lie farther off and are pictures alone. */
   const near: { px: number; pz: number; made: Bed }[] = [], from = new THREE.Vector3(NaN), CLOSE = 12;
+  const things = new Set<Thing>();
+  let coming = 0, age = 0;
+  /** Draws a thing in the look there is now. Gives whether that look is still the one there is. */
+  const draw = async (t: Thing): Promise<boolean> => {
+    const { of: { kind, variant = 0, stone = stage.land.model.kinds[0].stone, tint = 0.5, turn = 0, scale = 1, lean = [0, 0], at }, lod } = t, rock = ROCKS.some((r) => r.id === kind), layer = rock ? 'rocks' : speciesOf(kind).layer, now = age, still = (): boolean => things.has(t) && now === age;
+    coming++;
+    try {
+      const m = await (rock ? stage.make.ask('rock', { form: kind, variant, stone, lod, look: stage.look }, 1) : stage.make.ask('plant', { species: kind, variant, lod, look: stage.look }, 1));
+      if (!still()) return false;
+      const { own: _, ...flavour } = rock ? (floats.has(kind) ? PLAIN : MOSSY) : layer === 'under' ? shaded : layer !== 'trees' ? PLAIN : lod ? wooded(kind) : tree, size = sortOf(layer, kind, stone, stage.quality).size, place = new THREE.InstancedBufferAttribute(new Float32Array(16), 16), high = (size[variant] ?? size[0])[1] * scale;
+      const state = new THREE.InstancedBufferAttribute(Float32Array.of(tint, 1, rock && at ? mossOn(at[0], at[2], tint) : 0, high), 4);
+      lay(place.array as Float32Array, 0, 0, 0, 0, turn, scale, lean[0], lean[1]);
+      const meshes = m.groups.flatMap((g) => Object.entries(g.parts).map(([name, b]) => {
+        const sway = !!b.sway, paint = m.paints[name], mesh = new THREE.InstancedMesh(toGeometry(b), materialOf(paint, stage, { sway, many: true, ...flavour }), 1);
+        (mesh.instanceMatrix = place), mesh.geometry.setAttribute('state', state), (mesh.customDepthMaterial = shadowOf(paint, stage, { sway, many: true })), (mesh.castShadow = mesh.receiveShadow = true);
+        return mesh;
+      }));
+      await Promise.all(meshes.map((x) => pictured(x.material as THREE.Material)));
+      still() ? t.wear(meshes) : meshes.forEach(undone);
+      return still();
+    } finally {
+      coming--;
+    }
+  };
   let fading = false, stirred = true, shown = false, snow = '', tallest: Record<string, number> = {};
 
   const sortFor = (layer: Layer, kind: string, stone: string): Sort => {
@@ -172,19 +226,20 @@ if (uBole.z > 0.0 && !bole && dice3(floor(vSpot * 5.0)) < 0.5 * bareAt(vYear.x, 
     return (tallest[layer] = Math.max(layer === 'trees' ? stage.quality.far : stage.quality.plants[1], ...most));
   };
 
+  const mossOn = (x: number, z: number, tint: number): number => Math.max(0, Math.min(1, (stage.land.model.climate.rain - 0.35) * 1.5 + (dampOf(stage.land, x, z) - 0.45) * 0.8 + (tint - 0.5) * 0.5));
   const lastOf = (b: Bed): number => b.sort.reduce((m, s) => Math.max(m, s.ranges.near[2]), 0);
   const make = (s: Strewn, old?: Bed): Bed => {
     const n = s.count, rock = s.layer === 'rocks' || s.layer === 'stones', own = new Float32Array(n), b: Bed = {
       strewn: s, n, sorts: [], sort: [], born: new Float32Array(n), m: new Float32Array(n * 16), high: new Float32Array(n), round: new Float32Array(n), own, crowd: own, fresh: new Uint8Array(n).fill(1), level: new Uint8Array(n).fill(NONE), was: new Uint8Array(n).fill(NONE), come: new Float32Array(n).fill(1), out: null, snow: '', last: 0, low: Infinity, top: -Infinity,
     };
-    const { rain } = stage.land.model.climate, of = rock ? [] : s.kinds.map((k) => sortFor(s.layer, k, '')), stood = new Map<number, number>(), born = pictures.clock;
+    const of = rock ? [] : s.kinds.map((k) => sortFor(s.layer, k, '')), stood = new Map<number, number>(), born = pictures.clock;
     if (old) for (let i = 0; i < old.n; i++) stood.set(old.strewn.number[i], i);
     b.sorts = of.map((x) => (x.ranges.pictured ? x : null));
     for (let i = 0; i < n; i++) {
-      const x = s.at[i * 3], y = s.at[i * 3 + 1], z = s.at[i * 3 + 2], under = rock ? dampOf(stage.land, x, z) : -1, sort = rock ? sortFor(s.layer, s.kinds[s.kind[i]], s.stones![s.stone![i]]) : of[s.kind[i]], size = sort.size[s.variant[i]] ?? sort.size[0], k = s.scale[i];
+      const x = s.at[i * 3], y = s.at[i * 3 + 1], z = s.at[i * 3 + 2], sort = rock ? sortFor(s.layer, s.kinds[s.kind[i]], s.stones![s.stone![i]]) : of[s.kind[i]], size = sort.size[s.variant[i]] ?? sort.size[0], k = s.scale[i];
       b.sort.push(sort), lay(b.m, i * 16, x, y, z, s.turn[i], k, s.lean[i * 2], s.lean[i * 2 + 1]);
       (b.high[i] = size[1] * k), (b.round[i] = (Math.hypot(size[0], size[1], size[2]) / 2) * k * 1.1), (b.low = Math.min(b.low, y)), (b.top = Math.max(b.top, y + b.high[i]));
-      if (rock) b.own[i] = Math.max(0, Math.min(1, (rain - 0.35) * 1.5 + (under - 0.45) * 0.8 + (s.tint[i] - 0.5) * 0.5));
+      if (rock) b.own[i] = mossOn(x, z, s.tint[i]);
       // what stood here before goes on as it was; what is new comes in
       const j = stood.get(s.number[i]);
       if (j !== undefined && old!.sort[j] === sort && old!.fresh[j] !== FELLED) (b.level[i] = old!.level[j]), (b.was[i] = old!.was[j]), (b.come[i] = old!.come[j]), (b.born[i] = old!.born[j]), (b.fresh[i] = old!.fresh[j]);
@@ -278,7 +333,19 @@ if (uBole.z > 0.0 && !bole && dice3(floor(vSpot * 5.0)) < 0.5 * bareAt(vYear.x, 
     levels(on) {
       (shown = on), shelf.restyle(), pictures.levels(on), (stirred = true);
     },
-    busy: () => fading || stirred || plots.some((p) => p.busy) || shelf.coming > 0 || pictures.busy || grass.busy(),
+    async thing(of, lod) {
+      const t = new Thing(of, lod, (x) => void things.delete(x));
+      things.add(t);
+      // (of another look by the time it came: once more, in that)
+      try {
+        while (!(await draw(t))) if (!things.has(t)) break;
+      } catch (e) {
+        things.delete(t);
+        throw e;
+      }
+      return t;
+    },
+    busy: () => fading || stirred || coming > 0 || plots.some((p) => p.busy) || shelf.coming > 0 || pictures.busy || grass.busy(),
     update(f) {
       const dt = Math.min(0.1, Math.max(f.dt, 0.008)), e = eyeOf(f, eye), q = stage.quality, key = `${f.now.lying.snow.toFixed(2)}/${f.now.lying.line.toFixed(0)}`;
       let other = !(from.distanceToSquared(e) < CLOSE * CLOSE);
@@ -313,7 +380,8 @@ if (uBole.z > 0.0 && !bole && dice3(floor(vSpot * 5.0)) < 0.5 * bareAt(vYear.x, 
         (b.sort = b.sort.map((s) => now.get(s)!)), pictures.drop(b);
         (b.sorts = b.sorts.length ? b.strewn.kinds.map((k) => ((x) => (x.ranges.pictured ? x : null))(sortFor(b.strewn.layer, k, ''))) : []), (b.last = lastOf(b)), pictures.add(b);
       }
-      pictures.restyle((k) => sorts.get(k)), grass.restyle();
+      pictures.restyle((k) => sorts.get(k)), grass.restyle(), age++;
+      for (const t of things) if (t.children.length) draw(t).catch(console.error);
     },
     changed(dirty: Rect[]) {
       // (what was felled is not waited for: its plot is asked for anew, and it is gone before that comes)
@@ -327,7 +395,7 @@ if (uBole.z > 0.0 && !bole && dice3(floor(vSpot * 5.0)) < 0.5 * bareAt(vYear.x, 
       plots.forEach((p) => p.change(dirty)), grass.changed(dirty);
     },
     dispose() {
-      plots.forEach((p) => p.dispose()), pictures.dispose(), shelf.dispose(), grass.dispose();
+      plots.forEach((p) => p.dispose()), pictures.dispose(), shelf.dispose(), grass.dispose(), [...things].forEach((t) => t.dispose());
     },
   };
 }

@@ -4,6 +4,7 @@
 import { alongLine, type V2 } from '../geom';
 import { isKept } from '../fields';
 import { riverAt, waterAt } from '../land';
+import { linear } from '../land/raster';
 import type { Land } from '../land/types';
 import { clamp, len, lerp } from '../maths';
 import type { Work } from '../model';
@@ -37,6 +38,10 @@ export interface Route {
   /** What there is to lay, in order: hand it to `withWorks`, which says where it wants bridges (`Laid.crossings`). None, if a way goes there already. */
   works: Way[];
 }
+/** How steep a way is, is reckoned over so many metres and a few more. */
+const REACH = 12;
+/** Dry ground between two bridges, metres: with less than that they are one, and as long as both. */
+const BANK = 30;
 /** The ways on a lattice: to the eight points round one, and the eight a knight goes to. */
 const MOVES: V2[] = [[1, 0], [2, 1], [1, 1], [1, 2], [0, 1], [-1, 2], [-1, 1], [-2, 1], [-1, 0], [-2, -1], [-1, -1], [-1, -2], [0, -1], [1, -2], [1, -1], [2, -1]];
 interface Move {
@@ -82,7 +87,7 @@ class Heap {
 /** The way from one place to another, or null where there is none: over water wider than `span`, up a cliff, or off the land. */
 export function routeFor(land: Land, from: V2, to: V2, o: RouteOptions = {}): Route | null {
   if ([from, to].some((p) => Math.abs(p[0]) > land.model.size[0] / 2 || Math.abs(p[1]) > land.model.size[1] / 2)) return null;
-  const width = o.width ?? 3, grade = Math.max(o.grade ?? 0.12, 0.01), span = o.span ?? 40, ford = o.over === 'ford', g = goingOf(land), { nx, nz, cell, high, deep, shore, built } = g, long = Math.max(nx, nz) * cell, by = Math.max(1, Math.round(long / 256 / cell)), mx = Math.floor((nx - 1) / by) + 1, mz = Math.floor((nz - 1) / by) + 1, side = by * cell;
+  const width = o.width ?? 3, grade = Math.max(o.grade ?? 0.12, 0.01), span = o.span ?? 40, ford = o.over === 'ford', most = o.steepest ?? 1, g = goingOf(land), { nx, nz, cell, high, deep, shore, built } = g, long = Math.max(nx, nz) * cell, by = Math.max(1, Math.round(long / 256 / cell)), mx = Math.floor((nx - 1) / by) + 1, mz = Math.floor((nz - 1) / by) + 1, side = by * cell;
   const moves: Move[] = MOVES.map(([a, b]) => {
     const l = len(a, b), n = Math.max(1, Math.ceil(l * by - 1e-9)), over: V2[] = [];
     for (let i = 1; i <= n; i++) over.push([Math.round((a * by * i) / n), Math.round((b * by * i) / n)]);
@@ -103,12 +108,17 @@ export function routeFor(land: Land, from: V2, to: V2, o: RouteOptions = {}): Ro
     const [x, z] = here(n);
     return snags.reduce((m, p) => Math.max(m, 1 - len(p[0] - x, p[1] - z) / 45), 0);
   };
-  const cost = new Float32Array(mx * mz).fill(Infinity), came = new Int32Array(mx * mz).fill(-1), last = new Int8Array(mx * mz).fill(-1), shut = new Uint8Array(mx * mz), heap = new Heap(), [gx, gz] = here(goal), least = ways.length ? 0.35 : 1, left = (n: number): number => {
+  const cost = new Float32Array(mx * mz).fill(Infinity), came = new Int32Array(mx * mz).fill(-1), last = new Int8Array(mx * mz).fill(-1), shut = new Uint8Array(mx * mz), heap = new Heap(), since = new Float32Array(mx * mz).fill(BANK), crossed = new Float32Array(mx * mz), [gx, gz] = here(goal), least = ways.length ? 0.35 : 1, left = (n: number): number => {
     const [x, z] = here(n);
     return len(x - gx, z - gz) * least;
   }, own = (n: number): boolean => {
     const [x, z] = here(n);
     return Math.min(len(x - from[0], z - from[1]), len(x - to[0], z - to[1])) < side * 2.5;
+  };
+  /** Whether it is steeper than it may be over the last `REACH` metres and more of the way to a point `s` metres past `n`: over less, what is uneven is dug away. */
+  const cliff = (n: number, k: number, s: number): boolean => {
+    while (s < REACH && last[n] >= 0) (s += len(MOVES[last[n]][0], MOVES[last[n]][1]) * side), (n = came[n]);
+    return s >= REACH && Math.abs(high[k] - high[((n / mx) | 0) * by * nx + (n % mx) * by]) > most * s;
   };
   // (a yard is gone round with room to spare, and a way that only grazes its corner would cut into its bank)
   const yard = new Uint8Array(nx * nz), room = Math.ceil((width / 2 + 1) / cell);
@@ -123,7 +133,7 @@ export function routeFor(land: Land, from: V2, to: V2, o: RouteOptions = {}): Ro
     for (let m = 0; m < 16; m++) {
       const { way, over, each } = moves[m], turn = was < 0 ? 0 : 1 - (way[0] * moves[was].way[0] + way[1] * moves[was].way[1]);
       // (up a slope that is too steep a way goes in long legs with a bend between, and not to and fro: a bend is dear, half of one is not)
-      let c = a, d = b, q = n, h = high[k0], sum = side * turn * (0.6 + 3 * turn), paid = 0, wet = 0, gap = 0, stop = false;
+      let c = a, d = b, q = n, h = high[k0], sum = side * turn * (0.6 + 3 * turn), paid = 0, wet = 0, gap = 0, gone = 0, stop = false;
       // a step on dry ground, or one from bank to bank: no step ends in water, so nothing goes along a river to be out of the way of a cliff
       do {
         const i1 = c * by, j1 = d * by;
@@ -133,10 +143,11 @@ export function routeFor(land: Land, from: V2, to: V2, o: RouteOptions = {}): Ro
         for (const [ei, ej] of over) {
           const i = i1 + ei, j = j1 + ej, k = j * nx + i, u = high[k], on = built[k];
           if (deep[k] > DAMP && on !== WAY) {
-            (wet += each), (gap += each), (stop = wet > span || (ford && deep[k] > 0.7));
+            (wet += each), (gap += each), (gone += each), (stop = wet + (since[n] < BANK ? crossed[n] : 0) > span || (ford && deep[k] > 0.7));
             if (stop) break;
             continue;
           }
+          if ((stop = (gone += each) >= REACH && Math.abs(u - high[k0]) > most * gone)) break;
           const rise = Math.abs(u - h) / (gap + each);
           (h = u), (gap = 0);
           if (on === WAY || on === BRIDGE) {
@@ -149,10 +160,13 @@ export function routeFor(land: Land, from: V2, to: V2, o: RouteOptions = {}): Ro
           paid += each * (rough + 0.45 * Math.min(1, steep) + (steep > 1 ? 7 * (steep - 1) + 3 * Math.min(4, (steep - 1) * (steep - 1)) : 0) + across * (0.5 + 0.12 * width) + (across > 0.7 ? 6 * (across - 0.7) : 0) + (land.damp[k] > 215 ? 0.5 : 0) + (shore[k] < 14 ? 0.8 * (1 - shore[k] / 14) : 0) + (i < 3 || j < 3 || i > nx - 4 || j > nz - 4 ? 1.5 : 0));
         }
       } while (!stop && q !== goal && deep[d * by * nx + c * by] > DAMP);
-      if (stop || shut[q]) continue;
+      if (stop || shut[q] || cliff(n, d * by * nx + c * by, len(c - a, d - b) * side)) continue;
       sum += paid + (wet ? (ford ? 10 + wet * 4 : 30 + wet * 10) * (1 + 4 * snag(q)) : 0);
       const all = cost[n] + sum;
-      if (all < cost[q] - 1e-3) (cost[q] = all), (came[q] = n), (last[q] = m), heap.push(all + left(q), q);
+      if (all < cost[q] - 1e-3) {
+        // (else it would hop along a shore from spit to spit)
+        (cost[q] = all), (came[q] = n), (last[q] = m), (since[q] = wet ? 0 : since[n] + len(c - a, d - b) * side), (crossed[q] = wet + (since[n] < BANK ? crossed[n] : 0)), heap.push(all + left(q), q);
+      }
     }
   }
   if (goal !== start && came[goal] < 0) return null;
@@ -161,8 +175,9 @@ export function routeFor(land: Land, from: V2, to: V2, o: RouteOptions = {}): Ro
   nodes.reverse();
   const raw = nodes.map(here);
   (raw[0] = [...from]), raw.length > 1 ? (raw[raw.length - 1] = [...to]) : raw.push([...to]);
-  const route = drawn(land, raw, side, { ...o, width, ways: ways.map((l) => l.line!) });
-  return route.steepest > (o.steepest ?? 1) ? null : route;
+  // (drawn round it may come over ground that the search went by: then it keeps to what was found)
+  const how = { ...o, width, ways: ways.map((l) => l.line!) }, route = drawn(land, raw, side, how);
+  return route.steepest > most ? drawn(land, raw, side, how, true) : route;
 }
 
 /** A line without the small to and fro that the ways of a lattice give it: what bends in less than some four steps is drawn straight. Its ends stay. */
@@ -233,7 +248,7 @@ function evenlyAt(line: readonly V2[], step: number): { at: V2; s: number }[] {
   return out;
 }
 
-function drawn(land: Land, raw: V2[], side: number, o: RouteOptions & { width: number; ways: V2[][] }): Route {
+function drawn(land: Land, raw: V2[], side: number, o: RouteOptions & { width: number; ways: V2[][] }, close = false): Route {
   // where it keeps to a way that is there it goes along that, and only what lies between is laid
   const near = (p: V2): V2 | null => {
     let best = side * 0.9, at: V2 | null = null;
@@ -244,7 +259,7 @@ function drawn(land: Land, raw: V2[], side: number, o: RouteOptions & { width: n
     return at;
   };
   const on = raw.map((p) => (o.ways.length ? near(p) : null)), works: Way[] = [], line: V2[] = [], id = o.id ?? 'route', lay = (piece: V2[]): void => {
-    const p = rounded(squared(land, plain(eased(piece, side), side * 0.2), o.width), Math.max(side * 2.5, o.width * 4)), total = evenlyAt(p, 1e9).pop()!.s;
+    const p = rounded(squared(land, close ? piece : plain(eased(piece, side), side * 0.2), o.width), close ? side * 0.4 : Math.max(side * 2.5, o.width * 4)), total = evenlyAt(p, 1e9).pop()!.s;
     if (total > 1.5) works.push({ id: works.length ? `${id}/${works.length + 1}` : id, kind: 'way', line: p, width: o.width, skirt: { slope: 32 }, surface: o.surface ?? 'track', even: 0.6, grade: Math.max(o.grade ?? 0.12, 0.01), over: o.over ?? 'gap' });
     line.push(...p);
   };
@@ -264,13 +279,13 @@ function drawn(land: Land, raw: V2[], side: number, o: RouteOptions & { width: n
     if (end === raw.length - 1) break;
     i = end;
   }
-  const g = goingOf(land), even = evenlyAt(line, 4), dry = even.filter((p) => g.deep[pointAt(g, ...p.at)] <= DAMP), high = (p: V2): number => g.high[pointAt(g, ...p)];
+  const g = goingOf(land), even = evenlyAt(line, 4), dry = even.filter((p) => g.deep[pointAt(g, ...p.at)] <= DAMP), high = (p: V2): number => linear(g.high, g.nx, g.nz, (p[0] - g.x0) / g.cell, (p[1] - g.z0) / g.cell);
   // (over water it is as steep as from bank to bank)
   let steepest = 0;
   for (let i = 0; i + 1 < dry.length; i++) {
     let j = i;
-    while (j + 1 < dry.length && dry[j].s - dry[i].s < 16) j++;
-    if (dry[j].s - dry[i].s >= 12) steepest = Math.max(steepest, Math.abs(high(dry[j].at) - high(dry[i].at)) / (dry[j].s - dry[i].s));
+    while (j + 1 < dry.length && dry[j].s - dry[i].s < REACH + 4) j++;
+    if (dry[j].s - dry[i].s >= REACH) steepest = Math.max(steepest, Math.abs(high(dry[j].at) - high(dry[i].at)) / (dry[j].s - dry[i].s));
   }
   // (held to a grade the land does not allow, it would be laid in cuttings as deep as houses: there it is as steep as it must be)
   for (const w of works) w.grade = Math.max(w.grade!, steepest / 1.5);

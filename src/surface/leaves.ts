@@ -25,7 +25,10 @@ class Sprig {
   readonly few: number;
   readonly big: number;
   readonly thick: number;
-  constructor(readonly manner: Manner, readonly r: Rng) {
+  readonly manner: Manner;
+  readonly r: Rng;
+  constructor(manner: Manner, r: Rng) {
+    (this.manner = manner), (this.r = r);
     ({ few: this.few, big: this.big, thick: this.thick } = HAND[manner]);
   }
   leaf(leaf: Leaf, x: number, y: number, turn: number, long: number, z: number, o: { tone?: Tone; squash?: number; bow?: number; part?: boolean; petal?: boolean; seed?: number } = {}): void {
@@ -235,10 +238,10 @@ function conifer(s: Sprig, o: { sides: number; open: number; reach: number; need
   else s.line(main, 0.026, 0.01, 2.05, WOOD), needles(s, main, { ...o.needle, from: 0.14 }, 2.1);
 }
 /** Bunches of needles that start from one place. */
-function bunch(s: Sprig, x: number, y: number, turn: number, z: number, o: { many: number; long: number; wide: number; fan: number; tone?: Tone }): void {
+function bunch(s: Sprig, x: number, y: number, turn: number, z: number, o: { many: number; long: number; wide: number; fan: number; tone?: Tone; /** How much shorter than the rest some are, 0 to 1: a brush that ends in points and not in a round rim. */ ragged?: number }): void {
   const { r } = s, many = Math.max(5, Math.round(o.many * s.few));
   for (let q = 0; q < many; q++) {
-    const f = ((q + r.range(0.2, 0.8)) / many - 0.5) * 2, a = turn + f * o.fan, l = o.long * (1 - Math.abs(f) * 0.22) * r.range(0.82, 1.06), k = r.range(0.72, 1), c = times(o.tone ?? [0.98, 1, 0.93], k), b = f * 0.12 * l;
+    const f = ((q + r.range(0.2, 0.8)) / many - 0.5) * 2, a = turn + f * o.fan, l = o.long * (1 - Math.abs(f) * 0.22) * r.range(0.82 - (o.ragged ?? 0), 1.06), k = r.range(0.72, 1), c = times(o.tone ?? [0.98, 1, 0.93], k), b = f * 0.12 * l;
     s.line([x, y, x + COS(a) * l * 0.5 - SIN(a) * b, y + SIN(a) * l * 0.5 + COS(a) * b, x + COS(a) * l, y + SIN(a) * l], (o.wide * 1.25 * s.big) / s.thick, (o.wide * 0.5) / s.thick, z + k * 0.4, times(c, 0.75), c, s.manner !== 'ink');
   }
 }
@@ -368,7 +371,7 @@ const MAKERS: Record<string, Maker> = {
   spruce: (s, card) => (conifer(s, { sides: 16, open: 0.9, reach: 0.64, needle: { every: 0.0105, long: 0.036, wide: 0.0076, out: 0.8 }, taper: 0.85, again: 3 }), s.put(card)),
   fir: (s, card) => (conifer(s, { sides: 13, open: 1.05, reach: 0.6, needle: { every: 0.0102, long: 0.042, wide: 0.0082, out: 1.15, toward: 0.15 }, taper: 0.8, again: 3 }), s.put(card)),
   yew: (s, card) => (conifer(s, { sides: 11, open: 0.85, reach: 0.62, needle: { every: 0.0135, long: 0.052, wide: 0.0105, out: 1.1, toward: 0.1 }, taper: 0.7, droop: 0.1, again: 3 }), s.put(card)),
-  pine: (s, card) => (bunches(s, { sides: 9, open: 0.85, reach: 0.6, along: 0.12, one: { many: 26, long: 0.165, wide: 0.0088, fan: 1.15 }, out: 1.1 }), s.put(card)),
+  pine: (s, card) => (bunches(s, { sides: 9, open: 0.85, reach: 0.6, along: 0.12, one: { many: 23, long: 0.215, wide: 0.0104, fan: 1.75, ragged: 0.3 }, out: 1.1 }), s.put(card)),
   larch: (s, card) => (bunches(s, { sides: 10, open: 0.9, reach: 0.64, along: 0.068, one: { many: 21, long: 0.1, wide: 0.0092, fan: 1.35 }, out: 1.45 }), s.put(card)),
   cedar: (s, card) => (bunches(s, { sides: 12, open: 1.02, reach: 0.62, along: 0.058, one: { many: 18, long: 0.082, wide: 0.0102, fan: 1.4 }, out: 1.4 }), s.put(card)),
   cypress(s, card) {

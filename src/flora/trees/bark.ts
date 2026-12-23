@@ -80,7 +80,7 @@ export function drawWood(t: Tree, to: Sink, look: Look, o: Wood): void {
   const high = p.high < 0 ? null : tintTo(wood, hexOf(p.high)), moss = p.moss < 0 ? null : tintTo(wood, hexOf(p.moss)), base = p.foot < 0 ? null : tintTo(wood, hexOf(p.foot)), green = t.skirts.length && t.s.leaves[1] ? tintTo(wood, t.s.leaves[1]) : null, leafy = t.sites.length > 0;
   const shade = (at: P3, r: number, out: P3): P3 => {
     // (dark at the foot and among its own leaves, green or grey where its nature is)
-    const u = clamp((at[1] - clear) / Math.max(1e-6, height - clear)), d = (0.62 + 0.38 * smooth(-0.1, trunk * 2.5, at[1])) * (leafy ? lerp(1, 0.62, smooth(0, 0.25, u) * smooth(1.05, 0.6, u)) : 1) * (0.9 + 0.1 * out[1]);
+    const u = clamp((at[1] - clear) / Math.max(1e-6, height - clear)), d = (0.62 + 0.38 * smooth(-0.1, trunk * 2.5, at[1])) * (leafy ? lerp(1, t.skirts.length ? 0.36 : 0.62, smooth(0, 0.25, u) * smooth(1.05, 0.6, u)) : 1) * (0.9 + 0.1 * out[1]);
     let c: P3 = [1, 1, 1];
     if (high) c = mixed(c, high, smooth(0.35, 0.62, at[1] / height));
     if (base) c = mixed(c, base, smooth(0.09, 0.02, at[1] / height) * 0.85 + 0.85 * smooth(trunk * 0.42, trunk * 0.12, r));
@@ -107,15 +107,15 @@ export function drawWood(t: Tree, to: Sink, look: Look, o: Wood): void {
     }
     if (!broken && (nodes.length === all.length || (!root && (o.falls || o.reach < 1)))) radii[radii.length - 1] = root && t.s.form !== 'tiers' ? radii[radii.length - 1] : 0;
     let keep = thinned(line, radii, o.spare * (1 + fat) * (root ? 0.4 : 1));
-    // (seen from afar the trunk stops where it parts, but it does not lean the way its longest limb goes)
-    if (root && o.rough < 0) keep = [0, line.findIndex((c, i) => i > 0 && (c[1] >= Math.min(clear, t.lead) || i === line.length - 1)), line.findIndex((c, i) => i === line.length - 1 || c[1] >= (t.skirts.length ? clear * 1.6 : Math.max(t.lead * 0.98, clear * 1.3)))].filter((k, i, l) => !i || k > l[i - 1]);
+    // (seen from afar the trunk of a tree in leaf stops where it parts, but it does not lean the way its longest limb goes)
+    if (root && o.rough < 0 && leafy) keep = [0, line.findIndex((c, i) => i > 0 && (c[1] >= Math.min(clear, t.lead) || i === line.length - 1)), line.findIndex((c, i) => i === line.length - 1 || c[1] >= (t.skirts.length ? clear * 1.6 : Math.max(t.lead * 0.98, clear * 1.3)))].filter((k, i, l) => !i || k > l[i - 1]);
     (line = keep.map((i) => line[i])), (radii = keep.map((i) => (radii[i] ? stout(radii[i], root) : 0))), (move = keep.map((i) => move[i]));
     let level = 0;
     if (root) {
       all.forEach((i) => drawn.add(i));
       if (!q) stem.push(...line);
       // the foot has rings of its own, and goes a little into the ground, which is never level
-      const above = line.findIndex((c) => c[1] > foot), upto = above < 1 ? 1 : above, low = (o.sides > 12 ? [0, 0.05, 0.12, 0.22, 0.36, 0.55, 0.78, 1] : o.sides > 6 ? [0, 0.12, 0.35, 1] : o.sides > 4 ? [0, 0.3] : [0]).filter((k) => k * foot < line[line.length - 1][1] * 0.98 && (above < 0 || k * foot < line[upto][1])), at0 = line[0], at1 = line[upto], r0 = radii[0], r1 = radii[upto];
+      const above = line.findIndex((c) => c[1] > foot), upto = above < 1 ? 1 : above, low = (o.sides > 12 ? [0, 0.05, 0.12, 0.22, 0.36, 0.55, 0.78, 1] : o.sides > 6 ? [0, 0.12, 0.35, 1] : o.sides > 3 ? [0, 0.3] : [0]).filter((k) => k * foot < line[line.length - 1][1] * 0.98 && (above < 0 || k * foot < line[upto][1])), at0 = line[0], at1 = line[upto], r0 = radii[0], r1 = radii[upto];
       const rings = low.map((k): [P3, number, P3] => { const h = (k * foot) / Math.max(at1[1], 1e-6); return [mixed(at0, at1, h), lerp(r0, r1, h), [0, 0, 0.5]]; });
       const sunk = Math.min(0.6, trunk * 0.8);
       level = rings.length + 1;

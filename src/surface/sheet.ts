@@ -82,7 +82,11 @@ export class Sheet {
   /** How far what is broad in its colour is evened out, so that a repeat does not show, 0 to 1. */
   even = 0.75;
   private grainy?: Float32Array;
-  constructor(readonly n: number, readonly metres: number, readonly seed: number, rough: number) {
+  readonly n: number;
+  readonly metres: number;
+  readonly seed: number;
+  constructor(n: number, metres: number, seed: number, rough: number) {
+    (this.n = n), (this.metres = metres), (this.seed = seed);
     this.m = n - 1, this.count = n * n, this.px = metres / n;
     this.h = new Float32Array(this.count), this.r = new Float32Array(this.count), this.g = new Float32Array(this.count), this.b = new Float32Array(this.count);
     this.k = new Float32Array(this.count).fill(rough), this.hollow = [metres / 90, metres / 24];

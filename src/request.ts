@@ -51,6 +51,8 @@ export interface Request {
   /** Fields and hedges; `false` for wild land whatever the world. */
   use?: Partial<Use> | false;
   works?: Work[];
+  /** Things of the land that are gone from the beginning, as `Model.gone` has them: what a player felled, told to the same request again. */
+  gone?: Model['gone'];
   /** How it is drawn, by id of `LOOKS`, with sliders and colours of your own over it. */
   look?: string | { id: string; set?: Record<string, number | string | boolean>; paints?: Record<string, string> };
   state?: Partial<Model['state']>;
@@ -71,8 +73,10 @@ export interface Planned {
 
 /** A request that cannot be met: each conflict says what stood in the way. */
 export class PlanError extends Error {
-  constructor(public conflicts: string[]) {
+  conflicts: string[];
+  constructor(conflicts: string[]) {
     super(`This request cannot be met:\n  - ${conflicts.join('\n  - ')}`);
+    this.conflicts = conflicts;
     this.name = 'PlanError';
   }
 }

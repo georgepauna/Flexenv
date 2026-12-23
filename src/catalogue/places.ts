@@ -15,11 +15,13 @@ import { worldOf } from './worlds';
 
 export interface ParamDef {
   says: string;
+  /** What a number is of: `m` metres. Left out, it is a share, or a number of things where it is `whole`. */
+  unit?: 'm';
   /** A number between two, a yes or no by chance, or one of a few words. */
   range?: [number, number];
   chance?: number;
   of?: string[];
-  /** What a number may be pinned to; left out, half of the least to twice the greatest. */
+  /** What a number may be pinned to; left out, half of the least to twice the greatest. In a place smaller than usual that goes down with what is drawn there (`endsOf`). */
   pin?: [number, number];
   /** A number of things: only whole ones. */
   whole?: boolean;

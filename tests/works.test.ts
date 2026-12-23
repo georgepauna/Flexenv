@@ -126,6 +126,12 @@ describe('a pit', () => {
     for (let k = 0; k < w.index!.length; k += 3) area += up(corners(w, k)) / 2;
     expect(area).toBeCloseTo(35, 3);
   });
+  it('is dry beside a lake, that goes on under its bank, and under the lake where it is dug in its bed', () => {
+    const cellar = (x: number): Land => on(bareVale, { id: 'cellar', kind: 'pit', outline: rectangle([x, 205], 3, 3), depth: 2.5 }), { level } = bareVale.lakes[0];
+    for (const x of [30, 34]) expect(groundAt(cellar(x), x, 205), `${x}`).toBeLessThan(level), expect(waterAt(cellar(x), x, 205)).toBeNull();
+    const l = cellar(14), at = drawn(waterMesh(l, { level: 0, i: 0, j: 3 })!.groups[0].parts.water);
+    for (const [x, z] of [[14.3, 205.4], [15.2, 204.1], [12.8, 206.3]]) expect(waterAt(l, x, z)!.depth).toBeCloseTo(level - groundAt(l, x, z), 9), expect(at(x, z)).toEqual([expect.closeTo(level, 5)]);
+  });
   it('stays open whatever is laid after it', () => {
     const outline = rectangle([0, 0], 6, 6), l = on(hill, { id: 'p', kind: 'pit', outline, depth: 3 }, { id: 'yard', kind: 'level', outline: rectangle([0, 0], 20, 20), skirt: 0, wall: 'limestone' });
     expect(openAt(l, 0, 0)).toBe(true), expect(openAt(l, 8, 0)).toBe(false);
@@ -257,6 +263,15 @@ describe('works that come and go', () => {
     expect(c.dirty.length).toBeGreaterThan(0);
     const none = withWorks(b, []).land;
     for (const [x, z] of places([-120, 30, -30, 110], 500)) expect(groundAt(none, x, z)).toBe(groundAt(bareVale, x, z));
+  });
+  it('are the same land from the model that is kept, whatever has gone from under them', () => {
+    const terrace: Work = { id: 'terrace', kind: 'level', outline: rectangle([-80, 60], 30, 24), y: heightAt(bareVale, -80, 60) + 6, skirt: { slope: 30 } }, over: Work[] = [
+      { id: 'road', kind: 'way', line: [[-140, 60], [-20, 62]], width: 4, skirt: { slope: 30 }, surface: 'gravel' }, { id: 'ditch', kind: 'channel', line: [[-120, 74], [-40, 76]], width: 2, depth: 1, sides: 2, water: 0.4 }, house(1, [-84, 40]), { id: 'far', kind: 'way', line: [[60, -200], [120, -190]], width: 4, skirt: 2, surface: 'gravel' }];
+    const all = withWorks(bareVale, [terrace, ...over]).land, { land: l, dirty } = withWorks(all, all.model.works.slice(1)), again = withWorks(bareVale, JSON.parse(JSON.stringify(l.model.works)) as Work[]).land;
+    expect(heightAt(all, -80, 60) - heightAt(l, -80, 60)).toBeGreaterThan(3);
+    for (const [x, z] of [...places([-150, 20, -10, 110], 3000), ...places([50, -210, 130, -180], 100)]) expect(heightAt(l, x, z)).toBe(heightAt(again, x, z)), expect(waterAt(l, x, z)).toEqual(waterAt(again, x, z));
+    // (the house keeps the height it was built at, and what is nowhere near is not laid again)
+    expect(l.laid[2].y).toBe(all.laid[3].y), expect(l.laid[3]).toBe(all.laid[4]), expect(dirty.some((d) => d[0] > 0)).toBe(false);
   });
   it('are the same land after a journey through JSON, and laid all at once', () => {
     const a = withWorks(bareVale, [house(1, [-80, 60]), house(2, [-60, 66])]).land, works = JSON.parse(JSON.stringify(a.model.works)) as Work[], b = withWorks(bareVale, works).land, c = withWorks(a, works);

@@ -2,7 +2,7 @@
 // what is built later lies over it, and a field is not cut anew for a house put down in it. What a game is told
 // (`parcelsOf`) has the works taken out.
 import pc from 'polygon-clipping';
-import { boxOf, grown, inside, type MPoly, type Poly, type Rect, type Ring, type V2 } from '../geom';
+import { boxOf, grown, inside, meets, type Poly, type Rect, type Ring, type V2 } from '../geom';
 import { cubic, blur } from '../land/raster';
 import { bodyAt, riversAt, wildAt } from '../land/sample';
 import { LAKE, NONE, SEA, type Laid, type Land } from '../land/types';
@@ -389,24 +389,38 @@ export function parcelsOf(land: Land): Field[] {
     // (a step that comes round a hill twice is two fields to a game)
     for (const [n, r] of rest.entries()) k.fields.push({ ...f, id: `${f.id}.${n + 1}`, outline: r, box: boxOf(r) });
   }
-  const cuts = new Map<number, { box: Rect; polys: Poly[] }[]>();
-  for (const { work: w, box, line: l } of land.laid) {
-    const polys: MPoly = w.kind === 'level' || w.kind === 'pool' || w.kind === 'pit' ? [[w.outline]] : (w.kind === 'way' || w.kind === 'channel') ? ribbon(few(l ?? w.line), () => w.width / 2 + 0.5) : [];
-    if (polys.length) put(cuts, box, { box, polys });
-  }
+  const cuts = new Map<number, Cut[]>();
+  for (const l of land.laid) for (const c of cutsOf(l)) put(cuts, c.box, c);
   out = [];
   for (const f of k.fields) {
     if (!f.outline.length) continue;
-    const near = new Set<{ box: Rect; polys: Poly[] }>();
-    if (cuts.size) for (let i = Math.floor(f.box[0] / BUCKET); i <= Math.floor(f.box[2] / BUCKET); i++) for (let j = Math.floor(f.box[1] / BUCKET); j <= Math.floor(f.box[3] / BUCKET); j++) for (const c of cuts.get(key(i, j)) ?? []) near.add(c);
-    const polys = [...near].flatMap((c) => c.polys.filter((p) => touches(p, f.box))), left = polys.length ? without(f.outline, polys) : [f.outline];
-    left.forEach((r, n) => out!.push(r === f.outline ? f : { ...f, id: n ? `${f.id}/${n}` : f.id, outline: r, box: boxOf(r) }));
+    const near = new Set<Cut>();
+    if (cuts.size) for (let i = Math.floor(f.box[0] / BUCKET); i <= Math.floor(f.box[2] / BUCKET); i++) for (let j = Math.floor(f.box[1] / BUCKET); j <= Math.floor(f.box[3] / BUCKET); j++) for (const c of cuts.get(key(i, j)) ?? []) if (meets(c.box, f.box)) near.add(c);
+    if (!near.size) {
+      out.push(f);
+      continue;
+    }
+    // (to clip is dear, and one more house in a town is by few of its fields)
+    const by = [...near];
+    let had = left.get(f);
+    if (!had || had.by.length !== by.length || had.by.some((c, i) => c !== by[i])) left.set(f, (had = { by, of: without(f.outline, by.map((c) => c.poly)).map((r, n) => (r === f.outline ? f : { ...f, id: n ? `${f.id}/${n}` : f.id, outline: r, box: boxOf(r) })) }));
+    out.push(...had.of);
   }
   told.set(land.laid, out);
   return out;
 }
+/** A piece of what a work takes out of the fields it lies on; and what was left of a field when it was last asked about, by the pieces that were near it. */
+interface Cut {
+  poly: Poly;
+  box: Rect;
+}
+const taken = new WeakMap<Laid, Cut[]>(), left = new WeakMap<Field, { by: Cut[]; of: Field[] }>();
+function cutsOf(l: Laid): Cut[] {
+  let c = taken.get(l);
+  if (!c) {
+    const w = l.work, polys: Poly[] = w.kind === 'level' || w.kind === 'pool' || w.kind === 'pit' ? [[w.outline]] : w.kind === 'way' || w.kind === 'channel' ? ribbon(few(l.line ?? w.line), () => w.width / 2 + 0.5) : [];
+    taken.set(l, (c = polys.map((poly) => ({ poly, box: boxOf(poly[0]) }))));
+  }
+  return c;
+}
 const few = (l: readonly V2[]): V2[] => l.filter((_, i) => i % 3 === 0 || i === l.length - 1);
-const touches = (p: Poly, b: Rect): boolean => {
-  const a = boxOf(p[0]);
-  return a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
-};

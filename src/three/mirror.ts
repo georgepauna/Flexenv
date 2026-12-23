@@ -69,11 +69,17 @@ export function mirrorOf(stage: Stage): Mirror {
   const eye = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   card.frustumCulled = false;
   const seen = { uSkySeen: { value: painted.texture as THREE.Texture }, uSeenColor: { value: null as THREE.Texture | null }, uSeenDepth: { value: null as THREE.Texture | null }, uSeen: { value: new THREE.Vector4() }, uClip: { value: new THREE.Matrix4() }, uSight: { value: new THREE.Vector3(0.1, 1000, 0) } };
-  let last: number[] | undefined, clock = NaN, shot: THREE.WebGLRenderTarget | undefined, frame = -1, deep = true;
+  let last: number[] | undefined, clock = NaN, shot: THREE.WebGLRenderTarget | undefined, frame = -1, deep = true, kept: object | undefined;
+  // (what was drawn is gone with the card it was drawn on: after a lost context, or for another renderer)
+  const on = (r: THREE.WebGLRenderer): void => {
+    if (kept === r.properties) return;
+    (kept = r.properties), (last = undefined), (frame = -1), shot?.depthTexture?.dispose(), shot?.dispose(), (shot = undefined);
+  };
   const moodOf = ({ light: l, state: { weather: w } }: Now): number[] => [...l.to.map((v) => v * 4), ...l.zenith, ...l.horizon, ...l.glow, ...l.cloud.lit, w.cloud * 2, l.fog.dense * 2000];
   return {
     uniforms: seen,
     sky(f) {
+      on(f.renderer);
       const mood = moodOf(f.now), manner = stage.look.sky === 'real' ? 0 : 1, m = card.material, still = last && mood.every((v, i) => Math.abs(v - last![i]) < 0.02 + 0.02 * Math.abs(v)) && m.defines.MANNER === manner;
       if (still && Math.abs(f.time - clock) < 1.5) return;
       const { light: l } = f.now, s = l.sky, set = (x: { value: THREE.Vector3 }, v: readonly number[]): THREE.Vector3 => x.value.set(v[0], v[1], v[2]);
@@ -89,6 +95,7 @@ export function mirrorOf(stage: Stage): Mirror {
       (last = mood), (clock = f.time);
     },
     take(r, camera) {
+      on(r);
       const from = r.getRenderTarget();
       const { near, far } = camera as THREE.PerspectiveCamera, { logarithmicDepthBuffer: log, reversedDepthBuffer: turned } = r.capabilities;
       seen.uClip.value.copy(camera.projectionMatrix), seen.uSight.value.set(near, far, turned ? 2 : log ? 1 : 0);

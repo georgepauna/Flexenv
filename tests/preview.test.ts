@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { derive, groundAt, now, PLACES, plan, routeFor, shape, stateOf, strew, thingsNear, waterAt, withWorks, type GameData, type Land, type Now } from '../src';
+import { derive, groundAt, now, PLACES, plan, routeFor, shape, stateOf, strew, thingsNear, waterAt, withWorks, type GameData, type Land, type Now, type V2 } from '../src';
 import { pool } from '../demo/preview/away';
-import { bridgeAt, cleared, deckAt } from '../demo/preview/bridges';
+import { bridgeAt, decksOf } from '../demo/preview/bridges';
 import { GALLERY } from '../demo/preview/gallery';
 import type { Wants } from '../demo/preview/input';
 import { hashOf, keptFrom } from '../demo/preview/kept';
 import { washes } from '../demo/preview/map';
 import { Walker, type About } from '../demo/preview/moves';
-import { endsOf } from '../demo/preview/params';
+import { slideOf } from '../demo/preview/params';
 import { fromHash, read, toHash, write } from '../demo/preview/short';
 import { TOOLS } from '../demo/preview/tools';
 
@@ -31,7 +31,7 @@ describe('the address', () => {
 describe('the panel', () => {
   it('asks for nothing that cannot be made', () => {
     for (const g of GALLERY) expect(() => plan(g.request), g.id).not.toThrow();
-    for (const p of PLACES) for (const s of new Set([p.size.least, p.size.usual, Math.min(p.size.most, 8192)])) for (const [name, d] of Object.entries(p.params)) if (d.range) for (const v of endsOf(d, p, [s, s]).slice(0, 2)) expect(() => plan({ place: p.id, size: s, params: { [name]: v } }), `${p.id} ${s} ${name} ${v}`).not.toThrow();
+    for (const p of PLACES) for (const s of new Set([p.size.least, p.size.usual, Math.min(p.size.most, 8192)])) for (const [name, d] of Object.entries(p.params)) if (d.range) for (const v of slideOf(d, name, p, [s, s]).slice(0, 2)) expect(() => plan({ place: p.id, size: s, params: { [name]: v } }), `${p.id} ${s} ${name} ${v}`).not.toThrow();
   });
 });
 
@@ -125,16 +125,16 @@ describe('the walker', () => {
     const river = shape(plan({ place: 'river', world: 'medieval', seed: 4, size: 512, use: false }).model), line = river.rivers.flatMap((r) => [...r.line]).filter(([x, z]) => Math.hypot(x, z) < 120);
     let c: GameData['crossings'][number] | undefined, over = river;
     for (let i = 0; i < line.length && !c; i += 8) for (const [dx, dz] of [[30, 0], [0, 30]]) {
-      const r = routeFor(river, [line[i][0] - dx, line[i][1] - dz], [line[i][0] + dx, line[i][1] + dz], { width: 4, grade: 0.3, span: 80, id: 'yours/1' });
-      if (r && !c) (over = withWorks(river, [...r.works, ...cleared(river, r.works)]).land), (c = derive(over).crossings.find((q) => q.way === 'yours/1'));
+      const ends: [V2, V2] = [[line[i][0] - dx, line[i][1] - dz], [line[i][0] + dx, line[i][1] + dz]], r = c || ends.some((e) => waterAt(river, ...e)) ? null : routeFor(river, ...ends, { width: 4, grade: 0.3, span: 80, id: 'yours/1' });
+      if (r) (over = withWorks(river, [...river.model.works, ...r.works]).land), (c = derive(over).crossings.find((q) => q.way === 'yours/1'));
     }
-    const bridge = bridgeAt(over, c!), { at, turn, long } = bridge, s = Math.sin(turn), k = Math.cos(turn), b = { ...about(over), deck: (x: number, z: number, from: number) => deckAt([bridge], x, z, from) };
-    expect((['trees', 'under', 'rocks', 'small'] as const).flatMap((l) => thingsNear(over, l, at[0], at[2], long / 2)).filter((t) => deckAt([bridge], t.at[0], t.at[2], Infinity)), 'nothing grows through it').toEqual([]);
+    const bridge = bridgeAt(c!), { at, turn, long } = bridge, s = Math.sin(turn), k = Math.cos(turn), own = decksOf([bridge]), b = { ...about(over), own };
+    expect((['trees', 'under', 'rocks', 'small'] as const).flatMap((l) => thingsNear(over, l, at[0], at[2], long / 2)).filter((t) => own(t.at[0], t.at[2], Infinity)), 'nothing grows through it').toEqual([]);
     for (const to of [1, -1]) {
       const w = new Walker(), along = (): number => ((w.at[0] - at[0]) * s + (w.at[2] - at[2]) * k) * to;
       w.put(b, at[0] - s * (long / 2 + 2) * to, at[2] - k * (long / 2 + 2) * to);
       let least = Infinity;
-      for (let f = 0; f < 300 && along() < long / 2 + 1; f++) w.step(b, 1 / 30, { ...still, ahead: 1 }, Math.atan2(s * to, -k * to), 0), Math.abs(along()) < c!.span / 2 && (least = Math.min(least, w.at[1]));
+      for (let f = 0; f < 600 && along() < long / 2 + 1; f++) w.step(b, 1 / 30, { ...still, ahead: 1 }, Math.atan2(s * to, -k * to), 0), Math.abs(along()) < c!.span / 2 && (least = Math.min(least, w.at[1]));
       expect(along(), 'comes over').toBeGreaterThan(long / 2), expect(least, 'on the planks').toBeCloseTo(at[1], 1);
     }
   });

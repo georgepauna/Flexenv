@@ -1,7 +1,7 @@
 // The promises the rest is built on: a model gives one land; a look changes nothing of it; what is drawn is what is walked;
 // tiles agree whoever asks first.
 import { describe, expect, it } from 'vitest';
-import { groundAt, groundMesh, heightAt, LAYERS, LATTICE, LOOKS, plan, plantOf, PLOT, shape, strew, type Strewn } from '../src';
+import { groundAt, groundMesh, heightAt, LAYERS, LATTICE, lookOf, LOOKS, plan, plantOf, PLOT, shape, strew, type Strewn } from '../src';
 import { landOf } from './support/lands';
 
 const flat = (s: Strewn): string => JSON.stringify([s.count, [...s.kind].map((k) => s.kinds[k]), [...s.variant], [...s.at], [...s.turn], [...s.scale], [...s.tint], [...s.number]]);
@@ -24,6 +24,16 @@ describe('one model, one land', () => {
     expect(Buffer.from(other.height.buffer).equals(Buffer.from(land.height.buffer))).toBe(true);
     for (const layer of LAYERS) expect(flat(strew(other, layer, 1, 1))).toBe(flat(strew(land, layer, 1, 1)));
     expect(plantOf('oak', 2)).toEqual(plantOf('oak', 2));
+  });
+});
+
+describe('a look', () => {
+  it('refuses a slider that no look has, and one set to what it cannot be', () => {
+    const set = (k: string, v: number | string | boolean) => () => lookOf({ id: 'toon', set: { [k]: v } });
+    for (const [k, v, why] of [['glow', 1, /no slider/], ['toString', 'x', /no slider/], ['shade', 'cell', /one of real, soft, cel/], ['leaves', 'card', /cards/], ['shadow', 'red', /#rrggbb/], ['bands', 9, /0 to 4/], ['bright', NaN, /goes from/], ['line', -1, /goes from/], ['facet', 1, /takes a boolean/]] as const) expect(set(k, v), k).toThrow(why);
+    expect(set('grass', 'none')().grass).toBe('none'), expect(set('warm', -0.5)().warm).toBe(-0.5);
+    // (and every look keeps to the same bounds)
+    for (const { id, label: _, says: __, ...sliders } of LOOKS) expect(lookOf({ id, set: sliders })).toEqual(lookOf(id));
   });
 });
 

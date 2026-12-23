@@ -122,7 +122,11 @@ export class Marks {
   private list: { m: Mark; el: HTMLButtonElement; far: HTMLElement; shown: boolean; seen: boolean }[] = [];
   private turn = 0;
   shown = false;
-  constructor(private into: HTMLElement, private go: (m: Mark) => void) {}
+  private into: HTMLElement;
+  private go: (m: Mark) => void;
+  constructor(into: HTMLElement, go: (m: Mark) => void) {
+    (this.into = into), (this.go = go);
+  }
   set(marks: readonly Mark[]): void {
     this.into.replaceChildren();
     this.list = marks.map((m) => {

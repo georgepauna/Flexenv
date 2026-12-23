@@ -2,17 +2,19 @@
 // one can build and how one gets there, what is worth a name, what is seen from where.
 import type { Rect } from '../geom';
 import { parcelsOf } from '../fields';
-import type { Land, River } from '../land/types';
-import { len } from '../maths';
+import { groundAt } from '../land';
+import type { Laid, Land, River } from '../land/types';
+import { cos, len, sin } from '../maths';
+import { STEP } from './bodies';
 import { marksOf } from './marks';
-import type { GameData } from './types';
+import type { Crossing, GameData } from './types';
 
 export * from './types';
 export { STEP } from './bodies';
 export { boxed, collidersIn, ledgesIn, type Plot } from './colliders';
 export { BEARS, floorAt, footing, keepOut } from './footing';
 export { groundTriangles, heightfield, type Heightfield } from './heightfield';
-export { prepare } from './prepare';
+export { prepare, prepared } from './prepare';
 export { rayGround, rayThings, sees, type Met, type MetThing } from './rays';
 export { reach, type Reached, type ReachOptions } from './reach';
 export { routeFor, type Route, type RouteOptions, type Way } from './route';
@@ -33,6 +35,16 @@ function mapped(r: River): GameData['rivers'][number] {
   }
   return { id: r.id, from: r.from, line: keep.map((i) => [r.line[i][0], r.level[i], r.line[i][1]]), width: keep.map((i) => r.width[i]), into: r.into };
 }
+/** A deck goes on over its bank as far as this for a place a foot can step onto it from, metres. */
+const SOUGHT = 8;
+const crossed = (land: Land, { work, crossings }: Laid, wide: number): Crossing[] => (crossings ?? []).map(({ of, from, to, at: [x, z], turn, level, deep, over }, i) => {
+  const y = level + over, [s, c] = [sin(turn), cos(turn)], reach = (e: number): number => {
+    const least = (to - from) / 2 + 0.8;
+    for (let d = least; d < least + SOUGHT; d += 0.4) if (y - groundAt(land, x + s * d * e, z + c * d * e) < STEP - 0.05) return d;
+    return least;
+  };
+  return { id: `crossing/${work.id}.${i + 1}`, way: work.id, of, at: [x, y, z], turn, span: to - from, wide, reach: [reach(-1), reach(1)], level, deep };
+});
 /** What a game is given once of a place, as plain data: what a map shows and what is worth a name. Asked again after a change, it costs only what changed. */
 export function derive(land: Land): GameData {
   const [w, d] = land.model.size, rect: Rect = [-w / 2, -d / 2, w / 2, d / 2];
@@ -42,6 +54,6 @@ export function derive(land: Land): GameData {
     parcels: parcelsOf(land).map(({ id, outline, crop, bounds, gates }) => ({ id, outline, crop, bounds, gates })),
     rivers: land.rivers.map(mapped),
     lakes: land.lakes.map(({ id, middle, level, deep, area }) => ({ id, middle, level, deep, area })),
-    crossings: land.laid.flatMap((l) => (l.crossings ?? []).map((c, i) => ({ id: `crossing/${l.work.id}.${i + 1}`, way: l.work.id, of: c.of, at: [c.at[0], c.level + c.over, c.at[1]] as [number, number, number], turn: c.turn, span: c.to - c.from, level: c.level, deep: c.deep }))),
+    crossings: land.laid.flatMap((l) => (l.work.kind === 'way' ? crossed(land, l, l.work.width) : [])),
   };
 }

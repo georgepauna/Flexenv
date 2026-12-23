@@ -5,7 +5,7 @@ import { ball, cross, unit, type Sink } from '../../mesh/build';
 import { hash, roll2, stream } from '../../rng';
 import { registerGrower } from '../registry';
 import type { Grower, Plant, Species } from '../types';
-import { about, add, apart, arc, between, button, dot, dyed, GOLD, grey, hoop, Kit, long, lozenge, mass, ratio, skin, square, UP, way, whorl, type Arc, type Whorl } from './kit';
+import { about, add, apart, arc, between, button, dot, dyed, GOLD, grey, hoop, Kit, mass, ratio, skin, square, UP, way, whorl, type Arc, type Whorl } from './kit';
 
 // ---- ribbed columns --------------------------------------------------------------------------------------
 /** A ribbed column along a line with a round end: two points to a rib, the crest light with its spines and the groove dark. */
@@ -148,14 +148,17 @@ function pad(out: Sink, b: Pad, sides: number, thick: number, tone: number, move
 const pricklypear: Grower = {
   plant: (s, variant) => padsOf(s, variant).plant,
   mesh(s, variant, { look, lod }) {
-    const { plant: p, list } = padsOf(s, variant), k = new Kit(s, variant, look, lod), body = k.part('leaves', { color: s.leaves[1], varies: s.leaves[0], kind: 'matte', surface: s.bark }), few = k.chunk > 0.7, fat = k.by(0.075, 0.13);
+    const { plant: p, list } = padsOf(s, variant), k = new Kit(s, variant, look, lod), body = k.part('leaves', { color: s.leaves[1], varies: s.leaves[0], kind: 'matte', surface: s.bark, ...(lod === 2 ? { both: true } : {}) }), few = k.chunk > 0.7, fat = k.by(0.075, 0.13);
     const tone = (b: Pad, i: number) => lerp(0.72, 1.1, smooth(0, 1, (b.at[1] + b.size * 0.5) / p.height)) * (0.92 + 0.16 * roll2(k.seed, i, 3));
     if (lod === 2) {
-      // from far off a few long pads from the foot to the ends that stand out most
-      for (const [i, d] of ([[0.05, 1, 0.05], [1, 0.35, 0.2], [-1, 0.35, -0.2], [0.1, 0.5, 1]] as P3[]).entries()) {
-        const far = list.map((b) => add(b.at, b.up, b.size)).reduce((m, q) => (dot(q, d) > dot(m, d) ? q : m)), up = unit(far), f = cross(up, i === 3 ? [1, 0, 0] : [0, 0, 1]), face = unit(cross(f, up)), z = long(far);
-        pad(body, { at: [0, -0.03, 0], up, face, size: z, gen: 0 }, 4, z * 0.08, 0.95, [0, 0, 0], 0.24);
-      }
+      // from far off the same pads as leaves of five corners, seen from both sides
+      const show = list.filter((_, i) => i < 3 || Math.floor((i * 10) / list.length) !== Math.floor(((i - 1) * 10) / list.length)).slice(-13);
+      show.forEach((b, i) => {
+        const x = cross(b.up, b.face), first = body.count;
+        body.moves = [p.height * 0.015 * clamp(b.at[1] / p.height), 0, 0.5];
+        for (const [u, v] of [[-0.17, 0.02], [0.17, 0.02], [0.4, 0.62], [0, 1], [-0.4, 0.62]]) body.vertex(add(add(b.at, x, u * b.size), b.up, v * b.size), unit(add(b.face, UP, 0.4)), [u, v], grey(tone(b, i) * lerp(0.8, 1.05, v)));
+        for (const q of [1, 2, 3]) body.tri(first, first + q, first + q + 1);
+      });
       return k.mesh(p);
     }
     list.forEach((b, i) => pad(body, b, k.at(few ? 9 : 10, 5, 4), b.size * fat, tone(b, i), [p.height * 0.015 * clamp(b.at[1] / p.height), 0, roll2(k.seed, i, 4)]));
@@ -225,6 +228,15 @@ function swords(out: Sink, at: P3, up: P3, r: number, n: number, wide: number, l
     out.tri(f, f + 2, f + 3), out.tri(f + 2, f + 1, f + 3), out.tri(f, f + 1, f + 2);
   }
 }
+/** The same from afar, a triangle to a sword. */
+function daggers(out: Sink, at: P3, r: number, n: number, seed: number, tone: number, sway: number): void {
+  for (let i = 0; i < n; i++) {
+    const u = lerp(0.95, -0.75, (i + 0.5) / n), a = i * GOLD + roll2(seed, i, 1), s = Math.sqrt(1 - u * u), d: P3 = [cos(a) * s, u, sin(a) * s], side = unit(cross(d, UP)), n0 = unit(add(d, UP, 0.5)), first = out.count;
+    out.moves = [sway, 0, 0.5];
+    for (const [k, l, t] of [[-0.26, 0, 0.55], [0.26, 0, 0.55], [0, 1, 1.05]]) out.vertex(add(add(at, side, k * r), d, l * r), n0, [k, l], grey(tone * t * lerp(0.8, 1.05, u * 0.5 + 0.5)));
+    out.tri(first, first + 1, first + 2);
+  }
+}
 /** The same as a cartoonist's burr: a ball whose faces are drawn out into points. */
 function burr(out: Sink, at: P3, r: number, tone: number, sway: number, cuts: number, low: number, dead?: P3): void {
   const { ways, faces } = ball(cuts);
@@ -253,7 +265,7 @@ const yucca: Grower = {
     if (blooms) {
       const flowers = k.part('flowers', { color: '#f0e9d0', varies: '#e8dcc0', kind: 'matte' }), stalk = ratio('#8a8a50', '#f0e9d0'), w = p.height * k.by(0.012, 0.022), sway = (t: number): P3 => [p.height * 0.05 * t * t, 0, 0.4], from = p.height * 0.52, n = k.at(k.chunk > 0.7 ? 12 : 34, 8, 0);
       flowers.tint = stalk, lod < 2 && flowers.tube([[0, at[1], 0], [0, from, 0], [0, p.height * 0.97, 0]], [w, w * 0.9, w * 0.3], k.at(5, 3, 3), (i) => sway(i / 2));
-      if (lod === 2) (flowers.tint = [1, 1, 1]), flowers.tube([[0, at[1], 0], [0, from + p.height * 0.14, 0], [0, p.height, 0]], [w, p.height * 0.034, 0], 3);
+      if (lod === 2) (flowers.tint = [1, 1, 1]), flowers.tube([[0, at[1], 0], [0, from, 0], [0, from + p.height * 0.1, 0], [0, p.height, 0]], [w, w, p.height * 0.034, 0], 3, undefined, (i) => (i < 2 ? stalk : [1, 1, 1]));
       for (let i = 0; i < n; i++) {
         const t = (i + 0.5) / n, o = way(i * GOLD), reach = p.height * 0.062 * sin(lerp(0.9, 2.9, t)) * k.by(1, 1.1), q = add([0, lerp(from, p.height * 0.98, t), 0], o, reach), z = p.height * k.by(0.021, 0.042) * k.at(1, 1.7, 1) * lerp(1.1, 0.7, t);
         flowers.tint = grey(1.05), flowers.moves = sway(t), button(flowers, add(q, UP, -z * 0.4), unit(add(o, UP, -0.7)), z, 5, -0.5, grey(0.8)), button(flowers, q, unit(add(o, UP, 0.9)), z * 0.95, 5, 0.9, grey(0.92));
@@ -310,8 +322,9 @@ const joshua: Grower = {
     }
     if (lod === 2) {
       const fork = limbs[0].line[2], few = heads.length > 7 ? heads.filter((_, i) => Math.floor((i * 7) / heads.length) !== Math.floor(((i - 1) * 7) / heads.length)) : heads;
-      for (const i of [0, few.length >> 1]) bark.tube([fork, few[i].at], [limbs[0].r[1], limbs[0].r[1] * 0.5], 3, undefined, () => grey(0.85));
-      for (const h of few) lozenge(leaves, h.at, h.r * 1.5, h.r * 1.15, 0.9);
+      // (a limb to each head, drawn out to a point within it, or it would hang in the air)
+      for (const h of few) bark.tube([fork, add(h.at, h.up, h.r * 0.3)], [limbs[0].r[1] * 0.9, 0], 3, undefined, () => grey(0.85));
+      few.forEach((h, i) => daggers(leaves, h.at, h.r * 1.05, 7, k.seed + i, lerp(0.85, 1.08, smooth(0.4, 1, h.at[1] / p.height)), sway(h.at[1])));
       return k.mesh(p);
     }
     const each = Math.floor((k.at(2900, 690, 0) - k.spent) / 3 / heads.length);

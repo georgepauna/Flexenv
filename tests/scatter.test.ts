@@ -1,6 +1,6 @@
 // What is strewn: the same whoever asks first, with room round each, out of the water and off the works; and the fields.
 import { describe, expect, it } from 'vitest';
-import { furrowAt, groundAt, heightAt, iceAt, idOf, LAYERS, parcelsOf, plan, plantOf, PLOT, shape, speciesOf, strew, thingOf, thingsNear, treesOver, waterAt, withGone, withWorks, type Climate, type Field, type Land, type Layer, type Strewn, type Use, type V2 } from '../src';
+import { furrowAt, groundAt, heightAt, iceAt, idOf, LAYERS, parcelsOf, plan, plantOf, PLOT, shape, speciesOf, strew, thingOf, thingsNear, treesOver, waterAt, withGone, withWorks, type Climate, type Field, type Land, type Layer, type Strewn, type Use, type V2, type Work } from '../src';
 import { alongLine, inside, offRing } from '../src/geom';
 import { fieldAt } from '../src/fields';
 import { riversAt } from '../src/land/sample';
@@ -140,12 +140,14 @@ describe('what is strewn', () => {
     }
     expect(strew(wood, 'trees', 0, 0).stone).toBeUndefined();
   });
-  it('floats no ice on lava', () => {
-    const sea = (of: 'water' | 'lava'): number => {
-      const m = modelOf({ warmth: -6, rain: 0.5 }, [{ kind: 'base', height: -30 }], undefined, { waters: { sea: true, of } });
-      return all(shape(m), 'rocks', 4).filter((t) => rockForm(t.kind).floats).length;
+  it('floats ice on the water and nowhere else: not over a glacier that goes out to sea, and not on lava', () => {
+    const sea = (of: 'water' | 'lava', rain: number): number => {
+      const land = shape(modelOf({ warmth: -6, rain }, [{ kind: 'base', height: -30 }], undefined, { waters: { sea: true, of } })), ice = all(land, 'rocks', 4).filter((t) => rockForm(t.kind).floats);
+      for (const t of ice) expect(t.y, t.id).toBeCloseTo(waterAt(land, t.x, t.z)?.level ?? NaN, 2);
+      return ice.length;
     };
-    expect(sea('water')).toBeGreaterThan(10), expect(sea('lava')).toBe(0);
+    // (with more snow the most of it lies under a glacier)
+    expect(sea('water', 0.15)).toBeGreaterThan(100), expect(sea('water', 0.5)).toBeGreaterThan(0), expect(sea('lava', 0.15)).toBe(0);
   });
   it('stops trees at the height they stop at', () => {
     const land = shape(modelOf({ warmth: 3, swing: 11, rain: 0.65 }, [{ kind: 'base', height: 200 }, { kind: 'peak', at: [0, 0], radius: 420, height: 800, shape: 'dome', rough: 0.2 }], { biomes: ['boreal'] }, { size: 1024 })), line = ((3 + 11 - 7 - 2.75) / 6.5) * 1000, trees = all(land, 'trees', 8);
@@ -184,6 +186,45 @@ describe('what was done to the land', () => {
     const [first, second] = all(wood, 'trees', 1), less = withGone(wood, [{ layer: 'trees', at: [first.x + 0.2, first.z] }, { layer: 'under', at: [second.x, second.z] }, { layer: 'trees', at: [first.x + 3, first.z + 3] }]).land;
     expect(all(less, 'trees').map((t) => t.id)).toEqual(all(wood, 'trees').map((t) => t.id).filter((id) => id !== first.id));
     expect(thingOf(less, first.id)).toBeNull(), expect(thingOf(wood, first.id)?.kind).toBe(first.kind);
+  });
+  it('fells one thing for each place it is told, and not what is planted there afterwards', () => {
+    const [x, z] = [-70, -40], pair = [{ id: 'one', kind: 'cobble', at: [x, z] as V2 }, { id: 'two', kind: 'cobble', at: [x + 0.3, z] as V2 }], stones = withWorks(meadow, [{ id: 'pair', kind: 'put', things: pair }]).land;
+    expect([thingOf(withGone(stones, [{ layer: 'stones', at: [x, z] }]).land, 'one'), thingOf(withGone(stones, [{ layer: 'stones', at: [x, z] }]).land, 'two')?.kind]).toEqual([null, 'cobble']);
+    expect(['one', 'two'].map((id) => thingOf(withGone(stones, [{ layer: 'stones', at: [x, z] }, { layer: 'stones', at: [x, z] }]).land, id))).toEqual([null, null]);
+    // somebody fells a tree and plants another in its place
+    const [old] = all(wood, 'trees', 1), felled = withGone(wood, [{ layer: 'trees', at: [old.x, old.z] }]).land, again = withWorks(felled, [{ id: 'garden', kind: 'put', things: [{ id: 'new', kind: 'oak', at: [old.x + 0.1, old.z] }] }]).land;
+    expect([thingOf(again, old.id), thingOf(again, 'new')?.kind]).toEqual([null, 'oak']);
+    expect(thingOf(withGone(again, [...again.model.gone, { layer: 'trees', at: [old.x + 0.1, old.z] }]).land, 'new')).toBeNull();
+  });
+  it('is the same land whether trees were felled and houses laid one by one, or it is loaded with all of it', () => {
+    const gone = (['trees', 'under', 'stones', 'rocks'] as Layer[]).flatMap((layer) => all(wood, layer, 1).filter((_, i) => i % 5 === 0).slice(0, 25).map((t) => ({ layer, at: [t.x, t.z] as V2 })));
+    const house = (i: number): Work => ({ id: `h${i}`, kind: 'level', outline: [[0, 0], [9, 0], [9, 7], [0, 7]].map(([x, z]): V2 => [x + ((i * 37) % 110) - 60, z + ((i * 53) % 110) - 60]), skirt: { slope: 30 } });
+    let land = wood;
+    gone.forEach((g, i) => {
+      land = withGone(land, [...land.model.gone, g]).land;
+      if (i % 5 === 0) land = withWorks(land, [...land.model.works, house(i)]).land;
+      // (and some are taken away again)
+      if (i % 15 === 10) land = withWorks(land, land.model.works.filter((_, k) => k !== 1)).land;
+      for (const layer of ['trees', 'under', 'rocks', 'stones'] as Layer[]) strew(land, layer, (i % 2) - 1, ((i >> 1) % 2) - 1);
+    });
+    const other = withGone(withWorks({ ...wood, height: wood.height.slice() }, land.model.works).land, [...land.model.gone].reverse()).land;
+    expect(land.laid.length).toBeGreaterThan(8);
+    for (const layer of ['trees', 'under', 'rocks', 'stones', 'small'] as Layer[]) expect(all(land, layer, 1), layer).toEqual(all(other, layer, 1));
+  });
+  it('is rooted on both sides of a ledge, and nothing of dry land stands in the water under one', () => {
+    const steps = { ...wood, height: wood.height.map((y) => Math.floor(y / 2.4) * 2.4) };
+    let wide = 0;
+    for (const t of all(steps, 'trees')) {
+      // (as wide as it is drawn where it comes out of the ground)
+      const foot = plantOf(t.kind, t.variant).trunk * t.scale, low = Math.min(...Array.from({ length: 8 }, (_, a) => groundAt(steps, t.x + 1.7 * foot * Math.cos(a * 0.7854), t.z + 1.7 * foot * Math.sin(a * 0.7854))));
+      if (foot < 0.3 || groundAt(steps, t.x, t.z) - low > foot * 2.5) continue;
+      wide++, expect(t.y - low, t.id).toBeLessThan(0.12 + 0.3 * foot);
+    }
+    expect(wide).toBeGreaterThan(40);
+    const cliffs = shape(modelOf({ warmth: 9, rain: 0.62 }, [{ kind: 'base', height: 14 }, { kind: 'coast', outline: Array.from({ length: 48 }, (_, i): V2 => [Math.cos(i * 0.1309) * (170 + 40 * Math.sin(i * 1.3)), Math.sin(i * 0.1309) * (170 + 40 * Math.sin(i * 1.3))]), shore: 3, deep: 20, rough: 0.6 }], undefined, { size: 512, seed: 4, waters: { sea: true } }));
+    let shoreside = 0;
+    for (const t of [...all(cliffs, 'under', 4), ...all(cliffs, 'trees', 4)]) if (!habitOf(t.kind).brink && !speciesOf(t.kind).under) shoreside++, expect(waterAt(cliffs, t.x, t.z)?.depth ?? 0, t.id).toBeLessThan(0.02);
+    expect(shoreside).toBeGreaterThan(500);
   });
   it('finds a thing by its id, and what is near by how near it is', () => {
     for (const layer of ['trees', 'rocks', 'under'] as Layer[]) {

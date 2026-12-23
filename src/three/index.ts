@@ -1,6 +1,5 @@
 // flexenv/three: a land as a scene of three.js. The only part of the library that knows an engine.
 import * as THREE from 'three';
-import type { Rect } from '../geom';
 import { shape, waterAt, type Changed, type Land } from '../land';
 import { lookOf, type Look } from '../look';
 import { makeHere, type Maker } from '../make';
@@ -10,8 +9,9 @@ import { dress, makeAir, shadeOf, TREADS, type Air, type Dress } from './air';
 import { makeFinish, type Finish } from './finish';
 import { groundView } from './ground';
 import { makeLamps, type Lamps } from './light';
-import { makeAway, type WorkerLike } from './maker';
-import { plantsView, type PlantsPiece } from './plants';
+import type { Lod } from './batches';
+import { makeAway, type Workers } from './maker';
+import { plantsView, type OneOf, type PlantsPiece, type Thing } from './plants';
 import { skyView } from './sky';
 import { qualityOf, standsAt, type Frame, type Piece, type Quality, type Stage } from './types';
 import { waterView } from './water';
@@ -21,8 +21,9 @@ export { AIR_GLSL, dress, makeAir, shadeOf, tellsLines, TREADS, type Air, type D
 export { strokeAt, type Stroke } from './fall';
 export { toGeometry } from './geometry';
 export { HILLS_GLSL } from './light';
-export { makeAway, type AwayOptions, type WorkerLike } from './maker';
+export { makeAway, type AwayOptions, type WorkerLike, type Workers } from './maker';
 export { materialOf, pictured, shadowOf } from './materials';
+export type { OneOf, Thing } from './plants';
 export { FACING_GLSL, NOISE_GLSL, SNOW_GLSL, WIND_GLSL } from './shaders';
 export { RIPPLE_GLSL } from './swell';
 
@@ -30,9 +31,12 @@ export interface ViewOptions {
   look?: Look | string;
   quality?: Quality | string;
   state?: StateLike;
-  /** A worker that runs `flexenv/worker`, or a function that makes one (and it may be asked for several): what is slow is done there, and a frame's time goes to drawing. */
-  worker?: WorkerLike | (() => WorkerLike);
-  /** Who makes the meshes, in place of that. With neither it is this thread, in the time a frame can spare. */
+  /**
+   * Workers that run `flexenv/worker`, or a function that makes one (and it may be asked for several): what is slow is done there, and a frame's time goes to drawing. What a function made goes with the view. Workers that are given are the
+   * game's: they stay when the view is disposed of, and the view of the next place may be given them.
+   */
+  worker?: Workers;
+  /** Who makes the meshes, in place of that; the game's too. With neither it is this thread, in the time a frame can spare. */
   maker?: Maker;
   /** Lets the weather go by itself, as the place's climate has it at each hour; what is set of it holds until then. The clock goes on with it, at the pace of the place's own day or by `hoursPerSecond`. */
   wander?: boolean;
@@ -57,6 +61,14 @@ export interface Stats {
 }
 const at = new THREE.Vector3(), flat = new THREE.Vector3(), size = new THREE.Vector2(), clock = (): number => performance.now(), rest = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 
+/** Whether a thing's metres are the world's. */
+const still = (o: THREE.Object3D): boolean => {
+  for (let x: THREE.Object3D | null = o; x; x = x.parent) if (x.position.lengthSq() || x.scale.x !== 1 || x.scale.y !== 1 || x.scale.z !== 1 || x.quaternion.w * x.quaternion.w < 1 || (!x.matrixAutoUpdate && !x.matrix.equals(plain))) return false;
+  return true;
+}, plain = new THREE.Matrix4();
+/** Somewhere to draw that three.js makes the same shaders for as for the canvas. */
+const asCanvas = (r: THREE.WebGLRenderer): THREE.WebGLRenderTarget => ((t) => ((t.texture.colorSpace = r.outputColorSpace), Object.assign(t, { isXRRenderTarget: true })))(new THREE.WebGLRenderTarget(...r.getDrawingBufferSize(size).toArray()));
+
 /** A place to look at: put `object` in a scene, call `update` each frame, and `render` in place of the renderer's own for the look's finish. */
 export class View {
   /** Stands at the origin of the scene and is not to be moved: the land's metres are the scene's. */
@@ -77,8 +89,15 @@ export class View {
   private finish: Finish;
   /** Materials made for the shadows of what a game had dressed. */
   private shades: THREE.Material[] = [];
+  private mine: boolean;
+  private over = false;
+  /** What renderers have of their own cards. It is another after the context was lost and given back. */
+  private cards = new WeakSet<object>();
+  private known = false;
+  private moved = false;
   constructor(from: Land | Model, o: ViewOptions = {}) {
     const land = 'height' in from ? from : shape(from), look = typeof o.look === 'object' ? o.look : lookOf(o.look ?? land.model.look), quality = typeof o.quality === 'object' ? o.quality : qualityOf(o.quality ?? 'medium');
+    (this.mine = !o.maker), o.maker?.change(land);
     this.stage = { land, look, quality, air: this.air, make: o.maker ?? (o.worker ? makeAway(o.worker, land) : makeHere(land, clock)) };
     this.state = stateOf(land.model, o.state);
     this.now = now(land.model, this.state);
@@ -150,16 +169,29 @@ export class View {
     });
     return object;
   }
+  /**
+   * One plant or rock as an object of the game's own, in the look, light and air of the place: a felled tree that falls, a stone in the hand. `of` is what `thingOf` or `thingsNear` gave, or no more than its `kind`; `lod` how finely it is made, 0 the
+   * finest. It comes when it is whole, while the game goes on calling `update`: only then take the one it stands for out of the land (`withGone`), and nobody sees them change places. It has another look when the view has, and is to be
+   * put in the scene, and disposed of (`dispose`), by the game.
+   */
+  thing(of: OneOf, lod: Lod = 0): Promise<Thing> {
+    return this.plants.thing(of, lod);
+  }
   /** Paints every plant and rock by the level it is drawn at, to see how a scene is laid out. */
   showLevels(on: boolean): void {
     this.plants.levels(on);
   }
   /** To be called once a frame, before the scene is drawn: settles the moment, and has made what the eye will want next. `dt` in seconds; `time` is the game's own clock, where it keeps one. */
   update(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: ViewCamera, dt: number, time = this.state.time + dt): void {
-    this.frame(renderer, scene, camera, dt, time, this.quality.spare);
+    // (the first frame of many a game has no last one to count from: a NaN taken into the wind and the clock would never leave them again)
+    this.frame(renderer, scene, camera, dt || 0, Number.isFinite(time) ? time : this.state.time, this.quality.spare);
   }
   private frame(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: ViewCamera, dt: number, time: number, spare: number): void {
+    if (this.over) return;
     const from = clock();
+    // (another card, or the same one after its context was lost: what is drawn once and kept, as the pictures of trees, is to be drawn again)
+    if (!this.cards.has(renderer.properties)) this.cards.add(renderer.properties), this.known && this.restyle(), (this.known = true);
+    if (!this.moved && !still(this.object)) (this.moved = true), console.warn('flexenv: the view, or what it is in, is moved, turned or scaled. The metres of the land are those of the scene: move the camera and the rest of the scene instead');
     // (how far the wind has gone, from what it had gone: a state that says nothing of it has had this wind all along)
     const { wander, hoursPerSecond } = this, gone = wander || hoursPerSecond ? advance(this.land.model, this.state, dt, { wander, hoursPerSecond }) : this.state;
     this.state = { ...gone, time, run: this.now.wind.run + this.now.wind.speed * dt };
@@ -191,9 +223,27 @@ export class View {
     do {
       this.frame(renderer, scene, camera, 0, this.state.time, 40), tell?.(this.stats.waiting);
       await rest();
-    } while (!this.ready);
+    } while (!this.over && !this.ready);
+    if (!this.over && !renderer.xr.isPresenting) await this.warm(renderer, scene, camera);
+  }
+  /** Has the shaders made that the picture wants, away from this thread where the machine can, and draws it once where nobody sees it: so the first frame that is shown has nothing to do but draw. */
+  private async warm(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: ViewCamera): Promise<void> {
+    const own = renderer.render, was = renderer.getRenderTarget(), asked = new Set<THREE.Material>(), aside = was ? null : asCanvas(renderer);
+    const draw = (): void => (renderer.setRenderTarget(aside ?? was), this.finish.render(renderer, scene, camera, this.now), renderer.setRenderTarget(was));
+    renderer.render = (s, c) => renderer.compile(s, c).forEach((m) => asked.add(m));
+    try {
+      draw();
+    } finally {
+      renderer.render = own;
+    }
+    const waits = (m: THREE.Material): boolean => (renderer.properties.get(m) as { currentProgram?: { isReady(): boolean } }).currentProgram?.isReady() === false;
+    while (!this.over && [...asked].some(waits)) await rest();
+    // (and what is asked for in passing only: shadows, lists on their way to the card)
+    if (!this.over) draw();
+    aside?.dispose();
   }
   render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: ViewCamera): void {
+    if (this.over) return;
     const { info } = renderer, own = info.autoReset;
     // (a finish draws more than once, and three.js would count the last of them alone)
     if (own) info.reset(), (info.autoReset = false);
@@ -202,6 +252,7 @@ export class View {
     (this.stats.calls = info.render.calls - calls), (this.stats.triangles = info.render.triangles - triangles), (info.autoReset = own);
   }
   dispose(): void {
-    this.pieces.forEach((p) => p.dispose()), this.lamps.dispose(), this.finish.dispose(), this.stage.make.dispose(), this.shades.forEach((m) => m.dispose()), this.object.removeFromParent();
+    if (this.over) return;
+    (this.over = true), this.pieces.forEach((p) => p.dispose()), this.lamps.dispose(), this.finish.dispose(), this.mine && this.stage.make.dispose(), this.shades.forEach((m) => m.dispose()), this.object.removeFromParent();
   }
 }

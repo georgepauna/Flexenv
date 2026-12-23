@@ -68,7 +68,10 @@ export class Flow {
   hollows = 0;
   private basin: Int32Array;
   private givers: Uint8Array;
-  constructor(readonly nx: number, readonly nz: number) {
+  readonly nx: number;
+  readonly nz: number;
+  constructor(nx: number, nz: number) {
+    (this.nx = nx), (this.nz = nz);
     const N = (this.N = nx * nz);
     (this.to = new Int32Array(N)), (this.order = new Int32Array(N)), (this.spill = new Float32Array(N)), (this.basin = new Int32Array(N)), (this.givers = new Uint8Array(N));
   }

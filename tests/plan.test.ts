@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { heightAt, plan, PlanError, PLACES, shape, waterAt, WORLDS, type Constraint, type Land, type Model, type Request } from '../src';
 import { placesFor } from '../src/catalogue/places';
+import { endsOf } from '../src/plan';
 import { stream } from '../src/rng';
 
 /** What is said against a request. */
@@ -121,11 +122,20 @@ describe('a parameter', () => {
       }
     }
   });
-  it('may be at either end of what it can be', () => {
-    for (const p of PLACES) for (const end of [0, 1]) {
-      const params = Object.fromEntries(Object.entries(p.params).map(([name, d]) => [name, d.range ? (d.pin ?? [d.range[0] / 2, d.range[1] * 2])[end] : d.of ? d.of[end ? d.of.length - 1 : 0] : !!end]));
-      expect(odd(plan({ place: p.id, seed: 3, params }).model), `${p.id} ${end}`).toBeNull();
+  it('may be at either end of what it can be at every size, and no farther', () => {
+    for (const p of PLACES) for (const size of [p.size.least, p.size.usual, p.size.most]) for (const end of [0, 1]) {
+      const params = Object.fromEntries(Object.entries(p.params).map(([name, d]) => [name, d.range ? endsOf(p, name, size)!.may[end] : d.of ? d.of[end ? d.of.length - 1 : 0] : !!end]));
+      expect(odd(plan({ place: p.id, seed: 3, size, params }).model), `${p.id} ${size} ${end}`).toBeNull();
+      for (const [name, d] of Object.entries(p.params)) if (d.range) {
+        const { drawn, may } = endsOf(p, name, size)!, past = may[end] + (end ? 1 : -1) * Math.max(0.02, Math.abs(may[end]) * 0.02);
+        expect(may[0] - 0.01 <= drawn[0] && drawn[0] <= drawn[1] && drawn[1] <= may[1] + 0.01, `${p.id} ${name}`).toBe(true);
+        expect(against({ place: p.id, size, params: { [name]: past } }).some((s) => s.includes(name)), `${p.id} ${name} ${past}`).toBe(true);
+      }
     }
+    expect(endsOf(PLACES[0], 'nothing', 512)).toBeNull(), expect(endsOf(PLACES[0], 'toString', 512)).toBeNull();
+  });
+  it('is of metres where its sentence says so', () => {
+    for (const p of PLACES) for (const [name, d] of Object.entries(p.params)) expect(d.unit === 'm', `${p.id} ${name}`).toBe(!!d.range && /metres/i.test(d.says));
   });
 });
 
@@ -195,6 +205,11 @@ describe('what is asked for over the place', () => {
     expect(waterAt(land, 40, 120)?.of).toBe('mere');
     // (the place's own river stays where only a lake is said)
     expect(plan({ place: 'river', seed: 2, waters: { held: [{ at: [0, 0], radius: 30 }] } }).model.waters.said).toEqual(plan({ place: 'river', seed: 2 }).model.waters.said);
+  });
+  it('is what a player took away, as the model has it', () => {
+    const gone: Model['gone'] = [{ layer: 'trees', at: [12, -4] }];
+    expect(plan({ place: 'hills', seed: 1, size: 256, gone }).model.gone).toEqual(gone), expect(plan({ place: 'hills', seed: 1, size: 256 }).model.gone).toEqual([]);
+    expect(against({ gone: [{ layer: 'forest', at: [0, 0] }, { layer: 'trees' }, { layer: 'trees', at: [0, NaN] }] }).map((s) => s.match(/gone\[\d\]/)?.[0])).toEqual(['gone[0]', 'gone[1]', 'gone[2]']);
   });
   it('is refused where a river or a lake that is said makes no sense', () => {
     const said = against({ place: 'hills', size: 512, waters: { said: [{ line: [[0, 0]], width: 4 }, { line: [[900, 0], [990, 0]], width: 4 }, { line: [[-100, 0], [100, 0], [0, 80], [0, -80]], width: 9999, deep: 3 }], held: [{ at: [0, 0], radius: 50 }, { at: [60, 0], radius: 50 }, { at: [400, 0], radius: 9 }, { id: 'a', at: [0, 200], radius: 9 }, { id: 'a', at: [0, -200], radius: 9 }] } });

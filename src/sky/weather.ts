@@ -23,7 +23,7 @@ export const WEATHERS: Record<string, Weather> = {
   hail: w(0.95, 0.85, 4000, 2, { falls: 'hail', hard: 0.7, gusts: 0.7, thunder: 0.25, lies: 0.2 }),
   flurries: w(0.8, 0.3, 7000, 0.9, { falls: 'snow', hard: 0.2, lies: 0.1 }),
   snow: w(1, 0.38, 1500, 0.8, { falls: 'snow', hard: 0.55 }),
-  blizzard: w(1, 0.6, 130, 3.4, { falls: 'snow', hard: 1, gusts: 0.7, lies: 0.1 }),
+  blizzard: w(1, 0.42, 130, 3.4, { falls: 'snow', hard: 1, gusts: 0.7, lies: 0.1 }),
   mist: w(0.55, 0.2, 1000, 0.3, { lies: 0.7, gusts: 0.1 }),
   fog: w(0.9, 0.3, 100, 0.2, { lies: 0.35, gusts: 0.05 }),
   haze: w(0.12, 0.1, 10000, 0.7, { haze: '#d6c3a0', lies: 0.08 }),
@@ -42,7 +42,7 @@ export function blend(a: Weather, b: Weather, t: number): Weather {
   const same = a.falls === b.falls, near = t < 0.5 ? a : b, of = (k: 'cloud' | 'dark' | 'lies' | 'wind' | 'gusts' | 'thunder'): number => lerp(a[k], b[k], t), hard = same ? lerp(a.hard, b.hard, t) : near.hard * Math.abs(1 - 2 * t);
   const haze = a.haze && b.haze ? mixHex(a.haze, b.haze, t) : (a.haze ?? b.haze);
   return {
-    cloud: of('cloud'), dark: of('dark'), falls: near.falls, hard, sight: a.sight === b.sight ? a.sight : exp(lerp(log(a.sight), log(b.sight), t)), lies: of('lies'), wind: of('wind'), gusts: of('gusts'), thunder: of('thunder'),
+    cloud: of('cloud'), dark: of('dark'), falls: near.falls, hard, sight: a.sight === b.sight ? a.sight : exp(lerp(log(Math.max(a.sight, 1)), log(Math.max(b.sight, 1)), t)), lies: of('lies'), wind: of('wind'), gusts: of('gusts'), thunder: of('thunder'),
     ...(haze ? { haze, tints: lerp(a.haze ? (a.tints ?? 1) : 0, b.haze ? (b.tints ?? 1) : 0, t) } : {}),
   };
 }

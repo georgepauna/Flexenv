@@ -101,11 +101,11 @@ const headed: Grower = {
     else ringed(bark, line, clamp(rows, 5, id === 'treefern' ? 12 : 20), sides, swell, id === 'treefern' ? k.by(0.05, 0.08) : k.by(0.035, 0.11), sway);
 
     // the leaves, from the one that stands to the ones that hang
-    const many = Math.round(k.at(k.by(s.p.leaves, s.p.leaves * 0.36), k.by(s.p.leaves * 0.62, s.p.leaves * 0.34), s.layer === 'trees' ? Math.min(8, s.p.leaves * 0.42) : 5)), wide = leaf * s.p.wide * k.by(1, k.drawn ? 1.35 : 1.7) * k.at(1, 1.12, 1.4);
+    const many = Math.round(k.at(k.by(s.p.leaves, s.p.leaves * 0.36), k.by(s.p.leaves * 0.62, s.p.leaves * 0.34), s.layer === 'trees' ? (k.drawn ? Math.min(15, s.p.leaves * 0.62) : Math.min(8, s.p.leaves * 0.42)) : 5)), wide = leaf * s.p.wide * k.by(1, k.drawn ? 1.35 : 1.7) * k.at(1, 1.12, 1.4);
     const steps = k.at(look.facet ? 4 : k.drawn ? 8 : 6, k.drawn ? 4 : 3, 2);
     whorl(k.seed, many, HEADS[id]).forEach((l) => {
       const a = arc({ ...l.bent, long: l.bent.long * leaf, at: add(heart, way(l.bent.turn), p.trunk * fat * lerp(0.25, 0.72, l.age)) }, steps), o = leafy(s, k, a, wide, l.roll, l.age, top);
-      if (k.drawn) leafAlong(leaves, a, { ...o, strips: k.at(many * steps * 8 < 2100 ? 2 : 1, 1, s.layer === 'trees' ? 1 : 0) });
+      if (k.drawn) leafAlong(leaves, a, { ...o, strips: k.at(many * steps * 8 < 2100 ? 2 : 1, 1, 0) });
       else if (lod === 2) leafAlong(leaves, a, { ...o, strips: s.layer === 'trees' ? 1 : 0, wide: (t) => palmish(wide, 0.05)(t) * 0.8 + 0.02 });
       else combAlong(leaves, a, lod ? 3 : Math.max(4, Math.round(s.p.teeth)), { ...o, wide: palmish(wide), cut: 0.55 });
     });

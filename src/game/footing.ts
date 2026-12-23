@@ -11,16 +11,17 @@ import { puddleAt, snowAt, snowLies, wetAt } from '../sky/lying';
 import type { Now } from '../sky/types';
 import { SURFACE_IDS, surfaceInfo, type Ground } from '../surface/ids';
 import { bodiesAt, off, offBody, over, STEP, topOf, type Body } from './bodies';
-import type { Footing } from './types';
+import type { Floor, Floors, Footing } from './types';
 
 /** Ice no thicker than this gives under a body, metres. */
 export const BEARS = 0.1;
 // what the last question found, so that asking makes no garbage
-const found: { y: number; body: Body | null; ice: boolean; level: number } = { y: 0, body: null, ice: false, level: 0 };
-function find(land: Land, x: number, z: number, from: number, now: Now | undefined): number {
+const found: { y: number; body: Body | null; ice: boolean; own: Floor | null } = { y: 0, body: null, ice: false, own: null };
+function find(land: Land, x: number, z: number, from: number, now: Now | undefined, own: Floors | undefined): number {
+  (found.body = null), (found.ice = false);
+  if ((found.own = own?.(x, z, from) ?? null)) return (found.y = found.own.y);
   let y = groundAt(land, x, z);
   const most = from + STEP, list = bodiesAt(land, x, z);
-  (found.body = null), (found.ice = false);
   for (let i = 0; i < list.length; i++) {
     const b = list[i];
     if (!b.bears || !over(b, x, z)) continue;
@@ -37,9 +38,9 @@ function find(land: Land, x: number, z: number, from: number, now: Now | undefin
  * The height of the floor under a foot at `from`: the highest of the ground, what bears on it and, with `now`, ice that bears, that is no more
  * than a step (0.35 m) above it. Where the ground itself is higher it is the ground all the same: a wall to whoever stands
  * below it, as Flexoid's `Terrain.ground` has it. Without `from`, the highest there is. A body with a longer step asks
- * from so much higher.
+ * from so much higher. `own` are the game's own floors, which come before all of these.
  */
-export const floorAt = (land: Land, x: number, z: number, from = Infinity, now?: Now): number => find(land, x, z, from, now);
+export const floorAt = (land: Land, x: number, z: number, from = Infinity, now?: Now, own?: Floors): number => find(land, x, z, from, now, own);
 
 /** How much of its grip each kind of ground loses in the wet. */
 const SLIPS: Record<Ground['sound'], number> = { grass: 0.25, leaves: 0.25, dirt: 0.3, mud: 0.15, sand: 0, gravel: 0.1, rock: 0.35, snow: 0.1, ice: 0.4, water: 0, wood: 0.45, ash: 0.3, crop: 0.2, paving: 0.25 };
@@ -52,9 +53,9 @@ function surfaceOf(land: Land, b: Body): string {
   return ROCKS.find((f) => f.id === b.kind)?.of ?? b.stone ?? countryAt(lieOf(land), b.x, b.z, 0.5).kind.stone;
 }
 /** All that a foot finds at a place, coming down from height `from`, at a moment. */
-export function footing(land: Land, x: number, z: number, from = Infinity, now?: Now): Footing {
-  const y = find(land, x, z, from, now), { body, ice } = found, bare = !body && !ice, water = ice ? null : waterAt(land, x, z, now), deep = water ? water.level - y : 0;
-  const f: Footing = { y, on: body ? body.solid.of : ice ? 'frozen' : iceAt(land, x, z) > 0.3 ? 'glacier' : 'ground', surface: 'ice', sinks: 0, grip: 0, pace: 0, sound: 'ice' };
+export function footing(land: Land, x: number, z: number, from = Infinity, now?: Now, own?: Floors): Footing {
+  const y = find(land, x, z, from, now, own), { body, ice, own: laid } = found, bare = !body && !ice && !laid, water = ice ? null : waterAt(land, x, z, now), deep = water ? water.level - y : 0;
+  const f: Footing = { y, on: laid ? laid.on : body ? body.solid.of : ice ? 'frozen' : iceAt(land, x, z) > 0.3 ? 'glacier' : 'ground', surface: 'ice', sinks: 0, grip: 0, pace: 0, sound: 'ice' };
   let most = 0;
   const take = (id: string, share: number): void => {
     const g = surfaceInfo(id).ground ?? WOOD;
@@ -62,9 +63,9 @@ export function footing(land: Land, x: number, z: number, from = Infinity, now?:
     if (share > most) (most = share), (f.surface = id), (f.sound = g.sound);
   };
   if (bare) for (const [id, share] of coverAt(land, x, z, { wide: 0.4, y })) take(SURFACE_IDS[id], share);
-  else take(body ? surfaceOf(land, body) : 'ice', 1);
+  else take(laid ? (laid.surface ?? 'deadwood') : body ? surfaceOf(land, body) : 'ice', 1);
   if (now) {
-    const wet = deep > 0 ? 1 : ice ? 0 : Math.max(wetAt(land, x, z, now), puddleAt(land, x, z, now)), snow = deep > 0 ? 0 : body ? snowLies(land, x, z, y, 1, now) : snowAt(land, x, z, now);
+    const wet = deep > 0 ? 1 : ice ? 0 : Math.max(wetAt(land, x, z, now), puddleAt(land, x, z, now)), snow = deep > 0 ? 0 : body || laid ? snowLies(land, x, z, y, 1, now) : snowAt(land, x, z, now);
     f.grip *= 1 - SLIPS[f.sound] * wet;
     if (bare && (f.sound === 'dirt' || f.sound === 'crop')) (f.sinks += 0.03 * wet), (f.pace *= 1 - 0.1 * wet);
     if (snow > 0.005) {

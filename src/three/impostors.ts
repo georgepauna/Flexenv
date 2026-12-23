@@ -179,7 +179,10 @@ export class Pictures {
   private lost = false;
   /** Kept a little to one side of the plain clock's zero, so that `born` 0 is long ago. */
   clock = 1;
-  constructor(private stage: Stage, private shelf: Shelf) {
+  private stage: Stage;
+  private shelf: Shelf;
+  constructor(stage: Stage, shelf: Shelf) {
+    (this.stage = stage), (this.shelf = shelf);
     this.material = this.dressed();
     this.shadow = shadowed(this.uniforms);
   }

@@ -35,7 +35,9 @@ const linear = (hex: string): THREE.Vector3 => {
   return new THREE.Vector3(c.r, c.g, c.b);
 };
 export function makeAir(): Air {
-  const v = () => new THREE.Vector3(), line = new THREE.Vector3(), u: Record<string, THREE.IUniform> = {
+  const v = () => new THREE.Vector3(), line = new THREE.Vector3(), luma = (c: readonly number[]): number => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  let shadowed = 0;
+  const u: Record<string, THREE.IUniform> = {
     uTime: { value: 0 }, uWind: { value: new THREE.Vector4(1, 0, 0, 0) }, uRun: { value: 0 }, uAbove: { value: v() }, uBelow: { value: v() },
     uUnder: { value: v() }, uUnderColor: { value: v() }, uUnderFades: { value: v() }, uYear: { value: 1.5 }, uSnow: { value: new THREE.Vector2() }, uSeed: { value: hash(0, 'snowline') }, uWet: { value: new THREE.Vector2() }, uPoster: { value: 0 },
     uTread: { value: Array.from({ length: TREADS }, () => new THREE.Vector4()) }, uSunTo: { value: new THREE.Vector3(0, 1, 0) }, uSun: { value: v() }, uExpose: { value: 1 },
@@ -52,7 +54,7 @@ export function makeAir(): Air {
     setLook(l) {
       u.uShade.value.set(l.shade === 'real' ? 0 : l.shade === 'soft' ? 1 : 2, l.bands, l.edge, l.hatch);
       const s = linear(l.shadow);
-      u.uShadowTint.value.set(s.x, s.y, s.z, l.shadowed), u.uMore.value.set(l.fill, l.rim, 0, 0), line.copy(linear(l.lineColor));
+      u.uShadowTint.value.set(s.x, s.y, s.z, (shadowed = l.shadowed)), u.uMore.value.set(l.fill, l.rim, 0, 0), line.copy(linear(l.lineColor));
       u.uGrade.value.set(l.saturation, l.contrast, l.warm, l.haze), (u.uPoster.value = l.poster);
     },
     setLand(land) {
@@ -66,6 +68,9 @@ export function makeAir(): Air {
       u.uUnder.value.set(d.under.dense, under ?? 0, under === null ? 0 : 1), u.uUnderColor.value.set(...d.under.color), u.uUnderFades.value.set(...d.under.fades);
       (u.uYear.value = y.year), u.uSnow.value.set(y.snow, y.line), u.uWet.value.set(y.wet, y.pools);
       u.uSunTo.value.set(...d.to), u.uSun.value.set(...d.sun);
+      // (a painter's shade is blue beside the light of a sun; under a shut sky all is shade, and snow would be blue under grey)
+      const sunny = luma(d.sun) / (luma(d.sun) + luma(d.above) + 1e-6);
+      u.uShadowTint.value.w = shadowed * (0.3 + 0.7 * THREE.MathUtils.smoothstep(sunny, 0.03, 0.4));
       u.uFogColor.value.set(...d.fog.color), u.uFogGlow.value.set(...d.glow), u.uFogHue.value.set(...d.fog.hue), u.uFog.value.set(d.fog.dense, d.fog.thins);
     },
   };
@@ -117,12 +122,14 @@ void lookDirect(const in IncidentLight lamp, const in vec3 at, const in vec3 fac
   if (comes > 0.0) {
     // through a leaf comes light of its own colour, yellower, and most of it to an eye that looks towards the lamp
     float towards = pow(saturate(dot(eye, -l.direction)), 5.0), s = uShade.x < 0.5 ? shade : litBy(1.0, shade, 0.0);
-    sum.directDiffuse += l.color * s * comes * pigment * uThrough * RECIPROCAL_PI * (0.34 * saturate(0.5 - 0.5 * d) + 0.75 * towards * (1.0 - 0.6 * saturate(d)));
+    sum.directDiffuse += l.color * s * comes * pigment * uThrough * RECIPROCAL_PI * ((uShade.x < 0.5 ? 0.55 : 0.34) * saturate(0.5 - 0.5 * d) + 0.75 * towards * (1.0 - 0.6 * saturate(d)));
   }
   if (uShade.x < 0.5) {
     l.color *= shade; litAll = max(litAll, saturate(d) * shade);
     // (a crown is no wall: light gets in some way past the edge of what faces it)
-    vec3 f = comes > 0.0 ? normalize(face + l.direction * 0.45 * comes) : face; ${own}(l, at, f, eye, coat, material, sum); return;
+    vec3 f = comes > 0.0 ? normalize(face + l.direction * 0.45 * comes) : face, shone = sum.directSpecular; ${own}(l, at, f, eye, coat, material, sum);
+    // (nor is it a mirror: thousands of leaves that all shone as one flat face does towards a low sun would be white, where each lets it through green)
+    sum.directSpecular = mix(sum.directSpecular, shone, 0.85 * comes * uOwn.y); return;
   }
   float k, power = max(max(l.color.r, l.color.g), max(l.color.b, 1e-6));
   if (comes > 0.0) d = mix(d, d * 0.72 + 0.26, comes);
@@ -252,7 +259,10 @@ float lampShade = 1.0, lampNear = 0.0, litAll = 0.0, ownBrush = 0.0, ownSnow = -
     } else f = f.replace('#include <specularmap_fragment>', () => `#include <specularmap_fragment>\n${o.turns ? TURNED : ''}\ndiffuseColor.rgb = pigmentOf(diffuseColor.rgb);`);
     s.fragmentShader = f.replace('#include <opaque_fragment>', () => `${model ? RIM : ''}
 outgoingLight = min(outgoingLight, vec3(24.0));
-if (uGrade.y != 1.0) { float p = 0.2 / uExpose, l = max(lumaOf(outgoingLight), 1e-6); outgoingLight *= pow(l / p, uGrade.y - 1.0); }
+if (uGrade.y != 1.0) {
+  // (what is darker than a grey card in the light of the moment grows darker, and lighter what is lighter than one that is shown as grey: by the second alone all of a night would be dark, and black)
+  float l = max(lumaOf(outgoingLight), 1e-6), grey = 0.2 / uExpose; outgoingLight *= pow(l / clamp(l, min(grey, 0.2 * lumaOf(uAbove + uSun * max(uSunTo.y, 0.0)) + 1e-6), grey), uGrade.y - 1.0);
+}
 outgoingLight = throughAir(outgoingLight, vPlace);
 { float kind = floor(uOwn.z * 3.0 + 0.5) * 64.0 + floor(vWho * 63.9); ownLines = vec4(${model ? 'facingPut(plainFace)' : '0.5, 0.5'}, kind / 255.0, mix(1.0, toldTwice(kind), uOpaque)); }
 #include <opaque_fragment>`);

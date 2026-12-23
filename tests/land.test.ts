@@ -1,7 +1,8 @@
 // The land as it is made: the same everywhere, its rivers run down to what they say they run into, its lakes hold their water,
 // and each form and each kind of wear does what is said of it.
 import { beforeAll, describe, expect, it } from 'vitest';
-import { beyondAt, firnLine, groundAt, landFrom, packLand, printOf, shape, waterAt, LAKE, NONE, SEA, type Land } from '../src/land';
+import type { V2 } from '../src/geom';
+import { beyondAt, firnLine, groundAt, heightAt, landFrom, packLand, printOf, shape, waterAt, LAKE, NONE, SEA, type Land } from '../src/land';
 import { cubic } from '../src/land/raster';
 import { formersOf, raise } from '../src/land/raise';
 import type { Model } from '../src/model';
@@ -134,6 +135,23 @@ describe('rivers', () => {
       expect(over / Math.max(1, all), name).toBeLessThan(0.02);
     }
   });
+  it('run in the lowest of the ground beside them, and not along a dam between the clefts of a face of rock', () => {
+    // (what the raster has as a gully the rock over it must not turn round)
+    for (const [place, seed] of [['valley', 7], ['gorge', 6]] as const) {
+      const l = shape(plan({ place, seed, size: 512 }).model);
+      let many = 0;
+      for (const r of l.rivers) for (let i = 3; i < r.line.length - 3; i++) {
+        const [x, z] = r.line[i], [a, b] = r.line[i + 1], q = Math.hypot(a - x, b - z) || 1;
+        if (r.falls.some((f) => Math.abs(f.at - i) < 12)) continue;
+        for (const side of [-1, 1]) for (let d = r.width[i] / 2 + r.bank[i]; d < 9; d += 1.5) {
+          const u = x - ((b - z) / q) * d * side, v = z + ((a - x) / q) * d * side, near = Math.min(...r.line.slice(Math.max(0, i - 8), i + 9).map((p) => Math.hypot(p[0] - u, p[1] - v)));
+          if (near < d - 0.5 || Math.abs(u) > 250 || Math.abs(v) > 250 || cubic(l.height, l.nx, l.nz, (u + 256) / l.cell, (v + 256) / l.cell) < r.level[i] + 0.5) continue;
+          many++, expect(heightAt(l, u, v) - r.level[i], `${place} ${seed} ${r.id} ${i} at ${u.toFixed(1)}, ${v.toFixed(1)}`).toBeGreaterThan(-1.2);
+        }
+      }
+      expect(many, place).toBeGreaterThan(100);
+    }
+  });
   it('that were said go where they were said to, as wide as they were said to be', () => {
     const l = bones('valley'), r = l.rivers.find((q) => q.id === 'main')!, said = l.model.waters.said[0];
     expect([r.from, r.into]).toEqual(['in', 'out']);
@@ -141,6 +159,23 @@ describe('rivers', () => {
     for (const [x, z] of said.line) if (Math.abs(z) < 1000) expect(Math.min(...r.line.map((p) => Math.hypot(p[0] - x, p[1] - z)))).toBeLessThan(7);
     const d = bones('delta'), arms = ['west', 'east'].map((id) => d.rivers.find((q) => q.id === id)!);
     for (const a of arms) expect([a.from, a.into]).toEqual(['nile', 'sea']);
+  });
+  it('that leave the place and come in again are as many as their stretches in it, the longest by the name, each from edge to edge', () => {
+    // (it cuts a corner first, and runs through the place after that)
+    const line: V2[] = [[150, -330], [262, -190], [330, -150], [330, 20], [240, 40], [0, 20], [-300, 60]], m = coarse(modelOf(5, { size: 512, forms: BONES.hills(6).forms, waters: { rivers: 0, said: [{ id: 'main', line, width: 6, depth: 1 }] } }));
+    const l = shape(m), [corner, main] = ['main/2', 'main'].map((id) => l.rivers.find((r) => r.id === id)!), off = ([x, z]: V2): number => 256 - Math.max(Math.abs(x), Math.abs(z));
+    expect(l.rivers.length).toBe(2);
+    for (const r of [corner, main]) expect([r.from, r.into]).toEqual(['in', 'out']), expect(off(r.line[0])).toBeLessThan(0.5), expect(off(r.line[r.line.length - 1])).toBeLessThan(0.5);
+    expect(main.line.length).toBeGreaterThan(corner.line.length * 2), expect(main.line[0][0]).toBeGreaterThan(255);
+  });
+  it('run out over the edge where another comes in, and to the sea over ground that ice dug, and are not drowned for it', () => {
+    const l = shape(coarse(plan({ place: 'river', seed: 3, size: 1024 }).model)), r = l.rivers.find((q) => q.id === 'river')!;
+    expect([r.from, r.into]).toEqual(['in', 'out']);
+    for (const q of l.lakes) expect(q.area, q.id).toBeLessThan(9000);
+    for (const seed of [5, 7]) {
+      const f = shape(coarse(plan({ place: 'fjord', seed, size: 1024 }).model)), river = f.rivers.find((q) => q.id === 'river')!;
+      expect([river.from, river.into], `fjord ${seed}`).toEqual(['in', 'sea']), expect(river.line.length).toBeGreaterThan(60);
+    }
   });
   it('are many where they are asked for and none where they are not', () => {
     const of = (rivers: number): number => shape(coarse(modelOf(5, { forms: BONES.hills(5).forms, waters: { rivers } }))).rivers.length;
@@ -339,6 +374,27 @@ describe('forms and ages', () => {
       expect(step / ((l.nz - 8) / 4), name).toBeLessThan(0.8);
     }
     expect(shape({ ...model('hills'), beyond: 'void' }).beyond).toBeUndefined();
+  });
+  it('a lake that is said is about as large as it is said to be, however wide the hollow round it', () => {
+    for (const [place, seed, size] of [['savanna', 2, 512], ['savanna', 3, 512], ['river', 8, 2048]] as const) {
+      const { model } = plan({ place, seed, size }), { lakes } = shape(coarse(model));
+      expect(model.waters.held.length, place).toBeGreaterThan(0);
+      for (const w of model.waters.held) {
+        const { area } = lakes.find((q) => q.id === w.id)!, asked = Math.PI * w.radius * w.radius;
+        expect(area, `${w.id} of ${place} ${seed}`).toBeGreaterThan(asked * 0.7), expect(area, `${w.id} of ${place} ${seed}`).toBeLessThan(asked * 1.5);
+      }
+    }
+  });
+  it('the sea goes on past its edge as far as the ground is under it, also where an arm of it ends just there', () => {
+    for (const [place, seed, size] of [['fjord', 6, 1024], ['cliffs', 2, 512]] as const) {
+      const l = shape(coarse(plan({ place, seed, size }).model)), h = size / 2;
+      let wet = 0;
+      for (let t = -h + 0.5; t < h; t++) for (const [x, z, nx, nz] of [[t, -h, 0, -1], [t, h, 0, 1], [-h, t, -1, 0], [h, t, 1, 0]]) {
+        if (waterAt(l, x - nx * 0.5, z - nz * 0.5)?.kind !== 'sea' || waterAt(l, x - nx * 0.5, z - nz * 0.5)!.depth < 1.5) continue;
+        wet++, expect(waterAt(l, x + nx, z + nz)?.kind === 'sea' || heightAt(l, x + nx, z + nz) > -0.01, `${place} ${seed} at ${x}, ${z}`).toBe(true);
+      }
+      expect(wet, place).toBeGreaterThan(40);
+    }
   });
   it('the sea, mountains or more of the same lie past the edge as is said', () => {
     const of = (beyond: Model['beyond'], sea = false): Land => shape(coarse(modelOf(6, { size: 512, forms: BONES.hills(6).forms, beyond, waters: { sea } })));

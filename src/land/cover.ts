@@ -15,7 +15,11 @@ import { LAKE, NONE, SEA, type Land } from './types';
 
 /** Shares of surfaces, by their place in `SURFACE_IDS`, adding to 1: four at the most, the greatest first. Gone through, it gives pairs of surface and share. */
 export class Cover implements Iterable<[number, number]> {
-  constructor(readonly ids: readonly number[], readonly shares: readonly number[]) {}
+  readonly ids: readonly number[];
+  readonly shares: readonly number[];
+  constructor(ids: readonly number[], shares: readonly number[]) {
+    (this.ids = ids), (this.shares = shares);
+  }
   get size(): number {
     return this.ids.length;
   }

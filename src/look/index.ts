@@ -99,6 +99,25 @@ export const LOOKS: Look[] = [
   }),
 ];
 
+type Words = { [K in keyof Look as K extends 'id' | 'label' | 'says' | 'shadow' | 'lineColor' ? never : string extends Look[K] ? never : Look[K] extends string ? K : never]: readonly Look[K][] };
+const WORDS: Words = {
+  leaves: ['cards', 'clumps', 'blobs', 'facets'], grass: ['blades', 'tufts', 'spikes', 'none'], surface: ['real', 'painted', 'ink', 'flat'], shade: ['real', 'soft', 'cel'], tone: ['film', 'plain'],
+  sky: ['real', 'painted', 'flat'], clouds: ['real', 'puffs', 'strokes'], water: ['real', 'painted', 'toon'],
+};
+/** How far a slider that is a number goes, where that is not from 0 to 1. A shader has no more than four steps of light. */
+const FAR: Partial<Record<keyof Look, [number, number]>> = { bands: [0, 4], line: [0, 12], fill: [0, 4], saturation: [0, 3], contrast: [0.2, 3], warm: [-1, 1], bright: [0.05, 20], bloom: [0, 4], haze: [0, 20] };
+/** What is wrong with a slider set so; it may come out of a saved model, where nobody has looked at it. */
+function wrong(k: string, v: unknown, was: unknown): string | undefined {
+  if (typeof v !== typeof was) return `takes a ${typeof was}`;
+  if (typeof v === 'number') {
+    const [least, most] = FAR[k as keyof Look] ?? [0, 1];
+    return v >= least && v <= most ? undefined : `goes from ${least} to ${most}, not to ${v}`;
+  }
+  if (typeof v !== 'string') return undefined;
+  const words: readonly string[] | undefined = WORDS[k as keyof Words];
+  return words ? (words.includes(v) ? undefined : `is one of ${words.join(', ')}, not "${v}"`) : /^#[0-9a-f]{6}$/i.test(v) ? undefined : `is a colour as #rrggbb, not "${v}"`;
+}
+
 /** A look by id, with sliders of a model's or a caller's own over it. */
 export function lookOf(from: string | { id: string; set?: Record<string, number | string | boolean> }): Look {
   const id = typeof from === 'string' ? from : from.id, base = LOOKS.find((l) => l.id === id);
@@ -107,8 +126,9 @@ export function lookOf(from: string | { id: string; set?: Record<string, number 
   if (!set) return base;
   const out: Record<string, unknown> = { ...base };
   for (const [k, v] of Object.entries(set)) {
-    if (!(k in base) || k === 'id' || k === 'label' || k === 'says') throw new Error(`a look has no slider "${k}"`);
-    if (typeof v !== typeof (base as unknown as Record<string, unknown>)[k]) throw new Error(`the slider "${k}" takes a ${typeof (base as unknown as Record<string, unknown>)[k]}`);
+    if (!Object.hasOwn(base, k) || k === 'id' || k === 'label' || k === 'says') throw new Error(`a look has no slider "${k}"`);
+    const why = wrong(k, v, base[k as keyof Look]);
+    if (why) throw new Error(`the slider "${k}" ${why}`);
     out[k] = v;
   }
   return out as unknown as Look;

@@ -1,13 +1,13 @@
 // The ground of a tile as triangles. At level 0 it is the lattice that is walked, point for point; each level above it has
 // squares twice as wide. Pits and walls are cut along their own outlines at every level, so no edge of one is a saw's. A
 // skirt hangs from the edges, as deep as the greatest crack there can be against the levels beside it.
-import type { P3, Rect } from '../geom';
+import { meets, type P3, type Rect } from '../geom';
 import { coverAt, LATTICE, stepOf, tileOf } from '../land';
 import { cutsIn, latticeOf, RIMMED, rimmedOf } from '../land/sample';
 import type { Land, Tile } from '../land/types';
 import { cutAt, floorOf, type Done } from '../land/works';
 import type { Now } from '../sky/types';
-import { SURFACE_IDS, surfaceInfo } from '../surface/ids';
+import { SURFACE_AT, SURFACE_IDS, surfaceInfo } from '../surface/ids';
 import { splitBy, squaresOn } from './cut';
 import { landAt } from './around';
 import type { Buffers, Group, Mesh, Paint } from './types';
@@ -256,7 +256,7 @@ export function groundLaid(land: Land, tile: Tile, o: GroundOptions = {}): { mes
   for (let k = 0; k < total; k++) (uv[k * 2] = position[k * 3]), (uv[k * 2 + 1] = position[k * 3 + 2]);
   const all = new Uint32Array(index.length + tris.length + hang.length);
   all.set(index), all.set(tris, index.length), all.set(hang, index.length + tris.length);
-  const { share, palette } = shares(land, position, more.from, s, tile.level === 0, o.now), b: Buffers = { position, normal, color: lit(land, position), uv, index: all, share, morph };
+  const { share, palette } = shares(land, position, more.from, s, tile.level === 0, builtIn(land, rect), o.now), b: Buffers = { position, normal, color: lit(land, position), uv, index: all, share, morph };
   if (o.crown) {
     b.crown = new Uint8Array(total * 2);
     for (let k = 0; k < total; k++) {
@@ -288,8 +288,20 @@ function lit(land: Land, position: Float32Array): Float32Array {
 }
 /** Surfaces a place has at the most (`Cover`). */
 const MOST = 4;
-/** What lies at every vertex, as shares of the eight surfaces that matter most in the tile. The last of them hang from others (`from`, -1 for none) and have what those have. `exact`: they lie on the ground as it is, and not pressed down round a brook. */
-function shares(land: Land, position: Float32Array, from: readonly number[], wide: number, exact: boolean, now?: Now): { share: Uint8Array; palette: string[] } {
+/** Surfaces that were laid somewhere in a box. */
+function builtIn(land: Land, box: Rect): Set<number> {
+  const out = new Set<number>();
+  for (const { work: w, box: b } of land.laid) {
+    const id = w.kind === 'way' || w.kind === 'lay' ? w.surface : w.kind === 'channel' ? (w.surface ?? 'mud') : '';
+    if (id && meets(b, box)) out.add(SURFACE_AT[id]);
+  }
+  return out;
+}
+/**
+ * What lies at every vertex, as shares of eight surfaces: of what was `built` there, however little of the tile it is (a yard is not to be pasture from
+ * afar), and those that matter most. The last vertices hang from others (`from`, -1 for none) and have what those have. `exact`: they lie on the ground as it is, and not pressed down round a brook.
+ */
+function shares(land: Land, position: Float32Array, from: readonly number[], wide: number, exact: boolean, built: ReadonlySet<number>, now?: Now): { share: Uint8Array; palette: string[] } {
   const n = position.length / 3, M = n - from.length, weight = new Float64Array(SURFACE_IDS.length), o: { wide: number; now?: Now; y?: number } = { wide, now, y: undefined };
   // (four to a place at the most, and none of what is asked for is held on to: thousands of small lists would be more work to clear away than to make)
   const ids = new Uint8Array(n * MOST), much = new Float32Array(n * MOST);
@@ -304,7 +316,7 @@ function shares(land: Land, position: Float32Array, from: readonly number[], wid
     // (by the square, so that a path across a field counts for more than a trace of everything everywhere)
     for (let q = 0; q < c.ids.length; q++) (ids[at + q] = c.ids[q]), (much[at + q] = c.shares[q]), (weight[c.ids[q]] += c.shares[q] * c.shares[q]);
   }
-  const top = Array.from(weight, (w, id) => [id, w] as const).filter(([, w]) => w > 0).sort((a, b) => b[1] - a[1] || a[0] - b[0]).slice(0, 8), slot = new Int8Array(SURFACE_IDS.length).fill(-1), share = new Uint8Array(n * 8), part = new Float64Array(8);
+  const heavy = (a: readonly [number, number], b: readonly [number, number]): number => b[1] - a[1] || a[0] - b[0], there = Array.from(weight, (w, id) => [id, w] as const).filter(([, w]) => w > 0).sort(heavy), first = there.filter(([id]) => built.has(id)).slice(0, 6), top = [...first, ...there.filter((v) => !first.includes(v)).slice(0, 8 - first.length)].sort(heavy), slot = new Int8Array(SURFACE_IDS.length).fill(-1), share = new Uint8Array(n * 8), part = new Float64Array(8);
   top.forEach(([id], q) => (slot[id] = q));
   for (let k = 0; k < n; k++) {
     let all = 0, big = 0, left = 255;

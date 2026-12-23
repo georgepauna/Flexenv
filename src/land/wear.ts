@@ -28,12 +28,12 @@ export interface Ground extends Frame {
   still?: Float32Array;
 }
 
-/** What the sea covers: ground under 0 that hangs together with the edge. */
-export function seaOf(h: Float32Array, { nx, nz }: Frame, has: boolean): Uint8Array {
+/** What the sea covers: ground under 0 that hangs together with the edge, or with one of the points `from`. */
+export function seaOf(h: Float32Array, { nx, nz }: Frame, has: boolean, from: readonly number[] = []): Uint8Array {
   const sea = new Uint8Array(nx * nz);
   if (!has) return sea;
   const stack: number[] = [], wet = (k: number): void => void (h[k] <= 0 && !sea[k] && ((sea[k] = 1), stack.push(k)));
-  edgeOf(nx, nz, wet);
+  edgeOf(nx, nz, wet), from.forEach(wet);
   while (stack.length) {
     const k = stack.pop()!, i = k % nx;
     if (i > 0) wet(k - 1);

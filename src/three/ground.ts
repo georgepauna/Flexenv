@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { meets, type Rect } from '../geom';
 import { speciesOf } from '../flora';
 import { LATTICE, stepOf, type Land, type Tile } from '../land';
-import type { Mesh } from '../mesh/types';
+import type { Mesh, Paint } from '../mesh/types';
 import { countryTiles } from '../mesh/country';
 import { aroundOf, tileRect, tilesFor, topLevel } from '../mesh/ground';
 import type { GroundTile } from '../mesh/tile';
@@ -52,13 +52,13 @@ interface Want {
 const keyOf = (country: boolean, level: number, i: number, j: number): string => `${country ? 'c' : 'g'}${level}/${i}/${j}`;
 
 export function groundView(stage: Stage): Piece {
-  const object = new THREE.Group(), made = new Map<string, Made>(), asked = new Map<string, Want>(), arrived: { want: Want; tile: GroundTile | null }[] = [], surfaces = makeSurfaces(stage), eye = new THREE.Vector3(), way = new THREE.Vector3(), told = new THREE.Vector3(Infinity, 0, 0);
+  const object = new THREE.Group(), made = new Map<string, Made>(), asked = new Map<string, Want>(), failed = new Set<string>(), arrived: { want: Want; tile: GroundTile | null }[] = [], surfaces = makeSurfaces(stage), eye = new THREE.Vector3(), way = new THREE.Vector3(), told = new THREE.Vector3(Infinity, 0, 0);
   object.name = 'ground';
   const { blots, crowns } = noises(), woods = new THREE.DataTexture(new Float32Array(64 * 4), 64, 1, THREE.RGBAFormat, THREE.FloatType), facets = facetsOf(stage), own: GroundUniforms = {
     uEye: { value: new THREE.Vector4(0, 0, 0, 1) }, uFrom: { value: new THREE.Vector3() }, uFarWood: { value: new THREE.Vector2(1e9, 2e9) }, uPlace: { value: new THREE.Vector2(...aroundOf(stage.land)) }, uWoods: { value: woods }, uGround: { value: new THREE.Vector4() }, uShore: { value: new THREE.Vector3(-1e3, 1, 0) }, uSnowLayer: { value: 0 }, uBlots: { value: blots }, uCrowns: { value: crowns }, uFacets: { value: facets.texture },
   };
   const uniforms = { ...own, ...surfaces.uniforms };
-  let want: Want[] = [], frame = 0, year = -1, fresh = true, dirty = true, left = 1, top = 0, high = 0, rim: THREE.Mesh | null = null, rimAsked = false, plainIndex: THREE.BufferAttribute | null = null, coarseIndex: THREE.BufferAttribute | null = null, gone = false;
+  let want: Want[] = [], frame = 0, year = -1, fresh = true, dirty = true, left = 1, top = 0, high = 0, rim: THREE.Mesh | null = null, rimAsked = false, plainIndex: THREE.BufferAttribute | null = null, coarseIndex: THREE.BufferAttribute | null = null, gone = false, leaves = new Map<string, Paint>(), looks = 0, lacking = 0;
   let mats!: { plain: THREE.Material; wooded: THREE.Material; depth: THREE.Material; distance: THREE.Material; walls: Map<string, THREE.Material> };
   const dropMats = (m: typeof mats): void => [m.plain, m.wooded, m.depth, m.distance, ...m.walls.values()].forEach((x) => x.dispose());
   const dressed = (): void => {
@@ -158,7 +158,7 @@ export function groundView(stage: Stage): Piece {
       // (it stays on the list of what is asked for until it is built, or it would be asked for again meanwhile)
       arrived.push({ want: w, tile });
     };
-    void (w.country ? stage.make.ask('country', { tile: w.tile, past: true }, near) : stage.make.ask('ground', { tile: w.tile, wood: w.wood, past: true }, near)).then(got, (e) => (asked.delete(w.key), console.error(e)));
+    void (w.country ? stage.make.ask('country', { tile: w.tile, past: true }, near) : stage.make.ask('ground', { tile: w.tile, wood: w.wood, past: true }, near)).then(got, (e) => (asked.delete(w.key), failed.add(w.key), (dirty = true), console.error(e)));
   };
   const put = (country: boolean) => (t: Tile): Want => {
     const { land, quality: q } = stage, [x0, z0, x1, z1] = tileRect(land, t), half = (x1 - x0) / 2, x = (x0 + x1) / 2, z = (z0 + z1) / 2;
@@ -208,14 +208,15 @@ export function groundView(stage: Stage): Piece {
     for (const { tile: t, country: c } of want) for (let l = t.level + 1; l <= top; l++) within.add(keyOf(c, l, t.i >> (l - t.level), t.j >> (l - t.level)));
     for (const w of want) {
       const m = made.get(w.key);
-      if (!m || m.stale || (w.wood && m.mesh && !m.wood)) left++, ask(w);
+      // (one that cannot be made is not waited for, or nobody would ever get past a loading screen: what lies over it stays)
+      if ((!m || m.stale || (w.wood && m.mesh && !m.wood)) && !failed.has(w.key)) left++, ask(w);
     }
     const roots = new Map(want.map(({ tile: t, country: c }) => { const at = c ? top : most, r = { level: at, i: t.i >> (at - t.level), j: t.j >> (at - t.level) }; return [keyOf(c, r.level, r.i, r.j), [c, r] as const]; }));
     for (const [k, [country, t]] of roots) {
       const { list, whole } = cover(country, t);
       list.forEach((m) => show.add(m));
       // where there is nothing yet, first of all the coarsest there is of the place, so that nobody looks through a hole for long
-      if (!whole && !country && !names.has(k)) {
+      if (!whole && !country && !names.has(k) && !failed.has(k)) {
         const w = put(false)(t);
         names.set(k, w), ask(w);
       }
@@ -233,7 +234,17 @@ export function groundView(stage: Stage): Piece {
   };
   const seasons = (n: Now): void => {
     if (Math.abs(n.lying.year - year) < 0.01) return;
-    year = n.lying.year, surfaces.turn(year), woodColors(stage.land, year, woods.image.data as unknown as Float32Array), (woods.needsUpdate = true);
+    year = n.lying.year, surfaces.turn(year), painted();
+  };
+  const painted = (): void => void (woodColors(stage.land, year, leaves, woods.image.data as unknown as Float32Array), (woods.needsUpdate = true));
+  /** Asks for the trees as they are drawn from afar, for the paint of their leaves: the woods that are painted past them are to be of one colour with them. */
+  const seekLeaves = (): void => {
+    const now = ++looks, ids = [...new Set(stage.land.model.kinds.slice(0, 64).flatMap((k) => k.stand.trees.map(([id]) => id)))], came = new Map<string, Paint>();
+    lacking = ids.length;
+    for (const species of ids) stage.make.ask('plant', { species, variant: 0, lod: 2, look: stage.look }, () => (gone || now !== looks ? Infinity : 5)).then((m) => void came.set(species, m.paints.leaves ?? Object.values(m.paints)[0]), () => {}).then(() => {
+      if (now !== looks || --lacking || gone) return;
+      (leaves = came), year >= 0 && painted();
+    });
   };
   const edge = (): void => {
     if (stage.land.model.beyond !== 'void' || rimAsked) return;
@@ -245,8 +256,9 @@ export function groundView(stage: Stage): Piece {
     });
   };
 
+  seekLeaves();
   return {
-    object, busy: () => fresh || dirty || left > 0 || arrived.length > 0 || surfaces.busy() || (stage.land.model.beyond === 'void' && !rim),
+    object, busy: () => fresh || dirty || left > 0 || lacking > 0 || arrived.length > 0 || surfaces.busy() || (stage.land.model.beyond === 'void' && !rim),
     update(f: Frame) {
       frame++, eyeOf(f, eye), f.camera.getWorldDirection(way);
       const { land, quality: q } = stage, { now: n } = f;
@@ -265,7 +277,7 @@ export function groundView(stage: Stage): Piece {
       if (dirty) settle(), (dirty = false);
     },
     restyle() {
-      surfaces.restyle(), dressed(), (fresh = true), (year = -1);
+      surfaces.restyle(), dressed(), seekLeaves(), (fresh = true), (year = -1);
       if (rim) rim.material = wallMat(rim.userData.paint);
       // (facets are cut from a tile's own points, which are gone from here once they are sent)
       for (const m of made.values()) if (stage.look.facet && m.mesh && m.slot < 0) m.stale = true;
@@ -279,7 +291,7 @@ export function groundView(stage: Stage): Piece {
       for (const m of made.values()) if (hit(m.tile)) m.stale = true;
       // (what is on its way is of the land as it was, or may be)
       for (let i = arrived.length - 1; i >= 0; i--) if (hit(arrived[i].want.tile)) asked.delete(arrived.splice(i, 1)[0].want.key);
-      (rimAsked = false), (fresh = true);
+      (rimAsked = false), (fresh = true), failed.clear();
     },
     dispose() {
       (gone = true), (plainIndex = null), [...made.values()].forEach(drop), dropMats(mats), surfaces.dispose(), facets.dispose(), woods.dispose(), rim?.geometry.dispose();
@@ -297,21 +309,24 @@ const everySecond = (): THREE.BufferAttribute => {
   return new THREE.BufferAttribute(Uint16Array.from(out), 1);
 };
 
-/** What each country's woods look like from afar at a time of the year: the colour of their leaves, and how much hides the ground. */
-function woodColors(land: Land, year: number, out: Float32Array): void {
-  const { a, b, t } = seasonOf(year), c = new THREE.Color(), sum = new THREE.Vector3();
+/** How much of the ground a wood without leaves hides. */
+const BARE = 0.72;
+/** What each country's woods look like from afar at a time of the year: the colour of their leaves, as `leaves` has the paint of each kind of tree, and how much hides the ground. */
+function woodColors(land: Land, year: number, leaves: ReadonlyMap<string, Paint>, out: Float32Array): void {
+  const { a, b, t } = seasonOf(year), own = new THREE.Color(), summer = new THREE.Color(), other = new THREE.Color();
   land.model.kinds.slice(0, 64).forEach((k, n) => {
-    let all = 0, leafy = 0;
-    sum.set(0, 0, 0);
+    let all = 0, leafy = 0, sum = [0, 0, 0];
     for (const [id, share] of k.stand.trees) {
-      const s = speciesOf(id), wood = surfaceInfo(s.bark).color;
+      const p = leaves.get(id), bare = speciesOf(id).leaves;
+      if (!p) continue;
+      summer.set(p.turns?.[1] ?? p.color), other.set(p.varies ?? summer), (all += share);
       for (const [q, much] of [[a, 1 - t], [b, t]] as const) {
-        const leaves = s.leaves[q];
-        c.set(leaves ?? wood), sum.addScaledVector(new THREE.Vector3(c.r, c.g, c.b), share * much), (leafy += (leaves ? 1 : 0.62) * share * much);
+        own.set(p.turns?.[q] ?? summer), (leafy += (bare[q] ? 1 : BARE) * share * much);
+        // (no two of them are of one colour: on the mean each is half way to what it may vary to)
+        sum = sum.map((v, i) => v + share * much * own.toArray()[i] * (0.5 + (0.5 * other.toArray()[i]) / Math.max(summer.toArray()[i], 0.01)));
       }
-      all += share;
     }
-    if (all) out.set([sum.x / all, sum.y / all, sum.z / all, leafy / all], n * 4);
+    if (all) out.set([...sum.map((v) => v / all), leafy / all], n * 4);
   });
 }
 

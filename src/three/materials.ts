@@ -63,7 +63,8 @@ function pair(make: Maker, what: What, name: string, style: Stage['look']['surfa
     p = what === 'surface'
       ? make.ask('surface', { id: name, size, style }, 4).then((s) => put({ color: picture([{ data: s.color, size }], true, true, 1 / s.metres), detail: picture([{ data: s.detail, size }], false, true, 1 / s.metres), bytes: size * size * 11 }))
       : make.ask('leaf', { shape: name, size, style }, 2).then((l) => put({ color: picture(l.map((q) => ({ data: q.color, size: q.size })), true, false, 1), detail: picture(l.map((q) => ({ data: q.ways, size: q.size })), false, false, 1), bytes: size * size * 11 }));
-    mine.set(key, p);
+    // (one that failed is asked for again by the next who wants it)
+    mine.set(key, p), p.catch(() => mine.delete(key));
   }
   return p;
 }
@@ -178,7 +179,7 @@ vOwn = position * size + (foot + modelMatrix[3].xyz).zxy * vec3(0.73, 0.0, 0.73)
       if (info) own.uMean.value.setFromColor(new THREE.Color(info.color));
     };
     const got = pair(make, card ? 'leaf' : 'surface', (paint.picture ?? paint.surface)!, look.surface, size);
-    got instanceof Promise ? waits.set(m, got.then(show, () => {})) : show(got);
+    got instanceof Promise ? waits.set(m, got.then(show, (e) => console.error(e))) : show(got);
     m.addEventListener('dispose', () => {
       gone = true;
       if (!mine) return;

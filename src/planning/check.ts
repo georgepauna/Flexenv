@@ -131,7 +131,7 @@ const REQUEST = fields({
   step: (v, p, say) => void ([0.5, 1, 2].includes(v as number) || say(`\`${p}\` is 0.5, 1 or 2 metres, not ${show(v)}`)),
   constraints: list((v, p, say) => (record(v) && v.forbid !== undefined ? forbid(v, p, say) : byKey('place', PINS, 'a pin, or something that is forbidden')(v, p, say)), 0, 'constraint', 200),
   use: either((v) => v === false, () => {}, fields({ share, parcel: num(4, 2000), crops: list(pair(name, num(0, 1e6), 'a crop and its share'), 1, 'crop', 60), bounds: words('hedge', 'wall', 'ditch', 'trees', 'none'), lay: words('patch', 'strip', 'square', 'terrace') })),
-  works: list(byKey('kind', WORKS, 'a work')),
+  works: list(byKey('kind', WORKS, 'a work')), gone: list(fields({ layer, at }, 'layer', 'at'), 0, 'thing', 1e6),
   look: either((v) => typeof v === 'string', word(ids(() => LOOKS), 'look'), fields({ id: word(ids(() => LOOKS), 'look'), set: (v, p, say) => void (record(v) || say(`\`${p}\` is a record of sliders, not ${show(v)}`)), paints: (v, p, say) => (record(v) ? Object.entries(v).forEach(([k, c]) => (wall(k, p, say), color(c, `${p}.${k}`, say))) : say(`\`${p}\` is a record of surfaces and their colours, not ${show(v)}`)) }, 'id')),
   state: fields({ day: num(-1e6, 1e6), hour: num(0, 24), weather: word(() => Object.keys(WEATHERS), 'weather') }),
 });

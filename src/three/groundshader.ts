@@ -55,7 +55,7 @@ export type GroundUniforms = Record<'uEye' | 'uFrom' | 'uFarWood' | 'uPlace' | '
 const PUT = /* glsl */ `
 varying vec4 vShareA, vShareB, vLies, vLands; flat varying uvec4 vLayers;
 #ifdef WOODED
-varying vec4 vWood;
+varying vec4 vWood; varying float vHides;
 #endif`;
 const VERTEX_HEAD = /* glsl */ `
 attribute vec2 above; attribute float morph; attribute vec4 shareA, shareB, overA, overB, lies, lands, wood; attribute uvec4 layers; attribute vec4 tile, facet;
@@ -90,7 +90,7 @@ uniform highp sampler2DArray uFacets; varying vec2 vGrid; flat varying vec4 vTil
 #endif
 /* what is found out about a place before light falls on it */
 struct Found { vec3 color; float high; float rough; float shut; vec3 way; };
-vec3 groundWay; float groundShut = 1.0, groundRough = 0.9, groundGlint = 0.0; vec3 stepX, stepY; float foot;
+vec3 groundWay; float groundShut = 1.0, groundRough = 0.9, groundGlint = 0.0, groundWood = 0.0; vec3 stepX, stepY; float foot;
 void sheetAt(float layer, vec2 p, vec2 px, vec2 py, float metres, float loose, out vec4 c, out vec4 d) {
   vec2 uv = p / metres; px /= metres; py /= metres;
   float n = loose > 0.5 ? textureLod(uBlots, uv * 0.13, 0.0).a * 7.0 : 0.0, i = floor(n), t = smoothstep(0.36, 0.64, n - i);
@@ -191,11 +191,12 @@ if (uSnow.x > 0.0 && up > 0.55) {
 #ifdef WOODED
 vec4 wood = clamp(vWood, 0.0, 1.0);
 if (wood.a > 0.003) {
-  vec4 c = texture2D(uCrowns, at.xz / ${WOOD.toFixed(1)}); float s = smoothstep(0.0, 0.3, wood.a * 1.25 - (1.0 - c.b) * 0.42);
-  // (light goes down among crowns and little of it comes back: a wood is half as light as its leaves, and black between its trees. No two of those are of one green)
-  vec3 leaf = wood.rgb * mix(vec3(0.86, 0.98, 1.0), vec3(1.16, 1.04, 0.74), c.a) * (0.1 + 0.88 * c.b * sqrt(c.b)) * (0.8 + 0.4 * fract(c.a * 7.0)) * (0.84 + 0.32 * blot.g); float white = uSnow.x > 0.0 ? smoothstep(-45.0, 110.0, at.y - uSnow.y + (lies.x - 0.5) * ${(2 * RAGGED).toFixed(1)}) * smoothstep(0.0, 0.2, uSnow.x) * 0.5 * c.b : 0.0;
-  found.color = mix(found.color, mix(leaf, vec3(0.75, 0.8, 0.88), white), s); found.rough = mix(found.rough, 0.95, s); found.shut = mix(found.shut, (0.55 + 0.45 * c.b) * mix(0.6, 1.0, lands.x), s);
-  vec2 n = c.xy * 2.0 - 1.004; face = normalize(mix(face, normalize(face * 0.55 + vec3(0.0, 0.45, 0.0)), s)); found.way = mix(found.way, vec3(n.x, 0.0, n.y) * 0.8 * uGround.z, s); groundGlint *= 1.0 - s;
+  vec4 c = texture2D(uCrowns, at.xz / ${WOOD.toFixed(1)}); float s = smoothstep(0.0, 0.3, wood.a * 1.25 - (1.0 - c.b) * 0.42) * clamp(vHides, 0.0, 1.0);
+  // (light goes down among crowns and little of it comes back: a wood is darker than its leaves, most between its trees. No two of those are of one green)
+  vec3 leaf = wood.rgb * mix(vec3(0.86, 0.98, 1.0), vec3(1.16, 1.04, 0.74), c.a) * (0.23 + 0.54 * c.b * sqrt(c.b)) * (0.8 + 0.4 * fract(c.a * 7.0)) * (0.84 + 0.32 * blot.g); float white = uSnow.x > 0.0 ? smoothstep(-45.0, 110.0, at.y - uSnow.y + (lies.x - 0.5) * ${(2 * RAGGED).toFixed(1)}) * smoothstep(0.0, 0.2, uSnow.x) * 0.5 * c.b : 0.0;
+  found.color = mix(found.color, mix(leaf, vec3(0.75, 0.8, 0.88), white), s); found.rough = mix(found.rough, 0.95, s); found.shut = mix(found.shut, (0.7 + 0.3 * c.b) * mix(0.6, 1.0, lands.x), s);
+  // (round crowns have sides that a low sun shines on, and leaves let it through to whoever stands on the other side: a wood is as bright from there)
+  vec2 n = c.xy * 2.0 - 1.004; face = normalize(mix(face, normalize(face * 0.55 + vec3(uSunTo.x * 0.36, 0.45, uSunTo.z * 0.36)), s)); found.way = mix(found.way, vec3(n.x, 0.0, n.y) * 0.8 * uGround.z, s); groundGlint *= 1.0 - s; groundWood = s;
 }
 #endif
 `;
@@ -271,7 +272,7 @@ export function groundMore(look: GroundLook, uniforms: Record<string, THREE.IUni
         .replace('#include <begin_vertex>', `#include <begin_vertex>\ntransformed.y = mix(position.y, morph, slid);
 vShareA = mix(shareA, overA, slid); vShareB = mix(shareB, overB, slid); vLies = lies; vLands = lands; vLayers = layers;
 #ifdef WOODED
-{ vec4 w = texelFetch(uWoods, ivec2(int(wood.x * 255.0 + 0.5), 0), 0); float much = woodAt(); vWood = vec4(w.rgb, much * w.a); transformed.y += wood.y * 40.0 * much * woodRises() * mix(0.5, 1.0, w.a) * (0.5 + 0.25 * textureLod(uBlots, position.xz / 1370.0, 1.0).a + 0.4 * topsAt()); }
+{ vec4 w = texelFetch(uWoods, ivec2(int(wood.x * 255.0 + 0.5), 0), 0); float much = woodAt(); vWood = vec4(w.rgb, much); vHides = w.a; transformed.y += wood.y * 40.0 * much * woodRises() * mix(0.5, 1.0, w.a) * (0.5 + 0.25 * textureLod(uBlots, position.xz / 1370.0, 1.0).a + 0.4 * topsAt()); }
 #endif
 ${look.facet ? 'vGrid = (position.xz - facet.xy) / facet.z; vTile = vec4(facet.w, facet.z, tile.z, tile.w);' : ''}`);
       s.fragmentShader = s.fragmentShader.replace('#include <clipping_planes_pars_fragment>', () => `#include <clipping_planes_pars_fragment>\n${defines}${PUT}${FRAGMENT_HEAD}`)
@@ -279,6 +280,8 @@ ${look.facet ? 'vGrid = (position.xz - facet.xy) / facet.z; vTile = vec4(facet.w
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = groundRough;')
         .replace('#include <normal_fragment_maps>', () => `normal = normalize((viewMatrix * vec4(groundWay, 0.0)).xyz); ${look.facet ? '// (a facet is one flat face: no brush is seen on it)\nnonPerturbedNormal = normal; ownBrush = 1e-4;' : ''} ownSnow = 0.0;`)
         .replace('#include <aomap_fragment>', () => `reflectedLight.indirectDiffuse *= groundShut; reflectedLight.indirectSpecular *= groundShut; reflectedLight.directDiffuse *= mix(1.0, groundShut, 0.35 * uGround.z);
+// (leaves that face every way have no shine together, and seen along its tops a wood would else be grey with sky)
+reflectedLight.directSpecular *= 1.0 - groundWood; reflectedLight.indirectSpecular *= 1.0 - groundWood;
 if (groundGlint > 0.0 && uShade.x < 0.5) reflectedLight.directSpecular += uSun * glints(vPlace, normalize(normalize(cameraPosition - vPlace) + uSunTo)) * groundGlint * litAll * 6.0 * (1.0 - smoothstep(12.0, 60.0, length(cameraPosition - vPlace)));
 #include <aomap_fragment>`);
     },

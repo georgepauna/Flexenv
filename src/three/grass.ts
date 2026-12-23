@@ -13,7 +13,7 @@ import { before, lay, off, Plots, Shelf, Sight, sortOf, type Batch, type Flavour
 import { noises } from './groundshader';
 import { SNOW_GLSL } from './shaders';
 import { turnOf } from './surfaces';
-import { eyeOf, type Frame, type Piece, type Stage } from './types';
+import { type Frame, type Piece, type Stage } from './types';
 
 const LAYERS = ['grass', 'small'] as const;
 /** Squares along a side of a plot, by layer: flowers are few. */

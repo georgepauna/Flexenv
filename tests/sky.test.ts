@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { heightAt, normalAt, plan, waterAt, withWorks, type Heavens, type Land, type Model } from '../src';
 import { WORLDS } from '../src/catalogue/worlds';
 import { advance, blend, calmAt, calmOver, EARTH, frozenAt, GUST_GLSL, GUST_LOOP, gustAt, HEAVENS, heavensOf, moonAge, now, puddleAt, skyAt, SKY_GLSL, snowAt, snowLies, snowLine, starsTurn, stateOf, sunAt, swellOf, TRAINS, waveAt, WAVE_GLSL, WAVE_LOOP, waveNormal, waveOver, waveTable, waveTime, WEATHERS, weatherAt, wetAt, type Daylight, type StateLike, type Weather } from '../src/sky';
+import { lightOf as paint } from '../src/sky/tint';
 import { landOf } from './support/lands';
 
 const DEG = 180 / Math.PI, high = (latitude: number, day: number, hour: number, h?: Heavens): number => Math.asin(sunAt(latitude, day, hour, h)[1]) * DEG;
@@ -96,12 +97,29 @@ describe('the light of a moment', () => {
     expect(none.stars).toBeGreaterThan(0.95), expect(full.stars).toBeLessThan(none.stars), expect(day.stars).toBe(0);
     expect(none.expose).toBeGreaterThan(3), expect(none.expose).toBeLessThan(7), expect(day.expose).toBeLessThan(1.1);
   });
+  it('leaves no night black: a storm without a moon is still to be played in', () => {
+    // (what falls on level ground, as bright as it is shown; grass gives back a tenth of it, and of a hundredth of that a screen makes nothing)
+    const shown = (l: Daylight): number => (luma(l.sun) * Math.max(l.to[1], 0) + luma(l.above)) * l.expose, clear = shown(lightOf(0, { day: 186 }));
+    for (const weather of Object.keys(WEATHERS)) for (const [day, hour] of [[186, 0], [MIDSUMMER, 0], [MIDWINTER, 0]]) {
+      const l = lightOf(hour, { day, weather });
+      expect(shown(l), `${weather} on ${day}`).toBeGreaterThan(0.022), expect(shown(l), `${weather} on ${day}`).toBeLessThan(0.15);
+      // (what stands in thick mist goes into something as light as itself; in clean air land is darker than the sky it stands before is not)
+      if (WEATHERS[weather].sight < 200) expect(luma(l.horizon) / luma(l.above), weather).toBeGreaterThan(0.6);
+    }
+    expect(shown(lightOf(0, { day: 186, weather: 'storm' }))).toBeLessThan(clear);
+  });
   it('is an even bright grey under a shut sky, and a dark one before a storm', () => {
     const clear = lightOf(12), grey = lightOf(12, { weather: 'overcast' }), storm = lightOf(12, { weather: 'storm' });
     for (const l of [grey, storm]) expect(Math.max(...l.above) / Math.min(...l.above)).toBeLessThan(1.3), expect(luma(l.sun)).toBeLessThan(luma(l.above) * 0.35);
     expect(luma(grey.above)).toBeGreaterThan(luma(clear.above) * 0.8), expect(luma(storm.above)).toBeLessThan(luma(grey.above) * 0.5);
     expect(luma(storm.zenith)).toBeLessThan(luma(storm.horizon));
+    // (the light band under a storm is its far edge: where nobody sees so far the sky is one with what falls)
+    const white = lightOf(12, { weather: 'blizzard' }), tone = (c: readonly number[]): number => c[2] / c[0];
+    expect(tone(storm.horizon)).toBeLessThan(tone(storm.above) * 0.95), expect(Math.abs(tone(white.horizon) / tone(white.above) - 1)).toBeLessThan(0.06), expect(luma(white.horizon) / luma(white.above)).toBeCloseTo(0.95, 1);
     const dust = lightOf(12, { weather: 'sandstorm' });
+    // (dust has its colour once, and not that of a sky it has coloured already as well: that is a sweet's)
+    const sand = paint(WEATHERS.sandstorm.haze!);
+    expect(dust.horizon[0] / dust.horizon[2]).toBeLessThan((sand[0] / sand[2]) * 1.05);
     expect(dust.horizon[0]).toBeGreaterThan(dust.horizon[2] * 1.6), expect(dust.fog.dense).toBeGreaterThan(clear.fog.dense * 50);
   });
   it('fades land into the sky that is behind it', () => {
@@ -156,6 +174,14 @@ describe('the light of a moment', () => {
     expect(rust.zenith[0]).toBeGreaterThan(rust.zenith[2] * 1.3), expect(violet.zenith[2]).toBeGreaterThan(violet.zenith[1] * 1.4);
     expect(() => heavensOf('nowhere')).toThrow(/there are earth/), expect(heavensOf({ hours: 10 }).tilt).toBe(EARTH.tilt);
   });
+  it('is there without a sun: a hollow world has its own bodies or none, and is dark and not broken', () => {
+    const rock = { ...EARTH.bodies[1], id: 'glow', kind: 'planet' as const, light: 0.06, fixed: [0, 0.8, -0.6] as [number, number, number] };
+    for (const bodies of [[], [rock]]) for (const hour of [0, 12]) {
+      const m = modelAt(20, {}, { ...EARTH, bodies }), l = lightOf(hour, {}, m), noon = lightOf(12);
+      for (const v of [...l.sun, ...l.above, ...l.below, ...l.zenith, ...l.horizon, ...l.cloud.lit, l.expose]) expect(v).toBeGreaterThanOrEqual(0);
+      expect(l.night).toBe(true), expect(luma(l.above)).toBeLessThan(0.1 * luma(noon.above)), expect(luma(l.above)).toBeGreaterThan(0), expect(luma(l.sun) > 0).toBe(!!bodies.length);
+    }
+  });
   it('is a number at any time and place', () => {
     for (const h of [undefined, ...Object.values(HEAVENS)]) for (const latitude of [-90, -23.44, 0, 23.44, 90]) {
       const m = modelAt(latitude, {}, h);
@@ -172,6 +198,13 @@ describe('the weather', () => {
     for (const w of WORLDS) for (const [id] of w.weather) expect(WEATHERS[id], `${id} of ${w.id}`).toBeDefined();
     expect(() => stateOf(mild, { weather: 'frogs' })).toThrow(/there are clear/);
   });
+  it('says what is wrong with a state, in place of a black picture', () => {
+    const w = WEATHERS.fair;
+    expect(() => stateOf(mild, { hour: NaN })).toThrow(/hour/), expect(() => stateOf(mild, { weather: { cloud: 1 } as Weather })).toThrow(/`dark` is a number/), expect(() => stateOf(mild, { weather: { ...w, haze: '#fff' } })).toThrow(/#rrggbb/);
+    // (what is not said is left as it was; and black smoke is a haze like another)
+    expect(stateOf(mild, { hour: undefined, time: undefined })).toEqual(stateOf(mild)), expect(luma(lightOf(12, { weather: { ...w, haze: '#000000', sight: 300 } }).above)).toBeGreaterThan(0);
+    expect(blend({ ...w, sight: 0 }, w, 0.5).sight).toBeGreaterThan(0);
+  });
   it('goes over from one to another', () => {
     const a = WEATHERS.rain, b = WEATHERS.sandstorm;
     expect(blend(a, b, 0)).toEqual(a), expect(blend(a, b, 1)).toEqual(b);
@@ -182,6 +215,13 @@ describe('the weather', () => {
       else expect(Math.abs(w.hard - last.hard)).toBeLessThan(0.05);
       expect(Math.abs(w.cloud - last.cloud)).toBeLessThan(0.02), expect(Math.abs(Math.log(w.sight / last.sight))).toBeLessThan(0.05);
       last = w;
+    }
+  });
+  it('brings the light over with it, whatever falls: snow whitens the ground a little at a time', () => {
+    const names = Object.keys(WEATHERS), shown = (l: Daylight, k: 'sun' | 'above' | 'below' | 'horizon' | 'zenith'): number => luma(l[k]) * l.expose;
+    for (const a of names) for (const b of names) if (a !== b && (WEATHERS[a].falls === 'snow') !== (WEATHERS[b].falls === 'snow')) for (const t of [0.25, 0.4995, 0.9]) {
+      const [l, next] = [t, t + 0.001].map((q) => lightOf(12, { weather: blend(WEATHERS[a], WEATHERS[b], q) }));
+      for (const k of ['sun', 'above', 'below', 'horizon', 'zenith'] as const) expect(Math.abs(shown(l, k) - shown(next, k)), `${k}, ${a} to ${b}`).toBeLessThan(0.02);
     }
   });
   it('lets one see as far as such weather does', () => {
@@ -228,7 +268,12 @@ describe('the weather', () => {
 type Value = number | number[] | boolean;
 type Env = Record<string, Value>;
 type Run = (e: Env) => Value;
-class Out { constructor(readonly value: Value | undefined) {} }
+class Out {
+  readonly value: Value | undefined;
+  constructor(value: Value | undefined) {
+    this.value = value;
+  }
+}
 function glsl(source: string, uniforms: Env): Record<string, (...a: Value[]) => Value[]> {
   const t = [...source.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '').matchAll(/\d+\.?\d*(?:e[-+]?\d+)?|[A-Za-z_]\w*|[-+*/<>=!]=|&&|\|\||\+\+|\S/g)].map((m) => m[0]), types = /^(float|int|vec[234]|void|bool)$/;
   let i = 0;

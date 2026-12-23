@@ -1,6 +1,6 @@
 // What is walked, what is drawn of it and the water on it say the same, at every level and across every cut.
 import { describe, expect, it } from 'vitest';
-import { groundAt, groundMesh, heightAt, LATTICE, levelAt, now, rectangle, riverAt, stateOf, tileOf, tilesFor, topLevel, waterAt, waterMesh, type Buffers, type Land, type Tile, type Work } from '../src';
+import { groundAt, groundMesh, heightAt, LATTICE, levelAt, now, plan, rectangle, riverAt, shape, stateOf, tileOf, tilesFor, topLevel, waterAt, waterMesh, type Buffers, type Land, type Tile, type V2, type Work } from '../src';
 import { bodyAt, latticeOf, rimmedOf } from '../src/land/sample';
 import { landOf } from './support/lands';
 import { corners, drawn, fall, madeLand, mid, shore, up, vale } from './support/made';
@@ -85,6 +85,14 @@ describe('the ground', () => {
       expect(all.every((k) => b.share!.subarray(k * 8, k * 8 + 8).reduce((s, v) => s + v, 0) === 255)).toBe(true);
       expect(all.every((k) => Math.abs(Math.hypot(...b.normal.subarray(k * 3, k * 3 + 3)) - 1) < 1e-3 && b.normal[k * 3 + 1] > 0)).toBe(true);
       expect(b.position.every(Number.isFinite)).toBe(true);
+    }
+  });
+  it('has what was laid on it at every level, however little of a tile that is', () => {
+    // (a place with more surfaces of its own than a tile has places for)
+    const l = shape(plan({ place: 'coast', seed: 3, size: 512, works: [{ id: 'yard', kind: 'lay', outline: [[rectangle([40, -30], 10, 8, 0)]], surface: 'slate' }] }).model);
+    for (let level = 0; level <= topLevel(l); level++) {
+      const s = LATTICE * l.step * 2 ** level;
+      expect(groundMesh(l, { level, i: Math.floor(40 / s), j: Math.floor(-30 / s) }).groups[0].palette, `level ${level}`).toContain('slate');
     }
   });
   it('is not noisy underfoot, and rougher on rock than on turf', () => {
@@ -194,6 +202,22 @@ describe('water', () => {
       steep = Math.max(steep, Math.max(...y) - Math.min(...y));
     }
     expect(steep).toBeLessThan(1);
+  });
+  it('down many steps is no wider at the last than at the first', () => {
+    const line: V2[] = [[-250, 0]], level = [100], falls: { at: number; pool: number }[] = [];
+    for (let k = 0; k < 14; k++) falls.push({ at: line.length, pool: 2 }), line.push([-200 + k * 9, 0], [-198.5 + k * 9, 0]), level.push(level[level.length - 1] - 0.05, level[level.length - 1] - 5);
+    line.push([250, 0]), level.push(level[level.length - 1] - 1);
+    const l = madeLand({ height: (x) => 102 - 5 * Math.min(14, Math.max(0, Math.floor((x + 199) / 9) + 1)), rivers: [{ id: 'beck', line, level, width: 6, depth: 0.6, falls }] });
+    for (const [x] of l.rivers[0].line) expect(riverAt(l, x, 0)!.width, `${x}`).toBeLessThanOrEqual(6 * 1.5 + 1e-6);
+  });
+  it('that shoots out over a ledge is one sheet from its lip to the last foot', () => {
+    const steps = (ledge: number): Land => madeLand({ height: (x) => (x < 0 ? 30 : x < ledge ? 18 : 2), rivers: [{ id: 'beck', line: [[-200, 0], [0, 0], [1.5, 0], [ledge, 0], [ledge + 1.5, 0], [200, 0]], level: [31, 30.8, 19, 18.9, 3, 2.8], width: 8, depth: 0.6, speed: 5, falls: [{ at: 1, pool: 1 }, { at: 3, pool: 1 }] }] });
+    const sheets = (l: Land): number[][] => {
+      const { uv, position: p } = waterMesh(l, { level: 0, i: 0, j: 0 })!.groups[0].parts.fall, out: number[][] = [];
+      for (let k = 0; k < p.length / 3; k++) (!uv![k * 2] && !uv![k * 2 + 1] && out.push([-Infinity, Infinity])), (out[out.length - 1] = [Math.max(out[out.length - 1][0], p[k * 3 + 1]), Math.min(out[out.length - 1][1], p[k * 3 + 1])]);
+      return out.map((s) => s.map(Math.round));
+    };
+    expect(sheets(steps(5))).toEqual([[31, 3]]), expect(sheets(steps(30))).toEqual([[31, 19], [19, 3]]);
   });
   it('is not buried where a level is too coarse for a river', () => {
     for (const [l, r] of [[land, land.rivers[0]], [land, land.rivers[1]], [sea, sea.rivers[0]]] as const) for (const level of [1, 2, 3]) {

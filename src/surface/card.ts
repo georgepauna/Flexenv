@@ -76,7 +76,10 @@ export class Card {
   readonly ny: Float32Array;
   /** The thickness of a pen's line, in the square's side. */
   readonly line: number;
-  constructor(readonly n: number, readonly manner: Manner) {
+  readonly n: number;
+  readonly manner: Manner;
+  constructor(n: number, manner: Manner) {
+    (this.n = n), (this.manner = manner);
     const c = n * n;
     (this.r = new Float32Array(c)), (this.g = new Float32Array(c)), (this.b = new Float32Array(c)), (this.a = new Float32Array(c)), (this.nx = new Float32Array(c)), (this.ny = new Float32Array(c)), (this.line = Math.max(0.0085, 1.3 / n));
   }

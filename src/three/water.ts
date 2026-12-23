@@ -13,7 +13,7 @@ import { opens, rectOf, seams, stitch, waterTiles, type Sheet } from '../mesh/sh
 import { bedsOf, shoreOf } from './shore';
 import { fallMaterials, mistOf, sheetOfFall, wetOf } from './spray';
 import { swells, type Swells } from './swell';
-import { eyeOf, type Frame, type Piece, type Quality, type Stage } from './types';
+import { eyeOf, type Piece, type Quality, type Stage } from './types';
 import { shaftsOf } from './under';
 import { wakesOf, type Wakes } from './wake';
 
@@ -42,7 +42,7 @@ export function waterView(stage: Stage, told?: (far: number, seconds: number) =>
   const own: Record<string, THREE.IUniform> = {
     uLie: V4(), uIceAt: { value: new Float32Array(11) }, uTint: { value: new THREE.Vector3() }, uShadeOf: V4(), uDrops: { value: 0 }, uFoamMap: { value: foamMap() }, uTakes: V4(), uWeed: { value: 0 }, uBedOf: { value: bedsOf(stage.land) },
   };
-  let sea: Swells, wakes: Wakes, mats: { near: THREE.ShaderMaterial; open: THREE.ShaderMaterial; sheet: THREE.ShaderMaterial; mist: THREE.ShaderMaterial; wet: THREE.ShaderMaterial }, mist: THREE.Mesh | undefined, wet: THREE.Mesh | undefined, shafts: ReturnType<typeof shaftsOf> | undefined, goal: Tile[] = [], shown = new Set<string>(), left = 0, count = 0, near = 0;
+  let sea: Swells, wakes: Wakes, mats: { near: THREE.ShaderMaterial; open: THREE.ShaderMaterial; sheet: THREE.ShaderMaterial; mist: THREE.ShaderMaterial; wet: THREE.ShaderMaterial }, mist: THREE.Mesh | undefined, wet: THREE.Mesh | undefined, shafts: ReturnType<typeof shaftsOf> | undefined, goal: Tile[] = [], shown = new Set<string>(), left = 0, count = 0, near = 0, gone = false;
   const eye = new THREE.Vector3(), set = { at: new THREE.Vector3(NaN), near: 0, least: 0 };
   const style = (): void => {
     const { look, quality, land: { model } } = stage, was = sea && [sea, wakes, ...Object.values(mats)], budget = budgetOf(quality), dense = 3 / Math.max(1, model.waters.clear);
@@ -152,8 +152,8 @@ export function waterView(stage: Stage, told?: (far: number, seconds: number) =>
         left += +!l;
         if (asked.has(k)) continue;
         asked.add(k);
-        const [x0, z0, x1, z1] = rectOf(stage.land, t);
-        void stage.make.ask('sheets', { tile: t }, Math.hypot((x0 + x1) / 2 - p.x, (z0 + z1) / 2 - p.z) + 50).then((m) => put(k, t, m));
+        const [x0, z0, x1, z1] = rectOf(stage.land, t), far = Math.hypot((x0 + x1) / 2 - p.x, (z0 + z1) / 2 - p.z) + 50;
+        void stage.make.ask('sheets', { tile: t }, () => (gone ? Infinity : far)).then((m) => gone || put(k, t, m), (e) => (console.error(e), gone || put(k, t, { here: null, open: null })));
       }
       if (!left) {
         if (goal.some((t) => !shown.has(nameOf(t))) || shown.size !== goal.length) show();
@@ -167,6 +167,6 @@ export function waterView(stage: Stage, told?: (far: number, seconds: number) =>
       const wanted = new Set(goal.map(nameOf));
       for (const [k, l] of [...made]) if (dirty.some((d) => meets(d, rectOf(stage.land, l.tile)))) wanted.has(k) ? stale.add(k) : (take(l), made.delete(k));
     },
-    dispose: () => (weather.dispose(), made.forEach(take), made.clear(), mist?.geometry.dispose(), wet?.geometry.dispose(), shafts?.geometry.dispose(), shafts?.material.dispose(), sea.dispose(), wakes.dispose(), Object.values(mats).forEach((m) => m.dispose()), hot.forEach((h) => h.lamp.dispose()), shore.dispose(), mirror.dispose()),
+    dispose: () => ((gone = true), weather.dispose(), made.forEach(take), made.clear(), mist?.geometry.dispose(), wet?.geometry.dispose(), shafts?.geometry.dispose(), shafts?.material.dispose(), sea.dispose(), wakes.dispose(), Object.values(mats).forEach((m) => m.dispose()), hot.forEach((h) => h.lamp.dispose()), shore.dispose(), mirror.dispose()),
   };
 }

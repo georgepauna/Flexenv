@@ -13,7 +13,6 @@ export interface Before {
   water(x: number, z: number): { of: string; level: number; bed: number } | null;
 }
 type Skirt = number | { slope: number };
-type Line = Extract<Work, { kind: 'way' | 'channel' }>;
 
 /** A line with a point every `step` metres or less, its own points among them. */
 export function evenly(line: readonly V2[], step: number): V2[] {

@@ -101,7 +101,10 @@ export class Sight {
   /** Metres it is good for. */
   static readonly STEP = 0.6;
   /** `turn`: radians it is good for: many for what is quick to draw and slow to sort. */
-  constructor(private turn = 0.045) {}
+  private turn: number;
+  constructor(turn = 0.045) {
+    this.turn = turn;
+  }
   /** Takes the camera's view if it is another than the one it has. `dark`: metres to which shadows are thrown. */
   look(camera: THREE.PerspectiveCamera, sunTo: THREE.Vector3, dark: number, anyhow: boolean, eye?: THREE.Vector3): boolean {
     const e = camera.matrixWorld.elements, at = eyeOf({ camera, eye }, _eye), way = _way.set(-e[8], -e[9], -e[10]).normalize();
@@ -158,7 +161,9 @@ class List {
   matrix = new THREE.InstancedBufferAttribute(new Float32Array(16 * M), M);
   state = new THREE.InstancedBufferAttribute(new Float32Array(16 * S), S);
   /** `grown` hears when its lists are other ones, since the old were full. */
-  constructor(private grown: () => void) {
+  private grown: () => void;
+  constructor(grown: () => void) {
+    this.grown = grown;
     this.matrix.setUsage(THREE.DynamicDrawUsage), this.state.setUsage(THREE.DynamicDrawUsage);
   }
   private widen(room: number): void {
@@ -214,7 +219,14 @@ export class Batch {
   meshes: THREE.InstancedMesh[] = [];
   shades: THREE.InstancedMesh[] = [];
   triangles = 0;
-  constructor(private sight: Sight, private into: THREE.Object3D, readonly name: string, /** Its shadows go into the farther map too. */ private far = false) {}
+  private sight: Sight;
+  private into: THREE.Object3D;
+  readonly name: string;
+  /** Its shadows go into the farther map too. */
+  private far: boolean;
+  constructor(sight: Sight, into: THREE.Object3D, name: string, far = false) {
+    (this.sight = sight), (this.into = into), (this.name = name), (this.far = far);
+  }
   private hold(): void {
     for (const [meshes, l] of [[this.meshes, this.picture], [this.shades, this.shade]] as const) for (const x of meshes) if (x.instanceMatrix !== l.matrix) x.geometry.dispose(), x.dispose(), (x.instanceMatrix = l.matrix), x.geometry.setAttribute('state', l.state);
   }
@@ -274,7 +286,14 @@ export class Shelf {
   private lost = false;
   /** Shapes asked for and not here yet. */
   coming = 0;
-  constructor(private stage: Stage, private sight: Sight, readonly object: THREE.Object3D, private flavour: (s: Sort, lod: Lod) => Flavour, private casts: (s: Sort, lod: Lod) => boolean) {}
+  private stage: Stage;
+  private sight: Sight;
+  readonly object: THREE.Object3D;
+  private flavour: (s: Sort, lod: Lod) => Flavour;
+  private casts: (s: Sort, lod: Lod) => boolean;
+  constructor(stage: Stage, sight: Sight, object: THREE.Object3D, flavour: (s: Sort, lod: Lod) => Flavour, casts: (s: Sort, lod: Lod) => boolean) {
+    (this.stage = stage), (this.sight = sight), (this.object = object), (this.flavour = flavour), (this.casts = casts);
+  }
   /** The batch of a sort's variant at a level, if it can be drawn; asked for if it cannot. */
   batch(sort: Sort, lod: Lod, variant: number, near: number): Batch | null {
     const v = variant % sort.variants[lod], b = sort.held[lod * 16 + v] ?? this.hold(sort, lod, v);
@@ -290,12 +309,13 @@ export class Shelf {
   private fetch(b: Held, near: number): void {
     const { sort: s, lod, variant } = b, { look, make } = this.stage, age = (b.asked = this.age);
     this.coming++;
-    const asked: Promise<Mesh> = isRock(s.layer) ? make.ask('rock', { form: s.kind, variant, stone: s.stone, lod, look }, near) : make.ask('plant', { species: s.kind, variant, lod, look }, near);
+    // (a maker that goes on when this is taken down does nothing more for it)
+    const still = (): number => (this.lost ? Infinity : near), asked: Promise<Mesh> = isRock(s.layer) ? make.ask('rock', { form: s.kind, variant, stone: s.stone, lod, look }, still) : make.ask('plant', { species: s.kind, variant, lod, look }, still);
     asked.then((m) => {
       if (this.lost || age !== this.age) return;
       const parts = this.partsOf(m, s, lod);
       b.batch.dress(parts, m.triangles, this.casts(s, lod)), (b.made = age), (b.last = performance.now()), (this.changed = true);
-    }).finally(() => this.coming--);
+    }).catch((e) => console.error(e)).finally(() => this.coming--);
   }
   /** Something came since this was last put to false: what stands should be sorted again. */
   changed = false;
@@ -362,7 +382,15 @@ export class Plots<T> {
   private reach = -1;
   private lost = false;
   private eye = new THREE.Vector3();
-  constructor(private stage: Stage, private layer: Layer, private make: (s: Strewn, was?: T) => T, private drop: (t: T) => void, private behind: number, private most = 6) {}
+  private stage: Stage;
+  private layer: Layer;
+  private make: (s: Strewn, was?: T) => T;
+  private drop: (t: T) => void;
+  private behind: number;
+  private most: number;
+  constructor(stage: Stage, layer: Layer, make: (s: Strewn, was?: T) => T, drop: (t: T) => void, behind: number, most = 6) {
+    (this.stage = stage), (this.layer = layer), (this.make = make), (this.drop = drop), (this.behind = behind), (this.most = most);
+  }
   /** `reach` metres round the eye are wanted. Gives whether any plot came or went. */
   update(f: Frame, reach: number): boolean {
     const e = eyeOf(f, this.eye), px = Math.floor(e.x / PLOT), pz = Math.floor(e.z / PLOT), [w, d] = aroundOf(this.stage.land);
@@ -405,7 +433,7 @@ export class Plots<T> {
     const key = keyOf(px, pz);
     this.asked.set(key, true);
     // (how much it is wanted goes with the eye)
-    this.stage.make.ask('strew', { layer: this.layer, px, pz }, near < 0 ? near : () => off(px, pz, this.eye.x, this.eye.z) + this.behind).then((s) => {
+    this.stage.make.ask('strew', { layer: this.layer, px, pz }, () => (this.lost ? Infinity : near < 0 ? near : off(px, pz, this.eye.x, this.eye.z) + this.behind)).then((s) => {
       if (this.lost) return;
       // (asked of the land as it was before a change: asked again)
       if (this.asked.get(key) === false) this.asked.delete(key), this.stale.add(key);

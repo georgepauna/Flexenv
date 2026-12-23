@@ -5,6 +5,7 @@ import type { Look } from '../../look';
 import { faceted, Sink } from '../../mesh/build';
 import type { Buffers, Mesh, Paint } from '../../mesh/types';
 import { roll2 } from '../../rng';
+import { seen } from '../seen';
 import { registerGrower, registerSpecies } from '../registry';
 import type { Grower, Plant, PlantOptions, Species } from '../types';
 import { drawFruit, drawWood, footOf, type Wood } from './bark';
@@ -38,9 +39,10 @@ function plantOf(s: Species, variant: number): Plant {
 }
 
 /** Draws every part to exactly the height and the width the tree is said to have: no look or level is a head taller than another. */
-function fit(t: Tree, sinks: Sink[]): void {
+function fit(t: Tree, sinks: Sink[], cards?: Sink): void {
   let high = 0, wide = 0;
-  for (const s of sinks) for (let i = 0; i < s.pos.length; i += 3) (high = Math.max(high, s.pos[i + 1])), (wide = Math.max(wide, s.pos[i] * s.pos[i] + s.pos[i + 2] * s.pos[i + 2]));
+  const see = (x: number, y: number, z: number): void => void ((high = Math.max(high, y)), (wide = Math.max(wide, x * x + z * z)));
+  for (const s of sinks) if (s === cards) seen(s, see); else for (let i = 0; i < s.pos.length; i += 3) see(s.pos[i], s.pos[i + 1], s.pos[i + 2]);
   if (!high) return;
   // (the trunk keeps the thickness that stops a body: only what stands well out from it is moved)
   const up = t.height / high, out = clamp(t.crown / Math.sqrt(wide), 0.7, 1.4), near = Math.min(t.trunk * 1.5, t.crown * 0.3), far = Math.min(t.trunk * 4, t.crown * 0.75);
@@ -66,10 +68,10 @@ function woodOf(t: Tree, o: Required<PlantOptions>, lod: Level, within?: Lobe[])
   const { chunk, rough, leaves } = o.look, cards = leaves === 'cards', bare = !t.sites.length, { tiers, column } = crownOf(t), solid = leaves === 'blobs' || leaves === 'facets';
   // (what a close crown hides is not made, but if it is bare for a season there must be something to see then)
   const falls = t.s.leaves.includes(null) && solid && lod < 2, closed = (tiers && !cards) || (column && (lod > 0 || !cards)), hidden = within || closed;
-  const base = { most: MOST[leaves][lod] * (bare ? 1 : 0.36), within, falls, reach: falls && closed ? (tiers ? 0.5 : 0.7) : 1 }, few = falls ? (leaves === 'blobs' ? 34 : 22) - 10 * lod : 1;
+  const base = { most: MOST[leaves][lod] * (bare ? 0.9 : 0.36), within, falls, reach: falls && closed ? (tiers ? 0.5 : 0.7) : 1 }, few = falls ? (leaves === 'blobs' ? 34 : 22) - 10 * lod : 1;
   if (lod === 0) return { ...base, limbs: hidden && !within ? few : within && falls ? few : column ? 40 : bare ? Math.round(lerp(1000, 60, Math.min(1, chunk * 1.15))) : chunk < 0.5 ? 1000 : Math.round(lerp(90, 14, clamp((chunk - 0.5) / 0.35))), sides: Math.round(lerp(24, 9, chunk) * (t.trunk > 1.2 ? 1.6 : 1)), least: falls ? 0 : within ? t.trunk * 0.17 : chunk * 0.055 * Math.min(1, t.trunk * 3), spare: lerp(2.2, 3.4, chunk), rough };
   if (lod === 1) return { ...base, limbs: falls ? few : hidden && !within ? 1 : cards || bare ? 34 : 9, sides: cards ? 8 : 7, least: falls ? 0 : within ? t.trunk * 0.17 : 0.012, spare: 3, rough: 0 };
-  return { ...base, limbs: bare ? 14 : Math.min(3, t.p.arms), sides: bare ? 4 : 3, least: 0, spare: 14, rough: -1 };
+  return { ...base, limbs: bare ? 20 : Math.min(3, t.p.arms), sides: bare ? 4 : 3, least: 0, spare: bare ? 8 : 14, rough: -1 };
 }
 /** The colour that a tree of a kind may lean to beside its fellows: lighter and a little warmer, and never that of another season. */
 const cousin = (hex: string): string => tinted(hex, [1.7, 1.45, 1.25]);
@@ -88,13 +90,13 @@ const HAZE = '#685c44';
 
 function mesh(s: Species, variant: number, o: Required<PlantOptions>): Mesh {
   const t = treeOf(s, variant), { look, lod } = o, { p } = t, wood = new Sink(), leaf = new Sink(), twigs = new Sink(), fruit = new Sink(), leafy = t.sites.length > 0, own = drawnAs(s, look), summer = own[1], paints: Record<string, Paint> = {}, parts: Record<string, Buffers> = {};
-  const drawn = look.leaves === 'cards' || look.leaves === 'clumps', picture = leafy && drawn ? s.leaf : undefined, bulks = leafy && (!drawn || (lod === 2 && crownOf(t).weeps)) ? bulksOf(t, lod, drawn) : [], bareSome = s.leaves.includes(null);
+  const drawn = look.leaves === 'cards' || look.leaves === 'clumps', picture = leafy && drawn ? s.leaf : undefined, bulks = leafy && !drawn ? bulksOf(t, lod) : [], bareSome = s.leaves.includes(null);
   drawWood(t, wood, look, woodOf(t, o, lod, !drawn && bulks.length ? bulks : undefined));
   if (p.fruit && lod === 0) drawFruit(t, fruit, Math.round(p.fruit * lerp(1, 0.35, look.chunk)), p.fruitsize * (1 + 1.6 * look.chunk), drawn ? [] : bulks);
   if (bareSome && picture && lod < 2) brush(t, twigs, lod ? 110 : Math.round(lerp(340, 150, look.chunk)));
   const all = [wood, leaf, twigs, fruit], most = MOST[look.leaves][lod] * (look.leaves === 'cards' && !lod ? 1 - 0.75 * look.chunk * look.chunk - 0.38 * look.chunk : 1);
   if (leafy) foliage(t, leaf, { look, lod, picture: drawn, bulks, left: () => Math.max(lod < 2 ? 8 : 3, Math.floor((most - all.reduce((n, k) => n + k.idx.length, 0) / 3) / 2)) });
-  fit(t, all);
+  fit(t, all, drawn && lod === 2 ? leaf : undefined);
   const bark: Paint = { color: hexOf(p.wood), varies: between(hexOf(p.wood), '#8a8478', 0.25), kind: 'matte', surface: s.bark }, make = (k: Sink): Buffers => (look.facet ? cut(k.buffers(), t.seed) : k.buffers());
   // (a tree of blossom is told near by from its leaves, which come when that has gone; farther off one picture is both)
   const blooms = s.leaf === 'blossom' && look.leaves === 'cards' && lod === 0;

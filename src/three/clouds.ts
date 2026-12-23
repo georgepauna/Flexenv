@@ -323,10 +323,10 @@ ${STROKES_GLSL}
 #endif
 #ifdef BEAMS
 uniform vec3 uFrom, uGlow;
-/* the sun between clouds: what of the way across the sky to it is open lets a beam through into the haze on this side of them, and the beams stand like the sticks of a fan */
+/* the sun between clouds: what of the way across the sky to it is open lets a beam through into the haze on this side of them, and the beams stand like the sticks of a fan (from the last painting alone: how two are mixed shows in a cloud, but not in what it lets by) */
 vec3 beams(vec3 w, float start) {
   float near = dot(w, uFrom), much = smoothstep(0.55, 0.96, near) * smoothstep(-0.01, 0.05, uFrom.y) * smoothstep(0.62, 0.3, uFrom.y) * smoothstep(1.1, 0.85, uCloud.x) * (1.0 - uCloud.y); if (much <= 0.0) return vec3(0.0);
-  float open = 0.0, all = 0.0; for (int i = 0; i < 8; i++) { float k = (float(i) + start) / 8.0; vec3 at = normalize(mix(w, uFrom, k * 0.94)); float part = 1.0 - 0.6 * k; open += part * (1.0 - cloudsSeen(at).a); all += part; }
+  float open = 0.0, all = 0.0; for (int i = 0; i < 8; i++) { float k = (float(i) + start) / 8.0; vec3 at = normalize(mix(w, uFrom, k * 0.94)); float part = 1.0 - 0.6 * k; open += part * (1.0 - (at.y > 0.0 ? paintedAt(uPainted[1], at, uPaintedAt[1].xy).a : 0.0)); all += part; }
   open /= all; return uGlow * much * open * open * 0.42;
 }
 #endif
@@ -374,7 +374,7 @@ export function cloudsView(stage: Stage, object: THREE.Group, uniforms: Record<s
     return t;
   };
   // the sky as it was painted last, the time before, and the one that is being painted
-  let sheets = [0, 1, 2].map(() => ({ at: target(wide, high), drift: new THREE.Vector2(), eye: new THREE.Vector3() })), shown = sheets.slice(0, 2), strip = STRIPS, last: Mood | undefined, view: THREE.WebGLRenderTarget | undefined, seen = '', clock = -1;
+  let sheets = [0, 1, 2].map(() => ({ at: target(wide, high), drift: new THREE.Vector2(), eye: new THREE.Vector3() })), shown = sheets.slice(0, 2), strip = STRIPS, last: Mood | undefined, before: Mood | undefined, view: THREE.WebGLRenderTarget | undefined, seen = '', clock = -1;
   const across = new THREE.Vector3(), upward = new THREE.Vector3(), ahead = new THREE.Vector3(), eye = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), card = new THREE.PlaneGeometry(2, 2);
   const u = { ...uniforms, uCloudBlock: { value: cloudBlock() }, uCloudVeil: { value: highMap() }, uPixel: { value: (Math.PI * 2) / wide }, uAcross: { value: across }, uUpward: { value: upward }, uAhead: { value: ahead } };
   const vertex = 'varying vec2 vUv; void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }', painter = (more: Record<string, unknown>, set = {}): THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> => {
@@ -407,14 +407,16 @@ export function cloudsView(stage: Stage, object: THREE.Group, uniforms: Record<s
     },
     before(f) {
       if (!layer.visible) return;
-      const mood = moodOf(f.now), all = !last || apart(last, mood);
+      // (another sky: at once after a jump of the hour or the weather, and where the clock stands; while a day goes by in a minute, the strips do it, some of them to a frame)
+      const mood = moodOf(f.now), goes = f.time - clock > 0.004 || f.time < clock, all = !last || !before || apart(before, mood, 0.05) || (!goes && apart(last, mood, 0.03)), many = all ? STRIPS : apart(last!, mood, 0.05) ? 6 : 1;
+      before = mood;
       eye.position.copy(f.camera.position), eye.updateMatrixWorld();
-      // a strip a frame, as long as the game's clock goes; the whole sky at once where it is another sky
-      if (all || f.time - clock > 0.004 || f.time < clock) {
+      // a strip a frame, as long as the game's clock goes
+      if (all || goes) {
         if (all || strip === STRIPS) (strip = 0), sheets[2].drift.copy(clouds.uCloudDrift.value), sheets[2].eye.copy(f.camera.position);
-        const to = sheets[2], w = wide / STRIPS;
-        to.at.scissorTest = true, to.at.scissor.set(all ? 0 : strip * w, 0, all ? wide : w, high), pass(f.renderer, round, to.at);
-        (strip = all ? STRIPS : strip + 1), (clock = f.time);
+        const to = sheets[2], w = wide / STRIPS, from = all ? 0 : strip, end = Math.min(STRIPS, from + many);
+        to.at.scissorTest = true, to.at.scissor.set(from * w, 0, (end - from) * w, high), pass(f.renderer, round, to.at);
+        (strip = end), (clock = f.time);
         if (strip === STRIPS) {
           (sheets = [sheets[1], sheets[2], sheets[0]]), (shown = [sheets[all ? 1 : 0], sheets[1]]), (last = mood), (clouds.uPainted.value = shown.map((s) => s.at.texture)), place(f);
         }
@@ -433,10 +435,10 @@ export function cloudsView(stage: Stage, object: THREE.Group, uniforms: Record<s
     dispose: () => ((clouds.uPainted.value = [nothing, nothing]), sheets.forEach((s) => s.at.dispose()), view?.dispose(), card.dispose(), round.material.dispose(), through?.material.dispose(), layer.material.dispose(), object.remove(layer)),
   };
 }
-/** What makes one painted sky another: the way to the light, and how much cloud there is and of what light. */
+/** What makes one painted sky another: the way to the light, (where there is any: from the sun it goes over to the moon while neither gives light) and how much cloud there is and of what light, as bright as it is shown. */
 type Mood = number[];
-const moodOf = ({ light: l, state: { weather: w } }: Now): Mood => [...l.to, ...l.cloud.lit, ...l.cloud.shade, ...l.cloud.high, w.cloud * 2, w.dark];
-const apart = (a: Mood, b: Mood): boolean => a.some((v, i) => Math.abs(v - b[i]) > 0.1 + 0.1 * Math.abs(v));
+const moodOf = ({ light: l, state: { weather: w } }: Now): Mood => [...l.to.map((v) => v * Math.min(1, Math.max(...l.sun) * l.expose)), ...[...l.cloud.lit, ...l.cloud.shade, ...l.cloud.high].map((v) => v * l.expose), w.cloud * 2, w.dark];
+const apart = (a: Mood, b: Mood, by: number): boolean => a.some((v, i) => Math.abs(v - b[i]) > by * (1 + Math.abs(v)));
 
 /** Clouds go with the air; as the wind turns, they turn from where they are. */
 function driftOf(drift: THREE.Vector2, u: CloudUniforms, stage: Stage): (f: Frame) => void {
@@ -508,13 +510,13 @@ void main() {
   const m4 = new THREE.Matrix4(), p = new THREE.Vector3(), turn = new THREE.Quaternion(), size = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
   return {
     update(f) {
-      const eye = f.camera.position, edge = (uniforms.uCloud.value as THREE.Vector4).x, ci = Math.floor((eye.x - drift.x) / APART), cj = Math.floor((eye.z - drift.y) / APART), counts = new Int32Array(SHAPES);
+      const eye = f.camera.position, { x: edge, y: shut } = uniforms.uCloud.value as THREE.Vector4, ci = Math.floor((eye.x - drift.x) / APART), cj = Math.floor((eye.z - drift.y) / APART), counts = new Int32Array(SHAPES);
       for (let j = -AROUND; j <= AROUND; j++) for (let i = -AROUND; i <= AROUND; i++) {
         const h = hash2(977, ci + i, cj + j), a = (h & 1023) / 1023, b = ((h >>> 10) & 1023) / 1023, c = ((h >>> 20) & 1023) / 1023, x = (ci + i + 0.5 + (a - 0.5) * 0.6) * APART, z = (cj + j + 0.5 + (b - 0.5) * 0.6) * APART;
         const m = mass[spot(z) * N + spot(x)], away = Math.hypot(x + drift.x - eye.x, z + drift.y - eye.z), grown = THREE.MathUtils.smoothstep(m, edge - 0.42, edge - 0.02) * (1 - THREE.MathUtils.smoothstep(away, APART * (AROUND - 0.8), APART * (AROUND + 0.4)));
         if (grown < 0.12) continue;
-        // (one overhead would fill the sky, and one far off be a crumb)
-        const v = h % SHAPES, wide = APART * (0.3 + 0.45 * c) * (0.4 + 0.6 * grown) * (0.5 + (0.65 * away) / (APART * AROUND));
+        // (one overhead would fill the sky, and one far off be a crumb; under a shut sky they are a ceiling, each into the next)
+        const v = h % SHAPES, wide = APART * (0.3 + 0.45 * c) * (0.4 + 0.6 * grown) * (0.5 + (0.65 * away) / (APART * AROUND)) * (1 + 0.8 * shut);
         sets[v].setMatrixAt(counts[v]++, m4.compose(p.set(x + drift.x, BASE * (0.6 + 0.7 * a), z + drift.y), turn.setFromAxisAngle(Y, b * 6.283), size.set(wide, wide * (0.75 + 0.25 * b), wide)));
       }
       sets.forEach((m, v) => ((m.count = counts[v]), (m.visible = counts[v] > 0), (m.instanceMatrix.needsUpdate = true), lines[v] && ((lines[v].instanceMatrix = m.instanceMatrix), (lines[v].count = m.count), (lines[v].visible = m.visible))));

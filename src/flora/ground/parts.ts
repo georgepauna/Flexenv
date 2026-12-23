@@ -266,7 +266,14 @@ export class Bunch {
   whole: 'first' | 'white' = 'white';
   /** Wood of its own that stays when the leaves are down: what colour the whole of it then has. */
   bare?: string;
-  constructor(readonly s: Species, readonly variant: number, readonly size: Plant, readonly look: Look, readonly lod: 0 | 1 | 2) {}
+  readonly s: Species;
+  readonly variant: number;
+  readonly size: Plant;
+  readonly look: Look;
+  readonly lod: 0 | 1 | 2;
+  constructor(s: Species, variant: number, size: Plant, look: Look, lod: 0 | 1 | 2) {
+    (this.s = s), (this.variant = variant), (this.size = size), (this.look = look), (this.lod = lod);
+  }
   get c(): number {
     return this.look.chunk;
   }

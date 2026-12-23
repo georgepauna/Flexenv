@@ -19,12 +19,18 @@ export { blend, weatherAt, WEATHERS } from './weather';
 export { GUST_GLSL, GUST_LOOP, gustAt, windOf } from './wind';
 export { snowLine, warmthOn } from './year';
 
+const NUMBERS = ['cloud', 'dark', 'hard', 'sight', 'lies', 'wind', 'gusts', 'thunder'] as const;
 /** What a caller may say of a state: any part of it, the weather by name. */
 export type StateLike = Partial<Omit<State, 'weather'>> & { weather?: string | Weather };
 export function stateOf(model: Model, from: StateLike = {}): State {
   const { weather: named, ...rest } = from, w = named ?? model.state.weather, weather = typeof w === 'string' ? WEATHERS[w] : w;
   if (!weather) throw new Error(`no weather "${w}": there are ${Object.keys(WEATHERS).join(', ')}`);
-  return { time: 0, day: model.state.day, hour: model.state.hour, ...rest, weather };
+  const s: State = { ...rest, time: rest.time ?? 0, day: rest.day ?? model.state.day, hour: rest.hour ?? model.state.hour, weather };
+  // (one number that is none and all light is none: the picture would be black, and nothing would say why)
+  for (const k of ['time', 'day', 'hour'] as const) if (!Number.isFinite(s[k])) throw new Error(`the ${k} of a state is a number, not ${s[k]}`);
+  for (const k of NUMBERS) if (typeof weather[k] !== 'number' || Number.isNaN(weather[k])) throw new Error(`a weather's \`${k}\` is a number, not ${weather[k]}: begin with one of WEATHERS and change what you like`);
+  if (weather.haze !== undefined && !/^#[0-9a-f]{6}$/i.test(weather.haze)) throw new Error(`a weather's haze is a colour as #rrggbb, not "${weather.haze}"`);
+  return s;
 }
 /** A state settled: all a frame needs. */
 export function now(model: Model, s: State): Now {

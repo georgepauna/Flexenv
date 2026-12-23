@@ -2,7 +2,7 @@
 // what cannot be is refused with the reason. No land is made here, but where something was pinned to the map: then a
 // coarse one is tried, and what fails is rolled again.
 import { bankOf, biomeOf, BIOMES } from './catalogue/biomes';
-import { PLACES, placeOf, placesFor, type Bones, type ParamDef, type PlaceContext, type PlaceDef, type Weathers } from './catalogue/places';
+import { PLACES, placesFor, type Bones, type ParamDef, type PlaceContext, type PlaceDef, type Weathers } from './catalogue/places';
 import { tagsOf, worldOf, type World } from './catalogue/worlds';
 import type { V2 } from './geom';
 import { lookOf } from './look';
@@ -84,12 +84,14 @@ function placeFor(request: Request, seed: number, world: World | undefined, side
   return `none of the places of ${world?.label ?? 'the present day'} is made ${sides!.join(' x ')} m: ${all.map(([p]) => `${p.id} ${p.size.least} to ${p.size.most}`).join(', ')}`;
 }
 
-/** The ends a parameter is drawn between at a size. */
-const drawnFrom = (d: ParamDef, place: PlaceDef, size: V2): [number, number] => {
-  const k = d.grows ? pow(clamp(Math.min(...size) / place.size.usual, 0.02, 50), d.grows) : 1;
-  return [d.range![0] * k, d.range![1] * k];
-};
 const tidy = (v: number): number => Math.round(v * 100) / 100;
+/** How far a number of a place goes at a size: what the seed draws it from, and what a request may say. Null for one that is no number, or that the place does not have. */
+export function endsOf(place: PlaceDef, param: string, size: number | V2): { drawn: V2; may: V2 } | null {
+  const d: ParamDef | undefined = Object.hasOwn(place.params, param) ? place.params[param] : undefined;
+  if (!d?.range) return null;
+  const k = d.grows ? pow(clamp((typeof size === 'number' ? size : Math.min(...size)) / place.size.usual, 0.02, 50), d.grows) : 1, [a, b] = [d.range[0] * k, d.range[1] * k], small = Math.min(1, k * 1.25);
+  return { drawn: [a, b], may: [tidy(Math.min((d.pin?.[0] ?? d.range[0] / 2) * small, a)), tidy(Math.max((d.pin?.[1] ?? d.range[1] * 2) * small, b))] };
+}
 function wrongParams(place: PlaceDef, given: Record<string, unknown>, size: V2): string[] {
   const out: string[] = [], names = Object.keys(place.params);
   for (const [name, v] of Object.entries(given)) {
@@ -97,7 +99,7 @@ function wrongParams(place: PlaceDef, given: Record<string, unknown>, size: V2):
     if (v === undefined) continue;
     if (!d) out.push(`${place.label} has no parameter "${name}": it has ${names.join(', ') || 'none'}`);
     else if (d.range) {
-      const [a, b] = drawnFrom(d, place, size), lo = tidy(Math.min(d.pin?.[0] ?? d.range[0] / 2, a)), hi = tidy(Math.max(d.pin?.[1] ?? d.range[1] * 2, b)), pair = Array.isArray(v);
+      const [lo, hi] = endsOf(place, name, size)!.may, pair = Array.isArray(v);
       const ends = pair ? v : [v], fine = (pair ? v.length === 2 : true) && ends.every((x) => typeof x === 'number' && Number.isFinite(x));
       if (!fine) out.push(`"${name}" of ${place.label} is a number, or [least, most], not ${show(v)}`);
       else if (pair && v[0] > v[1]) out.push(`"${name}" of ${place.label}: ${show(v)} has its least after its most`);
@@ -153,7 +155,7 @@ function paramsOf({ place, request, size }: Settled, seed: number): Record<strin
   for (const [name, d] of Object.entries(place.params)) {
     const r = stream(seed, `param/${place.id}/${name}`), g = request.params?.[name];
     const drawn = (lo: number, hi: number): number => (d.whole ? clamp(Math.round(lo - 0.49 + (hi - lo + 0.98) * r()), Math.ceil(lo), Math.max(Math.ceil(lo), Math.floor(hi))) : tidy(r.range(lo, hi)));
-    out[name] = d.range ? (typeof g === 'number' ? g : drawn(...(Array.isArray(g) ? g : drawnFrom(d, place, size)))) : d.of ? ((g as string | undefined) ?? r.pick(d.of)) : ((g as boolean | undefined) ?? r.chance(d.chance ?? 0.5));
+    out[name] = d.range ? (typeof g === 'number' ? g : drawn(...(Array.isArray(g) ? g : endsOf(place, name, size)!.drawn))) : d.of ? ((g as string | undefined) ?? r.pick(d.of)) : ((g as boolean | undefined) ?? r.chance(d.chance ?? 0.5));
   }
   return out;
 }
@@ -228,7 +230,7 @@ function modelOf(s: Settled, seed: number, chose: Report['chose']): Model {
   chose.stone = stone;
   return {
     v: 1, rules: RULES, grid, place: place.id, ...(world ? { world: world.id } : {}), tags: [...new Set([...(world ? tagsOf(world) : []), ...(request.tags ?? [])])], seed, size, climate, forms: bones.forms, age: bones.age, waters,
-    beyond: request.beyond ?? bones.beyond ?? 'same', kinds, zones, ...(use ? { use } : {}), ...(heavens ? { heavens } : {}), works, gone: [], look: typeof request.look === 'string' ? { id: request.look } : (request.look ?? { id: 'natural' }),
+    beyond: request.beyond ?? bones.beyond ?? 'same', kinds, zones, ...(use ? { use } : {}), ...(heavens ? { heavens } : {}), works, gone: request.gone ?? [], look: typeof request.look === 'string' ? { id: request.look } : (request.look ?? { id: 'natural' }),
     // (a morning in the middle of summer, on whichever half of the globe)
     state: { day: climate.latitude < -5 ? 355 : 172, hour: 10.5, weather: weatherOf(world, climate, airless, seed), ...given(request.state) },
   };

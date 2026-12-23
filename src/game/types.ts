@@ -23,6 +23,19 @@ export interface Ledge {
   depth: number;
   of: string;
 }
+/** A floor of the game's own: a bridge's deck, a jetty, a floor of a house. */
+export interface Floor {
+  y: number;
+  /** Its name, as `Footing.on` gives it. */
+  on: string;
+  /** The surface it is of; left out, boards. */
+  surface?: string;
+}
+/**
+ * What a game has for a floor under a foot that comes down from height `from`, or null where it has none there or none that such a foot can step
+ * onto. Where there is one it is the floor, though the ground be higher: what is a way under a bridge or a cellar under a house is the game's to say.
+ */
+export type Floors = (x: number, z: number, from: number) => Floor | null;
 /** What a foot finds: how high, on what, how far it goes in, how it holds. */
 export interface Footing {
   y: number;
@@ -74,6 +87,24 @@ export interface Parcel {
   bounds: 'hedge' | 'wall' | 'ditch' | 'trees' | 'none';
   gates: { at: V2; width: number }[];
 }
+/** Where a way comes to water and leaves a gap for a bridge. */
+export interface Crossing {
+  id: string;
+  /** The way, and whose water it is. */
+  way: string;
+  of: string;
+  /** The middle of the gap, as high as the way. */
+  at: P3;
+  /** Of a bridge whose length lies along its z. */
+  turn: number;
+  /** From bank to bank, metres, and how wide the way is. */
+  span: number;
+  wide: number;
+  /** How far from `at` a deck of that height must go, against `turn` and along it, for its ends to be no more than a step over the ground: a bank can be lower than the way. */
+  reach: [back: number, on: number];
+  level: number;
+  deep: number;
+}
 export interface GameData {
   /** The place in plan, and the least and greatest height in it. */
   bounds: { rect: Rect; low: number; high: number };
@@ -82,6 +113,6 @@ export interface GameData {
   /** Rivers and lakes as a map draws them. `from`: `spring`, `in` over the edge, or a lake's or a river's id; `into`: `sea`, a lake's or a river's id, `ice` it goes in under, or `out` over the edge. */
   rivers: { id: string; from: string; line: P3[]; width: number[]; into: string }[];
   lakes: { id: string; middle: V2; level: number; deep: number; area: number }[];
-  crossings: { id: string; way: string; of: string; at: P3; turn: number; span: number; level: number; deep: number }[];
+  crossings: Crossing[];
 }
 export type { Layer };

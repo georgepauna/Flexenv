@@ -3,8 +3,8 @@
 // across. Where a river is too narrow for the squares of a level it is a ribbon along its line, and where it falls, a sheet.
 import type { V2 } from '../geom';
 import { LATTICE, stepOf } from '../land';
-import { bodyAt, buried, cutsIn, DUG, groundAt, levelBeside, RIMMED, rimmedOf, RIVER, slimTo, streamsOf, wet, wetAt, type Stream } from '../land/sample';
-import { DRY, LAKE, NONE, SEA, type Land, type Tile } from '../land/types';
+import { bodyAt, buried, cutsIn, drowned, DUG, groundAt, levelBeside, RIMMED, rimmedOf, RIVER, slimTo, streamsOf, wet, wetAt, type Stream } from '../land/sample';
+import { DRY, LAKE, NONE, SEA, type Land, type River, type Tile } from '../land/types';
 import { cutAt, type Done } from '../land/works';
 import { clamp, len, lerp } from '../maths';
 import type { Now } from '../sky/types';
@@ -25,7 +25,7 @@ const SAME = 0.02, TIED = 0.25;
 
 export function waterMesh(land: Land, tile: Tile, o: WaterOptions = {}): Mesh | null {
   const m = LATTICE + 1, M = m * m, s = stepOf(land, tile), x0 = tile.i * LATTICE * s, z0 = tile.j * LATTICE * s, rim = rimmedOf(land, tile), rect = [x0, z0, x0 + LATTICE * s, z0 + LATTICE * s] as const, [hx, hz] = [land.model.size[0] / 2, land.model.size[1] / 2];
-  const sink = new Sink(), who = new Int32Array(M), level = new Float32Array(M), flow = new Float32Array(M * 2), cuts = cutsIn(land, [...rect]), slim = tile.level ? s : 0;
+  const sink = new Sink(), who = new Int32Array(M), level = new Float32Array(M), flow = new Float32Array(M * 2), cuts = cutsIn(land, [...rect]).filter((d) => !drowned(land, d)), slim = tile.level ? s : 0;
   let any = false;
   for (let k = 0; k < M; k++) {
     const x = x0 + (k % m) * s, z = z0 + ((k / m) | 0) * s, w = wetAt(land, x, z, o.now, slim);
@@ -107,15 +107,25 @@ export function waterMesh(land: Land, tile: Tile, o: WaterOptions = {}): Mesh | 
   const falls = new Sink();
   for (const r of streamsOf(land)) {
     if (slim) ribbon(land, r, s, rect, o.now?.state.flood ?? 0, sink);
-    for (const f of r.river.falls) {
-      const x = r.x[f.at], z = r.z[f.at];
-      if (x >= rect[0] && x < rect[2] && z >= rect[1] && z < rect[3]) fall(land, r, f, s, falls);
+    // (one that shoots out over the ledges under it is one sheet from its lip to the last foot, and those are not drawn behind it)
+    for (let n = 0; n < r.river.falls.length; n = lastOf(r.river, n) + 1) {
+      const f = r.river.falls[n], x = r.x[f.at], z = r.z[f.at];
+      if (x >= rect[0] && x < rect[2] && z >= rect[1] && z < rect[3]) fall(land, r, { ...f, foot: r.river.falls[lastOf(r.river, n)].foot }, s, falls);
     }
   }
   if (!sink.index.length && !falls.index.length) return null;
   const parts: Record<string, Buffers> = { water: sink.buffers() }, paints: Record<string, Paint> = { water: { color: land.model.waters.tint, kind: 'water' } };
   if (falls.index.length) (parts.fall = falls.buffers()), (paints.fall = { color: '#dfe9ea', kind: 'water', both: true });
   return { groups: [{ name: `water/${tile.level}/${tile.i}/${tile.j}`, layer: 'water', parts }], paints, triangles: (sink.index.length + falls.index.length) / 3, lod: tile.level };
+}
+/** How far out from its lip a fall comes down at a level. */
+export const reachOf = (r: River, { at, top }: River['falls'][number], y: number): number => Math.max(len(r.line[at + 1][0] - r.line[at][0], r.line[at + 1][1] - r.line[at][1]), Math.sqrt((top - y) / 4.905) * clamp(r.speed[at], 0.6, 6) * 0.8);
+/** The last of the falls of a river that its `n`th goes down: a ledge that the water shoots out over does not hold it. */
+export function lastOf(r: River, n: number): number {
+  const f = r.falls[n], [x, z] = r.line[f.at];
+  let last = n;
+  for (let k = n + 1; k < r.falls.length && r.falls[k].at > f.at && len(r.line[r.falls[k].at][0] - x, r.line[r.falls[k].at][1] - z) < reachOf(r, f, r.falls[last].foot); k++) last = k;
+  return last;
 }
 /** Whether two are the same river's, above and below a fall. */
 const fallen = (a: number, b: number): boolean => a !== b && a >= RIVER && b >= RIVER && a < DUG && b < DUG && (a - RIVER) >> 5 === (b - RIVER) >> 5;

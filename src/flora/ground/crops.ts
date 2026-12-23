@@ -2,6 +2,7 @@
 import type { P3 } from '../../geom';
 import { clamp, cos, lerp, pow, sin, TAU } from '../../maths';
 import { unit } from '../../mesh/build';
+import { PLAIN } from '../../surface';
 import { add, along, arc, cards, dim, few, form, give, grow, lathe, linear, mix, over, petals, ribbon, sideOf, skin, stalks, stem, tone, way } from './parts';
 
 const UP: P3 = [0, 1, 0];
@@ -43,10 +44,10 @@ form('maize', (b) => {
   if (b.lod) ribbon(k, [line[0], line[2]], [1, 0, 0], { wide: [w * 3.4, w * 1.4], tint: (t) => straw(0.3 + 0.6 * t), give: g, up: 0.4 });
   else stem(k, line, [w, w * 0.85, w * 0.5], 4, { give: g, tint: (t) => straw(0.35 + 0.55 * t) });
   // leaves stand in two ranks, up one side and up the other, and arch over
-  const n = b.lod === 2 ? 4 : b.lod ? 8 : few(p.leaves, 7, b.c), segs = b.lod === 2 ? 1 : b.lod ? 2 : 4;
+  const n = b.lod === 2 ? 6 : b.lod ? 8 : few(p.leaves, 7, b.c), segs = b.lod === 2 ? 1 : b.lod ? 2 : 4;
   for (let i = 0; i < n; i++) {
-    const t = (i + 0.4) / n, a = turn + (i % 2) * (TAU / 2) + (r() - 0.5) * 0.8, l = h * p.leaf * (1 - 0.9 * (t - 0.45) * (t - 0.45)) * lerp(0.88, 1.06, r()), wide = h * p.leafwide * lerp(1, 1.45, b.c) * [1, 1.35, 2][b.lod], k1 = 0.86 + 0.26 * r(), at = along(line, lerp(0.12, 0.93, t)).at, stand = lerp(0.42, 0.22, t);
-    ribbon(k, b.lod === 2 ? [at, add(add(at, way(a), l * 0.62), UP, l * 0.12)] : arc(at, a, { long: l }, stand, lerp(2.7, 1.9, t) * lerp(0.9, 1.1, r()), segs, 0.9), sideOf(a), { wide: b.lod === 2 ? [wide, 0] : b.lod ? [0, wide, 0] : [wide * 0.6, wide, wide * 0.95, wide * 0.6, 0], tint: (v) => dim(straw(0.45 + 0.55 * v), k1), give: g, flutter: 0.04, up: 0.35, fold: b.lod ? 0 : 0.3, rib: 1.3 });
+    const t = (i + 0.4) / n, a = turn + (i % 2) * (TAU / 2) + (r() - 0.5) * 0.8, l = h * p.leaf * (1 - 0.9 * (t - 0.45) * (t - 0.45)) * lerp(0.88, 1.06, r()), wide = h * p.leafwide * lerp(1, 1.45, b.c) * [1, 1.35, 2.6][b.lod], k1 = 0.86 + 0.26 * r(), at = along(line, lerp(0.12, 0.93, t)).at, stand = lerp(0.42, 0.22, t);
+    ribbon(k, b.lod === 2 ? [at, add(add(at, way(a), l * 0.8), UP, l * 0.1)] : arc(at, a, { long: l }, stand, lerp(2.7, 1.9, t) * lerp(0.9, 1.1, r()), segs, 0.9), sideOf(a), { wide: b.lod === 2 ? [wide, 0] : b.lod ? [0, wide, 0] : [wide * 0.6, wide, wide * 0.95, wide * 0.6, 0], tint: (v) => dim(straw(0.45 + 0.55 * v), k1), give: g, flutter: 0.04, up: 0.35, fold: b.lod ? 0 : 0.3, rib: 1.3 });
   }
   if (b.lod < 2) for (let i = 0; i < (b.lod ? 1 : 2); i++) {
     const a = turn + (i ? 0.4 : 3.5), at = add([0, h * (0.42 + 0.1 * i), 0], way(a), w * 0.8), axis = way(a, 1.12), l = h * 0.1 * lerp(1, 1.25, b.c), R = l * 0.24 * lerp(1, 1.3, b.c);
@@ -82,7 +83,7 @@ form('cabbage', (b) => {
 form('vine', (b) => {
   const { p } = b.s, h = b.size.height, W = b.size.crown, g = give(p.bend * h, h, 0.4), leaf = b.leaves({}, false), r = b.dice('shoots'), wire = h * 0.44, bark = linear(p.wood), stake = linear(p.stake), fat = lerp(1, 1.7, b.c);
   b.whole = 'first', (b.bare = '#6a5644');
-  const wood = b.lod === 2 ? leaf : b.part('wood', { color: '#6a5644', kind: 'matte', surface: 'bark' }), own = (x: P3): P3 => over(x, linear(b.lod === 2 ? b.s.leaves[1] : '#6a5644')), still = give(0, h, 0);
+  const far = b.lod === 2 && b.pictured ? b.card() : leaf, wood = b.lod === 2 ? far : b.part('wood', { color: '#6a5644', kind: 'matte', surface: 'bark' }), own = (x: P3): P3 => over(x, linear(b.lod === 2 ? b.s.leaves[1] : '#6a5644')), still = give(0, h, 0);
   const trunk: P3[] = [[0.03 * h, 0, 0.02 * h], [-0.02 * h, wire * 0.35, 0.05 * h], [0.045 * h, wire * 0.7, 0.02 * h], [0, wire, 0.03 * h]], w = p.stem * fat;
   if (b.lod) ribbon(wood, [trunk[0], [0, h * (b.lod === 2 ? 0.44 : 0.85), 0]], [1, 0, 0], { wide: [w * 2.6, w * 2], tint: () => own(bark), give: still });
   else {
@@ -92,6 +93,13 @@ form('vine', (b) => {
     if (b.c < 0.7) for (const y of [wire, h * 0.78]) ribbon(wood, [[-W, y, -0.03 * h], [W, y, -0.03 * h]], UP, { wide: [0.005, 0.005], tint: () => own([0.12, 0.12, 0.12]), give: still });
   }
   const mass = (x: number): number => h * (1 - 0.1 * (x / W) * (x / W));
+  if (b.lod === 2 && b.pictured) {
+    // (its trunk lies at the plain spot of the leaves' picture)
+    for (let i = 0; i < far.uv.length; i++) far.uv[i] = PLAIN[i % 2];
+    // two shoots along the wires to either side, each as large as all that hangs there, leaning in over them like a roof
+    for (const x of [-1, 1]) for (const z of [-1, 1]) ribbon(far, [[-x * W * 0.12, h * 0.68, z * 0.07 * h], [x * W * 1.02, h * 0.7, z * 0.07 * h]], unit([0, 1, -z * 0.35]), { wide: [h * 0.62, h * 0.62], tint: (t) => tone(lerp(0.9, 1.2, t) * (x * z < 0 ? 0.92 : 1.04)), give: g, flutter: 0.03, up: 0.35 });
+    return;
+  }
   if (b.lod === 2) {
     // a low wall of leaves, ragged on top
     for (const z of [-1, 1]) skin(leaf, [[-1, 0, 1].map((x): P3 => [x * z * W * 0.96, wire * 0.85, z * 0.11 * h]), [-1, 0, 1].map((x): P3 => [x * z * W * 0.92, h * (x ? 0.9 : 1), z * 0.03 * h])], { open: true, give: g, up: 0.3, tint: (t) => tone(lerp(0.6, 1.15, t)) });

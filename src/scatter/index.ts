@@ -1,23 +1,23 @@
 // What is strewn over the land, plot by plot. What stands where comes from the rules (`rules.ts`), which know the wild land
 // alone; here it is set on the ground as it is now, with the rows of the fields, their hedges, and what somebody put there,
 // and without what was built on or taken away.
-import { alongLine } from '../geom';
+import { alongLine, type V2 } from '../geom';
 import { boundsNear, cropOf, fieldAt, fieldsNear, isGate, isKept, type Bound, type Field } from '../fields';
 import { plantOf, speciesOf, treeVariant, VARIANTS } from '../flora';
 import { bodyAt, groundAt, riversAt, wildAt } from '../land/sample';
 import { coverAt, wildCover } from '../land/cover';
 import { NONE, type Laid, type Land } from '../land/types';
 import { atan2, clamp, cos, lerp, sin, smooth, TAU } from '../maths';
-import type { Layer, Model, Use } from '../model';
+import type { Layer, Use } from '../model';
 import { hash, hash2, roll2 } from '../rng';
 import { ROCK_VARIANTS, rockForm, ROCKS } from '../rocks';
 import { SURFACE_IDS, uncoloured } from '../surface/ids';
 import { bedOf, habitOf, TUFTS } from './habits';
 import { countriesAt, countryAt, fits, groveAt, heightLeaves, LAPSE, lieOf, rank, read, shutAt, WIDTH, type Country } from './lie';
-import { CELLS, heightOf, listsOf, overWater, rulesOf } from './rules';
+import { CELLS, heightOf, listsOf, overWater, rulesOf, waterLevel } from './rules';
 import type { Sower } from './sow';
 import { EDGES, idOf, PLOT, PUT, ROWS, type Standing, type Strewn } from './types';
-import { barred, doneBy, isGone, partsAt, putBy, putsIn } from './works';
+import { barred, builtBy, goneIn, nearAny, otherThan, partsAt, putBy, putsIn } from './works';
 
 export * from './types';
 export { furrowAt, parcelsOf, type Field } from '../fields';
@@ -38,6 +38,8 @@ class Heap {
   tint: Float32Array;
   number: Uint32Array;
   names?: Record<number, string>;
+  /** Where something would stand if nothing had been built there: whoever felled it before that felled this, and not what was put there since. */
+  readonly missed: number[] = [];
   constructor(n: number) {
     this.n = n;
     (this.kind = new Uint16Array(n)), (this.variant = new Uint8Array(n)), (this.pos = new Float32Array(n * 3)), (this.turn = new Float32Array(n)), (this.scale = new Float32Array(n)), (this.lean = new Float32Array(n * 2)), (this.tint = new Float32Array(n)), (this.number = new Uint32Array(n));
@@ -60,6 +62,36 @@ class Heap {
     const i = this.count++, p = i * 3;
     (this.kind[i] = kind), (this.variant[i] = variant), (this.pos[p] = x), (this.pos[p + 1] = y), (this.pos[p + 2] = z), (this.turn[i] = turn), (this.scale[i] = scale), (this.lean[i * 2] = lx), (this.lean[i * 2 + 1] = lz), (this.tint[i] = tint), (this.number[i] = number);
   }
+  take(s: Strewn, i: number): void {
+    this.add(this.kindOf(s.kinds[s.kind[i]]), s.variant[i], s.at[i * 3], s.at[i * 3 + 1], s.at[i * 3 + 2], s.turn[i], s.scale[i], s.lean[i * 2], s.lean[i * 2 + 1], s.tint[i], s.number[i]);
+  }
+  /** Takes away what was felled: for each place the nearest that stood within half a metre of it, and no more. */
+  fell(gone: readonly V2[]): void {
+    if (!gone.length) return;
+    const { pos, missed } = this, m = missed.length / 2, near = new Map<number, number[]>(), at = (i: number, j: number): number => (i + 65536) * 131072 + j + 65536, xOf = (q: number): number => (q < m ? missed[q * 2] : pos[(q - m) * 3]), zOf = (q: number): number => (q < m ? missed[q * 2 + 1] : pos[(q - m) * 3 + 2]), out = new Set<number>();
+    for (let q = 0; q < m + this.count; q++) {
+      const k = at(Math.floor(xOf(q)), Math.floor(zOf(q))), l = near.get(k);
+      l ? l.push(q) : near.set(k, [q]);
+    }
+    for (const [x, z] of gone) {
+      let best = -1, far = 0.25;
+      for (let e = 0; e < 4; e++) for (const q of near.get(at(Math.floor(x - 0.5) + (e & 1), Math.floor(z - 0.5) + (e >> 1))) ?? []) {
+        const d = (xOf(q) - x) * (xOf(q) - x) + (zOf(q) - z) * (zOf(q) - z);
+        if (!out.has(q) && (d < far || (d === far && (best < 0 || q < best)))) (best = q), (far = d);
+      }
+      if (best >= 0) out.add(best);
+    }
+    const names = this.names, n = this.count;
+    if (names) this.names = {};
+    this.count = 0;
+    for (let i = 0; i < n; i++) {
+      if (out.has(m + i)) continue;
+      const to = this.count++;
+      if (names?.[i] !== undefined) this.names![to] = names[i];
+      if (to === i) continue;
+      (this.kind[to] = this.kind[i]), (this.variant[to] = this.variant[i]), pos.copyWithin(to * 3, i * 3, i * 3 + 3), (this.turn[to] = this.turn[i]), (this.scale[to] = this.scale[i]), this.lean.copyWithin(to * 2, i * 2, i * 2 + 2), (this.tint[to] = this.tint[i]), (this.number[to] = this.number[i]);
+    }
+  }
   done(land: Land, layer: Layer, px: number, pz: number): Strewn {
     const n = this.count;
     let of: Pick<Strewn, 'stones' | 'stone'> = {};
@@ -80,11 +112,19 @@ const KEEP = [600, 400, 600, 300, 150, 60];
 /** What was strewn in a plot, and what had been built near it and was gone from it then: by the wild land's heights, which every land has that differs from it in works alone. */
 interface Held {
   laid: Laid[];
-  gone: Model['gone'];
+  gone: readonly V2[];
   use: Use | undefined;
   s: Strewn;
 }
 const held = new WeakMap<Float32Array, Map<number, Held>[]>();
+const isSame = (o: Held, land: Land, laid: readonly Laid[], gone: readonly V2[]): boolean => o.use === land.model.use && o.laid.length === laid.length && o.laid.every((w, i) => w === laid[i]) && o.gone.length === gone.length && o.gone.every((g, i) => g[0] === gone[i][0] && g[1] === gone[i][1]);
+/** What was strewn in a plot of the land, or of another that differs in nothing there, if it is still kept. */
+export function strewnIn(land: Land, layer: Layer, px: number, pz: number): Strewn | null {
+  const l = LAYERS.indexOf(layer), k = (px + 32768) * 65536 + pz + 32768, had = plots.get(land)?.[l].get(k);
+  if (had) return had;
+  const o = held.get(land.height)?.[l].get(k);
+  return o && isSame(o, land, builtBy(land, px, pz), goneIn(land, layer, px, pz)) ? o.s : null;
+}
 export function strew(land: Land, layer: Layer, px: number, pz: number): Strewn {
   let all = plots.get(land);
   if (!all) plots.set(land, (all = LAYERS.map(() => new Map())));
@@ -95,10 +135,10 @@ export function strew(land: Land, layer: Layer, px: number, pz: number): Strewn 
     return had;
   }
   // a land that has other works on it than this one had, but none near by, has the same standing here
-  const { laid, gone } = doneBy(land, px, pz);
+  const laid = builtBy(land, px, pz), gone = goneIn(land, layer, px, pz);
   let old = held.get(land.height);
   if (!old) held.set(land.height, (old = LAYERS.map(() => new Map())));
-  const o = old[l].get(k), same = o && o.use === land.model.use && o.laid.length === laid.length && o.laid.every((w, i) => w === laid[i]) && o.gone.length === gone.length && o.gone.every((g, i) => g.layer === gone[i].layer && g.at[0] === gone[i].at[0] && g.at[1] === gone[i].at[1]), s = same ? o.s : made(land, layer, px, pz);
+  const o = old[l].get(k), s = o && isSame(o, land, laid, gone) ? o.s : made(land, layer, px, pz, o && o.use === land.model.use ? { s: o.s, other: otherThan(o.laid, laid) } : undefined);
   keep(all[l], k, s, KEEP[l]), keep(old[l], k, { laid, gone, use: land.model.use, s }, KEEP[l]);
   return s;
 }
@@ -106,36 +146,57 @@ function keep<T>(m: Map<number, T>, k: number, v: T, most: number): void {
   if (m.size >= most) m.delete(m.keys().next().value!);
   m.set(k, v);
 }
-function made(land: Land, layer: Layer, px: number, pz: number): Strewn {
+function made(land: Land, layer: Layer, px: number, pz: number, was?: Was): Strewn {
   const h = new Heap(layer === 'grass' ? 8192 : 128);
   if (layer === 'grass') grass(land, px, pz, h);
   else if (layer === 'small') small(land, px, pz, h);
-  else wild(land, layer, px, pz, h);
+  else wild(land, layer, px, pz, h, was);
   rows(land, layer, px, pz, h);
   if (layer === 'under' || layer === 'trees' || layer === 'stones') hedges(land, layer, px, pz, h);
   puts(land, layer, px, pz, h);
+  h.fell(goneIn(land, layer, px, pz));
   return h.done(land, layer, px, pz);
 }
 
+/** What stood in a plot before, and the works that have come or gone since (null: they stand in another order). */
+interface Was {
+  s: Strewn;
+  other: Laid[] | null;
+}
+const FLARE = 1.7, ROUND = [[1, 0], [0.7071, 0.7071], [0, 1], [-0.7071, 0.7071], [-1, 0], [-0.7071, -0.7071], [0, -1], [0.7071, -0.7071]];
 /** What the rules have standing in a plot, set on the ground as it is. */
-function wild(land: Land, layer: 'trees' | 'under' | 'rocks' | 'stones', px: number, pz: number, h: Heap): void {
+function wild(land: Land, layer: 'trees' | 'under' | 'rocks' | 'stones', px: number, pz: number, h: Heap, was?: Was): void {
+  const { s: old, other } = was ?? {};
+  let at = 0;
   const r = rulesOf(land), l = r.lie, seed = hash(land.model.seed, `set/${layer}`), { to } = land.model.climate.wind;
   const go = (sower: Sower, first: number): void => sower.each(px, pz, 0, (q, x, z, kind, variant, scale, room) => {
-    const number = first + q, i = px * 4096 + number, a = hash2(seed, i, pz), t1 = (a & 0xffff) / 65536, t2 = (a >>> 16) / 65536, b = hash2(seed + 1, i, pz), t3 = (b & 0xffff) / 65536, t4 = (b >>> 16) / 65536;
+    const number = first + q;
+    // (what stood far enough from all that was built since stands as it did: to look at the ground is what takes long)
+    if (old && other) {
+      while (at < old.count && old.number[at] < number) at++;
+      if (at < old.count && old.number[at] === number && !nearAny(other, x, z, 3 + (layer === 'trees' || layer === 'under' ? plantOf(kind, variant).crown * scale : room))) return h.take(old, at);
+    }
+    const i = px * 4096 + number, a = hash2(seed, i, pz), t1 = (a & 0xffff) / 65536, t2 = (a >>> 16) / 65536, b = hash2(seed + 1, i, pz), t3 = (b & 0xffff) / 65536, t4 = (b >>> 16) / 65536;
     if (layer === 'trees' || layer === 'under') {
       const p = plantOf(kind, variant), foot = p.trunk * scale, crown = p.crown * scale;
-      if (barred(land, layer, x, z, foot, crown) || isGone(land, layer, x, z)) return;
+      if (barred(land, layer, x, z, foot, crown)) return void h.missed.push(x, z);
       const y = groundAt(land, x, z), habit = habitOf(kind);
+      // (at a steep shore the ground that is walked on, a step of the land from point to point, can lie under water where the land itself does not)
+      if (!habit.brink && !speciesOf(kind).under && y < waterLevel(l, x, z)) return void h.missed.push(x, z);
       if (habit.lies) return lieDown(land, h, kind, variant, x, y, z, t1 * TAU, scale, crown * 0.7, 1, t2, number);
       // what grows stands up, not quite; a slope bends it a little outward, and the wind at the edge of where trees live a good deal
       const slope = read(land, l.slope, x, z), bent = layer === 'trees' ? 1 - heightLeaves(l, countryAt(l, x, z, 0.5), x, z, y) : 0, e = 2, gx = slope > 0.15 ? (groundAt(land, x + e, z) - groundAt(land, x - e, z)) / (2 * e) : 0, gz = slope > 0.15 ? (groundAt(land, x, z + e) - groundAt(land, x, z - e)) / (2 * e) : 0;
       const by = layer === 'trees' ? 0.07 : 0.14;
-      h.add(h.kindOf(kind), variant, x, y - Math.min(slope, 1.2) * foot * 0.8, z, t1 * TAU, scale, (t3 - 0.5) * by + to[0] * bent * 0.22 - gx * 0.07, (t4 - 0.5) * by + to[1] * bent * 0.22 - gz * 0.07, clamp(t2 * 0.6 + 0.4 * rank(l.a(x / 60, z / 60 + 9) / WIDTH)), number);
+      // (and at the brink of a ledge it is rooted in what is under that, or half its foot would stand on air: a trunk is `FLARE` times as wide where it comes out of the ground)
+      let down = Math.min(slope, 1.2) * foot * 0.8;
+      if (foot > 0.2) for (const [ex, ez] of ROUND) down = Math.max(down, Math.min(y - groundAt(land, x + ex * foot * FLARE, z + ez * foot * FLARE) - Math.max(0.1, foot * 0.3), foot * 2.5));
+      h.add(h.kindOf(kind), variant, x, y - down, z, t1 * TAU, scale, (t3 - 0.5) * by + to[0] * bent * 0.22 - gx * 0.07, (t4 - 0.5) * by + to[1] * bent * 0.22 - gz * 0.07, clamp(t2 * 0.6 + 0.4 * rank(l.a(x / 60, z / 60 + 9) / WIDTH)), number);
       return;
     }
-    if (barred(land, layer, x, z, room, room) || isGone(land, layer, x, z)) return;
-    const form = ROCKS.find((f) => f.id === kind)!, over = form.floats ? overWater(l, x, z) : 0, y = groundAt(land, x, z);
-    if (form.floats) h.add(h.kindOf(kind), variant, x, y - over, z, t1 * TAU, scale, 0, 0, t2, number);
+    if (barred(land, layer, x, z, room, room)) return void h.missed.push(x, z);
+    const form = ROCKS.find((f) => f.id === kind)!, y = groundAt(land, x, z), level = form.floats ? waterLevel(l, x, z) : 0;
+    if (form.floats && y >= level) return void h.missed.push(x, z);
+    if (form.floats) h.add(h.kindOf(kind), variant, x, level, z, t1 * TAU, scale, 0, 0, t2, number);
     else lieDown(land, h, kind, variant, x, y - scale * 0.12 * t3 * form.size[1][0], z, t1 * TAU, scale, Math.max(0.4, room * 0.8), bedOf(kind).lone ? 0.12 : 0.8, t2, number);
   });
   if (layer === 'trees') go(r.trees, 0);
@@ -193,7 +254,7 @@ function small(land: Land, px: number, pz: number, h: Heap): void {
     const many = g.habit.drift >= 12 && !floats ? 1 + Math.floor(best * 5 * roll2(seed + 9, i, j)) : 1;
     for (let e = 0; e < many; e++) {
       const b = hash2(seed + 3 + e * 7, i, j), d = hash2(seed + 4 + e * 7, i, j), ex = e ? x + (d & 0xffff) / 65536 - 0.5 : x, ez = e ? z + (d >>> 16) / 65536 - 0.5 : z;
-      if (Math.floor(ex / PLOT) !== px || Math.floor(ez / PLOT) !== pz || barred(land, 'small', ex, ez, 0.1, 0) || isGone(land, 'small', ex, ez)) continue;
+      if (Math.floor(ex / PLOT) !== px || Math.floor(ez / PLOT) !== pz || barred(land, 'small', ex, ez, 0.1, 0)) continue;
       h.add(h.kindOf(g.id), b % VARIANTS, ex, floats ? wildAt(land, ex, ez) - over : groundAt(land, ex, ez), ez, ((b >>> 3) & 1023) / 1024 * TAU, 0.75 + (((b >>> 13) & 255) / 255) * 0.5, 0, 0, (b >>> 21) / 2048, q + e * LOW * LOW);
     }
   }
@@ -294,7 +355,10 @@ function rows(land: Land, layer: Layer, px: number, pz: number, h: Heap): void {
         // (one in thirty died and was not planted again)
         if (r >>> 24 < 8 || fieldAt(land, x, z) !== f || (f.level === undefined && alongLine(f.outline, x, z, true).far < keep) || overWater(lieOf(land), x, z) < 0.3) continue;
         const p = plantOf(crop.of, variant), scale = crop.scale * (0.86 + (((r >>> 8) & 255) / 255) * 0.28);
-        if (barred(land, layer, x, z, p.trunk * scale, p.crown * scale) || isGone(land, layer, x, z)) continue;
+        if (barred(land, layer, x, z, p.trunk * scale, p.crown * scale)) {
+          h.missed.push(x, z);
+          continue;
+        }
         h.add(kind, variant, x, groundAt(land, x, z), z, layer === 'under' ? f.turn : (((r >>> 16) & 255) / 255) * TAU, scale, 0, 0, ((r >>> 12) & 255) / 255, number);
       }
   }
@@ -336,7 +400,10 @@ function hedges(land: Land, layer: 'trees' | 'under' | 'stones', px: number, pz:
       if (layer === 'trees' && b.kind === 'trees' && at % 5) continue;
       if (overWater(l, x, z) < 0.35 || (b.kind !== 'ditch' && isGate(land, x, z)) || read(land, l.slope, x, z) > 0.8) continue;
       const kind = layer === 'stones' ? (ROCKS.some((f) => f.id === 'rubble') ? 'rubble' : 'cobble') : b.kind === 'ditch' ? 'sedgeclump' : layer === 'under' ? 'hedgebush' : b.kind === 'trees' ? liked(c, AVENUES, row) : liked(c, STANDARDS, roll2(seed + 1, at, 0)), rock = layer === 'stones', variant = layer === 'trees' ? treeVariant(r, false) : r % (rock ? ROCK_VARIANTS : VARIANTS), scale = (layer === 'trees' ? 0.72 : 0.88) + 0.26 * roll2(seed + 2, at, 0), p = rock ? null : plantOf(kind, variant);
-      if (barred(land, layer, x, z, p ? p.trunk * scale : 0.4, p ? p.crown * scale : 0.4) || isGone(land, layer, x, z)) continue;
+      if (barred(land, layer, x, z, p ? p.trunk * scale : 0.4, p ? p.crown * scale : 0.4)) {
+        h.missed.push(x, z);
+        continue;
+      }
       // (a length of hedge lies along the line, by its width: the half turn makes two of one look like two)
       const turn = layer === 'trees' ? roll2(seed + 3, at, 0) * TAU : turnAlong(bx - ax, bz - az) + (r & 64 ? TAU / 2 : 0);
       h.add(h.kindOf(kind), variant, x, groundAt(land, x, z), z, turn, scale, 0, 0, roll2(seed + 4, at, 0), EDGES + at);
@@ -349,8 +416,8 @@ const turnAlong = (dx: number, dz: number): number => atan2(-dz, dx);
 // ---- what somebody put there ----
 function puts(land: Land, layer: Layer, px: number, pz: number, h: Heap): void {
   for (const { thing: t, layer: of } of putsIn(land, px, pz)) {
-    if (of !== layer || isGone(land, layer, t.at[0], t.at[1])) continue;
-    const [x, z] = t.at, form = ROCKS.find((f) => f.id === t.kind), floats = form?.floats ?? (!form && speciesOf(t.kind).p.floats === 1), ground = groundAt(land, x, z), variant = t.variant ?? 0, scale = t.scale ?? 1, over = floats ? overWater(lieOf(land), x, z) : Infinity, y = t.y ?? (over < 0 ? ground - over : ground), at = h.count, tint = roll2(hash(land.model.seed, t.id), 0, 0), lies = t.y === undefined && (form ? !floats && !bedOf(t.kind).lone : habitOf(t.kind).lies);
+    if (of !== layer) continue;
+    const [x, z] = t.at, form = ROCKS.find((f) => f.id === t.kind), floats = form?.floats ?? (!form && speciesOf(t.kind).p.floats === 1), ground = groundAt(land, x, z), variant = t.variant ?? 0, scale = t.scale ?? 1, y = t.y ?? (floats ? Math.max(ground, waterLevel(lieOf(land), x, z)) : ground), at = h.count, tint = roll2(hash(land.model.seed, t.id), 0, 0), lies = t.y === undefined && (form ? !floats && !bedOf(t.kind).lone : habitOf(t.kind).lies);
     if (lies) lieDown(land, h, t.kind, variant, x, y, z, t.turn ?? 0, scale, 0.8, form ? 0.8 : 1, tint, PUT + at);
     else h.add(h.kindOf(t.kind), variant, x, y, z, t.turn ?? 0, scale, 0, 0, tint, PUT + at);
     (h.names ??= {})[at] = t.id;

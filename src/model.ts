@@ -9,7 +9,7 @@ import type { MPoly, P3, Ring, V2 } from './geom';
  * Which rules make land of a model. It goes up whenever a change to them would move the ground, a river or a tree of a model
  * that was made before, and `shape` refuses a model of other rules rather than give a saved game other ground.
  */
-export const RULES = 2;
+export const RULES = 3;
 
 /** The weather a place has over the years: what grows there, what lies there and how the sun goes over it. */
 export interface Climate {
@@ -234,7 +234,7 @@ export interface Model {
   use?: Use;
   heavens?: Heavens;
   works: Work[];
-  /** Things of the land that are gone: a tree that was felled. Matched to whatever of that layer stands within half a metre, so that a stale one fells nothing else. */
+  /** Things of the land that are gone: a tree that was felled. Each takes the nearest of that layer that stands within half a metre and no other, so that a stale one fells nothing else, and what is put there afterwards stands. */
   gone: { layer: Layer; at: V2 }[];
   /** How it is drawn. It changes nothing of the land: not a height, not a tree's place, not a collider. */
   look: { id: string; set?: Record<string, number | string | boolean>; paints?: Record<string, string> };

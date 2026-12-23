@@ -247,9 +247,10 @@ export function skyView(stage: Stage): Piece {
       set(u.uSkyRay, s.ray), set(u.uSkyMie, s.mie), set(u.uSkyLost, s.lost), set(u.uSkyNight, s.night), set(u.uSkyEdge, s.edge), u.uSkyMore.value.set(s.ozone, s.gain, s.own?.low ?? 0, s.own ? 1 : 0), (u.uSkyMost.value = s.most);
       if (s.own) set(u.uOwnDay, s.own.day), set(u.uOwnEdge, s.own.edge), set(u.uOwnDusk, s.own.dusk);
       // a picture laid out plainly shows nothing over white, and an orange that is brighter than that would come out yellow
-      const shown = (c: P3): P3 => (stage.look.tone === 'plain' ? capped(c, 1.02 / l.expose) : c), { uFogColor, uFogGlow } = stage.air.uniforms;
-      if (stage.look.tone === 'plain' && uFogColor && uFogGlow) uFogColor.value.set(...shown(l.fog.color)), uFogGlow.value.set(...shown(l.glow));
-      set(u.uZenith, shown(l.zenith)), set(u.uHorizon, shown(l.horizon)), set(u.uGlow, shown(l.glow)), set(u.uCloudLit, shown(l.cloud.lit)), set(u.uCloudShade, l.cloud.shade), set(u.uCloudHigh, shown(l.cloud.high)), set(u.uFrom, l.to);
+      // (and where a look keeps shade lighter than it is, under a shut sky that is everything but the sky: it is kept so too, or snow would glow under slate)
+      const lift = 1 + 0.5 * stage.look.fill * (model.heavens?.air === 0 ? 0 : THREE.MathUtils.smoothstep(state.weather.cloud, 0.42, 1)), shown = (c: P3): P3 => { const up: P3 = [c[0] * lift, c[1] * lift, c[2] * lift]; return stage.look.tone === 'plain' ? capped(up, 1.02 / l.expose) : up; }, { uFogColor, uFogGlow } = stage.air.uniforms;
+      uFogColor.value.set(...shown(l.fog.color)), uFogGlow.value.set(...shown(l.glow));
+      set(u.uZenith, shown(l.zenith)), set(u.uHorizon, shown(l.horizon)), set(u.uGlow, shown(l.glow)), set(u.uCloudLit, shown(l.cloud.lit)), set(u.uCloudShade, shown(l.cloud.shade)), set(u.uCloudHigh, shown(l.cloud.high)), set(u.uFrom, l.to);
       u.uNight.value.set(l.stars * (model.heavens?.air === 0 ? Math.pow(5 / l.expose, 0.8) : 1), l.aurora, model.climate.latitude < 0 ? -1 : 1, l.night ? 0 : Math.min(1, Math.max(...l.sun) * 6));
       if (night !== (l.stars > 0.01 || l.aurora > 0)) (night = !night), mats.delete(dome.material as THREE.Material), (dome.material as THREE.Material).dispose(), (dome.material = domeOf());
       stars.visible = l.stars > 0.01;

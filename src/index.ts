@@ -1,7 +1,7 @@
 // flexenv: a request becomes a model (`plan`), a model becomes land (`shape`), and everything a game is given comes from
 // the land: the ground underfoot, the water, what stands on it, and geometry for any engine.
 export * from './geom';
-export { plan } from './plan';
+export { endsOf, plan } from './plan';
 export * from './request';
 export * from './model';
 export * from './land';

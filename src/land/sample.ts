@@ -5,7 +5,7 @@
 // What is worked out to answer fast lies beside a land and not in it: from its rasters and rivers (`Wild`, shared by every
 // land that differs in its works only) and from its works (`Index`), each found by the 32 m square a place is in.
 import { biomeOf } from '../catalogue/biomes';
-import { boxOf, grown, meets, type P3, type Rect, type V2 } from '../geom';
+import { meets, type P3, type Rect, type V2 } from '../geom';
 import { clamp, len, lerp, smooth } from '../maths';
 import type { Layer, Work } from '../model';
 import { noise2, type Noise2 } from '../noise';
@@ -66,6 +66,8 @@ interface Wild {
   body: Uint16Array;
   /** The water each point stands over, farther up the rock beside it than `Land.body` goes. */
   over: Uint16Array;
+  /** How far down the rock by a river may be cut. */
+  least: Float32Array;
   streams: Stream[];
   near: Map<number, Near[]>;
   /** The least tide at which the sea comes to a point of the raster, made when a tide is first asked about. */
@@ -83,7 +85,7 @@ function lieOf(land: Land): Float32Array {
   }), kept = land.model.use?.share ?? 0;
   for (let j = 0, k = 0; j < nz; j++)
     for (let i = 0; i < nx; i++, k++) {
-      const dx = (even[k + (i < nx - 1 ? 1 : 0)] - even[k - (i > 0 ? 1 : 0)]) / (2 * cell), dz = (even[k + (j < nz - 1 ? nx : 0)] - even[k - (j > 0 ? nx : 0)]) / (2 * cell), slope = Math.sqrt(dx * dx + dz * dz), bare = 1 - clamp(soil[k] / 0.8), level = body[k] === NONE ? DRY : body[k] === SEA ? 0 : land.lakes[body[k] - LAKE].level;
+      const i0 = i > 0 ? 1 : 0, i1 = i < nx - 1 ? 1 : 0, j0 = j > 0 ? 1 : 0, j1 = j < nz - 1 ? 1 : 0, dx = (even[k + i1] - even[k - i0]) / ((i0 + i1) * cell), dz = (even[k + j1 * nx] - even[k - j0 * nx]) / ((j0 + j1) * cell), slope = Math.sqrt(dx * dx + dz * dz), bare = 1 - clamp(soil[k] / 0.8), level = body[k] === NONE ? DRY : body[k] === SEA ? 0 : land.lakes[body[k] - LAKE].level;
       // (still where the water's edge runs, so that a shore is a line and not a string of puddles)
       const shore = level === DRY ? 1 : smooth(0.1, 1.6, Math.abs(h[k] - level)), tame = (of[kind[k]] ?? 1) * (1 - 0.7 * kept * (1 - smooth(0.06, 0.2, slope)));
       // (the brink of a wall is as level as what lies behind it: the least of the ways it goes down or up says how much of a face it is)
@@ -169,13 +171,26 @@ function streamOf(land: Land, r: River): Stream {
     s.from[f.at] = s.to[f.at] = f.foot;
     for (let i = f.at; i < n; i++) s.leg[i]++;
     // the pool it has beaten out under it
-    const wide = s.half[f.at], long = wide * 2 + f.pool * 2;
+    // (of the river's own width: that of the pool it lies in would grow from each step of a cascade to the next)
+    const wide = Math.max(r.width[f.at] / 2, step * 1.05), long = wide * 2 + f.pool * 2;
     for (let i = f.at + 1; i < n && s.at[i] - s.at[f.at + 1] < long; i++) {
       const k = 1 - smooth(long * 0.4, long, s.at[i] - s.at[f.at + 1]);
       (s.depth[i] = Math.max(s.depth[i], f.pool * k)), (s.half[i] = Math.max(s.half[i], wide * lerp(1, 1.5, k)));
     }
   }
   return s;
+}
+/** How low the clefts of rock may go by a river: not under its water as far as ten metres off, and from there down at a slope. Else it would run along a dam between two pits. */
+function leastOf({ rivers, nx, nz, cell }: Land): Float32Array {
+  const out = new Float32Array(nx * nz).fill(-1e9), off = new Float32Array(nx * nz).fill(22), hx = (nx - 1) / 2, hz = (nz - 1) / 2;
+  for (const { line, level } of rivers) for (let i = 0; i < line.length; i++) {
+    const [x, z] = line[i], u = x / cell + hx, v = z / cell + hz, r = 22 / cell;
+    for (let b = Math.max(0, Math.ceil(v - r)); b <= Math.min(nz - 1, v + r); b++) for (let a = Math.max(0, Math.ceil(u - r)); a <= Math.min(nx - 1, u + r); a++) {
+      const k = b * nx + a, d = Math.sqrt((a - u) * (a - u) + (b - v) * (b - v)) * cell;
+      if (d < off[k]) (off[k] = d), (out[k] = level[i] - Math.max(0, d - 10));
+    }
+  }
+  return out;
 }
 /** The stone most of its bare rock is of. */
 function stoneOf(land: Land): string {
@@ -192,7 +207,7 @@ function wildOf(land: Land): Wild {
   // (the same rasters and rivers under another list of works give the same)
   const known = wilds.get(land.height), was = known?.land;
   if (known && was && was.rivers === land.rivers && was.lakes === land.lakes && was.body === land.body && was.ice === land.ice && was.soil === land.soil && was.kind === land.kind && was.beyond === land.beyond && was.step === land.step && was.model.seed === land.model.seed) return known;
-  const { cell, step } = land, w: Wild = { land, octaves: [], fine: [], rock: rockworkOf(land.model.seed, stoneOf(land), cell, step, clayOf(land.model)), lie: lieOf(land), icy: land.ice.some((v) => v > 0), body: joined(land), over: overOf(land), streams: [], near: new Map() }, seed = hash(land.model.seed, 'bumps');
+  const { cell, step } = land, w: Wild = { land, octaves: [], fine: [], rock: rockworkOf(land.model.seed, stoneOf(land), cell, step, clayOf(land.model)), lie: lieOf(land), least: leastOf(land), icy: land.ice.some((v) => v > 0), body: joined(land), over: overOf(land), streams: [], near: new Map() }, seed = hash(land.model.seed, 'bumps');
   // from the lengths the raster leaves out down to what the lattice can carry
   for (let l = Math.max(10, cell * 3), k = 0; k < 5 && (k < 1 || l > step * 3.5); l /= 2.03, k++) w.octaves.push(noise2(seed + k * 7919)), w.fine.push(1 / l);
   w.streams = land.rivers.filter((r) => r.line.length > 1).map((r) => streamOf(land, r));
@@ -334,6 +349,8 @@ function bare(w: Wild, x: number, z: number): number {
   if (soft > 1e-4) for (let o = 0; o < w.octaves.length; o++) h += (w.octaves[o](x * w.fine[o], z * w.fine[o]) * soft) / w.fine[o];
   if (up > -0.1) return h + up;
   // (no cleft of a face goes down below the water beside it: it would be a well in the rock)
+  const { least } = w, low = least[k >> 2] * a + least[(k >> 2) + 1] * b + least[q >> 2] * c + least[(q >> 2) + 1] * d;
+  if (h + up < low) return Math.min(h, low);
   const still = levelOf(land, bodyOf(w, x, z, w.over));
   return h > still && still > DRY / 2 ? Math.max(h + up, still + Math.min(h - still, 0.4)) : h + up;
 }
@@ -409,11 +426,13 @@ interface Index {
   walked: Map<number, Float32Array>;
   seen: Map<number, Float32Array>;
   asked: Map<number, number>;
+  /** Of what cuts the ground, whether water that was there before stands over it. */
+  under: Map<Done, boolean>;
   last: number;
   tile: Float32Array | null;
 }
 const kept = new WeakMap<Land, Index>();
-const indexFor = (wild: Wild): Index => ({ wild, acts: new Map(), cuts: new Map(), wets: new Map(), order: new Map(), walked: new Map(), seen: new Map(), asked: new Map(), last: -1, tile: null });
+const indexFor = (wild: Wild): Index => ({ wild, acts: new Map(), cuts: new Map(), wets: new Map(), order: new Map(), walked: new Map(), seen: new Map(), asked: new Map(), under: new Map(), last: -1, tile: null });
 /** Which buckets a work reaches, and with which stretches of its line: the same in every land it is in. */
 const reached = new WeakMap<Done, Map<number, Piece>>();
 function enlist(x: Index, l: Laid): void {
@@ -706,15 +725,31 @@ function floodedBy(w: Wild, tide: number, x: number, z: number): boolean {
   const { nx, nz, cell, model } = w.land, t = tidesOf(w), i = clamp(Math.floor((x + model.size[0] / 2) / cell), 0, nx - 2), j = clamp(Math.floor((z + model.size[1] / 2) / cell), 0, nz - 2), k = j * nx + i;
   return t[k] <= tide || t[k + 1] <= tide || t[k + nx] <= tide || t[k + nx + 1] <= tide;
 }
+/** Whether a pit or a floor in walls lies under the sea, a lake or a river, that go on over it as if it were a deep place in their bed. */
+export function drowned(land: Land, d: Done): boolean {
+  const { under, wild: w } = indexOf(land), { work } = d.laid;
+  if (work.kind !== 'pit' && work.kind !== 'level') return false;
+  let is = under.get(d);
+  if (is === undefined) {
+    const n = work.outline.length, [x, z] = work.outline.reduce(([a, b], [p, q]) => [a + p / n, b + q / n], [0, 0]);
+    is = levelOf(land, bodyOf(w, x, z)) > d.y;
+    for (let q = hitsAt(w, x, z) - 1; q >= 0; q--) is ||= HITS[q].off < 0 && HITS[q].level > d.y;
+    under.set(d, is);
+  }
+  return is;
+}
 /** Whose water stands at a place, or would if the ground there were low enough, into `wet`; 0 for none. Never a mean of two: it is one water's or another's. With `squares` of a size, no river too narrow for them. */
 export function wetAt(land: Land, x: number, z: number, now?: Now, squares = 0): number {
   const ix = indexOf(land), w = ix.wild, tide = now?.state.tide ?? 0, flood = now?.state.flood ?? 0, list = ix.wets.size ? ix.wets.get(key(x, z)) : undefined;
   (wet.hit = null), (wet.dug = null), (wet.way = null), (wet.level = DRY);
-  if (list !== undefined && wetIn(list, x, z, land.step, dug)) {
+  if (list !== undefined && wetIn(list, x, z, land.step, dug) && !drowned(land, dug.done!)) {
     const tied = dug.done!.laid.tied;
     (wet.dug = dug.done), (wet.way = dug.way), (wet.level = dug.level + (tied === undefined ? 0 : tied === 'sea' ? tide : flood));
     return DUG + ix.order.get(dug.done!)!;
   }
+  // (a cellar by a lake is dry, though the lake goes on under its bank as far as there)
+  const cut = cutOf(ix, x, z);
+  if (cut && !cut.wets && !drowned(land, cut)) return NONE;
   const n = hitsAt(w, x, z), body = bodyOf(w, x, z), still = levelOf(land, body), dry = n && still > DRY / 2 ? bare(w, x, z) : 0;
   let h: Hit | null = null;
   if (n) meet(n, still, dry);
@@ -833,31 +868,34 @@ export function withWorks(land: Land, works: Work[]): Changed {
   const old = indexOf(land), x = indexFor(old.wild), b = before(x), had = new Map<Work, number>(), named = new Map<string, number>(), laid: Laid[] = [], dirty: Rect[] = [], stays = new Uint8Array(land.laid.length);
   land.laid.forEach((l, i) => (had.set(l.work, i), named.set(l.work.id, i)));
   const touch = (l: Laid): void => void boxesOf(ready(l, land.step), 24).forEach((q) => Number.isFinite(q.box[0]) && dirty.push(q.box));
-  let last = -1;
-  for (const work of works) {
+  const were = works.map((work) => {
     let i = had.get(work) ?? -1;
     if (i < 0) {
       // (one that came through JSON, or from before it was settled)
       const k = named.get(work.id), l = k === undefined ? undefined : land.laid[k];
       if (l && JSON.stringify(said(work, l)) === JSON.stringify(said(l.work, l))) i = k!;
     }
-    let l: Laid;
-    if (i >= 0 && !stays[i]) {
-      l = land.laid[i];
-      const w = said(l.work, l);
-      if (w !== l.work) l = { ...l, work: w };
-      stays[i] = 1;
-      // (over another now that was over it)
-      if (i < last) touch(l);
-      else last = i;
-    } else {
-      l = settle(work, b);
-      const w = said(work, l);
-      if (w !== work) l = { ...l, work: w };
-      touch(l);
+    return i < 0 || stays[i] ? -1 : ((stays[i] = 1), i);
+  });
+  // what is other than it was under those that come after it
+  const other: Rect[] = [];
+  let last = -1, seen = 0;
+  works.forEach((work, n) => {
+    const i = were[n], was = i < 0 ? null : land.laid[i];
+    for (; seen < i; seen++) if (!stays[seen]) other.push(land.laid[seen].box);
+    let l = was ?? settle(work, b);
+    // (what stood on it is settled again, but for the heights its model says: the saved model would have it so)
+    if (was && (i < last || other.some((r) => meets(r, was.box)))) {
+      const again = settle(said(was.work, was), b);
+      if (i < last || JSON.stringify(again) !== JSON.stringify({ ...was, work: again.work })) touch(was), (l = again);
     }
+    const w = said(l.work, l);
+    if (w !== l.work) l = { ...l, work: w };
+    // (over another now that was over it)
+    if (l !== was && (!was || l.y !== was.y || l.box !== was.box)) touch(l), other.push(l.box);
+    last = Math.max(last, i);
     enlist(x, l), laid.push(l);
-  }
+  });
   land.laid.forEach((l, i) => stays[i] || touch(l));
   const next: Land = { ...land, model: { ...land.model, works: laid.map((l) => l.work) }, laid };
   const keep = (from: Map<number, Float32Array>, to: Map<number, Float32Array>, fine: boolean): void => {

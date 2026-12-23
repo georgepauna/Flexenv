@@ -15,7 +15,7 @@ const isle = (r: Rng, at: V2, radius: number, over: number, deep: number, o: { l
 export const SHORE: PlaceDef[] = [{
   id: 'coast', label: 'Coast', says: 'Open shore: long beaches, a headland or two, fields and dunes behind', size: { usual: 2048, least: 512, most: 8192 },
   params: {
-    high: { says: 'How high the country stands behind the shore, metres', range: [16, 60], grows: 0.3 },
+    high: { says: 'How high the country stands behind the shore, metres', unit: 'm', range: [16, 60], grows: 0.3 },
     cliffs: { says: 'How much of the shore is cliff, 0 to 1', range: [0.1, 0.55], pin: [0, 1] },
     lie: { says: 'What it has: `heads` that stand out, a `river` that comes down to the sea, a `spit` of sand with quiet water behind', of: ['heads', 'river', 'spit'] },
   },
@@ -39,7 +39,7 @@ export const SHORE: PlaceDef[] = [{
   id: 'bay', label: 'Bay', says: 'A beach between two headlands: anchorage before it, level ground behind it, hills round that', size: { usual: 2048, least: 512, most: 4096 },
   params: {
     mouth: { says: 'How wide it is open to the sea, beside the whole place, 0 to 1', range: [0.24, 0.46], pin: [0.1, 0.8] },
-    heads: { says: 'How high the headlands stand, metres', range: [35, 100], grows: 0.4 },
+    heads: { says: 'How high the headlands stand, metres', unit: 'm', range: [35, 100], grows: 0.4 },
     stream: { says: 'Whether a stream comes down into it', chance: 0.6 },
     islet: { says: 'Whether an islet lies in its mouth', chance: 0.4 },
   },
@@ -61,7 +61,7 @@ export const SHORE: PlaceDef[] = [{
 }, {
   id: 'cliffs', label: 'Cliffs', says: 'High land that ends at the sea in a wall, stacks before it, and one way down to a beach', size: { usual: 1024, least: 512, most: 4096 },
   params: {
-    high: { says: 'How high the wall is, metres', range: [45, 110], pin: [15, 400], grows: 0.4 },
+    high: { says: 'How high the wall is, metres', unit: 'm', range: [45, 110], pin: [15, 400], grows: 0.4 },
     stacks: { says: 'How many stacks and skerries stand before it', range: [2, 6], pin: [0, 20], whole: true },
   },
   bones: (c) => {
@@ -74,7 +74,7 @@ export const SHORE: PlaceDef[] = [{
     const way = curve(l.line([[gap + r.range(-0.2, 0.2) * S, v + S * 0.62], [gap + r.range(-0.06, 0.06) * S, v + S * 0.3], [gap, v + S * 0.1], [gap, v - S * 0.1]]));
     forms.push({ kind: 'valley', line: way, floor: S * 0.05, depth: high * 0.96, sides: high * 1.5 + S * 0.03, round: 0.2 }, { kind: 'coast', outline: landward(l, shore), shore: clamp(high * 0.5, 26, 110), deep: 26, rough: 0.55, cliff: 1 });
     // what is left of the wall where it stood before, its foot under the water
-    const wall = l.line(shore), stacks = apart(r, c.num('stacks'), () => l.at(r.range(-0.46, 0.46) * S, v - S * r.range(0, 0.22)), 34, (p) => {
+    const wall = l.line(shore), stacks = apart(c.num('stacks'), () => l.at(r.range(-0.46, 0.46) * S, v - S * r.range(0, 0.22)), 34, (p) => {
       const [u, q] = l.back(p), off = offLine(wall, p);
       return off > 42 && off < 130 && q < v + S * 0.02 && Math.abs(u - gap) > S * 0.06 && Math.abs(p[0]) < c.size[0] * 0.48 && Math.abs(p[1]) < c.size[1] * 0.48;
     });
@@ -84,7 +84,7 @@ export const SHORE: PlaceDef[] = [{
 }, {
   id: 'island', label: 'Island', says: 'High ground out of the sea, a sheltered bay, beaches and cliffs all round', size: { usual: 2048, least: 512, most: 8192 },
   params: {
-    peak: { says: 'How high it stands, metres', range: [130, 400], grows: 0.85 },
+    peak: { says: 'How high it stands, metres', unit: 'm', range: [130, 400], grows: 0.85 },
     cliffs: { says: 'How much of its shore is cliff, 0 to 1', range: [0.1, 0.6], pin: [0, 1] },
     shape: { says: 'What shape it has: `round` about one mountain, `long` along a ridge, `horseshoe` round a bay, `twins` two hills with low land between', of: ['round', 'long', 'horseshoe', 'twins'] },
   },
@@ -105,7 +105,7 @@ export const SHORE: PlaceDef[] = [{
     forms.push({ kind: 'coast', outline: reach.map(([x, z]) => [x * R, z * R]), shore: clamp(S * 0.05, 34, 220), deep: 60, rough: 0.42, cliff: c.num('cliffs') });
     // somewhere to live: level ground behind the bay
     forms.push({ kind: 'hollow', at: l.at(cos(bay) * R * (shape === 'horseshoe' ? -0.02 : 0.42), sin(bay) * R * 0.42), radius: R * 0.24 + 20, depth: 4, flat: 0.75 });
-    for (const at of apart(r, r.int(0, 2), () => {
+    for (const at of apart(r.int(0, 2), () => {
       const a = r() * TAU;
       return l.at(cos(a) * R * 1.32, sin(a) * R * 1.32 * stretch);
     }, S * 0.2, ([x, z]) => Math.abs(x) < c.size[0] * 0.44 && Math.abs(z) < c.size[1] * 0.44)) forms.push(isle(r, at, S * 0.028, 4, 60), ...hill(r, at, S * 0.026, 12 + high * r.range(0.04, 0.14), 0.8));
@@ -115,12 +115,12 @@ export const SHORE: PlaceDef[] = [{
   id: 'archipelago', label: 'Archipelago', says: 'Islands of every size with narrow water between them, one great enough to live on', size: { usual: 4096, least: 1024, most: 8192 },
   params: {
     islands: { says: 'How many islands there are, rocks not counted', range: [6, 11], pin: [2, 24], whole: true },
-    high: { says: 'How high the greatest stands, metres', range: [60, 220], grows: 0.5 },
+    high: { says: 'How high the greatest stands, metres', unit: 'm', range: [60, 220], grows: 0.5 },
   },
   bones: (c) => {
     const r = c.rng('archipelago'), l = layOf(c, true), S = c.least, high = c.num('high'), deep = 30, many = c.num('islands'), chain = curve(l.line(winding(r, [r.range(-0.2, 0.2) * S, -l.V * 0.8], [r.range(-0.2, 0.2) * S, l.V * 0.8], 2, S * 0.17))), turn = r() * TAU;
     const forms: Form[] = [{ kind: 'base', height: -deep }, rolls(7, S * 0.12, { crest: 0, rough: 0.4 })], main = along(chain, r.range(0.35, 0.65)), R = S * r.range(0.17, 0.21);
-    const others = apart(r, many - 1, () => {
+    const others = apart(many - 1, () => {
       const [x, z] = along(chain, r());
       return [x + r.range(-0.22, 0.22) * S, z + r.range(-0.22, 0.22) * S];
     }, S * 0.17, (p) => len(p[0] - main[0], p[1] - main[1]) > R + S * 0.11 && Math.abs(p[0]) < c.size[0] * 0.45 && Math.abs(p[1]) < c.size[1] * 0.45);
@@ -132,14 +132,14 @@ export const SHORE: PlaceDef[] = [{
       const a = r() * TAU, off = radius * (i ? 0.2 : 0.42), top: V2 = [at[0] + cos(a) * off, at[1] + sin(a) * off];
       forms.push(...hill(r, top, radius * (i ? 0.62 : 0.55), tall, 0.8)), i || forms.push(...hill(r, [at[0] - cos(a) * off * 1.3, at[1] - sin(a) * off * 1.3], radius * 0.36, tall * 0.35, 0.8));
     }
-    for (const at of apart(r, Math.round(many * 1.2), anywhere(c, r, 0.06), S * 0.08, (p) => offLine(chain, p) < S * 0.36)) forms.push({ kind: 'peak', at, radius: S * r.range(0.012, 0.024), height: deep + r.range(1, 14), shape: 'cone', rough: 1 });
+    for (const at of apart(Math.round(many * 1.2), anywhere(c, r, 0.06), S * 0.08, (p) => offLine(chain, p) < S * 0.36)) forms.push({ kind: 'peak', at, radius: S * r.range(0.012, 0.024), height: deep + r.range(1, 14), shape: 'cone', rough: 1 });
     return { forms, age: age(0.4, { loose: 0.55, repose: 38 }), waters: seaIn(c, { rivers: 0.4, lakes: 0.4 }), stones: cliffs(c), beyond: 'sea' };
   },
 }, {
   id: 'atoll', label: 'Atoll', says: 'A ring of low sand islands on a reef, a shallow lagoon in it, and one pass to the open sea', size: { usual: 2048, least: 1024, most: 8192 },
   params: {
     islets: { says: 'How many islands stand on the ring', range: [4, 8], pin: [1, 16], whole: true },
-    lagoon: { says: 'How deep the lagoon is, metres', range: [6, 16], pin: [2, 60] },
+    lagoon: { says: 'How deep the lagoon is, metres', unit: 'm', range: [6, 16], pin: [2, 60] },
     passes: { says: 'How many ways there are through the reef', range: [1, 2], pin: [0, 4], whole: true },
   },
   climate: { warmth: [20, 31] }, usual: { warmth: [25, 28], swing: [1, 3], rain: [0.6, 0.9], latitude: [-18, 12] },
@@ -160,7 +160,7 @@ export const SHORE: PlaceDef[] = [{
       forms.push({ kind: 'shelf', outline: strip(arc(at - half, at + half, 14), (t) => wide * Math.sqrt(Math.max(0.04, 1 - (2 * t - 1) * (2 * t - 1))) * (1 + 0.22 * sin(t * 9 + wave))), height: r.range(2.9, 4.2), edge: clamp(wide * 0.5, 9, 34), rough: 0.6 });
     }
     // (heads of coral in the lagoon, that a boat goes round)
-    for (const at of apart(r, r.int(4, 9), () => {
+    for (const at of apart(r.int(4, 9), () => {
       const a = r() * TAU, q = R * r.range(0.1, 0.72);
       return l.at((cos(a) * q) / Math.sqrt(long), sin(a) * q * Math.sqrt(long));
     }, S * 0.07)) forms.push({ kind: 'peak', at, radius: S * r.range(0.012, 0.03), height: deep - 1.2, shape: 'dome', rough: 0.8 });
@@ -169,9 +169,9 @@ export const SHORE: PlaceDef[] = [{
 }, {
   id: 'reef', label: 'Reef', says: 'Shallow bright water over coral, lanes of sand between, a bank that stands dry, and the edge where it drops', size: { usual: 1024, least: 256, most: 4096 },
   params: {
-    deep: { says: 'How deep the water over it is, metres', range: [4, 9], pin: [2, 25] },
-    bank: { says: 'Metres across the sand bank that stands out of the water; 0 for none', range: [90, 180], pin: [0, 800], grows: 0.6 },
-    edge: { says: 'How far down it drops at its edge, metres', range: [25, 70], pin: [0, 200] },
+    deep: { says: 'How deep the water over it is, metres', unit: 'm', range: [4, 9], pin: [2, 25] },
+    bank: { says: 'Metres across the sand bank that stands out of the water; 0 for none', unit: 'm', range: [90, 180], pin: [0, 800], grows: 0.6 },
+    edge: { says: 'How far down it drops at its edge, metres', unit: 'm', range: [25, 70], pin: [0, 200] },
   },
   climate: { warmth: [20, 31] }, usual: { warmth: [24, 28], swing: [1, 4], rain: [0.4, 0.8], latitude: [-22, 24] },
   bones: (c) => {
@@ -186,7 +186,7 @@ export const SHORE: PlaceDef[] = [{
 }, {
   id: 'ocean', label: 'Ocean', says: 'Open water to the horizon, with a mountain under it that may break the surface', size: { usual: 4096, least: 512, most: 16384 },
   params: {
-    deep: { says: 'How deep it is, metres', range: [60, 260], pin: [5, 3000], grows: 0.3 },
+    deep: { says: 'How deep it is, metres', unit: 'm', range: [60, 260], pin: [5, 3000], grows: 0.3 },
     rock: { says: 'What comes up in it: `none`, `skerries` awash, `rock` with a landing place', of: ['none', 'skerries', 'rock'] },
   },
   bones: (c) => {
@@ -194,8 +194,8 @@ export const SHORE: PlaceDef[] = [{
     const foot = clamp(deep * 3.2, S * 0.1, S * 0.32), top = clamp(S * 0.022, 16, 60);
     forms.push({ kind: 'peak', at, radius: foot, height: deep * (rock === 'none' ? r.range(0.5, 0.8) : 0.94), shape: 'cone', rough: 0.7 });
     if (rock === 'rock') forms.push({ kind: 'peak', at, radius: top * 5.5, height: deep + top * r.range(0.9, 1.5), shape: 'mesa', rough: 0.9 });
-    if (rock !== 'none') for (const p of apart(r, rock === 'rock' ? 3 : r.int(4, 7), () => [at[0] + r.range(-0.09, 0.09) * S, at[1] + r.range(-0.09, 0.09) * S], S * 0.03, (q) => rock !== 'rock' || len(q[0] - at[0], q[1] - at[1]) > top * 5)) forms.push({ kind: 'peak', at: p, radius: S * r.range(0.008, 0.018) + 6, height: deep + r.range(0.4, 9), shape: 'butte', rough: 1 });
+    if (rock !== 'none') for (const p of apart(rock === 'rock' ? 3 : r.int(4, 7), () => [at[0] + r.range(-0.09, 0.09) * S, at[1] + r.range(-0.09, 0.09) * S], S * 0.03, (q) => rock !== 'rock' || len(q[0] - at[0], q[1] - at[1]) > top * 5)) forms.push({ kind: 'peak', at: p, radius: S * r.range(0.008, 0.018) + 6, height: deep + r.range(0.4, 9), shape: 'butte', rough: 1 });
     const cold = c.climate.warmth < -1;
-    return { forms, age: age(0, { loose: 0.3, repose: 40 }), waters: seaIn(c, { rivers: 0, lakes: 0, clear: c.climate.warmth > 21 ? 30 : 14, tint: c.climate.warmth > 13 ? '#0a3560' : '#0f3346' }), stones: cliffs(c), beyond: 'sea', wild: true, ...(cold ? { things: apart(r, r.int(4, 9), anywhere(c, r, 0.08), S * 0.12).map((p) => ({ kind: 'iceberg', variant: r.int(0, 5), at: p, turn: r() * TAU, scale: r.range(0.8, 1.6) })) } : {}) };
+    return { forms, age: age(0, { loose: 0.3, repose: 40 }), waters: seaIn(c, { rivers: 0, lakes: 0, clear: c.climate.warmth > 21 ? 30 : 14, tint: c.climate.warmth > 13 ? '#0a3560' : '#0f3346' }), stones: cliffs(c), beyond: 'sea', wild: true, ...(cold ? { things: apart(r.int(4, 9), anywhere(c, r, 0.08), S * 0.12).map((p) => ({ kind: 'iceberg', variant: r.int(0, 5), at: p, turn: r() * TAU, scale: r.range(0.8, 1.6) })) } : {}) };
   },
 }];

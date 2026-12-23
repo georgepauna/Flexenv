@@ -13,11 +13,11 @@ import { firnLine, laidOn, scour, standing, type Standing } from './ice';
 import { formersOf, raise, steepness, type Frame } from './raise';
 import { blur, cubic, grain, linear } from './raster';
 import { carve, clayOf } from './rock';
-import { keepSaid, rivers, runDown } from './rivers';
+import { keepSaid, refill, rivers, runDown } from './rivers';
 import { lay } from './sample';
 import type { Land } from './types';
 import { bodies, hold, openOf, pools, shut } from './waters';
-import { apron, bedsOf, cutBeds, lean, lift, seaOf, wear, type Ground, type WearOptions } from './wear';
+import { apron, bedsOf, cutBeds, edgeOf, lean, lift, seaOf, wear, type Ground, type WearOptions } from './wear';
 
 export * from './types';
 export { beyondAt } from './beyond';
@@ -54,6 +54,10 @@ export function shape(model: Model, o: ShapeOptions = {}): Land {
       for (const [k, a] of comesIn(from, flow, area, g)) if (!g.forced || g.forced[k] < 0) (g.own[k] += a), shut.push(k);
     }
     g.open = openOf(g, shut, from ? from.cell * 1.5 : 0);
+    // (a river that was said leaves where it was said to, whatever comes in beside it: shut in, its whole bed would be a lake)
+    const rim = new Uint8Array(g.h.length);
+    edgeOf(g.nx, g.nz, (k) => void (rim[k] = 1));
+    for (const way of g.ways ?? []) if (rim[way[way.length - 1]]) g.open[way[way.length - 1]] = 1;
   };
 
   const bare = (g: Frame): Uint8Array => new Uint8Array(g.nx * g.nz);
@@ -88,7 +92,9 @@ export function shape(model: Model, o: ShapeOptions = {}): Land {
     tell(c > cell ? 0.3 : 0.5, `wearing at ${c} m`);
     if (much > 0) wear(model, g, { ...how, turns: last ? (c > cell ? 8 : 5) : 14, much: last ? much * 0.25 : much, fill: last ? 0.15 : 0.05, rise: last ? 0.6 : 0.95, seed: hash(seed, `${c}`), raw: g.raw });
     if (!scoured && (c <= long / 256 || c <= cell)) {
+      const was = Float32Array.from(g.h);
       scour(model, g, comes?.(g) ?? []), (scoured = true);
+      refill(g, was);
       g.sea = seaOf(g.h, g, model.waters.sea);
       for (let k = 0; k < g.sea.length; k++) if (g.sea[k]) g.open[k] = 1;
       wear(model, g, { ...how, turns: 4, much: 0.12, fill: 0.1, rise: 0, seed: hash(seed, 'after the ice'), raw: g.raw });

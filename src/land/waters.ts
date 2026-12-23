@@ -47,9 +47,9 @@ export function pools(model: Model, g: Ground, ice: Float32Array): Lying {
         if (a >= 0 && b >= 0 && a < nx && b < nz && !seen[p] && !sea[p] && spill[p] === top && h[p] < top) (seen[p] = 1), pool.push(p);
       }
     }
-    const held = waters.held.findIndex((_, n) => lakeOf[heldAt[n]] < 0 && pool.includes(heldAt[n])), deep = top - h[foot];
+    const had = lakes.length, held = waters.held.findIndex((_, n) => lakeOf[heldAt[n]] < 0 && pool.includes(heldAt[n])), deep = top - h[foot];
     // what runs in against what the air takes: a lake of a dry country stands lower than its lip, and is salt
-    let level = held >= 0 && waters.held[held].level !== undefined ? Math.min(top, waters.held[held].level!) : top, salt = false;
+    let level = held >= 0 ? Math.min(top, waters.held[held].level ?? g.still![heldAt[held]]) : top, salt = false;
     // (one that ice shuts in drains away under it, and stands no higher than its foot)
     level = Math.min(level, frozen);
     let come = 0;
@@ -63,12 +63,17 @@ export function pools(model: Model, g: Ground, ice: Float32Array): Lying {
     const under = level < top ? pool.filter((k) => h[k] < level) : pool;
     if (held >= 0 || (waters.lakes > 0 && level - h[foot] > (kept > 0.5 ? 0.5 : least) && under.length * a2 > (kept > 0.5 ? 200 : frozen < Infinity ? wide * 5 : wide) && lakes.length < 400)) {
       const n = lakes.length;
+      // (the deepest of a lake that was said is in its own bed, whatever hollow that lies in)
+      if (held >= 0) foot = pool.filter((k) => g.still![k] > -1e8).reduce((a, k) => (h[k] < h[a] ? k : a), heldAt[held]);
       feet.push(foot);
       for (const k of under) if (h[k] < level) lakeOf[k] = n;
       lakes.push({ id: held >= 0 ? waters.held[held].id : `lake${n + 1}`, level, middle: at(foot), deep: level - h[foot], area: under.length * a2, ...(salt ? { salt } : {}) });
-    } else if (worn && kept < 0.5 && frozen === Infinity) {
-      const l = lerp(h[foot], top, 0.65);
-      for (const k of pool) h[k] = Math.max(h[k], l + (h[k] - h[foot]) * 0.02);
+    }
+    // what no lake keeps is half filled and half cut open; and so is the hollow a lake that was said lies in, down to the level its own shore holds it at
+    const own = held >= 0 && waters.held[held].level === undefined && g.still![heldAt[held]] < top - 0.3 && frozen === Infinity ? g.still![heldAt[held]] : NaN;
+    if (own === own || (lakes.length === had && worn && kept < 0.5 && frozen === Infinity)) {
+      const l = own === own ? own : lerp(h[foot], top, 0.65);
+      for (const k of pool) if (own !== own || g.still![k] < -1e8) h[k] = Math.max(h[k], l + (h[k] - h[foot]) * 0.02);
       for (let k = foot, y = l; k >= 0; k = to[k]) {
         if (h[k] < y && k !== foot && spill[k] !== top) break;
         (y -= 2e-3), (h[k] = Math.min(h[k], y));

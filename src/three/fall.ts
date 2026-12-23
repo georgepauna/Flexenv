@@ -51,22 +51,25 @@ attribute vec4 seed; uniform vec3 uNear, uFar, uGoes, uEyeGoes, uUnder; uniform 
 ${PATCH_GLSL}
 void main() {
   bool wide = seed.w > 0.5; float own = fract(seed.w * 17.0), box = wide ? uBox * ${WIDER.toFixed(1)} : uBox; vec3 p = (fract(seed.xyz + (wide ? uFar : uNear)) - 0.5) * box, turn = 6.2831853 * vec3(own, fract(own * 7.0), fract(own * 13.0));
-  p += uWay.z * vec3(sin(uTurns * (0.9 + own) + turn.x), 0.35 * sin(uTurns * 1.7 + turn.y), cos(uTurns * (1.3 - 0.5 * own) + turn.z)); vec3 at = cameraPosition + p; float far = length(p), there = smoothstep(0.5, 0.4, max(abs(p.x), max(abs(p.y), abs(p.z))) / box) * smoothstep(0.5, 1.6, far);
+  p += uWay.z * vec3(sin(uTurns * (0.9 + own) + turn.x), 0.35 * sin(uTurns * 1.7 + turn.y), cos(uTurns * (1.3 - 0.5 * own) + turn.z)); vec3 at = cameraPosition + p; float far = length(p), there = smoothstep(0.5, 0.4, max(abs(p.x), max(abs(p.y), abs(p.z))) / box), close = smoothstep(0.5, 1.6, far); if (uSay.y < 0.5) there *= close;
   vec4 g = landsAt(at.xz); if (uSay.w > 0.5) there *= at.y < g.x ? 0.0 : comesTo(at, g, uGoes); else if (at.y > uUnder.y - 0.1) there = 0.0;
-  float size = uWay.x * (0.6 + 0.8 * fract(own * 29.0)), least = far * uPoint * (uSay.x > 0.5 ? 0.8 : 0.55), fat = max(size, least); there *= mix(size / fat, 1.0, 0.4) * uSay.z;
+  float size = uWay.x * (0.6 + 0.8 * fract(own * 29.0)), least = far * uPoint * (uSay.x > 0.5 ? 0.8 : 0.55), fat = max(size, least);
+  // (what comes close to the eye pales; but a drawn thing has no half, and grows smaller)
+  if (uSay.y > 0.5) { fat = max(fat * close, 1e-5); if (close < 0.1) there = 0.0; size = min(size, fat); } there *= mix(size / fat, 1.0, 0.4) * uSay.z;
   vec3 a = (viewMatrix * vec4(at, 1.0)).xyz, go = mat3(viewMatrix) * (uGoes - uEyeGoes * 0.8) * uWay.y; float slim = 1.0, spin = 0.0;
   vec4 mvPosition; vec2 q = position.xy;
-  // (a flake that is drawn out is as much thinner)
-  if (length(go) > size * 1.2) { if (uSay.x > 0.5 && uSay.x < 1.5) there *= mix(1.0, size * 1.2 / length(go), 0.7); vec3 side = normalize(cross(go, a) + vec3(1e-6, 0.0, 0.0)); mvPosition = vec4(a + go * q.y * 0.5 + side * q.x * fat * 0.5, 1.0); }
+  // (a flake that is drawn out is as much thinner, and has no more form than a stroke)
+  bool drawn = length(go) > size * 1.2;
+  if (drawn) { if (uSay.x > 0.5 && uSay.x < 1.5) there *= mix(1.0, size * 1.2 / length(go), 0.7); vec3 side = normalize(cross(go, a) + vec3(1e-6, 0.0, 0.0)); mvPosition = vec4(a + go * q.y * 0.5 + side * q.x * fat * 0.5, 1.0); }
   else { slim = uSay.x > 0.5 && uSay.x < 1.5 ? 0.35 + 0.65 * abs(cos(uTurns * (1.1 + 2.0 * own) + turn.y)) : 1.0; spin = turn.x + uTurns * (own - 0.5) * 2.4; q = mat2(cos(spin), sin(spin), -sin(spin), cos(spin)) * vec2(q.x, q.y * slim); mvPosition = vec4(a + vec3(q * fat * 0.5, 0.0), 1.0); }
   if (there < 0.004) mvPosition.xyz = vec3(0.0, 0.0, 1.0);
-  vPlace = at; vOn = position.xy; vSay = vec4(there, own, fat / max(far * uPoint, 1e-6), slim); gl_Position = projectionMatrix * mvPosition;
+  vPlace = at; vOn = position.xy; vSay = vec4(there, own, drawn ? 0.0 : fat / max(far * uPoint, 1e-6), slim); gl_Position = projectionMatrix * mvPosition;
 #include <logdepthbuf_vertex>
 }`;
 const HEAD = /* glsl */ `
 #include <common>
 #include <logdepthbuf_pars_fragment>
-${AIR_GLSL}${asked(AIR_GLSL, 'vec3 uAbove, vec3 uBelow, vec3 uLine, float uExpose')}
+${AIR_GLSL}${asked(AIR_GLSL, 'vec3 uAbove, vec3 uBelow, vec3 uLine, float uExpose, vec4 uMore')}
 varying vec3 vPlace; varying vec2 vOn; varying vec4 vSay; uniform vec3 uHue;
 void put(vec3 color, float hides, float adds) {
   gl_FragColor = vec4(min(color, vec3(60.0)), 1.0);
@@ -88,8 +91,8 @@ void main() {
 #ifdef FACET
     r = abs(vOn.x) + abs(vOn.y); lumpy = 0.0;
 #endif
-    color = uHue * light * (0.8 + 0.4 * vSay.w);
-    if (uSay.y > 0.5) { if (uSay.y > 1.5) color = mix(color, uLine, smoothstep(0.62 - e, 0.62 + e, r) * smoothstep(3.0, 6.0, vSay.z)); hides *= 1.0 - smoothstep(0.96 - 2.0 * e, 0.96, r); } else hides *= 1.0 - smoothstep(0.35 + lumpy, 0.95 + lumpy * 0.5, r);
+    color = uHue * light * (0.8 + 0.4 * vSay.w) * (1.0 + 0.6 * uMore.x);
+    if (uSay.y > 0.5) { if (uSay.y > 1.5) color = mix(color, uLine, smoothstep(-e, e, r - 0.92 + 3.4 / max(vSay.z, 1.0)) * smoothstep(6.0, 12.0, vSay.z)); hides *= 1.0 - smoothstep(0.96 - 2.0 * e, 0.96, r); } else hides *= 1.0 - smoothstep(0.35 + lumpy, 0.95 + lumpy * 0.5, r);
   } else if (uSay.x < 2.5) {
     float core = exp(-r * r * 9.0), halo = max(0.0, 1.0 - r) * 0.35; hides *= uSay.y > 0.5 ? step(r, 0.55) * 0.9 + step(r, 0.95) * 0.1 : core + halo * halo; color = uHue * (light * 0.7 + 0.35 / uExpose); adds = 0.5;
   } else {
@@ -126,7 +129,7 @@ void main() {
   hides *= vSay.x * uSay.z; if (hides < 0.01) discard;
   put(throughAir(color, vPlace), min(hides, 1.0), 0.0);
 }`;
-/** Whole sheets of dust or of driven snow, that go by on the wind. */
+/** Whole sheets of dust or of driven snow, that go by on the wind: a little darker or lighter than the air they are thick in. */
 const SHEET_VERTEX = /* glsl */ `
 #include <common>
 #include <logdepthbuf_pars_vertex>
@@ -145,7 +148,7 @@ void main() {
   vec2 q = vOn * vec2(0.23, 0.12) + vSay.y * 9.0 + vec2(uClock * 0.02, 0.0); float cloud = texture2D(uFoamMap, q).b * 0.6 + texture2D(uFoamMap, q * 2.3).b * 0.4, r = length(vOn), hides = smoothstep(1.0, 0.2, r + 0.5 * (cloud - 0.5));
   if (uSay.y > 0.5) { float e = fwidth(hides * cloud) + 0.01; hides = smoothstep(0.32 - e, 0.32 + e, hides * cloud) * 0.8; } else hides *= smoothstep(0.25, 0.85, cloud);
   hides *= vSay.x * uSay.z * smoothstep(0.0, 0.3, (vPlace.y - vSay.z) / vSay.w); if (hides < 0.004) discard;
-  put(throughAir(uHue * (uAbove + 0.4 * uSun), vPlace), hides, 0.0);
+  put(throughAir(uHue * mix(uFogColor, uFogGlow, 0.25), vPlace), hides, 0.0);
 }`;
 const BOLT_VERTEX = /* glsl */ `
 #include <common>
@@ -304,10 +307,10 @@ export function fallView(stage: Stage, foam: THREE.Texture, told?: (far: number,
       // (how far it has all come: by the clock when it begins, and from then on a step at a time, so that a gust throws nothing about)
       drift = drift.map((d, k) => (steady ? (v[k] * f.time) % 1e4 : d + v[k] * dt)) as typeof drift, (was = what);
       if (!under) chart(land, p.x, p.z, f.until);
-      const strong = Math.min(1, q.calls / 2600 + 0.06), size = crisp ? 2.6 : look.water === 'painted' ? 1.9 : 1, few = crisp ? 0.34 : look.water === 'painted' ? 0.6 : 1, box = g.box * (0.75 + 0.25 * strong), at = [p.x, p.y, p.z];
+      const strong = Math.min(1, q.calls / 2600 + 0.06), size = crisp ? (what === 'dust' ? 1.6 : 2.6) : look.water === 'painted' ? 1.9 : 1, few = crisp ? 0.34 : look.water === 'painted' ? 0.6 : 1, box = g.box * (0.75 + 0.25 * strong), at = [p.x, p.y, p.z];
       for (const [x, b] of [[u.uNear.value, box], [u.uFar.value, box * WIDER]] as const) x.set(...(drift.map((d, k) => frac((d - at[k]) / b)) as [number, number, number]));
       (u.uBox.value = box), u.uGoes.value.set(...v), u.uEyeGoes.value.copy(goes), (u.uTurns.value = f.time % 4096), (u.uClock.value = f.time % 1024), (u.uPoint.value = tallOf(f.camera) / f.size[1]);
-      u.uWay.value.set(g.size * size * (what === 'snow' ? 0.75 + 0.5 * hard : 1), g.long * (what === 'snow' ? driven : 1) * (crisp ? 1.7 : 1), g.sway, 0), u.uSay.value.set(g.form, pen ? 2 : crisp ? 1 : 0, crisp && what !== 'dust' ? 0.9 : g.hides, +(what !== 'motes'));
+      u.uWay.value.set(g.size * size * (what === 'snow' ? 0.75 + 0.5 * hard : 1), g.long * (what === 'snow' ? driven : 1) * (crisp ? 1.7 : 1), g.sway, 0), u.uSay.value.set(g.form, pen && what !== 'dust' ? 2 : crisp ? 1 : 0, crisp && what !== 'dust' ? 0.9 : g.hides, +(what !== 'motes'));
       falling.geometry.instanceCount = Math.max(1, Math.round(MOST * strong * g.much * few * (0.12 + 0.88 * hard)));
       const haze = new THREE.Color(w.haze ?? '#ffffff'), hue = u.uHue.value as THREE.Vector3;
       what === 'dust' ? hue.set(haze.r, haze.g, haze.b) : what === 'ash' ? hue.set(0.5, 0.48, 0.46) : what === 'spores' ? hue.set(0.55 + haze.r, 0.85 + haze.g, 0.4 + haze.b) : what === 'motes' ? hue.copy(u.uUnderColor.value).multiplyScalar(2.2).addScalar(0.05) : what === 'snow' ? hue.set(1.5, 1.54, 1.6) : hue.set(0.95, 0.98, 1);
@@ -320,7 +323,7 @@ export function fallView(stage: Stage, foam: THREE.Texture, told?: (far: number,
       if (blown > 0.02) {
         // (they go by more slowly than the wind, as what rolls does)
         wafts = [0, 1].map((k) => (steady ? (v[k * 2] * 0.55 * f.time) % 1e4 : wafts[k] + v[k * 2] * 0.55 * dt)) as [number, number];
-        (sheet.visible = true), sheetGoes.value.set(frac((wafts[0] - p.x) / SHEET_BOX), 0, frac((wafts[1] - p.z) / SHEET_BOX)), sheetSays.value.set(0, crisp ? 1 : 0, (crisp ? 0.5 : 0.42) * blown, 0), sheetHue.value.copy(what === 'dust' ? hue : new THREE.Vector3(0.9, 0.94, 1));
+        (sheet.visible = true), sheetGoes.value.set(frac((wafts[0] - p.x) / SHEET_BOX), 0, frac((wafts[1] - p.z) / SHEET_BOX)), sheetSays.value.set(0, crisp ? 1 : 0, (crisp ? 0.5 : 0.42) * blown, 0), what === 'dust' ? sheetHue.value.set(0.84, 0.78, 0.7) : sheetHue.value.set(1.12, 1.13, 1.15);
         sheet.geometry.instanceCount = Math.max(1, Math.round(SHEETS * (0.25 + 0.75 * strong) * (crisp ? 0.4 : 1)));
       }
     },

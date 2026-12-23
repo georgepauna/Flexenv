@@ -3,6 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { LOOKS, plantMesh, plantOf, speciesOf, SPECIES, SURFACE_IDS, VARIANTS, type Mesh, type Plant, type Species } from '../src';
 import { DRESS } from '../src/flora/low/species';
 import { LEAF_SHAPES } from '../src/surface';
+import { linearOf } from '../src/flora/trees/wood';
+import { STALK } from '../src/flora/trees/crown';
+import { alike, outlineOf, spans } from './support/outline';
 
 const TREES = ['palm', 'datepalm', 'treefern', 'cycad', 'horsetail', 'bamboo', 'saguaro', 'joshua'];
 const SHRUBS = ['hazel', 'hawthorn', 'elder', 'holly', 'juniper', 'gorse', 'broom', 'sage', 'heather', 'bilberry', 'dwarfbirch', 'dwarfwillow', 'lavender', 'oleander', 'creosote', 'thornbush', 'tumbleweed', 'seagrape', 'bramble', 'hedgebush'];
@@ -130,12 +133,13 @@ describe('the low plants', () => {
     });
   });
   it('are as high and as wide in one look and level as in another', () => {
-    each(ALL.filter((id) => id !== 'hedgebush'), (_, p, m, name) => {
-      const seen = look(m);
-      expect(seen.high / p.height, name).toBeGreaterThan(0.93);
-      expect(seen.high / p.height, name).toBeLessThan(1.07);
-      expect(seen.wide / p.crown, name).toBeGreaterThan(0.85);
-      expect(seen.wide / p.crown, name).toBeLessThan(1.12);
+    each(ALL.filter((id) => id !== 'hedgebush'), (s, p, m, name) => {
+      // (a shrub is cards, from afar as large as its boughs, whose pictures leave the corners empty: it is measured by what is seen of them, at every level alike)
+      const { high, wide } = s.form === 'shrub' ? spans(m) : look(m);
+      expect(high / p.height, name).toBeGreaterThan(0.93);
+      expect(high / p.height, name).toBeLessThan(1.07);
+      expect(wide / p.crown, name).toBeGreaterThan(0.85);
+      expect(wide / p.crown, name).toBeLessThan(1.12);
     });
   });
   it('make the same shape each time', () => {
@@ -181,5 +185,46 @@ describe('through the year', () => {
       expect(ALL, id).toContain(id);
       if (d.flower?.picture) expect(LEAF_SHAPES as readonly string[], id).toContain(d.flower.picture);
     }
+  });
+});
+
+describe('a shrub from farther off', () => {
+  /** What the vertices of a part that `mine` picks out look like in a season, as light. */
+  const colours = (m: Mesh, season: number, mine: (tint: number[], uv: number[]) => boolean): number[][] => {
+    const b = m.groups[0].parts.leaves, paint = m.paints.leaves, own = linearOf(paint.turns?.[season] ?? paint.color), out: number[][] = [];
+    for (let i = 0; i < b.position.length / 3; i++) {
+      const tint = [...b.color.slice(i * 3, i * 3 + 3)];
+      if (mine(tint, [b.uv[i * 2], b.uv[i * 2 + 1]])) out.push(tint.map((v, k) => v * own[k]));
+    }
+    return out;
+  };
+  const drawn = SHRUBS.filter((id) => DRESS[id] && id !== 'hedgebush'), look = (id: string) => LOOKS.find((l) => l.id === id)!;
+  it('keeps the colour of its own wood, where that lies at the plain spot of the leaves and does not turn', () => {
+    for (const id of drawn) for (const l of ['natural', 'ink']) {
+      const wood = linearOf(DRESS[id].bark), seen = colours(plantMesh(id, 0, { look: look(l), lod: 1 }), 1, (_, uv) => Math.hypot(uv[0] - STALK[0], uv[1] - STALK[1]) < 1e-4);
+      // (its stems come first of what lies there)
+      expect(seen.length, id).toBeGreaterThan(3);
+      const [r, g, b] = seen[0], [R, G, B] = wood;
+      expect(Math.abs(r / g / (R / G) - 1), `${id}, ${l}`).toBeLessThan(0.05);
+      expect(Math.abs(b / g / (B / G) - 1), `${id}, ${l}`).toBeLessThan(0.05);
+    }
+  });
+  it('has no violet wood in any season, where wood turns with the leaves', () => {
+    for (const id of ['hazel', 'hawthorn', 'thornbush', 'dwarfbirch', 'elder']) for (const l of ['toon', 'lowpoly']) for (const season of [0, 1, 2, 3]) {
+      const m = plantMesh(id, 0, { look: look(l), lod: 1 }), grey = (t: number[]): boolean => Math.max(...t) - Math.min(...t) < 0.02 * Math.max(...t);
+      // (leaves have no tint but light and shade; and what is as dark as a shadow has no colour)
+      const seen = colours(m, season, (t) => !grey(t)).filter((c) => c[1] > 0.004 || c[2] > 0.004);
+      for (const [, g, b] of seen) expect(b, `${id}, ${l}, season ${season}`).toBeLessThan(g * 1.12);
+    }
+  });
+  it('has the same outline from afar as from a step back, and a hedge is still of leaves', () => {
+    const all: string[] = [];
+    for (const id of SHRUBS.filter((x) => x !== 'tumbleweed')) {
+      const p = plantOf(id, 0), side = Math.max(p.height * 1.1, p.crown * 2.3), k = Math.min(...[0.3, 1.9].map((turn) => { const [a, b] = ([1, 2] as const).map((lod) => outlineOf(plantMesh(id, 0, { look: look('natural'), lod }), side, turn)); return alike(a, b); }));
+      if (k < 0.58) all.push(`${id}: ${k.toFixed(2)}`);
+    }
+    expect(all).toEqual([]);
+    const hedge = plantMesh('hedgebush', 0, { look: look('natural'), lod: 2 });
+    expect(hedge.paints.leaves.picture).toBeDefined();
   });
 });

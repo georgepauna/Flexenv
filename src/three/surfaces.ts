@@ -124,7 +124,7 @@ export function makeSurfaces(stage: Stage): Surfaces {
       if (over) return;
       s.waits--, keep(key, m);
       if (s === shown || s === coming) put(s, id, m), settle();
-    }, (e) => (s.waits--, console.error(e)));
+    }, (e) => (s.waits--, s.has.add(id), console.error(e), over || settle()));
   };
   const start = (): void => {
     const s = sheets(stage.look.surface, stage.look.facet ? 8 : stage.quality.texture);

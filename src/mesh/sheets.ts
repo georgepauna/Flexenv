@@ -8,7 +8,7 @@ import { len, pow } from '../maths';
 import { calmAt, calmOver } from '../sky';
 import { tilesFor, topLevel } from './ground';
 import type { Buffers } from './types';
-import { waterMesh } from './water';
+import { lastOf, reachOf, waterMesh } from './water';
 
 /** Metres to the horizon of a sea, near enough, and how far over its level the ground may be where waves still find it. */
 const HORIZON = 24000, RISE = 1.2;
@@ -111,13 +111,9 @@ export interface Foot { x: number; z: number; y: number; wide: number; way: read
 const feet = new WeakMap<Land['rivers'], Foot[]>(), openness = new WeakMap<Land, Map<number, number>>();
 export function footsOf(land: Land): Foot[] {
   let f = feet.get(land.rivers);
-  if (!f) feet.set(land.rivers, (f = land.rivers.flatMap((r) => r.falls.map(({ at, top, foot: first }, n) => {
-    const a = r.line[at], b = r.line[at + 1], l = len(b[0] - a[0], b[1] - a[1]) || 1, way = [(b[0] - a[0]) / l, (b[1] - a[1]) / l] as const, reach = (y: number): number => Math.max(l, Math.sqrt((top - y) / 4.905) * Math.min(Math.max(r.speed[at], 0.6), 6) * 0.8);
-    // (a ledge that the water shoots out over does not hold it: it goes on to the foot of the next fall)
-    let foot = first;
-    for (let k = n + 1; k < r.falls.length && r.falls[k].at > at && len(r.line[r.falls[k].at][0] - a[0], r.line[r.falls[k].at][1] - a[1]) < reach(foot); k++) foot = r.falls[k].foot;
-    const out = reach(foot);
-    return { x: a[0] + way[0] * out, z: a[1] + way[1] * out, y: foot, wide: 1 + r.width[at] * 0.45 + Math.min(6, (top - foot) * 0.12), way, lip: a, top, half: r.width[at] / 2 };
+  if (!f) feet.set(land.rivers, (f = land.rivers.flatMap((r) => r.falls.map((q, n) => {
+    const a = r.line[q.at], b = r.line[q.at + 1], l = len(b[0] - a[0], b[1] - a[1]) || 1, way = [(b[0] - a[0]) / l, (b[1] - a[1]) / l] as const, { top } = q, { foot } = r.falls[lastOf(r, n)], out = reachOf(r, q, foot);
+    return { x: a[0] + way[0] * out, z: a[1] + way[1] * out, y: foot, wide: 1 + r.width[q.at] * 0.45 + Math.min(6, (top - foot) * 0.12), way, lip: a, top, half: r.width[q.at] / 2 };
   }))));
   return f;
 }

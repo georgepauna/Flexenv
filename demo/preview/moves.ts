@@ -1,14 +1,14 @@
 // Three ways to go about a place: on foot, by the library's own ground, water and solids; through the air; and round a point
 // as one turns a model on a table. Each says where the eye is; going from one to another is a glide.
-import { floorAt, footing, groundAt, keepOut, normalAt, STEP, waterAt, waveOver, type Footing, type Land, type Now, type P3 } from '../../src';
+import { floorAt, footing, groundAt, keepOut, normalAt, STEP, waterAt, waveOver, type Floors, type Footing, type Land, type Now, type P3 } from '../../src';
 import type { Wants } from './input';
 
 /** What a body goes about in: the land and the moment, and what a game has put there itself (a bridge) as another floor over the land's. */
 export interface About {
   land: Land;
   now: Now;
-  /** The height of a floor of the game's own under a foot at `from`, if there is one. */
-  deck?: (x: number, z: number, from: number) => number | null;
+  /** The page's own floors: its bridges. */
+  own?: Floors;
 }
 /** Metres: how tall and how wide a walker is, and how high its eyes are. */
 export const TALL = 1.8, WIDE = 0.3, EYES = 1.66;
@@ -26,13 +26,10 @@ export class Walker {
   private gone = 0;
 
   floor(a: About, x: number, z: number, from: number): number {
-    const y = floorAt(a.land, x, z, from, a.now), deck = a.deck?.(x, z, from) ?? null;
-    return deck !== null && (deck > y || y > from + STEP) ? deck : y;
+    return floorAt(a.land, x, z, from, a.now, a.own);
   }
-  /** What it stands on: planks of the game's own go before the bank under them. */
   private footing(a: About): Footing {
-    const [x, y, z] = this.at, f = footing(a.land, x, z, y, a.now), deck = a.deck?.(x, z, y) ?? -Infinity;
-    return deck > f.y ? { y: deck, on: 'deck', surface: 'deadwood', sinks: 0, grip: 0.9, pace: 1, sound: 'wood' } : f;
+    return footing(a.land, this.at[0], this.at[2], this.at[1], a.now, a.own);
   }
   /** Puts it on whatever there is at a place, or in the water; `up` metres over that at the most, to fall from. */
   put(a: About, x: number, z: number, up = 0): void {
@@ -42,7 +39,7 @@ export class Walker {
   /** `way` is where the eye looks, radians from north, clockwise, and up. */
   step(a: About, dt: number, w: Wants, way: number, tilt: number): void {
     if (this.climbs) return this.climb(dt);
-    const { land, now } = a, s = Math.sin(way), c = Math.cos(way), l = Math.max(1, Math.hypot(w.ahead, w.side)), wx = (s * w.ahead + c * w.side) / l, wz = (-c * w.ahead + s * w.side) / l;
+    const s = Math.sin(way), c = Math.cos(way), l = Math.max(1, Math.hypot(w.ahead, w.side)), wx = (s * w.ahead + c * w.side) / l, wz = (-c * w.ahead + s * w.side) / l;
     this.foot = this.on || this.swims ? this.footing(a) : this.foot;
     if (w.jump && !this.swims && this.reaches(a, s, -c)) return;
     const n = Math.min(12, Math.max(1, Math.ceil((dt * Math.max(RUN, Math.hypot(...this.speed))) / 0.22)));

@@ -9,8 +9,8 @@ import { age, along, anywhere, apart, blob, brown, curve, hill, landward, layOf,
 export const COUNTRY: PlaceDef[] = [{
   id: 'hills', label: 'Hills', says: 'Rolling country with streams between', size: { usual: 1024, least: 256, most: 4096 },
   params: {
-    relief: { says: 'From the valleys to the tops, metres', range: [45, 120], grows: 0.5 },
-    broad: { says: 'From one top to the next, metres', range: [360, 620], grows: 0.4 },
+    relief: { says: 'From the valleys to the tops, metres', unit: 'm', range: [45, 120], grows: 0.5 },
+    broad: { says: 'From one top to the next, metres', unit: 'm', range: [360, 620], grows: 0.4 },
     lie: { says: 'How they lie: `open` all over, `vale` on both sides of a stream\'s valley, `ridge` about one long hill, `bowl` round a hollow with a way out', of: ['open', 'vale', 'ridge', 'bowl'] },
     pond: { says: 'Whether a pond lies among them', chance: 0.4 },
   },
@@ -35,9 +35,9 @@ export const COUNTRY: PlaceDef[] = [{
 }, {
   id: 'valley', label: 'Valley', says: 'A river on a level floor between two high sides', size: { usual: 2048, least: 512, most: 8192 },
   params: {
-    walls: { says: 'From the river to the shoulders on both sides, metres', range: [130, 330], grows: 0.5 },
-    floor: { says: 'How wide the level floor is, metres', range: [230, 480], grows: 0.6 },
-    river: { says: 'How wide the river is, metres', range: [7, 20], grows: 0.4 },
+    walls: { says: 'From the river to the shoulders on both sides, metres', unit: 'm', range: [130, 330], grows: 0.5 },
+    floor: { says: 'How wide the level floor is, metres', unit: 'm', range: [230, 480], grows: 0.6 },
+    river: { says: 'How wide the river is, metres', unit: 'm', range: [7, 20], grows: 0.4 },
     lie: { says: 'What shape it has: `through` from side to side, `meeting` where another valley comes in, `head` where it begins under high ground', of: ['through', 'meeting', 'head'] },
   },
   bones: (c) => {
@@ -57,8 +57,8 @@ export const COUNTRY: PlaceDef[] = [{
 }, {
   id: 'plains', label: 'Plains', says: 'Level country to the skyline, a slow river, and a low rise to see it from', size: { usual: 2048, least: 512, most: 8192 },
   params: {
-    relief: { says: 'From the low ground to the rises, metres', range: [5, 18], grows: 0.2 },
-    river: { says: 'How wide the river is, metres; 0 for none', range: [5, 24], pin: [0, 80], grows: 0.4 },
+    relief: { says: 'From the low ground to the rises, metres', unit: 'm', range: [5, 18], grows: 0.2 },
+    river: { says: 'How wide the river is, metres; 0 for none', unit: 'm', range: [5, 24], pin: [0, 80], grows: 0.4 },
     rise: { says: 'What stands out of it: `bluff` a step beside the river, `knolls` a few low hills, `ridge` one long back', of: ['bluff', 'knolls', 'ridge'] },
   },
   bones: (c) => {
@@ -69,15 +69,15 @@ export const COUNTRY: PlaceDef[] = [{
       forms.push({ kind: 'shelf', outline: l.line([[brow[0][0], -far], ...brow, [brow[brow.length - 1][0], far], [hand * far, far], [hand * far, -far]]), height: high * 1.3, edge: high * 5 + 24, rough: 0.55 });
     }
     if (rise === 'ridge') forms.push({ kind: 'range', line: l.line(winding(r, [hand * S * 0.3, -l.out], [hand * S * 0.22, S * 0.22], 1, S * 0.05)), heights: [high * 1.4, high * 2.1, high], width: S * 0.16, sharp: 0, rough: 0.4 });
-    if (rise === 'knolls') for (const at of apart(r, r.int(2, 4), anywhere(c, r, 0.14), S * 0.24, (p) => offLine(way, p) > S * 0.16)) forms.push(...hill(r, at, S * r.range(0.09, 0.15), high * r.range(1.2, 2.4)));
+    if (rise === 'knolls') for (const at of apart(r.int(2, 4), anywhere(c, r, 0.14), S * 0.24, (p) => offLine(way, p) > S * 0.16)) forms.push(...hill(r, at, S * r.range(0.09, 0.15), high * r.range(1.2, 2.4)));
     if (wide >= 1) forms.push({ kind: 'valley', line: way, floor: bed, depth: 2.5 + wide * 0.08, sides: bed * 0.8, round: 0.2 });
     return { forms, age: age(0.4, { loose: 0.95 }), waters: water({ rivers: 0.35, lakes: 0.5, ...(wide >= 1 ? { said: [said('river', snake(r, way, bed * 0.36, clamp(wide * 13, 90, 900)), wide)] } : {}) }) };
   },
 }, {
   id: 'steppe', label: 'Steppe', says: 'Grass to the skyline, a cold river in its trench, mountains far off', size: { usual: 4096, least: 1024, most: 16384 },
   params: {
-    relief: { says: 'From the hollows to the backs of the swells, metres', range: [10, 32], grows: 0.2 },
-    river: { says: 'How wide the river is, metres; 0 for none', range: [8, 26], pin: [0, 80], grows: 0.3 },
+    relief: { says: 'From the hollows to the backs of the swells, metres', unit: 'm', range: [10, 32], grows: 0.2 },
+    river: { says: 'How wide the river is, metres; 0 for none', unit: 'm', range: [8, 26], pin: [0, 80], grows: 0.3 },
     mounds: { says: 'How many burial mounds stand on the high ground', range: [2, 6], pin: [0, 40], whole: true },
     crags: { says: 'Whether a hill of bare rock stands out of the grass', chance: 0.6 },
   },
@@ -87,7 +87,7 @@ export const COUNTRY: PlaceDef[] = [{
     const forms: Form[] = [{ kind: 'base', height: 240, tilt: l.at(0.002, 0.004) }, rolls(high * 0.55, clamp(S * 0.3, 380, 1300), { crest: 0.05, rough: 0.3, warp: 0.5 })];
     if (wide >= 1) forms.push({ kind: 'valley', line: way, floor: bed, depth: 9 + high * 0.35, sides: bed * 0.6 + 40, round: 0.45 });
     if (c.yes('crags')) {
-      const [at] = apart(r, 1, anywhere(c, r, 0.2), 1, (p) => offLine(way, p) > S * 0.16);
+      const [at] = apart(1, anywhere(c, r, 0.2), 1, (p) => offLine(way, p) > S * 0.16);
       if (at) for (let i = 0; i < 3; i++) forms.push({ kind: 'peak', at: [at[0] + r.range(-0.07, 0.07) * S, at[1] + r.range(-0.07, 0.07) * S], radius: S * r.range(0.04, 0.075), height: 28 + high * r.range(0.8, 1.8), shape: i ? 'dome' : 'horn', rough: 0.8 });
     }
     // (they stand in a row on a height, as they were put to be seen)
@@ -101,7 +101,7 @@ export const COUNTRY: PlaceDef[] = [{
 }, {
   id: 'downs', label: 'Downs', says: 'Chalk hills: smooth dry valleys behind, a steep green scarp in front and a clay vale at its foot', size: { usual: 2048, least: 512, most: 4096 },
   params: {
-    scarp: { says: 'How high the scarp stands over the vale, metres', range: [70, 150], grows: 0.5 },
+    scarp: { says: 'How high the scarp stands over the vale, metres', unit: 'm', range: [70, 150], grows: 0.5 },
     combes: { says: 'How many dry valleys run down the long slope behind it', range: [3, 5], pin: [0, 14], whole: true },
   },
   bones: (c) => {
@@ -129,7 +129,7 @@ export const COUNTRY: PlaceDef[] = [{
 }, {
   id: 'moor', label: 'Moor', says: 'High bare backs of heath, black pools between them, a crown of rock on the tops', size: { usual: 2048, least: 512, most: 4096 },
   params: {
-    relief: { says: 'From the bogs to the tops, metres', range: [70, 170], grows: 0.5 },
+    relief: { says: 'From the bogs to the tops, metres', unit: 'm', range: [70, 170], grows: 0.5 },
     wet: { says: 'How much stands in pools, 0 to 1', range: [0.3, 0.9], pin: [0, 1] },
     edge: { says: 'Whether it ends on one side in a long step down', chance: 0.45 },
   },
@@ -148,7 +148,7 @@ export const COUNTRY: PlaceDef[] = [{
       forms.push({ kind: 'shelf', outline: landward(l, brow, -1), height: high * 0.6, edge: high * 0.5, steps: 2, rough: 0.6 });
     }
     // level peat between the backs, where the water stands
-    const bog = apart(r, 2, anywhere(c, r, 0.16), S * 0.3, (p) => tops.every((t) => Math.abs(t[0] - p[0]) + Math.abs(t[1] - p[1]) > S * 0.22));
+    const bog = apart(2, anywhere(c, r, 0.16), S * 0.3, (p) => tops.every((t) => Math.abs(t[0] - p[0]) + Math.abs(t[1] - p[1]) > S * 0.22));
     for (const at of bog) forms.push({ kind: 'hollow', at, radius: S * r.range(0.11, 0.17), depth: 5, flat: 0.75 });
     return {
       forms, age: age(0.42, { loose: 0.85, repose: 32, ice: 0 }), waters: water({ rivers: 0.6, lakes: c.num('wet'), clear: 0.9, tint: '#1c1712' }), stones: [['granite', 3], ['slate', 1], ['sandstone', 1]], never: ['woodland', 'rainwood', 'boreal', 'grassland', 'coldsteppe', 'alpine'],
@@ -159,15 +159,15 @@ export const COUNTRY: PlaceDef[] = [{
   id: 'savanna', label: 'Savanna', says: 'A great level of grass, hills of piled rock out of it, and a water hole all ways lead to', size: { usual: 2048, least: 512, most: 8192 },
   params: {
     koppies: { says: 'How many hills of piled rock stand on it', range: [2, 5], pin: [0, 16], whole: true },
-    high: { says: 'How high they stand, metres', range: [18, 55], grows: 0.3 },
-    hole: { says: 'Metres across the water hole; 0 for none', range: [50, 120], pin: [0, 600], grows: 0.3 },
+    high: { says: 'How high they stand, metres', unit: 'm', range: [18, 55], grows: 0.3 },
+    hole: { says: 'Metres across the water hole; 0 for none', unit: 'm', range: [50, 120], pin: [0, 600], grows: 0.3 },
     river: { says: 'Whether a river comes through it, brown and slow', chance: 0.5 },
   },
   climate: { warmth: [18, 30], rain: [0.2, 0.5] }, usual: { warmth: [23, 27], swing: [3, 6], rain: [0.27, 0.4], latitude: [-12, 12] },
   bones: (c) => {
     const r = c.rng('savanna'), l = layOf(c, true), S = c.least, high = c.num('high'), hand = r.chance(0.5) ? 1 : -1, way = curve(l.line(winding(r, [hand * S * r.range(0.12, 0.3), -l.out], [hand * S * r.range(0.12, 0.3), l.out], 3, S * 0.07))), pool = l.at(-hand * r.range(0.05, 0.2) * S, r.range(-0.15, 0.15) * S), wide = c.num('hole') / 2;
     const forms: Form[] = [{ kind: 'base', height: 150, tilt: l.at(0.001, 0.003) }, rolls(5 + S * 0.002, clamp(S * 0.45, 260, 1200), { crest: 0, rough: 0.35, warp: 0.4 })], river = c.yes('river');
-    for (const at of apart(r, c.num('koppies'), anywhere(c, r, 0.1), S * 0.2, (p) => (!river || offLine(way, p) > S * 0.09) && Math.abs(p[0] - pool[0]) + Math.abs(p[1] - pool[1]) > S * 0.17 + wide)) {
+    for (const at of apart(c.num('koppies'), anywhere(c, r, 0.1), S * 0.2, (p) => (!river || offLine(way, p) > S * 0.09) && Math.abs(p[0] - pool[0]) + Math.abs(p[1] - pool[1]) > S * 0.17 + wide)) {
       const n = r.int(2, 4), big = r.range(0.6, 1);
       for (let i = 0; i < n; i++) forms.push({ kind: 'peak', at: [at[0] + r.range(-1.1, 1.1) * high * (i ? 1 : 0), at[1] + r.range(-1.1, 1.1) * high * (i ? 1 : 0)], radius: high * r.range(1, 1.7), height: high * big * (i ? r.range(0.4, 0.8) : 1), shape: i % 2 ? 'dome' : 'butte', rough: 0.9 });
     }
@@ -177,15 +177,15 @@ export const COUNTRY: PlaceDef[] = [{
 }, {
   id: 'jungle', label: 'Jungle', says: 'Steep little hills under a shut forest, a brown river, and a clearing beside it', size: { usual: 2048, least: 512, most: 4096 },
   params: {
-    relief: { says: 'From the river to the tops, metres', range: [60, 170], grows: 0.5 },
-    river: { says: 'How wide the river is, metres', range: [12, 36], grows: 0.5 },
+    relief: { says: 'From the river to the tops, metres', unit: 'm', range: [60, 170], grows: 0.5 },
+    river: { says: 'How wide the river is, metres', unit: 'm', range: [12, 36], grows: 0.5 },
     clearings: { says: 'How many clearings there are in the forest', range: [1, 3], pin: [0, 12], whole: true },
   },
   climate: { warmth: [20, 30], rain: [0.62, 1] }, usual: { warmth: [24, 27], swing: [1, 4], rain: [0.8, 0.97], latitude: [-10, 14] },
   bones: (c) => {
     const r = c.rng('jungle'), l = layOf(c, true), S = c.least, high = c.num('relief'), wide = c.num('river'), way = curve(l.line(winding(r, [r.range(-0.2, 0.2) * S, -l.out], [r.range(-0.2, 0.2) * S, l.out], 3, S * 0.14))), bed = wide * 3 + S * 0.075;
     const forms: Form[] = [{ kind: 'base', height: 85 + high * 0.5, tilt: l.at(0, 0.003) }, rolls(high * 0.42, clamp(S * 0.22, 170, 420), { crest: r.range(0.35, 0.6), rough: 0.55, warp: 0.5 }), { kind: 'valley', line: way, floor: bed, depth: high * 0.55, sides: S * 0.12, round: 0.2 }];
-    const open = apart(r, c.num('clearings'), () => {
+    const open = apart(c.num('clearings'), () => {
       const [x, z] = along(way, r.range(0.25, 0.75)), a = r() * TAU, d = bed * 0.5 + S * 0.02;
       return [x + sin(a) * d, z + sin(a + TAU / 4) * d];
     }, S * 0.16, (p) => offLine(way, p) > bed * 0.4 && Math.abs(p[0]) < c.size[0] * 0.44 && Math.abs(p[1]) < c.size[1] * 0.44);
@@ -199,7 +199,7 @@ export const COUNTRY: PlaceDef[] = [{
   id: 'meadow', label: 'Meadow', says: 'A glade with a brook and one great tree, and the wood all round it', size: { usual: 256, least: 64, most: 1024 },
   params: {
     open: { says: 'How much of it is open grass, 0 to 1', range: [0.35, 0.6], pin: [0.05, 0.95] },
-    relief: { says: 'How far the ground goes up and down, metres', range: [3, 11], grows: 0.6 },
+    relief: { says: 'How far the ground goes up and down, metres', unit: 'm', range: [3, 11], grows: 0.6 },
     water: { says: 'What water it has', of: ['brook', 'pond', 'none'] },
     tree: { says: 'Whether a great tree stands in it by itself', chance: 0.7 },
   },

@@ -131,7 +131,7 @@ export const armOf = (line: readonly V2[], from: number, to: number, off: number
   }), b], 4);
 };
 /** Up to so many places, each at least `gap` from the others and where `ok` holds. */
-export function apart(r: Rng, many: number, pick: () => V2, gap: number, ok: (p: V2) => boolean = () => true): V2[] {
+export function apart(many: number, pick: () => V2, gap: number, ok: (p: V2) => boolean = () => true): V2[] {
   const out: V2[] = [];
   for (let t = 0; t < many * 30 && out.length < many; t++) {
     const p = pick();

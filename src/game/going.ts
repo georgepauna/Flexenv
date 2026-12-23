@@ -3,8 +3,9 @@
 // reads these and never asks the ground itself, which would take a second.
 import { inside, type V2 } from '../geom';
 import { heightAt, waterAt } from '../land';
-import { LAKE, NONE, SEA, type Land } from '../land/types';
+import { LAKE, NONE, SEA, type Laid, type Land } from '../land/types';
 import { clamp, len, lerp } from '../maths';
+import { otherThan } from '../scatter/works';
 
 /** What was built over a point. */
 export const WAY = 1, BUILT = 2, BRIDGE = 3;
@@ -29,7 +30,7 @@ export interface Going {
 export const WADE = 0.9, DAMP = 0.05;
 
 /** The points a line goes through, each beside the last and never cornerwise, so that nothing slips between two. */
-function along(g: Going, a: V2, b: V2, f: (k: number, t: number) => void): void {
+export function along(g: Going, a: V2, b: V2, f: (k: number, t: number) => void): void {
   const u0 = (a[0] - g.x0) / g.cell + 0.5, v0 = (a[1] - g.z0) / g.cell + 0.5, u1 = (b[0] - g.x0) / g.cell + 0.5, v1 = (b[1] - g.z0) / g.cell + 0.5, du = u1 - u0, dv = v1 - v0, su = du < 0 ? -1 : 1, sv = dv < 0 ? -1 : 1;
   let i = Math.floor(u0), j = Math.floor(v0), tu = du ? ((du > 0 ? i + 1 : i) - u0) / du : Infinity, tv = dv ? ((dv > 0 ? j + 1 : j) - v0) / dv : Infinity, t = 0;
   for (let n = Math.abs(Math.floor(u1) - i) + Math.abs(Math.floor(v1) - j); n >= 0; n--) {
@@ -111,36 +112,44 @@ export function wildGoing(land: Land): Going {
   shores(g), wilds.set(land.height, g);
   return g;
 }
+/** The points of the raster whose ground or water a work may have changed. */
+function touched(g: Going, { work: w, line, reaches, box }: Laid, f: (k: number) => void): void {
+  if (w.kind === 'way' || w.kind === 'channel') (line ?? w.line).forEach((p, i) => stamp(g, p[0], p[1], w.width / 2 + (w.kind === 'channel' ? Math.max(8, w.sides + 4) : Math.max(8, 5 + (reaches?.[i] ?? 0))), f));
+  else if (w.kind === 'level' || w.kind === 'pit' || w.kind === 'pool' || w.kind === 'raise') for (let j = Math.max(0, Math.ceil((box[1] - g.z0) / g.cell)); j <= Math.min(g.nz - 1, Math.floor((box[3] - g.z0) / g.cell)); j++) for (let i = Math.max(0, Math.ceil((box[0] - g.x0) / g.cell)); i <= Math.min(g.nx - 1, Math.floor((box[2] - g.x0) / g.cell)); i++) f(j * g.nx + i);
+}
+/** The last land of one wild land that was asked about, as it was before bridges were laid over it: one more house in a town is reckoned where it stands and nowhere else. */
+const lasts = new WeakMap<Float32Array, { laid: Laid[] } & Pick<Going, 'high' | 'deep' | 'wide' | 'built'>>();
 export function goingOf(land: Land): Going {
   if (!land.laid.length) return wildGoing(land);
   let g = laids.get(land);
   if (g) return g;
-  const wild = wildGoing(land), done = new Uint8Array(wild.high.length);
-  g = { ...wild, high: Float32Array.from(wild.high), deep: Float32Array.from(wild.deep), wide: Float32Array.from(wild.wide), shore: new Float32Array(wild.shore.length), built: new Uint8Array(wild.high.length) };
-  const { x0, z0, nx, nz, cell, high, deep, wide, built } = g, again = (k: number): void => {
-    if (done[k]) return;
+  const wild = wildGoing(land), last = lasts.get(land.height), other = otherThan(last?.laid ?? [], land.laid), from = last && other ? last : wild;
+  g = { ...wild, high: Float32Array.from(from.high), deep: Float32Array.from(from.deep), wide: Float32Array.from(from.wide), shore: new Float32Array(wild.shore.length), built: Uint8Array.from(from.built) };
+  const { x0, z0, nx, cell, high, deep, wide, built } = g, redo = new Uint8Array(high.length), again = (k: number): void => {
+    if (redo[k] !== 1) return;
     const x = x0 + (k % nx) * cell, z = z0 + ((k / nx) | 0) * cell, w = waterAt(land, x, z);
-    (done[k] = 1), (high[k] = heightAt(land, x, z));
+    (redo[k] = 2), (high[k] = heightAt(land, x, z));
     if (w) (deep[k] = Math.max(wide[k] ? deep[k] : 0, felt(w.depth, len(w.flow[0], w.flow[1])))), wide[k] && (high[k] = w.level);
     else if (!wide[k]) deep[k] = 0;
   };
+  for (const l of other ?? land.laid) touched(g, l, (k) => {
+    if (!redo[k]) (redo[k] = 1), (high[k] = wild.high[k]), (deep[k] = wild.deep[k]), (wide[k] = wild.wide[k]), (built[k] = 0);
+  });
   for (const l of land.laid) {
-    const w = l.work, box = l.box;
+    const w = l.work;
+    touched(g, l, again);
     if (w.kind === 'way' || w.kind === 'channel') {
-      const line = l.line ?? w.line, half = w.width / 2, wet = w.kind === 'channel' && w.water !== undefined;
-      for (const p of line) stamp(g, p[0], p[1], half + 8, again);
+      const line = l.line ?? w.line, wet = w.kind === 'channel' && w.water !== undefined;
       for (let i = 0; i + 1 < line.length; i++) along(g, line[i], line[i + 1], (k) => {
+        if (!redo[k]) return;
         if (w.kind === 'way') built[k] = WAY;
         else if (wet) (deep[k] = Math.max(deep[k], w.depth)), (wide[k] = Math.max(wide[k], w.width));
       });
-    } else if (w.kind === 'level' || w.kind === 'pit' || w.kind === 'pool' || w.kind === 'raise') {
-      for (let j = Math.max(0, Math.ceil((box[1] - z0) / cell)); j <= Math.min(nz - 1, Math.floor((box[3] - z0) / cell)); j++) for (let i = Math.max(0, Math.ceil((box[0] - x0) / cell)); i <= Math.min(nx - 1, Math.floor((box[2] - x0) / cell)); i++) {
-        const k = j * nx + i, x = x0 + i * cell, z = z0 + j * cell;
-        again(k);
-        if (w.kind !== 'raise' && inside(w.outline, x, z)) built[k] = BUILT;
-      }
-    }
+    } else if (w.kind === 'level' || w.kind === 'pit' || w.kind === 'pool') touched(g, l, (k) => {
+      if (redo[k] && inside(w.outline, x0 + (k % nx) * cell, z0 + ((k / nx) | 0) * cell)) built[k] = BUILT;
+    });
   }
+  lasts.set(land.height, { laid: land.laid, high: Float32Array.from(high), deep: Float32Array.from(deep), wide: Float32Array.from(wide), built: Uint8Array.from(built) });
   // (over a river a way has left a gap in, a bridge is taken to stand)
   for (const l of land.laid) if (l.work.kind === 'way' && (l.work.over ?? 'gap') === 'gap' && l.line && l.ys) for (const c of l.crossings ?? []) {
     let gone = 0;

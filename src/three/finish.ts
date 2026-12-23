@@ -51,8 +51,11 @@ float onward(vec2 uv, vec2 q, float c, vec3 n, float lie) {
 }
 /* how much of a line lies on a point: rgb the colour it has of its own, a how thick; and where what it goes round is */
 vec4 lineAt(vec2 uv, vec2 px, out vec3 place) {
-  float c = nearAt(uv); vec4 f0 = textureLod(tFacing, uv, 0.0); vec2 k0 = kindOf(f0.ba); if (c <= 0.0 || k0.x < 0.0) k0 = vec2(3.0, 99.0); vec3 n0 = facingOf(f0.rg);
-  float fold = 0.0, quiet = 3.0, front = c, fronts = 3.0, lie = min(dot(n0, vec3((uv * 2.0 - 1.0) * uLens.zw, -1.0)), -0.01); vec2 frontAt = uv, sums = vec2(0.0);
+  float c = nearAt(uv); vec4 f0 = textureLod(tFacing, uv, 0.0); vec2 k0 = kindOf(f0.ba);
+  // (a point at the rim, half of the one thing and half of the other, is told as far off as whichever a chance has it, and a slanted line would be a row of dots: it goes by the point beside it that is behind; beside grass with as much let pass as for grass)
+  vec2 at = uv; if (c > 0.0 && k0.x < 0.0) { float grass = 3.0; for (int k = 0; k < 4; k++) { vec2 q = uv + (k < 2 ? vec2(float(k) * 2.0 - 1.0, 0.0) : vec2(0.0, float(k) * 2.0 - 5.0)) * px; float n = nearAt(q), kind = kindOf(textureLod(tFacing, q, 0.0).ba).x; if (n < c) (c = n), (at = q); if (kind > -0.5) grass = min(grass, kind); } f0 = textureLod(tFacing, at, 0.0); k0 = kindOf(f0.ba); if (grass < 0.5) k0.x = min(k0.x, 0.0); }
+  if (c <= 0.0 || k0.x < 0.0) k0 = vec2(3.0, 99.0); vec3 n0 = facingOf(f0.rg);
+  float fold = 0.0, quiet = 3.0, front = c, fronts = 3.0, lie = min(dot(n0, vec3((at * 2.0 - 1.0) * uLens.zw, -1.0)), -0.01); vec2 frontAt = uv, sums = vec2(0.0);
   // (it lies on what is behind, as far out as the pen is wide; a pen presses harder on what is near)
   for (int j = 0; j < RINGS; j++) {
     float r = max(1.0, j == 0 ? uPen.x * PRESSED : uPen.x), sum = 0.0;
@@ -65,7 +68,7 @@ vec4 lineAt(vec2 uv, vec2 px, out vec3 place) {
       if (w > c && kq.x > 0.5) {
         // (leaves of one crown have no lines between them; two crowns have, if one stands well before the other. What goes on as it lies is no edge, however steep: by the way it faces, and by what is on the other side)
         float whose = kindOf(textureLod(tFacing, uv - to - way * px, 0.0).ba).y, same = kq.x > 2.5 ? 0.0 : max(step(abs(kq.y - k0.y), 0.5), step(abs(kq.y - whose), 0.5)), least = kq.x < 1.5 ? mix(0.05, 9.0, same) : kq.x < 2.5 ? mix(0.025, 0.045, same) : k0.x < 0.5 ? 0.1 : 0.02;
-        float close = 1.0 / farOf(w), bend = min(w + min(nearAt(uv - to), c) - 2.0 * c, w - onward(uv, q, c, n0, lie)) / partOf(w);
+        float close = 1.0 / farOf(w), bend = min(w + min(nearAt(2.0 * at - q), c) - 2.0 * c, w - onward(at, q, c, n0, lie)) / partOf(w);
         float s = smoothstep(least, least * 2.4, bend) * (j == 0 ? 0.4 + 0.6 * smoothstep(1.0 / 260.0, 1.0 / 40.0, close) : smoothstep(1.0 / 120.0, 1.0 / 16.0, close)); sum += s; if (s > 0.0 && w > front) (front = w), (frontAt = in_), (fronts = kq.x);
       }
       if (j == 0 && c > 0.0) quiet = min(quiet, kq.x), fold += step(1.5, kq.x) * smoothstep(0.22, 0.62, 1.0 - dot(n0, facingOf(f.rg))) * step(abs(w - c) / partOf(c), 0.06) * (kq.x < 2.5 ? 0.6 : 1.0);
@@ -75,7 +78,7 @@ vec4 lineAt(vec2 uv, vec2 px, out vec3 place) {
   // a hand is never the same twice, and lifts from what is far off: by a place on the thing, so that it stays where it is
   place = uEye + mat3(uTurn) * seenAt(uv, max(front, 1e-5)); float off = farOf(max(front, 1e-5)), hand = patch3(place * exp2(-floor(log2(off))) * 14.0), thin = uPen.w * (smoothstep(0.62, 0.3, hand) * (1.2 + 2.4 * smoothstep(15.0, 150.0, off)));
   // (a chink between leaves has them all round it, and is not gone round)
-  vec2 e = smoothstep(vec2(0.8 + thin), vec2(2.6 + thin), sums); if (fronts < 1.5) e *= 1.0 - smoothstep(vec2(4.6), vec2(6.0), sums); float edge = max(e.x, e.y);
+  thin += fronts < 1.5 ? 0.9 : 0.0; vec2 e = smoothstep(vec2(0.8 + thin), vec2(2.6 + thin), sums); if (fronts < 1.5) e *= 1.0 - smoothstep(vec2(4.6), vec2(6.0), sums); float edge = max(e.x, e.y);
   // (no folds are drawn among grass: every blade would be a stroke)
   float inner = smoothstep(1.2, 3.4, fold) * step(1.5, k0.x) * step(k0.y, 98.0) * uPen.w * smoothstep(1.0 / 90.0, 1.0 / 25.0, 1.0 / farOf(c)) * step(0.5, quiet);
   return vec4(textureLod(tColor, frontAt, 0.0).rgb, max(edge, inner));
@@ -109,7 +112,7 @@ const LAST_FRAGMENT = /* glsl */ `
 #include <common>
 #include <tonemapping_pars_fragment>
 #define cameraPosition uEye
-uniform sampler2D tColor, tBloom, tShut, tEye; uniform vec2 uTexel; uniform vec4 uLast; uniform vec2 uClean; varying vec2 vUv;
+uniform sampler2D tColor, tBloom, tShut, tEye; uniform vec2 uTexel; uniform vec4 uLast; uniform vec3 uClean; uniform vec3 uDim; varying vec2 vUv;
 ${NOISE_GLSL}${DEEP_GLSL}${AIR_GLSL}${FACING_GLSL}
 #ifdef LINES
 ${LINES_GLSL}
@@ -150,8 +153,8 @@ void main() {
   vec2 off = vUv - 0.5; c *= 1.0 - uLast.z * smoothstep(0.12, 0.62, dot(off, off) * 1.35);
   c = min(max(c, vec3(0.0)), vec3(64.0));
   if (uClean.y > 0.0) {
-    // (by night an eye sees little colour, and what it sees is blue, but for what a lamp shines on)
-    float l = dot(c, vec3(0.16, 0.66, 0.18)), dim = uClean.y * (1.0 - smoothstep(0.03, 0.4, l * toneMappingExposure)); c = mix(c, l * vec3(0.72, 0.98, 1.42), dim * 0.72) * (1.0 + 0.6 * dim);
+    // (by night an eye sees little colour, and what it sees is blue, as this look has its shade, but for what a lamp shines on: that is what is lighter than white is by the light of this night)
+    float l = dot(c, vec3(0.16, 0.66, 0.18)), dim = uClean.y * (1.0 - smoothstep(2.5, 10.0, l * uClean.z)); c = mix(c, l * uDim, dim * 0.72) * (1.0 + 0.6 * dim);
   }
 #ifdef BLOOM
   c *= exp2(textureLod(tEye, vec2(0.5), 0.0).r);
@@ -230,14 +233,14 @@ function facing(r: THREE.WebGLRenderer, into: THREE.WebGLRenderTarget, draw: () 
 
 /**
  * The finish of a stage's look. What it reads of its pictures for each point of the screen, so that one can choose: 2 for exposure and colour alone; shade in corners 12 to 14 more; light that spills and the eye 7; a brush (`smear`) 16; lines
- * 26 to 42, and from `medium` up where they are 1.8 wide or more, twice that. So `lowpoly` has 9, `real` and `natural` 22, `painted` 38, `toon` up to 51 and `ink` up to 104. `low` has none but the first and the lines, a phone none at all but the lines.
+ * 26 to 42, and from `medium` up where they are 1.8 wide or more, twice that. So `lowpoly` has 9, `real` and `natural` 22, `painted` 38, `toon` up to 51 and `ink` up to 104, and at the rims of things 10 more. `low` has none but the first and the lines, a phone none at all but the lines.
  */
 export function makeFinish(stage: Pick<Stage, 'look' | 'quality' | 'air'>): Finish {
   const card = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3)), quad = new THREE.Mesh(card), flat = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), size = new THREE.Vector2();
   quad.frustumCulled = false;
   const lens = { tDepth: { value: null as THREE.Texture | null }, uLens: { value: new THREE.Vector4() }, uTurn: { value: new THREE.Matrix4() }, uEye: { value: new THREE.Vector3() }, uFlat: { value: 0 }, uTexel: { value: new THREE.Vector2() }, tColor: { value: null as THREE.Texture | null } };
   const u = { ...stage.air.uniforms, ...lens, tFacing: { value: null as THREE.Texture | null }, tBloom: { value: null as THREE.Texture | null }, tShut: { value: null as THREE.Texture | null }, tEye: { value: null as THREE.Texture | null }, toneMappingExposure: { value: 1 },
-    uPen: { value: new THREE.Vector4() }, uInk: { value: new THREE.Vector3() }, uLast: { value: new THREE.Vector4() }, uClean: { value: new THREE.Vector2() } }, over = { value: new THREE.Vector2() }, eyes = { tFrom: { value: null as THREE.Texture | null }, tWas: { value: null as THREE.Texture | null }, uEyes: { value: new THREE.Vector3() } };
+    uPen: { value: new THREE.Vector4() }, uInk: { value: new THREE.Vector3() }, uLast: { value: new THREE.Vector4() }, uClean: { value: new THREE.Vector3() }, uDim: { value: new THREE.Vector3() } }, over = { value: new THREE.Vector2() }, eyes = { tFrom: { value: null as THREE.Texture | null }, tWas: { value: null as THREE.Texture | null }, uEyes: { value: new THREE.Vector3() } };
   const pass = (fragmentShader: string, uniforms: Record<string, THREE.IUniform>, defines: Record<string, unknown> = {}, more: THREE.ShaderMaterialParameters = {}): THREE.ShaderMaterial => new THREE.ShaderMaterial({ vertexShader: VERTEX, fragmentShader, uniforms, defines, depthTest: false, depthWrite: false, toneMapped: false, blending: THREE.NoBlending, ...more });
   let picture: THREE.WebGLRenderTarget | undefined, shut: THREE.WebGLRenderTarget | undefined, spills: THREE.WebGLRenderTarget[] = [], eye: THREE.WebGLRenderTarget[] = [], looked = -1, opening: THREE.ShaderMaterial | undefined, last: THREE.ShaderMaterial | undefined, shutting: THREE.ShaderMaterial | undefined, down: THREE.ShaderMaterial | undefined, up: THREE.ShaderMaterial | undefined;
   const small = (w: number, h: number, type: THREE.TextureDataType): THREE.WebGLRenderTarget => new THREE.WebGLRenderTarget(Math.max(1, w), Math.max(1, h), { type, depthBuffer: false });
@@ -286,8 +289,8 @@ export function makeFinish(stage: Pick<Stage, 'look' | 'quality' | 'air'>): Fini
       u.uLens.value.set(c.near, c.far, 1 / e[0], 1 / e[5]), u.uTurn.value.copy(camera.matrixWorld), u.uEye.value.setFromMatrixPosition(camera.matrixWorld), (u.uFlat.value = (camera as THREE.OrthographicCamera).isOrthographicCamera ? 1.92 / e[5] : 0), (u.toneMappingExposure.value = expose);
       const { above: a, sun: b, to: way } = now.light, sky = (v: readonly number[]): number => 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2], open = Math.max(1e-5, (sky(a) + sky(b) * Math.max(way[1], 0.12)) * 0.2), { time } = now.state;
       // (on a small screen a line is thinner, but by less than the picture is; and it is never thinner than a point can show: it is paler instead)
-      const line = l.line * high, line1 = Math.max(line, 1), ink = new THREE.Color(l.lineColor);
-      u.uPen.value.set(line1, Math.min(1, Math.sqrt(line / line1)), l.lineOwn, l.surface === 'ink' ? 0.9 : 0.5), u.uInk.value.set(ink.r, ink.g, ink.b).divideScalar(expose), u.uLast.value.set(l.bloom, l.surface === 'real' ? 0.85 : 0.6, film ? 0.16 : 0.05, l.smear * 1.6 * high), u.uClean.value.set(l.saturation - 1, Math.min(1, Math.max(0, (Math.log2(0.022) - Math.log2(open)) / 2.4)));
+      const line = l.line * high, line1 = Math.max(line, 1), ink = new THREE.Color(l.lineColor), { r: sr, g: sg, b: sb } = new THREE.Color(l.shadow), deep = Math.max(1e-3, sky([sr, sg, sb]));
+      u.uPen.value.set(line1, Math.min(1, Math.sqrt(line / line1)), l.lineOwn, l.surface === 'ink' ? 0.9 : 0.5), u.uInk.value.set(ink.r, ink.g, ink.b).divideScalar(expose), u.uLast.value.set(l.bloom, l.surface === 'real' ? 0.85 : 0.6, film ? 0.16 : 0.05, l.smear * 1.6 * high), u.uDim.value.set(Math.sqrt(sr / deep), Math.sqrt(sg / deep), Math.sqrt(sb / deep)), u.uClean.value.set(l.saturation - 1, Math.min(1, Math.max(0, (Math.log2(0.022) - Math.log2(open)) / 2.4)), 1 / open);
       (r.autoClear = false), (r.shadowMap.autoUpdate = false);
       if (shut && shutting) draw(shutting, shut);
       if (down && up && opening) {

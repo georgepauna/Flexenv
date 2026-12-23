@@ -34,8 +34,9 @@ class Near implements WorkerLike {
   ended = false;
   private hears: Record<string, ((e: never) => void)[]> = {};
   private answer = answerer();
-  constructor(private breaks = Infinity) {
-    Near.all.push(this);
+  private breaks: number;
+  constructor(breaks = Infinity) {
+    (this.breaks = breaks), Near.all.push(this);
   }
   postMessage(m: unknown): void {
     const t = sent(m) as Told;

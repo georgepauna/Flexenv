@@ -2,11 +2,12 @@
 // masses or cut ones. Whatever they are made of they fill the same lumps of the same crown.
 import type { P3, V2 } from '../../geom';
 import type { Look } from '../../look';
-import { clamp, cos, lerp, sin, smooth, TAU } from '../../maths';
+import { clamp, cos, lerp, pow, sin, smooth, TAU } from '../../maths';
 import { ball, cross, Sink, unit } from '../../mesh/build';
 import { noise3 } from '../../noise';
 import { hash, roll2 } from '../../rng';
 import { PLAIN } from '../../surface';
+import { RIM } from '../seen';
 import { GOLDEN, type Lobe, type Site, type Tree } from './grow';
 import { dot, lathe, less, long, mixed, plus, square, times } from './wood';
 
@@ -110,15 +111,31 @@ export function brush(t: Tree, to: Sink, many: number): void {
 }
 /** A tree in tiers with fewer cards than it has twigs: shingles laid round the trunk in rings, each ring over the top of the one below. */
 export function shingles(t: Tree, to: Sink, many: number, paint: number): void {
-  const low = t.skirts[0].hem, round = Math.sqrt(many) * 0.57, rings = Math.max(4, Math.floor(many / round)), seed = hash(t.seed, 'shingles');
+  const low = t.skirts[0].hem, round = Math.sqrt(many) * 0.57, rings = Math.max(4, Math.floor(many / round)), step = (t.height * 0.96 - low) / rings, seed = hash(t.seed, 'shingles');
   for (let q = 0, k = 0; q < rings; q++) {
     const h = q / rings, n = Math.min(many - k, Math.round(round * lerp(1.27, 0.73, h))), y = lerp(low, t.height * 0.96, h), wide = t.crown * Math.max(0.05, t.outline(Math.max(t.p.wide, h)));
     for (let i = 0; i < n; i++, k++) {
-      const a = ((i + 0.5 * roll2(seed, k, 1)) / n) * TAU + q * GOLDEN, out: P3 = [cos(a), 0, sin(a)], far = wide * lerp(0.82, 1.1, roll2(seed, k, 2)), hem = y + (roll2(seed, k, 3) - 0.5) * wide * 0.36, top = Math.min(t.height, hem + far * lerp(0.75, 1.5, h)), from = plus([t.axis(top)[0], top, t.axis(top)[2]], out, far * 0.04), way = less([t.axis(hem)[0] + out[0] * far, hem, t.axis(hem)[2] + out[2] * far], from), size = long(way), up = unit(way), side = cross(up, square([out[0], 0.8, out[2]], up));
+      const a = ((i + 0.5 * roll2(seed, k, 1)) / n) * TAU + q * GOLDEN, out: P3 = [cos(a), 0, sin(a)], far = wide * lerp(0.82, 1.1, roll2(seed, k, 2)), hem = y + (roll2(seed, k, 3) - 0.5) * wide * 0.36, top = Math.min(t.height, hem + Math.max(far * lerp(0.45, 1.5, h), step * 1.6)), from = plus([t.axis(top)[0], top, t.axis(top)[2]], out, far * 0.04), way = less([t.axis(hem)[0] + out[0] * far, hem, t.axis(hem)[2] + out[2] * far], from), size = long(way), up = unit(way), side = cross(up, square([out[0], 0.8, out[2]], up));
       to.tint = lit((0.6 + 0.36 * h) * lerp(0.88, 1.1, roll2(seed, k, 4)), (roll2(seed, k, 5) - 0.5) * 0.12, paint);
       const at = to.count;
-      to.card(from, up, side, size, Math.min(size * 1.1, (far * TAU * 1.35) / n), unit([out[0], 0.6, out[2]]), 0, [swayOf(t, top), 0, 0.5], [swayOf(t, hem), size * 0.03, roll2(seed, q, 6)]);
+      to.card(from, up, side, size, Math.min(size * 1.1, (far * TAU * lerp(1.4, 1, t.p.airy)) / n), unit([out[0], 0.6, out[2]]), 0, [swayOf(t, top), 0, 0.5], [swayOf(t, hem), size * 0.03, roll2(seed, q, 6)]);
       shaded(to, at, 0.72, 1.06, roll2(seed, k, 7) < 0.5);
+    }
+  }
+}
+/** A tree in tiers across a clearing: each bough a pair of long cards, one falling to either side of it as a roof does, so that the shelves it stands in are still there. With fewer cards than boughs some are left out, and the others are the broader for it. */
+export function roofs(t: Tree, to: Sink, many: number, look: Look): void {
+  const { p } = t, seed = hash(t.seed, 'roofs'), all = t.limbs.filter((l) => !l.root).sort((a, b) => t.y[a.nodes[0]] - t.y[b.nodes[0]]), use = Math.min(all.length, Math.ceil(many / 2)), grown = pow(all.length / use, 0.6);
+  for (let k = 0; k < use; k++) {
+    const { nodes: n } = all[Math.floor(((k + 0.5) * all.length) / use)], at = (i: number): P3 => [t.x[i], t.y[i], t.z[i]], foot = at(n[0]), end = at(n[n.length - 1]), go = unit(less(end, foot)), far = long(less(end, foot));
+    // (its needles reach out past the wood, and its picture is bare where the twig begins: that is put behind the trunk)
+    const size = (far + p.leaf * 0.45) * 1.16, from = plus(plus(end, go, p.leaf * 0.45 - size), less(at(n[n.length >> 1]), mixed(foot, end, 0.5)), 1.2), left = unit([go[2], 0, -go[0]]), h = clamp((end[1] - t.clear) / (t.height - t.clear)), wide = Math.min(size * 1.4, (p.leaf * 0.95 + far * p.spray * 0.4) * (1 + 0.15 * look.chunk) * grown);
+    for (const side of [-1, 1]) {
+      const down = unit(plus(times(left, side), [0, 1, 0], -(p.hangs + 0.25 * (grown - 1)) * lerp(0.8, 1.3, roll2(seed, k, side + 1)))), one = square(down, go), face = cross(one, go), out = unit([go[0] * 0.7, 1, go[2] * 0.7]);
+      to.tint = lit((0.62 + 0.34 * h) * lerp(0.86, 1.1, roll2(seed, k, side + 5)), (roll2(seed, k, side + 9) - 0.5) * 0.12);
+      const first = to.count;
+      to.card(plus(from, one, wide * 0.4), go, dot(face, out) < 0 ? times(one, -1) : one, size, wide, out, 0, [swayOf(t, foot[1]), 0, t.phase[n[1]]], [t.sway[n[n.length - 1]], 0.04, t.phase[n[1]]]);
+      shaded(to, first, 0.62, 1.08, roll2(seed, k, side + 13) < 0.5);
     }
   }
 }
@@ -129,12 +146,21 @@ export function masses(t: Tree, many: number, least = 0): Lobe[] {
   // (flat lumps are gathered with those beside them and not with those above, or a cedar's plates would come out as a heap)
   const steep = 1 / clamp(t.p.flat * 1.4, 0.25, 1), all = t.lobes, dist = (a: P3, b: P3): number => long([a[0] - b[0], (a[1] - b[1]) * steep, a[2] - b[2]]), least_ = (l: Lobe): Lobe => ({ ...l, high: Math.max(l.high, l.wide * least) });
   if (all.length <= many) return all.map(least_);
-  const heads: P3[] = [all[0].at];
-  while (heads.length < many) heads.push(all.reduce((b, l) => (Math.min(...heads.map((h) => dist(l.at, h))) > Math.min(...heads.map((h) => dist(b.at, h))) ? l : b)).at);
+  // (each begins at the lump that is farthest from all those before)
+  const heads: P3[] = [all[0].at], near = all.map((l) => dist(l.at, heads[0]));
+  while (heads.length < many) {
+    const far = all[near.reduce((b, d, i) => (d > near[b] ? i : b), 0)].at;
+    heads.push(far);
+    all.forEach((l, i) => (near[i] = Math.min(near[i], dist(l.at, far))));
+  }
   let sets: Lobe[][] = [];
   for (let pass = 0; pass < 4; pass++) {
     sets = heads.map(() => []);
-    for (const l of all) sets[heads.reduce((b, h, i) => (dist(l.at, h) < dist(l.at, heads[b]) ? i : b), 0)].push(l);
+    for (const l of all) {
+      let k = 0, nearest = Infinity;
+      heads.forEach((h, i) => { const d = dist(l.at, h); if (d < nearest) (nearest = d), (k = i); });
+      sets[k].push(l);
+    }
     sets.forEach((set, i) => set.length && (heads[i] = times(set.reduce((s, l) => plus(s, l.at), [0, 0, 0] as P3), 1 / set.length)));
   }
   return sets.filter((s) => s.length).map((set) => {
@@ -157,10 +183,12 @@ export function joined(lumps: Lobe[], near: number): Lobe[] {
     return k === 1 ? l : { at: [l.at[0], l.at[1] - l.high * (k - 1) * 0.7, l.at[2]], wide: l.wide * lerp(1, k, 0.5), high: l.high * k };
   });
 }
-const swayOf = (t: Tree, y: number): number => (y / t.height) * (y / t.height) * t.bends;
+const swayOf = (t: Tree, y: number): number => Math.min(1, (y / t.height) * (y / t.height)) * t.bends;
+/** The ball of twenty faces has an edge at its top, which makes a flat roof of a lump: turned so that one of its corners is there. */
+const peaked = ({ ways, faces }: ReturnType<typeof ball>): ReturnType<typeof ball> => ({ ways: ways.map(([x, y, z]): P3 => [x * 0.850650808 - y * 0.525731112, x * 0.525731112 + y * 0.850650808, z]), faces });
 /** A lump as a ball drawn out of shape: `rough` is how uneven, `under` how full its underside is. */
 export function lump(t: Tree, to: Sink, l: Lobe, cuts: number, o: { rough: number; under: number; grow: number; tint: (way: P3, at: P3) => P3; seed: number }): void {
-  const { ways, faces } = ball(cuts), first = to.count, f = noise3(o.seed), p = ways.map((w): P3 => {
+  const { ways, faces } = cuts ? ball(cuts) : peaked(ball(0)), first = to.count, f = noise3(o.seed), p = ways.map((w): P3 => {
     const k = o.grow * (1 + o.rough * f(w[0] * 1.7 + 3, w[1] * 1.7, w[2] * 1.7));
     return [l.at[0] + w[0] * l.wide * k, l.at[1] + w[1] * l.high * k * (w[1] < 0 ? o.under : 1), l.at[2] + w[2] * l.wide * k];
   }), n = ways.map((): P3 => [0, 0, 0]);
@@ -172,6 +200,11 @@ export function lump(t: Tree, to: Sink, l: Lobe, cuts: number, o: { rough: numbe
   ways.forEach((w, i) => to.vertex(p[i], unit(n[i]), [p[i][0] + p[i][2], p[i][1]], o.tint(w, p[i]), [swayOf(t, p[i][1]), 0.02, phase]));
   for (const [a, b, c] of faces) to.tri(first + a, first + b, first + c);
 }
+/** A column as lumps one over another, each near as wide as the crown is there: the twig of a cypress fills more of its card than the round. */
+export const beads = (t: Tree, many: number): Lobe[] => Array.from({ length: many }, (_, i) => {
+  const h = (i + 0.5) / many, low = t.clear * 0.8, y = lerp(low, t.height, h), c = t.axis(y);
+  return { at: c, wide: t.crown * Math.max(0.1, t.outline(h)) * 0.86, high: ((t.height - low) / many) * 0.62 };
+});
 /** What hangs from a weeping crown, as so many long drops round it. */
 export function drapes(t: Tree, many: number): Lobe[] {
   const seed = hash(t.seed, 'drapes'), base = Math.max(...t.lobes.map((l) => l.at[1]));
@@ -200,7 +233,7 @@ export function flame(t: Tree, to: Sink, o: { sides: number; rings: number; grow
 
 /** Cards of larger leaves over the skins of lumps, facing out of them: a brush's dabs. */
 export function dabs(t: Tree, to: Sink, lumps: Lobe[], many: number, o: { paint: number; fill: number; most: number; inset?: number; loose?: number }): void {
-  const { inset = 0.86, loose = 0.5 } = o, weeps = t.p.hang > 0.3, flat = t.p.flat < 0.45, size = lumps.map((l) => l.wide * (l.wide + 2 * l.high)), all = size.reduce((a, b) => a + b, 0), seed = hash(t.seed, 'dabs'), heart: P3 = [t.axis(t.height * 0.6)[0], lerp(t.clear, t.height, 0.25), t.axis(t.height * 0.6)[2]], spot: Site[] = [];
+  const { inset = 0.86, loose = 0.5 } = o, flat = t.p.flat < 0.45, size = lumps.map((l) => l.wide * (l.wide + 2 * l.high)), all = size.reduce((a, b) => a + b, 0), seed = hash(t.seed, 'dabs'), heart: P3 = [t.axis(t.height * 0.6)[0], lerp(t.clear, t.height, 0.25), t.axis(t.height * 0.6)[2]], spot: Site[] = [];
   lumps.forEach((l, i) => {
     const n = Math.max(6, Math.round((many * 1.75 * size[i]) / all)), turn = roll2(seed, i, 1) * TAU;
     for (let k = 0; k < n; k++) {
@@ -209,29 +242,39 @@ export function dabs(t: Tree, to: Sink, lumps: Lobe[], many: number, o: { paint:
       let deep = 0;
       for (const o of lumps) if (o !== l) deep = Math.max(deep, 1 - long([(at[0] - o.at[0]) / o.wide, (at[1] - o.at[1]) / o.high, (at[2] - o.at[2]) / o.wide]));
       if (deep > 0.3) continue;
-      // (none faces the ground: from a man's height it would be a black line. And what hangs moves as what it hangs from)
+      // (none faces the ground: from a man's height it would be a black line)
       const up = clamp((at[1] - t.clear) / (t.height - t.clear)), face = plus(times(out, 0.75), away, 0.35);
-      spot.push({ at: weeps ? plus(at, [0, l.high * 0.3, 0]) : at, way: unit(weeps ? [out[0] * 0.25, -1, out[2] * 0.25] : flat ? [out[0] * 1.5, out[1] * 0.25 - 0.1, out[2] * 1.5] : plus(plus(square([0, 1, 0], out), out, 0.45), wild(seed, k, i * 7 + 3), 0.7)), out: unit([face[0], Math.max(face[1], -0.25), face[2]]), light: clamp(((weeps ? 0.68 : 0.55) + 0.27 * out[1] + 0.24 * up - 0.5 * deep) * (1 + 0.24 * o.paint), 0.3, 1.2), long: 1, sway: swayOf(t, weeps ? lerp(at[1], t.height, 0.25) : at[1]), phase: roll2(seed, i, 2) });
+      spot.push({ at, way: unit(flat ? [out[0] * 1.5, out[1] * 0.25 - 0.1, out[2] * 1.5] : plus(plus(square([0, 1, 0], out), out, 0.45), wild(seed, k, i * 7 + 3), 0.7)), out: unit([face[0], Math.max(face[1], -0.25), face[2]]), light: clamp((0.55 + 0.27 * out[1] + 0.24 * up - 0.5 * deep) * (1 + 0.24 * o.paint), 0.3, 1.2), long: 1, sway: swayOf(t, at[1]), phase: roll2(seed, i, 2) });
     }
   });
   if (!spot.length) return;
   // (more places than cards: every so many of them, so that all sides get their share)
   const use = Math.min(many, spot.length), each = Math.min(Math.sqrt((t.skin * o.fill) / use), t.crown * o.most);
-  for (let k = 0; k < use; k++) spray(t, to, spot[Math.floor((k * spot.length) / use)], k, each * lerp(0.8, 1.2, roll2(seed, k, 8)), { loose, wide: weeps ? 0.75 : 1, paint: o.paint, deep: 0.72 });
+  for (let k = 0; k < use; k++) spray(t, to, spot[Math.floor((k * spot.length) / use)], k, each * lerp(0.8, 1.2, roll2(seed, k, 8)), { loose, wide: 1, paint: o.paint, deep: 0.72 });
 }
-/** A crown in plates from afar: each a thin disc, and leaves that reach out over its rim and droop. */
-export function trays(t: Tree, to: { solid: Sink; cards: Sink }, lumps: Lobe[], left: (solid: Sink) => number, paint: number): void {
-  const seed = hash(t.seed, 'trays'), thick = (l: Lobe): number => clamp(l.high, l.wide * 0.3, l.wide * 0.5), up = (l: Lobe): number => clamp((l.at[1] - t.clear) / (t.height - t.clear));
-  lumps.forEach((l, q) => {
-    const high = thick(l), dim = 0.4 + 0.16 * up(l);
-    lathe(to.solid, [{ at: plus(l.at, [0, -high * 0.5, 0]), wide: 0 }, { at: l.at, wide: l.wide * 0.8 }, { at: plus(l.at, [0, high, 0]), wide: 0 }], { sides: 5, tint: (i) => { const k = dim * [0.6, 0.85, 1.15][i]; return [k, k, k]; }, moves: () => [swayOf(t, l.at[1]), 0, roll2(seed, q, 1)] });
-  });
-  const each = Math.max(3, Math.floor(left(to.solid) / lumps.length));
-  lumps.forEach((l, q) => {
-    const high = thick(l);
-    for (let i = 0; i < each; i++) {
-      const a = ((i + 0.4 * roll2(seed, q, i + 3)) / each) * TAU + q * 2.4, out: P3 = [cos(a), 0, sin(a)], top = plus(plus(l.at, out, l.wide * 0.16), [0, high * 0.95, 0]), down = less(plus(plus(l.at, out, l.wide * lerp(1, 1.15, roll2(seed, q, i + 23))), [0, -high * 0.75, 0]), top), way = unit(down);
-      spray(t, to.cards, { at: top, way, out: unit([out[0] * 0.8, 1, out[2] * 0.8]), face: square([out[0] * 0.4, 1, out[2] * 0.4], way), light: lerp(0.72, 1, up(l)), long: 1, sway: swayOf(t, l.at[1]), phase: roll2(seed, q, 1) }, q * 32 + i, long(down), { loose: 0.2, wide: Math.min(1.3, 7.5 / each), paint, deep: 0.85 });
+/**
+ * A crown from afar: each lump of it some large cards that cross in its middle, most of them along the way it stands out of the crown. From wherever one looks one of them faces the eye, and they are as large as the lump
+ * with the leaves on it: the crown keeps its outline and its clefts.
+ */
+export function puffs(t: Tree, to: Sink, lumps: Lobe[], many: number, o: { paint: number; dim: number; /** The way the twigs of a lump go, where it is not out of the crown. */ way?: (l: Lobe) => P3 }): void {
+  const { p } = t, seed = hash(t.seed, 'puffs'), mid = t.axis(t.height * 0.6), heart: P3 = [mid[0], lerp(t.clear, t.height, 0.3), mid[2]], each = many / lumps.length, flat = p.flat < 0.45, size = (v: number): number => (v * 0.94 + p.leaf * (p.tuft ? 0.1 : 0.5)) * 1.12;
+  lumps.forEach((l, i) => {
+    const w = size(l.wide), h = size(flat ? Math.max(l.high, l.wide * 0.3) : l.high), away = less(l.at, heart), out = unit([away[0], flat ? 0.12 * long(away) : away[1] + l.high * 0.25, away[2]]), go = o.way?.(l) ?? out, n = Math.floor((i + 1) * each) - Math.floor(i * each), turn = flat ? 0 : roll2(seed, i, 1) * TAU, one = square(flat ? [0, 1, 0] : [cos(turn), 0.3, sin(turn)], go), other = cross(go, one), up = clamp((l.at[1] - t.clear) / (t.height - t.clear)), across = n - Math.floor(n / 3);
+    const reach = (d: P3): number => 1 / long([d[0] / w, d[1] / h, d[2] / w]);
+    for (let k = 0, q = 0; k < n; k++) {
+      const shut = k % 3 === 2, a = shut ? roll2(seed, i, 5) * TAU : ((q++) / across) * TAU * 0.5, side0 = plus(times(one, cos(a)), other, sin(a)), way = shut ? cross(go, side0) : go, side = dot(cross(side0, way), out) < 0 ? times(side0, -1) : side0, high = reach(way), wide = reach(side), foot = plus(l.at, way, -high);
+      // (no lump reaches over the crown's own top or out of its width)
+      let over = 0, off = 0, x = 0, z = 0;
+      for (const [u, v] of RIM) {
+        const c = plus(plus(foot, side, (u - 0.5) * wide * 2), way, v * high * 2), far = Math.sqrt(c[0] * c[0] + c[2] * c[2]) || 1;
+        over = Math.max(over, c[1] - t.height);
+        if (far - t.crown > off) (off = far - t.crown), (x = c[0] / far), (z = c[2] / far);
+      }
+      (foot[0] -= x * off), (foot[1] -= over), (foot[2] -= z * off);
+      to.tint = lit(o.dim * (0.72 + 0.4 * up) * lerp(0.9, 1.1, roll2(seed, i * 8 + k, 2)), (roll2(seed, i * 8 + k, 3) - 0.5) * 0.14, o.paint);
+      const at = to.count, sway = swayOf(t, p.hang > 0.3 ? lerp(l.at[1], t.height, 0.35) : l.at[1]), phase = roll2(seed, i, 4);
+      to.card(foot, way, side, high * 2, wide * 2, unit(plus(out, cross(side, way), 0.35)), 0, [sway, 0.02, phase], [sway * 1.05, 0.05, phase]);
+      shaded(to, at, 0.78, 1.1, roll2(seed, i * 8 + k, 7) < 0.5);
     }
   });
 }

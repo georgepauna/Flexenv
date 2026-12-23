@@ -200,7 +200,7 @@ describe('a body on the land and in the house', () => {
     for (const n of near) expect([Math.abs(Math.hypot(n.inward.x, n.inward.z) - 1) < 1e-5, n.inward.y, n.depth > 0.2]).toEqual([true, 0, true]);
   });
   it('knows where it wades, where it swims and where it is carried', () => {
-    const land = country(), [r, i] = land.rivers.flatMap((q) => q.line.map((p, k): [typeof q, number] => [q, k])).find(([q, k]) => q.width[k] > 3 && waterAt(land, ...q.line[k])?.kind === 'river')!, [x, z] = r.line[i], w = waterAt(land, x, z)!;
+    const land = country(), [r, i] = land.rivers.flatMap((q) => q.line.map((_, k): [typeof q, number] => [q, k])).find(([q, k]) => q.width[k] > 3 && waterAt(land, ...q.line[k])?.kind === 'river')!, [x, z] = r.line[i], w = waterAt(land, x, z)!;
     expect(w.of).toBe(r.id);
     const feet = floorAt(land, x, z, w.level);
     expect(w.level - feet).toBeCloseTo(w.depth, 4);

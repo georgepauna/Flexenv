@@ -7,7 +7,7 @@ import { cardOf, GALLERY, type Shown } from './gallery';
 import type { Kept, Mode } from './kept';
 import { draw as drawMap, type MapStyle } from './map';
 import { metres, NAMES } from './over';
-import { endsOf } from './params';
+import { slideOf } from './params';
 import { TOOLS } from './tools';
 import { choose, h, ICONS, list, LOOK_PICTURES, slide, tick, type Row } from './ui';
 
@@ -40,7 +40,9 @@ export class Panel {
   private fills: Partial<Record<'place' | 'making' | 'look' | 'moment' | 'mode' | 'tool' | 'works' | 'show', (() => void)[]>> = {};
   private toast = document.getElementById('toast')!;
   private quiet = 0;
-  constructor(private app: App) {
+  private app: App;
+  constructor(app: App) {
+    this.app = app;
     const ui = document.getElementById('ui')!;
     app.onChange = (what) => this.fills[what]?.forEach((f) => f());
     app.onSay = (text) => this.say(text);
@@ -128,12 +130,12 @@ export class Panel {
       world.fill([{ of: [['', 'None: the place as it is']] }, { of: WORLDS.map((x) => [x.id, x.label]) }], m.world ?? '');
       place.fill(w ? [{ label: `At home there`, of: of(PLACES.filter((x) => home.has(x.id))) }, { label: 'Elsewhere', of: of(PLACES.filter((x) => !home.has(x.id))) }] : [{ of: of(PLACES) }], m.place);
       size.fill([{ of: SIZES.filter((s) => s >= p.size.least && s <= p.size.most).map((s) => [String(s), metres(s) + (s === p.size.usual ? ', as usual' : '')]) }], String(long)), (seed.value = String(m.seed)), (says.textContent = w && !app.kept.request.place ? w.says : p.says);
-      this.params(params, p, long);
+      this.params(params, p);
     });
     return h('div', { className: 'rows' }, h('button', { type: 'button', className: 'wide', onclick: () => this.strip(true) }, 'Places worth going to'), world.el, place.el, says, h('div', { className: 'pair' }, h('div', { className: 'field' }, h('label', { htmlFor: 'seed' }, 'Seed'), h('div', { className: 'with' }, seed, dice)), size.el), params, this.climate());
   }
   /** What this kind of place can be told, each as the seed chose it until somebody says otherwise. */
-  private params(into: HTMLElement, p: PlaceDef, long: number): void {
+  private params(into: HTMLElement, p: PlaceDef): void {
     const { app } = this, given = app.kept.request.params ?? {}, chose = app.report?.chose ?? {}, set = (name: string, v: number | string | boolean | undefined): void => {
       const { [name]: _, ...rest } = this.asked.request.params ?? {}, next = v === undefined ? rest : { ...rest, [name]: v };
       this.ask({ params: Object.keys(next).length ? next : undefined });
@@ -143,7 +145,7 @@ export class Panel {
     into.replaceChildren(...Object.entries(p.params).map(([name, d]) => {
       const label = said(name), pinned = given[name] !== undefined, free = h('button', { type: 'button', className: 'free', html: ICONS.free, title: 'As the seed has it', aria: { label: `${label}: as the seed has it` }, disabled: !pinned, onclick: () => set(name, undefined) });
       if (d.range) {
-        const [from, to, by] = endsOf(d, p, app.land!.model.size), v = Number(chose[name]), row = slide({ label, from: Math.min(from, v), to: Math.max(to, v), by, says: digits, done: (x) => set(name, x), title: d.says, end: free });
+        const [from, to, by] = slideOf(d, name, p, app.land!.model.size), v = Number(chose[name]), row = slide({ label, from: Math.min(from, v), to: Math.max(to, v), by, says: (x) => digits(x) + (d.unit ? ` ${d.unit}` : ''), done: (x) => set(name, x), title: d.says, end: free });
         return row.set(v, pinned), row.el;
       }
       if (d.of) {

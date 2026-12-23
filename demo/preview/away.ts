@@ -5,8 +5,10 @@ import type { Asks, Told } from './shaper';
 
 /** A request that cannot be met, with every reason. */
 export class Refused extends Error {
-  constructor(message: string, public conflicts: string[]) {
+  conflicts: string[];
+  constructor(message: string, conflicts: string[]) {
     super(message);
+    this.conflicts = conflicts;
   }
 }
 /** Asked for no longer: something else was wanted before it was done. */

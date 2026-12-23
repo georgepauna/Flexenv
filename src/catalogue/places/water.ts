@@ -9,7 +9,7 @@ export const WATER: PlaceDef[] = [{
   id: 'lakeland', label: 'Lakeland', says: 'Lakes with islands in them, low rock and wood between, a stream from each to the next', size: { usual: 2048, least: 512, most: 4096 },
   params: {
     lakes: { says: 'How much of what could hold water does, 0 to 1', range: [0.6, 1], pin: [0, 1] },
-    relief: { says: 'From the shores to the tops, metres', range: [22, 60], grows: 0.4 },
+    relief: { says: 'From the shores to the tops, metres', unit: 'm', range: [22, 60], grows: 0.4 },
     lie: { says: 'How the water lies: `great` one lake with islands and arms, `chain` long lakes one below another, `many` small ones everywhere', of: ['great', 'chain', 'many'] },
   },
   bones: (c) => {
@@ -25,7 +25,7 @@ export const WATER: PlaceDef[] = [{
           forms.push({ kind: 'hollow', at: [from[0] + dx, from[1] + dz], radius: S * wide * r.range(0.9, 1.25), depth: 13 - 4 * t, flat: 0.35 });
         }
       }
-      for (const at of apart(r, r.int(6, 9), () => {
+      for (const at of apart(r.int(6, 9), () => {
         const [x, z] = along(line, r.range(0.05, 0.95));
         return [x + r.range(-0.1, 0.1) * S, z + r.range(-0.1, 0.1) * S];
       }, S * 0.075)) forms.push(...hill(r, at, S * r.range(0.026, 0.056), r.range(24, 38)));
@@ -40,9 +40,9 @@ export const WATER: PlaceDef[] = [{
 }, {
   id: 'river', label: 'River', says: 'A river in loops through its meadows, an island in it, and a steep bank on one side', size: { usual: 2048, least: 512, most: 4096 },
   params: {
-    width: { says: 'How wide the river is, metres', range: [16, 42], grows: 0.5, pin: [4, 160] },
+    width: { says: 'How wide the river is, metres', unit: 'm', range: [16, 42], grows: 0.5, pin: [4, 160] },
     bends: { says: 'How far it swings from side to side: 0 straight, 1 in loops', range: [0.45, 1], pin: [0, 1] },
-    banks: { says: 'How high the country stands over its meadows, metres', range: [18, 55], grows: 0.4 },
+    banks: { says: 'How high the country stands over its meadows, metres', unit: 'm', range: [18, 55], grows: 0.4 },
     island: { says: 'Whether it parts round an island', chance: 0.6 },
   },
   bones: (c) => {
@@ -60,9 +60,9 @@ export const WATER: PlaceDef[] = [{
 }, {
   id: 'greatriver', label: 'Great river', says: 'A river too wide to swim, level land that it floods on both sides, and dry high ground past that', size: { usual: 4096, least: 1024, most: 8192 },
   params: {
-    width: { says: 'How wide the river is, metres', range: [110, 240], pin: [30, 600], grows: 0.5 },
-    plain: { says: 'How wide the level land along it is, metres, with the river', range: [1100, 2000], grows: 1 },
-    high: { says: 'How high the ground past that stands over it, metres', range: [22, 80], grows: 0.3 },
+    width: { says: 'How wide the river is, metres', unit: 'm', range: [110, 240], pin: [30, 600], grows: 0.5 },
+    plain: { says: 'How wide the level land along it is, metres, with the river', unit: 'm', range: [1100, 2000], grows: 1 },
+    high: { says: 'How high the ground past that stands over it, metres', unit: 'm', range: [22, 80], grows: 0.3 },
     islands: { says: 'How many islands lie in the river', range: [1, 3], pin: [0, 8], whole: true },
   },
   bones: (c) => {
@@ -86,7 +86,7 @@ export const WATER: PlaceDef[] = [{
   id: 'delta', label: 'Delta', says: 'Where a river comes apart into arms and builds flat land out into the sea', size: { usual: 4096, least: 1024, most: 8192 },
   params: {
     arms: { says: 'How many arms it has', range: [3, 5], pin: [1, 7], whole: true },
-    width: { says: 'How wide the river is before it parts, metres', range: [50, 110], grows: 0.6 },
+    width: { says: 'How wide the river is before it parts, metres', unit: 'm', range: [50, 110], grows: 0.6 },
   },
   usual: { warmth: [12, 24], rain: [0.35, 0.7], latitude: [22, 45] },
   bones: (c) => {
@@ -104,7 +104,9 @@ export const WATER: PlaceDef[] = [{
       const off = Math.abs(i - main);
       if (!off) return;
       const at = nearest(full, l.at(lean, lerp(top, top + S * 0.2, clamp((many / 2 - off) / 2)) + r.range(-0.02, 0.02) * S));
-      waters.said.push(said(`arm${i + 1}`, snake(r, curve([at, ...l.line(way(l.back(at), i, 0.035)).slice(1)]), wide * 0.6, wide * 9), wide * r.range(0.35, 0.65)));
+      const arm = snake(r, curve([at, ...l.line(way(l.back(at), i, 0.035)).slice(1)]), wide * 0.6, wide * 9), broad = wide * r.range(0.35, 0.65), last = arm.reduce((n, p, q) => (offLine(full, p) < (wide + broad) * 0.75 ? q : n), 0);
+      // (it leaves the river where it last touches it, or it would come to it again and end there)
+      waters.said.push(said(`arm${i + 1}`, last > 0 && last < arm.length - 2 ? [nearest(full, arm[last]), ...arm.slice(last + 1)] : arm, broad));
     });
     return { forms: [{ kind: 'base', height: 4.6, tilt: l.at(0, 0.0016) }, rolls(1.1, clamp(S * 0.12, 160, 520), { crest: 0, rough: 0.4 }), { kind: 'coast', outline: l.line(shore), shore: clamp(S * 0.03, 36, 140), deep: 22, rough: 0.45 }], age: age(0.2, { loose: 1 }), waters, has: ['marsh'], beyond: 'same' };
   },
@@ -122,8 +124,8 @@ export const WATER: PlaceDef[] = [{
     const way = winding(r, [r.range(-0.2, 0.2) * S, -l.out], [r.range(-0.2, 0.2) * S, l.out], 3, S * 0.12), line = curve(l.line(way), 3);
     forms.push({ kind: 'range', line, heights: [2.6], width: clamp(S * 0.05, 26, 110), sharp: 0, rough: 0.15 });
     // firm ground in as many places as make that share of it
-    const many = Math.max(1, Math.round(1 + firm * 7)), R = S * Math.sqrt(firm / many / 3.4), spots = apart(r, many, anywhere(c, r, 0.04), R * 1.9), isles = spots.map((at) => blob(r, at, R * r.range(0.8, 1.15), 0.3, { long: r.range(1, 1.8), points: 20 }));
-    const pools = apart(r, Math.round(44 * (1.05 - firm)), anywhere(c, r, 0.02), S * 0.115, (p) => offLine(line, p) > S * 0.06 && spots.every(([x, z]) => len(p[0] - x, p[1] - z) > R));
+    const many = Math.max(1, Math.round(1 + firm * 7)), R = S * Math.sqrt(firm / many / 3.4), spots = apart(many, anywhere(c, r, 0.04), R * 1.9), isles = spots.map((at) => blob(r, at, R * r.range(0.8, 1.15), 0.3, { long: r.range(1, 1.8), points: 20 }));
+    const pools = apart(Math.round(44 * (1.05 - firm)), anywhere(c, r, 0.02), S * 0.115, (p) => offLine(line, p) > S * 0.06 && spots.every(([x, z]) => len(p[0] - x, p[1] - z) > R));
     // (a pool is two or three that ran together, so none is round)
     for (const at of pools) {
       const wide = S * r.range(0.022, 0.055) + 4, turn = r() * TAU;
@@ -143,8 +145,8 @@ export const WATER: PlaceDef[] = [{
 }, {
   id: 'oasis', label: 'Oasis', says: 'A pool with palms round it, sand on every side, and rock behind for shade', size: { usual: 1024, least: 256, most: 4096 },
   params: {
-    pool: { says: 'Metres across the water', range: [70, 170], pin: [12, 900], grows: 0.5 },
-    dunes: { says: 'How high the sand stands round it, metres', range: [9, 26], pin: [0, 140], grows: 0.4 },
+    pool: { says: 'Metres across the water', unit: 'm', range: [70, 170], pin: [12, 900], grows: 0.5 },
+    dunes: { says: 'How high the sand stands round it, metres', unit: 'm', range: [9, 26], pin: [0, 140], grows: 0.4 },
     rock: { says: 'What stands over it: `cliff` a long wall of rock, `butte` one block, `none` sand alone', of: ['cliff', 'butte', 'none'] },
   },
   climate: { warmth: [14, 32], rain: [0, 0.12] }, usual: { warmth: [21, 26], swing: [8, 12], rain: [0.01, 0.06], latitude: [20, 33] },
