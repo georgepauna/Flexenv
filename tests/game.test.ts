@@ -58,20 +58,6 @@ const spent = (f: () => void): number => {
   const u = process.cpuUsage(t);
   return (u.user + u.system) / 1000;
 };
-const sums = new Float32Array(1 << 20).map((_, i) => (i * 0.618) % 1);
-/** Work that is always the same, over as much memory as a land takes: how fast this machine is just now, with whoever shares it. */
-const yard = (): number => {
-  let s = 0;
-  for (let p = 0; p < 12; p++) for (let i = 1; i < sums.length; i++) s += Math.sqrt(sums[i] * sums[(i * 7919) & 1048575] + p);
-  return s;
-};
-/** How many times as long as the yardstick something takes, by the least of several times each, turn by turn. */
-const beside = (times: number, f: () => void): number => {
-  let a = Infinity, b = Infinity;
-  yard();
-  for (let i = 0; i < times; i++) (a = Math.min(a, spent(f))), (b = Math.min(b, spent(yard)));
-  return a / b;
-};
 
 describe('what stops a body', () => {
   it('is a post where each tree stands, and every solid has a size and reaches into the ground', () => {
@@ -784,11 +770,10 @@ describe('what has a name', () => {
     expect(routeFor(sea, [-60, 0], [60, 0])).toBeNull();
     expect(reach(sea, [0, 0]).share).toBe(0);
   });
-  it('is found soon enough for two kilometres', () => {
-    const land = hills();
-    const first = (): void => void derive({ ...land, height: land.height.slice() });
-    // (each time as if for the first: what was found is kept by the land's heights. It takes some four times as long as the yardstick, 100 to 200 ms, once the code is warm)
+  it('is found in a small part of the time the land took, two kilometres of it', () => {
+    // (beside work of its own kind, for machines differ in how they come by memory as much as in how they count. Each time as if for the first: what was found is kept by the land's heights)
+    const land = hills(), first = (): void => void derive({ ...land, height: land.height.slice() });
     first(), first();
-    expect(beside(6, first)).toBeLessThan(8);
+    expect(Math.min(...[0, 1, 2, 3].map(() => spent(first)))).toBeLessThan(0.3 * spent(() => void shape(land.model)));
   });
 });
