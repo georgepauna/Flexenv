@@ -516,8 +516,8 @@ Worlds are asked for by the same word in all three: `plan({ world: 'norse' })` h
 |---|---|---|---|
 | `alien`, the world and the culture | country that something else grew | what something else built | **left out: nobody there is a person.** For people who go there ask it for `scifi` |
 | A world that is not there | refused (`PlanError`) | refused | **taken as no world at all, so anybody of any age**: look in its `WORLD_IDS` first |
-| Ages, cultures, genres beside a world | `tags`: written in the model after the world's own, and **choose nothing** | `tags`: narrow the world, and must be the world's own | `era`, `culture`, `genres`: each stands in place of the world's own |
-| An age is called | `AGES` | `AGES`; an era there is a way of building | `ERAS`; its `AGES` are of a life, child to elder |
+| Ages, cultures, genres beside a world | `tags`: written in the model after the world's own, and **choose nothing** | `tags`: an age or a culture narrows the world, and must be one of its own (any culture, where it has none); a genre is added to its own | `era`, `culture`, `genres`: each stands in place of the world's own |
+| An age is called | `AGES` | `AGES`; an era there is an entry of the catalogue that builds a world (`village`) | `ERAS`; its `AGES` are of a life, child to elder |
 
 ## Drawn with three.js
 
