@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { heightAt, normalAt, plan, waterAt, withWorks, type Heavens, type Land, type Model } from '../src';
 import { WORLDS } from '../src/catalogue/worlds';
+import { CLOUD_TILE } from '../src/paint/clouds';
 import { advance, blend, calmAt, calmOver, EARTH, frozenAt, GUST_GLSL, GUST_LOOP, gustAt, HEAVENS, heavensOf, moonAge, now, puddleAt, skyAt, SKY_GLSL, snowAt, snowLies, snowLine, starsTurn, stateOf, sunAt, swellOf, TRAINS, waveAt, WAVE_GLSL, WAVE_LOOP, waveNormal, waveOver, waveTable, waveTime, WEATHERS, weatherAt, wetAt, type Daylight, type StateLike, type Weather } from '../src/sky';
 import { lightOf as paint } from '../src/sky/tint';
 import { AIR_GLSL } from '../src/three/shaders';
@@ -273,7 +274,7 @@ describe('the weather', () => {
     expect(seen.has('rain') && seen.has('none')).toBe(true), expect(weatherAt(mild, 107, 9)).toEqual(weatherAt(structuredClone(mild), 107, 9));
   });
   it('brings the same clouds back after a hundred maps of wind, at every scale they are looked at', () => {
-    const text = readFileSync(new URL('../src/three/clouds.ts', import.meta.url), 'utf8'), whole = (v: number): number => Math.abs(v - Math.round(v)), tile = Number(/TILE = (\d+)/.exec(text)![1]) / 1000;
+    const text = readFileSync(new URL('../src/three/clouds.ts', import.meta.url), 'utf8'), whole = (v: number): number => Math.abs(v - Math.round(v)), tile = CLOUD_TILE / 1000;
     const maps = [...text.matchAll(/uCloudDrift \* ([\d.]+)/g)].map((m) => Number(m[1])), blocks = [...text.matchAll(/uCloudBlock, p \/ ([\d.]+)/g)].map((m) => Number(m[1]));
     expect(maps.length).toBeGreaterThan(4), expect(blocks.length).toBe(3);
     for (const k of maps) expect(whole(k * 100), `drift * ${k}`).toBeLessThan(1e-9);

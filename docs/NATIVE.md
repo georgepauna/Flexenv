@@ -1,6 +1,6 @@
 # Flexenv in C++, drawn with Vulkan
 
-**The core is there as C++, and makes what the TypeScript makes to the last bit. Of the renderer nothing is built**: what is said of it here is a design, to be argued with before there is code. What is not settled stands under [Open](#open).
+**The core is there as C++, and makes what the TypeScript makes to the last bit. Of the renderer the first step is there**: ground, water and the sky over them, without shadows, plants or clouds ([below](#the-renderer-so-far)). What is said after that is the design, of which the rest is not built. What is not settled stands under [Open](#open).
 
 ## What it is
 
@@ -20,16 +20,20 @@ npm ci --prefix native     # once: the TypeScript 5 that the translator asks for
 npm run native             # makes the C++, builds it and asks it for every fingerprint
 ```
 
+CMake makes the C++ itself, whenever a file in `src/` is newer than what was made of it, so a game takes `native/` into its own build with `add_subdirectory` and links `flexenv_core`, or `flexenv_vulkan` for the renderer too. With `FLEXENV_GEN` set to a folder that has the C++ already, neither Node nor TypeScript is asked for.
+
 It needs CMake and a compiler with C++20. GCC 13 and MSVC 14.44 on Windows and Clang 14 on Linux each give all 2,260 fingerprints. CMake takes MSVC on Windows by itself, which is the slowest at building it: three to four minutes, and GCC one. `CMAKE_GENERATOR="MinGW Makefiles" CXX=g++` asks for GCC, and `NATIVE_BUILD` names another folder to build in.
 
 | In `native/` | |
 |---|---|
 | `translate/` | makes C++ from TypeScript, by the types TypeScript's own compiler finds. What it cannot say it names, with file and line, and ends with 1 |
+| `flexenv.ts` | what a game in C++ is given of the core, and what the renderer asks of it: `flexenv.h` is made from it |
 | `js/` | what of JavaScript the made code stands on: numbers, text, objects, lists, memory, and a twin of `polygon-clipping`. A program with two libraries that do so gives each a name for it (`JS_ABI`, here `flexenv`) |
 | `prints/` | a program that asks the C++ for every case of `tests/prints.json` |
-| `gen/`, `build/` | what is made; not kept in the repository |
+| `vulkan/` | the renderer; in `flex/` what it has in common with Flexitect: the card, the frame, the finish |
+| `build/` | what is made, the C++ in its `gen/`; not kept in the repository |
 
-`translate/` and `js/` are the same files in Flexitect, where they are looked after: do not change them here alone.
+`translate/`, `js/` and `vulkan/flex/` are the same files in Flexitect, where they are looked after: do not change them here alone.
 
 `src/core.ts` is what is made into C++: all of the library but what only JavaScript has a use for, which `src/index.ts` adds (packing a land for a worker, and the queue with its promises). So in what `src/core.ts` reaches:
 
@@ -57,7 +61,50 @@ All 48 lands take 9.6 s, and 11.0 s in Node: at a land the two are closest.
 
 Measure the two at the same moment and on the same kind of core: Windows puts a program without a window on the slow ones.
 
-**Not known yet**: what it does with several threads, and how it is on a telephone.
+Every thread has a library of its own (`FLEX_THREADS`), and nothing is shared between two: a land that three threads ask is made three times. **Not known yet**: how it is on a telephone.
+
+## The renderer so far
+
+```bash
+npm run native -- view picture.png --place island/2 --eye -402,294 --up 1.7 --way 262 --check
+```
+
+draws a place without a window and says what it cost; what else it can be told stands at the top of `vulkan/test/view.cpp`. `--check` has Vulkan's validation look on. How a game draws a place in a frame of its own stands at the top of `vulkan/flexenv_view.h`.
+
+**What there is**: the ground with its surfaces, woods from afar, snow, wet and the shade of far hills and clouds on it; sea, lakes, rivers and brooks with their waves, from above and from below; the sky; two suns; and the finish. Ground and water are made by threads of their own, nearest first, and what is coarser stands in until they are there.
+
+**What there is not**, though the three.js view has it:
+
+- shadows, plants, rocks and grass: the next steps;
+- clouds, sun, moon and stars in the sky, and so in the water that mirrors it. An overcast sky is blue;
+- falls, spray, wakes, rain, falling snow, and shafts of light under water;
+- looks other than `real` and `natural`, and seas of lava and tar. Both are refused, with a reason;
+- walls of ground that was built on;
+- water that sees through to its bed at `medium`. It guesses the bed by its depth at every quality, as the three.js view does at `phone`; seeing through is meant for `high` and `ultra`;
+- finer shaders at the higher qualities: a quality changes how far and how finely ground is drawn and how large its surfaces are, and nothing else yet.
+
+**Its shaders are those of the three.js view.** `npm run shaders` takes their text out of `src/three/` and `src/sky/`, puts Vulkan's head and end round it and compiles it into `flexenv_shaders.h`, which is kept in the repository: only who changes a shader needs `glslc` of the Vulkan SDK. **After a change to the text of a shader in `src/`, run it**, or the two views part; `tests/shaders.test.ts` says so when it was forgotten.
+
+**How like it is.** Thirteen views were held beside the three.js view's, and every place of the catalogue was drawn once. On dry land the two are 0.5 to 5 of 255 apart: hills from the ground and from above, in both looks, sand, snow, dusk under two suns. Where water fills the picture they are 4 to 23 apart, and one sees why: no clouds in it, and a bed that is guessed. The validation had nothing to say in any of them, nor while flying.
+
+**What it costs**, 1920 × 1080 at 4 samples, on the card of [BUDGETS.md](BUDGETS.md); ms, the middle of 4,000 frames:
+
+| | hills, from 60 m: card | processor | all there after | shore of an island: card | processor | all there after |
+|---|---|---|---|---|---|---|
+| `low` | 1.7 | 0.18 | 5 s | 1.1 | 0.19 | 6 s |
+| `medium` | 2.2 | 0.30 | 8 s | 1.5 | 0.23 | 7 s |
+| `high` | 2.0 | 0.30 | 14 s | 1.5 | 0.29 | 9 s |
+| `ultra` | 2.4 | 0.28 | 14 s | 1.9 | | 30 s |
+
+These are no budgets, and not to be held against the numbers there: most of what a frame costs is not drawn yet. The card had so little to do that it went down to a fraction of its clock, so it could be faster than this.
+
+**Known to be weak**
+
+- At `ultra` it takes up to half a minute until all is there: surfaces of 1024 points a side are slow to make.
+- On the processor a frame now and then takes far more than the 0.2 ms of the others: 3 to 6 ms while flying, every some seconds, much of it where the light of the moment is worked out; and up to 20 ms where new meshes are taken in, mostly in the first seconds, probably when their store is full and is copied into one twice as large.
+- **A call of the core that is given several texts or objects may lose one of them**: `moment`, `chosen` and `surface`. The garbage collector does not see them until the call has begun, and where it runs just then the call is refused (`no look "undefined"`) or could reckon with something else. Built by GCC, and with the collector running far more often than it does by itself, 63 of 1,000,000 calls were refused so. The renderer guards itself. A game that calls the core on its own does it as well, until this is mended in the shared files: `{ const js::flexenv::Enter in; … }`, from `rt.h`, round what calls, and not round `leave()`.
+- Every thread that makes ground holds the whole land for itself.
+- A thread of a program built by GCC for Windows that ends after it has cut outlines gives back memory by a list that is gone already. Nothing was seen of it here; it is mended in Flexitect's newer `js/`, which is not taken over yet.
 
 ## Who owns what
 
@@ -146,7 +193,7 @@ Choosing on the card instead is left for later. In the browser it is the draws t
 
 - What a look decides by a number is a number in a buffer. What it decides by leaving code out is a specialization constant. So a slider moves without a new pipeline, and `phone` does not pay for `ultra`.
 - All pipelines of a look and a quality are made when they are chosen, on the game's threads and through its cache, and never in the middle of a frame.
-- The shaders are the GLSL of `src/three/` and `src/sky/`, some 2,300 lines, freed of three.js's own. They are compiled when the library is built.
+- The shaders are the GLSL of `src/three/` and `src/sky/`, some 2,300 lines, freed of three.js's own. They are kept compiled in the repository, so that a game needs no compiler for them.
 
 **Descriptors**: set 0 the frame (camera, light, shadow maps, wind, snow); set 1 the look and the surfaces, which are one array of pictures already; set 2 a kind of plant or a body of water. A tile's place and layers go as push constants. No long table of single pictures is needed.
 
@@ -212,8 +259,8 @@ A thing's level and all distances are for a screen of 1080 lines.
 ## In which order
 
 1. The core, against its fingerprints. *Done.*
-2. Water and ground of one place, drawn at `medium` with one sun and no shadow.
-3. Shadow maps, surfaces, rocks.
+2. Water and ground of one place, drawn at `medium` with one sun and no shadow. *Done, and with it surfaces, the second sun, the other qualities' distances and the finish of the look `real`.*
+3. Shadow maps, rocks.
 4. Plants: shapes, then pictures, then grass.
 5. Sky, weather, water that mirrors.
 6. The finish and the drawn looks.
@@ -223,8 +270,8 @@ Each step ends with a place one can stand in, and with its time.
 
 ## Open
 
-- Whether the made C++ is kept in the repository, or made anew by whoever builds.
-- One description of a frame, one ink picture and one finish for Flexenv, Flexitect and Flexoid, or one for each.
+- Whether the made C++ is kept in the repository besides. Now whoever builds makes it, and needs Node for it.
+- Whether Flexoid takes the frame, the ink picture and the finish that Flexenv and Flexitect have in common (`vulkan/flex/`).
 - Whether the three share more words of quality than they do.
 - Whether a third shadow map is worth its draws, and choosing on the card its second way.
 - Which cards and telephones it is measured on. Every number there is comes from one strong card.

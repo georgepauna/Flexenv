@@ -20,6 +20,8 @@ export interface Cell {
   look?: string;
   quality?: string | Quality;
   state?: StateLike;
+  /** The land and its water alone, without what grows and lies there: to hold another renderer's beside. */
+  bare?: boolean;
   /** Paints what stands there by the level it is drawn at. */
   levels?: boolean;
   /** Who goes there: x, z, how wide, and how many metres a second along x and z. They come to where they are said from three seconds before. */
@@ -64,6 +66,7 @@ async function place(c: Cell, line: Record<string, unknown>): Promise<void> {
   camera.updateMatrixWorld();
   const walk = (ago = 0): void => c.tread?.forEach(([x, z, r, vx = 0, vz = 0]) => view.tread(x - vx * ago, z - vz * ago, r));
   if (c.levels) view.showLevels(true);
+  if (c.bare) view.object.children.at(-1)!.visible = false;
   walk(), view.update(renderer, scene, camera, 0.5);
   await view.settle(renderer, scene, camera);
   // (what goes through water leaves its marks behind it; and what has just come in is half there for a moment)

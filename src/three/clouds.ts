@@ -6,49 +6,22 @@
 // and moved with the wind between two paintings, so it costs a frame next to nothing and serves any camera, a mirror's
 // too; where the quality has steps to spend, the picture's own view is marched anew each frame at half its size.
 import * as THREE from 'three';
+import { CLOUD_TILE as TILE, cloudPicture, CLOUDS as N, cloudsTold, drifted, heads, swell } from '../paint/clouds';
 import { hash2, rng } from '../rng';
 import type { Now } from '../sky';
 import { AIR_GLSL } from './air';
 import { eyeOf, tallOf, type Frame, type Stage } from './types';
 
-const N = 256, M = 64, H = 384;
-/** Metres the map covers before it comes again, how high the feet of clouds are, and how deep a fair day's are. */
-const TILE = 9000, BASE = 1250, DEEP = 950;
+const M = 64, H = 384;
+/** Metres the feet of clouds stand high, and how deep a fair day's are. */
+const BASE = 1250, DEEP = 950;
 interface CloudMap {
   texture: THREE.DataTexture;
   /** Its red as numbers from 0 to 1, for what is placed by it. */
   mass: Float32Array;
 }
 let made: CloudMap | undefined, solid: THREE.Data3DTexture | undefined, veils: THREE.DataTexture | undefined;
-/** Sixteen ways round, for the noise: a cosine and a sine each. */
-const WAYS = Float64Array.from({ length: 32 }, (_, i) => (i & 1 ? Math.sin : Math.cos)(((i >> 1) / 16) * Math.PI * 2 + 0.13));
-const fade = (t: number): number => t * t * t * (t * (t * 6 - 15) + 10);
-type Plan = (x: number, y: number) => number;
-/** Gradient noise over the unit square, `p` cells across and `r` down, that comes round at its edges. */
-function swell(seed: number, p: number, r = p): Plan {
-  const g = Uint8Array.from({ length: p * r }, (_, i) => (hash2(seed, i % p, Math.floor(i / p)) >>> 28) * 2);
-  return (x, y) => {
-    (x = (x - Math.floor(x)) * p), (y = (y - Math.floor(y)) * r);
-    const i = Math.floor(x), j = Math.floor(y), u = x - i, v = y - j, s = fade(u), t = fade(v), i1 = i + 1 === p ? 0 : i + 1, j0 = j * p, j1 = j + 1 === r ? 0 : j0 + p, a = g[j0 + i], b = g[j0 + i1], c = g[j1 + i], d = g[j1 + i1];
-    const q = WAYS[a] * u + WAYS[a + 1] * v, w = WAYS[c] * u + WAYS[c + 1] * (v - 1);
-    return (q + (WAYS[b] * (u - 1) + WAYS[b + 1] * v - q) * s) * (1 - t) + (w + (WAYS[d] * (u - 1) + WAYS[d + 1] * (v - 1) - w) * s) * t;
-  };
-}
-/** Round heads side by side in a square that comes round, `p` to a side: 1 in the middle of each, 0 between them. */
-function heads(seed: number, p: number): Plan {
-  const g = Float32Array.from({ length: p * p * 2 }, (_, i) => hash2(seed, i, p) / 4294967296), turn = (i: number): number => (i < 0 ? i + p : i >= p ? i - p : i);
-  return (x, y) => {
-    (x *= p), (y *= p);
-    const i = Math.floor(x), j = Math.floor(y);
-    let near = 1;
-    for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
-      const q = (turn(j + b) * p + turn(i + a)) * 2, dx = i + a + g[q] - x, dy = j + b + g[q + 1] - y, d = dx * dx + dy * dy;
-      if (d < near) near = d;
-    }
-    return 1 - Math.sqrt(near);
-  };
-}
-/** The same in a block of `M` points a side, laid on ball by ball: past a head's own reach there is nothing of it. */
+/** Round heads (`heads`) in a block of `M` points a side, laid on ball by ball: past a head's own reach there is nothing of it. */
 function headsIn(seed: number, p: number): Float32Array {
   const out = new Float32Array(M * M * M).fill(1), wide = M / p, r2 = wide * wide, turn = M - 1;
   for (let q = 0; q < p * p * p; q++) {
@@ -66,29 +39,14 @@ function headsIn(seed: number, p: number): Float32Array {
   for (let k = 0; k < out.length; k++) out[k] = 1 - Math.sqrt(out[k]);
   return out;
 }
-/** Evened out, so that as much of the map is over a number as the number says. */
-const even = (f: Float32Array): Float32Array => {
-  const order = Uint32Array.from(f.keys()).sort((a, b) => f[a] - f[b]), out = new Float32Array(f.length);
-  order.forEach((k, i) => (out[k] = i / (f.length - 1)));
-  return out;
-};
 const byte = (v: number): number => Math.max(0, Math.min(255, Math.round(v * 255)));
-/** The map, made once for the page. Red: where clouds are. Green: small heads. Blue: high fibres. Alpha: broad ripples. */
+/** The core's map, made once for the page. */
 export function cloudMap(): CloudMap {
   if (made) return made;
-  const mass = new Float32Array(N * N), small = new Float32Array(N * N), data = new Uint8Array(N * N * 4), f = [4, 9, 19].map((p, i) => swell(i + 1, p)), h = [11, 27, 17, 41].map((p, i) => heads(i + 4, p)), grain = swell(8, 60), bend = [swell(9, 3), swell(10, 4)], fibre = [swell(11, 4, 27), swell(12, 9, 53)], tufts = [swell(13, 4), swell(14, 9)], broad = [swell(15, 7), swell(16, 17), swell(17, 37)];
-  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-    const x = i / N, y = j / N, k = j * N + i, bx = x + 0.06 * bend[0](x, y), by = y + 0.07 * bend[1](x, y);
-    mass[k] = f[0](x, y) * 0.75 + f[1](x, y) * 0.7 + f[2](x, y) * 0.35 + h[0](x, y) * 0.42 + h[1](x, y) * 0.2;
-    small[k] = h[2](x, y) * 0.6 + h[3](x, y) * 0.3 + grain(x, y) * 0.25;
-    data[k * 4 + 2] = byte(Math.max(0, (1 - Math.abs(fibre[0](bx, by) * 1.9)) * 0.6 + (1 - Math.abs(fibre[1](bx, by) * 1.9)) * 0.3 + tufts[0](x, y) * 1.5 + tufts[1](x, y) * 0.6 - 0.42));
-    data[k * 4 + 3] = byte(0.5 + broad[0](x, y) * 0.55 + broad[1](x, y) * 0.4 + broad[2](x, y) * 0.25);
-  }
-  const m = even(mass), s = even(small);
-  for (let k = 0; k < N * N; k++) (data[k * 4] = byte(m[k])), (data[k * 4 + 1] = byte(s[k]));
-  const texture = new THREE.DataTexture(data, N, N);
+  const { data, mass } = cloudPicture();
+  const texture = new THREE.DataTexture(data as Uint8Array<ArrayBuffer>, N, N);
   (texture.wrapS = texture.wrapT = THREE.RepeatWrapping), (texture.generateMipmaps = true), (texture.minFilter = THREE.LinearMipmapLinearFilter), (texture.magFilter = THREE.LinearFilter), (texture.anisotropy = 8), (texture.needsUpdate = true);
-  return (made = { texture, mass: m });
+  return (made = { texture, mass });
 }
 /** Heads in space: large ones with small ones on them (red), and finer ones to wear edges with (green). */
 function cloudBlock(): THREE.Data3DTexture {
@@ -445,13 +403,9 @@ const apart = (a: Mood, b: Mood, by: number): boolean => a.some((v, i) => Math.a
 /** Clouds go with the air; as the wind turns, they turn from where they are. */
 function driftOf(drift: THREE.Vector2, u: CloudUniforms, stage: Stage): (f: Frame) => void {
   let gone = NaN;
-  return ({ now: { wind, state, light } }) => {
-    const [x, z] = wind.to, step = wind.run - gone;
-    Math.abs(step) < 2000 ? drift.set(drift.x + x * step, drift.y + z * step) : drift.set(x * wind.run, z * wind.run), (gone = wind.run);
-    // (a hundred maps on, at all the scales the map and the heads are looked at, things are where they were)
-    u.uCloudDrift.value.set((drift.x / TILE) % 100, (drift.y / TILE) % 100);
-    const bare = stage.land.model.heavens?.air === 0, c = bare ? 0 : state.weather.cloud, shut = THREE.MathUtils.smoothstep(c, 0.42, 1);
-    u.uCloud.value.set(bare ? 2 : 1.03 - 0.82 * c - 0.62 * c ** 4 + 0.22 * (1 - THREE.MathUtils.smoothstep(c, 0, 0.28)), shut, state.weather.dark, light.night ? 0 : 0.8 * (1 - shut) * Math.min(1, c * 5));
+  return ({ now: n }) => {
+    const d = drifted({ at: [drift.x, drift.y], gone }, n), t = cloudsTold(stage.land.model, n, d);
+    drift.set(...d.at), (gone = d.gone), u.uCloudDrift.value.set(...t.drift), u.uCloud.value.set(...t.cloud);
   };
 }
 

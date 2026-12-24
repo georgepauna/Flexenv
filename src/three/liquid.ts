@@ -3,9 +3,8 @@
 // the water and what stands by it is mirrored; else the water is laid over the scene, the thicker the deeper it is.
 import * as THREE from 'three';
 import type { Look } from '../look';
-import type { Liquid, Model } from '../model';
-import { GUST_GLSL, TRAINS, WAVE_GLSL, type Now } from '../sky';
-import { iceOn } from '../sky/year';
+import type { Liquid } from '../model';
+import { GUST_GLSL, TRAINS, WAVE_GLSL } from '../sky';
 import { AIR_GLSL } from './air';
 import { HILLS_GLSL } from './light';
 import { PAINTED, REAL, THICK, TOON } from './manners';
@@ -13,6 +12,8 @@ import { AT_LAST_GLSL, SEEN_FAR_GLSL, SKY_SEEN_GLSL } from './mirror';
 import { CLOUDY_GLSL, NOISE_GLSL, SNOW_GLSL, STANDS_GLSL } from './shaders';
 import { SHORE_GLSL } from './shore';
 import { RIPPLE, RIPPLE_GLSL } from './swell';
+
+export { icesOf } from '../paint/water';
 
 /** Uniforms by name that a text does not declare yet: what is shared grows, and a name said twice is an error. */
 export const asked = (inside: string, names: string): string => names.split(',').map((n) => n.trim()).filter((n) => !new RegExp(`\\b${n.split(/[\s[]+/)[1]}\\b`).test(inside)).map((n) => `uniform ${n};`).join(' ');
@@ -41,12 +42,6 @@ float raised(vec2 p, float calm) {
   for (int i = 0; i < ${TRAINS}; i++) { vec4 w = uWaves[i]; float bears = 1.0 - smoothstep(1.25, 2.5, length(w.xy) * coarse); if (bears > 0.0) sum += bears * w.w * sin(w.x * p.x + w.y * p.y - w.z * uWaveTime); }
   return sum * (1.0 - calm);
 }`;
-/** Ice on still water by its height over the sea, a number to each 300 m of it. */
-export function icesOf(model: Model, { state, lying }: Now, out: Float32Array): void {
-  const day = state.day + state.hour / 24, first = state.ice === undefined ? lying.frozen : iceOn(model, day, 0);
-  for (let i = 0; i < out.length; i++) out[i] = model.waters.of !== 'water' ? 0 : i ? lying.frozen + iceOn(model, day, i * 300) - first : lying.frozen;
-}
-
 const VERTEX = /* glsl */ `
 #include <common>
 #include <shadowmap_pars_vertex>
@@ -108,7 +103,7 @@ void lay(vec3 color, float hides) {
 
 const SHARED = /* glsl */ `
 varying vec3 vPlace, vViewPosition, vFlow; varying vec4 vOf; varying float vHigh, vCloudy;
-uniform vec4 uWaves[${TRAINS}], uWaveAgo[${TRAINS}], uFoam, uShadeOf, uTakes, uWakeAt; uniform float uWaveTime, uDrops, uWeed; uniform sampler2D uChop, uWake; uniform mat4 uClip; uniform vec3 uTint, uBedOf[2]; uniform vec2 uSteep;
+uniform vec4 uWaves[${TRAINS}], uWaveAgo[${TRAINS}], uFoam, uShadeOf, uTakes, uWakeAt, uLie; uniform float uWaveTime, uDrops, uWeed; uniform sampler2D uChop, uWake; uniform mat4 uClip; uniform vec3 uTint, uBedOf[2]; uniform vec2 uSteep;
 ${asked(AIR_GLSL, 'vec4 uWind, float uTime, float uRun, vec3 uAbove, vec3 uBelow, vec3 uLine, float uExpose, vec2 uWet')}
 ${GUST_GLSL}${RIPPLE_GLSL}${SKY_SEEN_GLSL}${SEEN_FAR_GLSL}${SHORE_GLSL}${SURF_GLSL}${SNOW_GLSL}
 /* white where a picture evened out says it is, crisp near by and thin all over far off, where its pattern is finer than a point of the screen */
@@ -128,18 +123,19 @@ float rapidOf(float froude, float chance) { return smoothstep(0.5, 1.05, froude 
 /* pictures of slopes are taken so much softer than a point of the screen would have them: a slope that is new at every point is grain, and what is lost of it goes into the roughness */
 #define SOFT 1.7
 /* a picture that comes again shows as a lattice to one who sees far over it: so each place has a piece of it of its own, and one goes over into the next */
-vec3 pieced(sampler2D of, vec2 q, vec2 by) {
-  float k = texture2D(uFoamMap, by).b * 9.0, i = floor(k); vec2 x = dFdx(q) * SOFT, z = dFdy(q) * SOFT; mat2 turn = mat2(0.798, 0.602, -0.602, 0.798) * 0.42;
+vec3 pieced(sampler2D of, vec2 p, float size, float piece, vec2 px, vec2 pz) {
+  float k = textureGrad(uFoamMap, p / piece, px / piece, pz / piece).b * 9.0, i = floor(k); vec2 q = p / size, x = px / size * SOFT, z = pz / size * SOFT; mat2 turn = mat2(0.798, 0.602, -0.602, 0.798) * 0.42;
   // (it is looked up twice only where one piece goes over into the next)
   float over = smoothstep(0.3, 0.7, k - i); vec3 a = over < 1.0 ? textureGrad(of, q + sin(vec2(3.0, 7.0) * i), x, z).xyz : vec3(0.0); if (over > 0.0) a = mix(a, textureGrad(of, q + sin(vec2(3.0, 7.0) * (i + 1.0)), x, z).xyz, over);
   vec3 c = textureGrad(of, turn * q + 0.37, turn * x, turn * z).xyz;
   return vec3(a.xy * 0.72 + mat2(0.798, -0.602, 0.602, 0.798) * c.xy * 0.69, a.z * 0.72 + c.z * 0.69);
 }
-vec3 rippledBy(vec2 p, vec2 run, float speed, float wide) {
+/* (px, pz: how p goes on from a point of the screen to the next. Told, for past a branch that not all four of a square of points take a card has no word for it) */
+vec3 rippledBy(vec2 p, vec2 run, float speed, float wide, vec2 px, vec2 pz) {
   // (where a point of the screen is wider than the longest of them they are roughness and no more)
   if (wide > 0.9) return vec3(0.0);
-  if (speed < 0.03) return wide < 0.012 ? rippleAt(p) : pieced(uRipple, p / ${RIPPLE}.0, p / 131.0);
-  float t = uWaveTime * 0.5, a = fract(t), b = fract(t + 0.5); return mix(rippleAt(p - run * 2.0 * (a - 0.5)), rippleAt(p - run * 2.0 * (b - 0.5) + 3.7), abs(a - 0.5) * 2.0);
+  if (speed < 0.03) return wide < 0.012 ? rippleAt(p, px, pz) : pieced(uRipple, p, ${RIPPLE}.0, 131.0, px, pz);
+  float t = uWaveTime * 0.5, a = fract(t), b = fract(t + 0.5); return mix(rippleAt(p - run * 2.0 * (a - 0.5), px, pz), rippleAt(p - run * 2.0 * (b - 0.5) + 3.7, px, pz), abs(a - 0.5) * 2.0);
 }
 /* the core's waves at a point, those of them that are looked at: slope, how much of it is too fine to be seen here, and how hard the crest is pinched now and was a while ago */
 void waved(vec2 p, vec2 px, vec2 pz, out vec2 slope, out float lost, out vec3 pinch) {
@@ -180,6 +176,9 @@ vec2 ringed(vec2 p, float hard) {
   }
   return sum;
 }`;
+
+/** The same for another renderer: what stands at the corners, and what a point needs before its light and for it. */
+export const LIQUID_GLSL = { vertex: VERTEX, shared: SHARED, lamps: LAMPS };
 
 export interface LiquidOptions {
   look: Look;

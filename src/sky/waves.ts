@@ -106,7 +106,7 @@ const stillAt = (land: Land, x: number, z: number, n: Now): number => (n.lying.f
 export const waveOver = (land: Land, x: number, z: number, n: Now): number => waveAt(n, x, z, stillAt(land, x, z, n));
 export const waveNormalOver = (land: Land, x: number, z: number, n: Now): P3 => waveNormal(n, x, z, stillAt(land, x, z, n));
 /** The trains as a shader takes them, four numbers each: radians a metre along x and along z, radians a second, and height. */
-export function waveTable(s: Swell, out = new Float32Array(TRAINS * 4)): Float32Array {
+export function waveTable(s: Swell, out: Float32Array = new Float32Array(TRAINS * 4)): Float32Array {
   for (let i = 0; i < TRAINS; i++) (out[i * 4] = s.k[i] * s.way[i * 2]), (out[i * 4 + 1] = s.k[i] * s.way[i * 2 + 1]), (out[i * 4 + 2] = s.w[i]), (out[i * 4 + 3] = s.high[i]);
   return out;
 }

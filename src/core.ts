@@ -11,6 +11,7 @@ export * from './sky';
 export * from './look';
 export * from './surface';
 export * from './mesh';
+export * from './paint';
 export { bringOwn, type OwnArt } from './own';
 export * from './game';
 export { doJob, type JobKind, type Jobs } from './jobs';

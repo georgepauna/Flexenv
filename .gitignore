@@ -4,5 +4,5 @@ dist-preview/
 *.log
 .DS_Store
 /sheets/
-/native/gen/
+/native/gen*/
 /native/build*/

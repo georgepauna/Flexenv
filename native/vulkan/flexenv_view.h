@@ -1,0 +1,77 @@
+// Draws a place with Vulkan: its ground, its water and the sky over it. A game says where the place is from (a model: `planned`), what
+// moment it is and where the eye stands, and draws in a frame of its own beside whatever else it has (flex/flex_stage.h says how a frame goes).
+//
+//   flexenv::View land(gpu, stage, target, flexenv::planned({.place = "island", .seed = 2})->model);
+//   State now = *flexenv::stateAt(land.place(), {.hour = 10, .weather = "clear"});
+//   each frame, `frame` with its slot, its picture and its camera:
+//     now = *flexenv::later(land.place(), now, dt, {});
+//     land.light(frame, now);                         // the sun, the sky, the air, what lies on things: for all that is drawn
+//     gpu.begin(slot); stage.begin(cmd, frame);
+//     land.prepare(cmd); houses…; people…;
+//     … the shadow maps, then the pass …
+//     land.draw(cmd); houses.draw(cmd); people…;      // all that is solid
+//     land.waters(cmd); houses.panes(cmd);            // the sky behind it, and what is seen through
+//
+// Threads of its own make the ground, as many places at once as there are threads: each holds the land for itself.
+// Everything here is called from the thread that records the frame.
+//
+// There is no shadow, no cloud in the sky, no sun, moon or star to be seen, and no fall, spray or wake yet; water hides its bed by its
+// colour alone; looks other than real and natural, and seas of lava and tar, are refused.
+#pragma once
+#include "flex/flex_finish.h"
+#include "flex/flex_stage.h"
+#include "flexenv.h"
+#include <memory>
+
+namespace flexenv {
+
+/** What was drawn in the last frame, and what it takes. */
+struct Drawing {
+  uint32_t tiles = 0, sheets = 0, draws = 0, triangles = 0;
+  /** Bytes on the card: what is drawn from, and the pictures. */
+  uint64_t meshes = 0, surfaces = 0;
+  /** Tiles, and pictures, that are still on their way there. */
+  uint32_t coming = 0, painting = 0;
+  /** What could not be made, and why: the last of it; and whether nothing more will come, since the place itself could not be made. */
+  std::string why;
+  bool stopped = false;
+};
+struct ViewOptions {
+  /** A look by its name; left out, the place's own. */
+  std::string look;
+  /** Threads that make things. */
+  int makers = 3;
+  /** Metres to which the ground is at its finest; 0 for as many as go with the quality's `reach`. */
+  float fine = 0;
+  /** Bytes that are sent to the card in one frame at the most, but always one thing. */
+  uint32_t sent = 8u << 20;
+};
+
+class View {
+ public:
+  View(flex::Gpu& gpu, flex::Stage& stage, const flex::Target& target, const std::string& model, const ViewOptions& options = {});
+  ~View();
+  View(const View&) = delete;
+  View& operator=(const View&) = delete;
+  /** Another quality or another picture to draw into (the stage has been told its quality). */
+  void target(const flex::Target& target);
+  /** The number of the place on the thread that made this view, for the functions of `flexenv.h` that ask for no land. */
+  double place() const;
+  /** What the look asks of a finish. */
+  flex::Look finish() const;
+
+  /** Tells a frame of the light, the air and the wind of a moment, before `stage.begin`. The frame has its camera and its lens already. */
+  void light(flex::Frame& frame, const State& state);
+  /** Sends what is new, paints what moves and finds what is seen: once a frame after `stage.begin`, outside of any pass. */
+  void prepare(VkCommandBuffer cmd);
+  /** The ground; and after everything solid of the game's, the sky behind it and the water. */
+  void draw(VkCommandBuffer cmd);
+  void waters(VkCommandBuffer cmd);
+  const Drawing& drawing() const;
+
+ private:
+  struct Inside;
+  std::unique_ptr<Inside> in;
+};
+
+}  // namespace flexenv

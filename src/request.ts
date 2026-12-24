@@ -20,6 +20,14 @@ export interface Country {
   stand?: Partial<Stand>;
   stone?: string;
 }
+/** A part of a place that is other country: inside an outline, that frays over so many metres. `warmth` and `rain` are added to the place's. */
+export interface Region extends Country {
+  id: string;
+  outline: Ring;
+  fade?: number;
+  warmth?: number;
+  rain?: number;
+}
 
 export interface Request {
   /** What kind of place: an id of `PLACES`. Left out, the world's own (a fjord for the north, dunes for the caravans), drawn by the seed. */
@@ -34,8 +42,8 @@ export interface Request {
   params?: Record<string, Param>;
   climate?: Partial<Climate>;
   country?: Country;
-  /** Parts of the place that are other country, later ones over earlier. `warmth` and `rain` are added to the place's. */
-  zones?: (Country & { id: string; outline: Ring; fade?: number; warmth?: number; rain?: number })[];
+  /** Parts of the place that are other country, later ones over earlier. */
+  zones?: Region[];
   /**
    * What its water is, how far one sees into it, and how readily streams and lakes are found (`Waters`). `said` are rivers whose
    * way you say, from where each begins (outside the place, if it comes in) to where it ends, and `held` lakes whose place you

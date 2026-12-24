@@ -3,26 +3,26 @@
 // none is seen to change, and what is drawn stays until what replaces it is made.
 import * as THREE from 'three';
 import { meets, type Rect } from '../geom';
-import { speciesOf } from '../flora';
-import { LATTICE, stepOf, type Land, type Tile } from '../land';
+import { LATTICE, stepOf, type Tile } from '../land';
 import type { Mesh, Paint } from '../mesh/types';
-import { countryTiles } from '../mesh/country';
-import { aroundOf, tileRect, tilesFor, topLevel } from '../mesh/ground';
+import { aroundOf, tileRect, topLevel } from '../mesh/ground';
 import type { GroundTile } from '../mesh/tile';
+import { groundSeen, massed, seenAs, woodColors, WOODS, type Seen } from '../paint/ground';
+import { reachOf } from '../paint/water';
 import type { Now } from '../sky';
 import { SURFACE_AT, surfaceInfo } from '../surface';
 import { dress } from './air';
 import { DRAWN } from './batches';
 import { toGeometry } from './geometry';
-import { BARE, groundMore, groundShape, noises, type GroundLook, type GroundUniforms } from './groundshader';
+import { groundMore, groundShape, noises, type GroundLook, type GroundUniforms } from './groundshader';
 import { materialOf } from './materials';
-import { makeSurfaces, seasonOf, whole } from './surfaces';
+import { makeSurfaces, whole } from './surfaces';
 import { eyeOf, type Frame, type Piece, type Stage } from './types';
 
 /** Metres across a facet, where a look has them. */
 const FACET = 4;
-/** How far past the edge the country goes on, metres: at least so many, or so many times the place. */
-const PAST = 9000, TIMES = 3;
+
+export { massed } from '../paint/ground';
 
 interface Made {
   key: string;
@@ -65,7 +65,7 @@ export function groundView(stage: Stage): Piece {
   const dressed = (): void => {
     const { look, quality: q, air } = stage, had = mats as typeof mats | undefined, phone = q.id === 'phone', real = look.surface === 'real' ? 1 : look.surface === 'painted' ? 0.8 : look.surface === 'ink' ? 0.4 : 0.3;
     const l: GroundLook = { facet: look.facet, mixes: phone ? 2 : 3, sides: !phone, close: q.id !== 'phone' && q.id !== 'low', stretch: phone ? 2 : q.id === 'low' ? 4 : 8 };
-    own.uGround.value.set(look.grain, look.relief, real, look.shade === 'real' ? 0 : 1), own.uFarWood.value.set(q.far * 0.72, q.far * 0.98), (own.uEye.value.w = q.ground);
+    own.uGround.value.set(look.grain, look.relief, real, look.shade === 'real' ? 0 : 1), own.uFarWood.value.set(q.far * WOODS[0], q.far * WOODS[1]), (own.uEye.value.w = q.ground);
     const make = (wooded: boolean): THREE.Material => dress(new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 }), air, groundMore(l, uniforms, wooded));
     const shade = <M extends THREE.Material>(m: M): M => ((m.onBeforeCompile = (s) => groundShape(s, own)), (m.customProgramCacheKey = () => 'flexenv/ground/shade'), m);
     mats = { plain: make(false), wooded: make(true), depth: shade(new THREE.MeshDepthMaterial()), distance: shade(new THREE.MeshDistanceMaterial()), walls: new Map() };
@@ -161,14 +161,14 @@ export function groundView(stage: Stage): Piece {
     };
     void (w.country ? stage.make.ask('country', { tile: w.tile, past: true }, near) : stage.make.ask('ground', { tile: w.tile, wood: w.wood, past: true }, near)).then(got, (e) => (asked.delete(w.key), failed.add(w.key), (dirty = true), console.error(e)));
   };
-  const put = (country: boolean) => (t: Tile): Want => {
-    const { land, quality: q } = stage, [x0, z0, x1, z1] = tileRect(land, t), half = (x1 - x0) / 2, x = (x0 + x1) / 2, z = (z0 + z1) / 2;
-    return { key: keyOf(country, t.level, t.i, t.j), tile: t, country, wood: country || q.ground * (1 << t.level) + half * 3 > q.far * 0.72, x, z, half };
+  const put = ({ tile: t, country, wood }: Seen): Want => {
+    const [x0, z0, x1, z1] = tileRect(stage.land, t);
+    return { key: keyOf(country, t.level, t.i, t.j), tile: t, country, wood, x: (x0 + x1) / 2, z: (z0 + z1) / 2, half: (x1 - x0) / 2 };
   };
   /** Which tiles are wanted from where the eye is now. */
   const choose = (): void => {
     const { land, quality: q } = stage, at: [number, number, number] = [eye.x, eye.y, eye.z];
-    want = [...tilesFor(land, at, q.ground, true).map(put(false)), ...countryTiles(land, at, q.ground, Math.max(PAST, Math.max(...land.model.size) * TIMES), true).map(put(true))], (top = 0);
+    (want = groundSeen(land, at, q.ground, q.far).map(put)), (top = 0);
     for (const w of want) top = Math.max(top, w.tile.level);
     told.copy(eye), (fresh = false), (dirty = true);
   };
@@ -218,7 +218,7 @@ export function groundView(stage: Stage): Piece {
       list.forEach((m) => show.add(m));
       // where there is nothing yet, first of all the coarsest there is of the place, so that nobody looks through a hole for long
       if (!whole && !country && !names.has(k) && !failed.has(k)) {
-        const w = put(false)(t);
+        const w = put(seenAs(stage.land, t, false, stage.quality.ground, stage.quality.far));
         names.set(k, w), ask(w);
       }
     }
@@ -264,10 +264,7 @@ export function groundView(stage: Stage): Piece {
       frame++, eyeOf(f, eye), f.camera.getWorldDirection(way);
       const { land, quality: q } = stage, { now: n } = f;
       own.uFrom.value.copy(eye), own.uEye.value.set(eye.x, Math.max(land.low - eye.y, 0, eye.y - land.high), eye.z, q.ground);
-      let swell = 0;
-      for (const h of n.swell.high) swell += h * h;
-      const reach = 0.2 + 1.4 * Math.sqrt(swell);
-      own.uShore.value.set((n.state.tide ?? 0) + reach, reach, 0);
+      own.uShore.value.set(...reachOf(n), 0);
       const to = n.light.to, up = to[1] / Math.max(Math.hypot(to[0], to[2]), 1e-3);
       if (Math.abs(up - high) > high * 0.02) (high = up), (dirty = true);
       if (n.lying.snow > 0) own.uSnowLayer.value = surfaces.layer('snow');
@@ -300,24 +297,6 @@ export function groundView(stage: Stage): Piece {
   };
 }
 
-/**
- * Writes into the third number of a tile's woods how much of a wood stands round each point, 0 to 1: a grove that only one point knows of would be raised to a pointed tent, and lies low. Woods are told at every second point of a lattice of `m` by `m`;
- * at a tile's rim only the points along it are asked, which its neighbour has as well.
- */
-export function massed(t: Pick<GroundTile, 'position' | 'place' | 'wood'>, m: number, x0: number, z0: number, step: number): void {
-  const half = (m + 1) / 2, round = new Uint8Array(half * half), rim = (v: number): boolean => v === 0 || v === half - 1, wood = t.wood!;
-  for (let j = 0; j < half; j++) for (let i = 0; i < half; i++) {
-    const a = rim(i) ? 0 : 1, b = rim(j) ? 0 : 1;
-    let sum = 0;
-    for (let v = j - b; v <= j + b; v++) for (let u = i - a; u <= i + a; u++) sum += t.place[(v * 2 * m + u * 2) * 4 + 3];
-    round[j * half + i] = sum / ((1 + 2 * a) * (1 + 2 * b));
-  }
-  const at = (v: number): number => Math.min(m - 1, Math.max(0, v)) / 2;
-  for (let k = 0; k * 4 < wood.length; k++) {
-    const u = at((t.position[k * 3] - x0) / step), v = at((t.position[k * 3 + 2] - z0) / step), i = Math.min(half - 2, Math.floor(u)), j = Math.min(half - 2, Math.floor(v)), p = u - i, q = v - j, o = j * half + i;
-    wood[k * 4 + 2] = (round[o] * (1 - p) + round[o + 1] * p) * (1 - q) + (round[o + half] * (1 - p) + round[o + half + 1] * p) * q;
-  }
-}
 /** The triangles of a tile that nothing cuts, on every second of its points. */
 const everySecond = (): THREE.BufferAttribute => {
   const m = LATTICE + 1, out: number[] = [];
@@ -327,25 +306,6 @@ const everySecond = (): THREE.BufferAttribute => {
   }
   return new THREE.BufferAttribute(Uint16Array.from(out), 1);
 };
-
-/** What each country's woods look like from afar at a time of the year: the colour of their leaves, as `leaves` has the paint of each kind of tree, and how much hides the ground. */
-function woodColors(land: Land, year: number, leaves: ReadonlyMap<string, Paint>, out: Float32Array): void {
-  const { a, b, t } = seasonOf(year), own = new THREE.Color(), summer = new THREE.Color(), other = new THREE.Color();
-  land.model.kinds.slice(0, 64).forEach((k, n) => {
-    let all = 0, leafy = 0, sum = [0, 0, 0];
-    for (const [id, share] of k.stand.trees) {
-      const p = leaves.get(id), bare = speciesOf(id).leaves;
-      if (!p) continue;
-      summer.set(p.turns?.[1] ?? p.color), other.set(p.varies ?? summer), (all += share);
-      for (const [q, much] of [[a, 1 - t], [b, t]] as const) {
-        own.set(p.turns?.[q] ?? summer), (leafy += (bare[q] ? 1 : BARE) * share * much);
-        // (no two of them are of one colour: on the mean each is half way to what it may vary to)
-        sum = sum.map((v, i) => v + share * much * own.toArray()[i] * (0.5 + (0.5 * other.toArray()[i]) / Math.max(summer.toArray()[i], 0.01)));
-      }
-    }
-    if (all) out.set([...sum.map((v) => v / all), leafy / all], n * 4);
-  });
-}
 
 /** The corners that facets are cut from: of each tile's points the height, and the one colour that all that lies there comes to. */
 function facetsOf(stage: Stage): { texture: THREE.DataArrayTexture; put(t: GroundTile, points: number): number; free(slot: number): void; anew(): void; dispose(): void } {

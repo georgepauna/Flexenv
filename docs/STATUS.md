@@ -8,13 +8,13 @@ qualities, weather, seasons, snow and ice, water, game data, the view for three.
 Five scenes were made with [Flexoid](https://github.com/georgepauna/Flexoid) and Flexitect as `CONTRACT.md` says (medieval, norse, a caravan's oasis, the south seas, another planet: houses with their yards on sites the land offered, ways between
 them, people before the door): yards, floors, ways, colliders and light fit, and no library knows of another.
 
-The core is there a second time as C++, made from the TypeScript ([NATIVE.md](NATIVE.md)). It gives every one of the 2,260 fingerprints, built by GCC and by MSVC on Windows and by Clang on Linux, and is faster than the TypeScript: about 1.6 times all in all, a little at a land.
+The core is there a second time as C++, made from the TypeScript ([NATIVE.md](NATIVE.md)). It gives every one of the 2,260 fingerprints, built by GCC and by MSVC on Windows and by Clang on Linux, and is faster than the TypeScript: about 1.6 times all in all, a little at a land. A renderer for Vulkan has its first step: ground, water and sky of a place, as the three.js view draws them, without shadows, plants or clouds ([what it lacks](NATIVE.md#the-renderer-so-far)).
 
 ## What has not been tried
 
 - **Any graphics card but one.** What a frame costs was measured on a laptop's strong one ([BUDGETS.md](BUDGETS.md)): 6 ms at `medium` and 10 at `high` in the dearest place. A weak card, one built into a processor and a Mac's are unknown. The sheets are still drawn by a software renderer.
 - Firefox, Safari, a real phone, a headset.
-- The C++ core in a game, on several threads or on an ARM processor.
+- The C++ core and the Vulkan renderer in a game, on an ARM processor, or on another card than the one above.
 - Long play: hours of it were run without a picture (walking, flying, turning, changing look and works, a lost context), and pictures were looked at still, not moving.
 
 ## What is known to be weak
@@ -26,6 +26,7 @@ The core is there a second time as C++, made from the TypeScript ([NATIVE.md](NA
 - A pond at the upper end of a ditch that falls stays full where the ditch is dug away more than some 3 m from it. A smooth hollow dug within some two metres of a pond draws its water down, though a low bank stands between; a cellar or a walled yard does not.
 - A hole dug by a lake or the sea may have its water in one part and be dry in the other: that water goes on 24 m under the bank and no farther.
 - The waterline on ledges of rock is toothed: the ground there is triangles of 1 m.
+- A tall, narrow rock in the sea is mirrored in pieces, its foot and its top without what is between (ocean 7): a mirrored ray looks for what stands in its way in steps wider than the rock. So with WebGL and with Vulkan.
 
 **What stands on it**
 - `reach` steps over a cleft that is narrower than its raster, and `pathFor` may find no way up steep, broken ground where there is one.

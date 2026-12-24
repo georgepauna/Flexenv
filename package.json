@@ -36,6 +36,7 @@
     "catalogue": "tsx scripts/catalogue.ts",
     "prints": "tsx scripts/prints.ts",
     "native": "tsx scripts/native.ts",
+    "shaders": "tsx native/vulkan/shaders.ts",
     "build:preview": "vite build --config vite.preview.config.ts"
   },
   "repository": {

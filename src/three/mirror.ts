@@ -1,7 +1,8 @@
 // What water shows besides itself: the sky as a small picture that is painted when it changes, and the scene that is drawn
 // already, colour and depth, taken from under the pen just before the water is drawn over it.
 import * as THREE from 'three';
-import { SKY_GLSL, type Now } from '../sky';
+import { sameMood, skyLights, skyMood } from '../paint/clouds';
+import { SKY_GLSL } from '../sky';
 import { AIR_GLSL } from './air';
 import { CLOUDS_SEEN_GLSL } from './clouds';
 import { eyeOf, type Frame, type Stage } from './types';
@@ -47,7 +48,8 @@ export const AT_LAST_GLSL = /* glsl */ `
 #else
   gl_Position.z = min(gl_Position.z, gl_Position.w * 0.99999);
 #endif`;
-const PAINT = /* glsl */ `
+/** The sky all round as one picture, up it by the root of the height. */
+export const SKY_PAINT = /* glsl */ `
 #define STANDS cameraPosition
 ${AIR_GLSL}${SKY_GLSL}${CLOUDS_SEEN_GLSL}
 varying vec2 vUv; uniform vec3 uTo[2], uLight[2]; uniform vec3 uZenith, uHorizon, uGlow; uniform float uClear;
@@ -78,7 +80,7 @@ export function mirrorOf(stage: Stage): Mirror {
     uSkyRay: V(), uSkyMie: V(), uSkyLost: V(), uSkyNight: V(), uSkyEdge: V(), uOwnDay: V(), uOwnEdge: V(), uOwnDusk: V(), uSkyMore: { value: new THREE.Vector4() }, uSkyMost: { value: 1 },
   };
   // (the clouds' own uniforms are put among the air's by the sky, whose pieces are made first)
-  const card = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ uniforms: Object.assign(own, stage.air.uniforms), vertexShader: 'varying vec2 vUv; void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: PAINT, defines: { MANNER: stage.look.sky === 'real' ? 0 : 1 }, depthTest: false, depthWrite: false, blending: THREE.NoBlending }));
+  const card = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ uniforms: Object.assign(own, stage.air.uniforms), vertexShader: 'varying vec2 vUv; void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: SKY_PAINT, defines: { MANNER: stage.look.sky === 'real' ? 0 : 1 }, depthTest: false, depthWrite: false, blending: THREE.NoBlending }));
   const eye = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   card.frustumCulled = false;
   const seen = { uSkySeen: { value: painted.texture as THREE.Texture }, uSeenColor: { value: null as THREE.Texture | null }, uSeenDepth: { value: null as THREE.Texture | null }, uSeen: { value: new THREE.Vector4() }, uClip: { value: new THREE.Matrix4() }, uSight: { value: new THREE.Vector3(0.1, 1000, 0) } };
@@ -88,15 +90,14 @@ export function mirrorOf(stage: Stage): Mirror {
     if (kept === r.properties) return;
     (kept = r.properties), (last = undefined), (frame = -1), shot?.depthTexture?.dispose(), shot?.dispose(), (shot = undefined);
   };
-  const moodOf = ({ light: l, state: { weather: w } }: Now): number[] => [...l.to.map((v) => v * 4), ...l.zenith, ...l.horizon, ...l.glow, ...l.cloud.lit, w.cloud * 2, l.fog.dense * 2000];
   return {
     uniforms: seen,
     sky(f) {
       on(f.renderer);
-      const mood = moodOf(f.now), manner = stage.look.sky === 'real' ? 0 : 1, m = card.material, still = last && mood.every((v, i) => Math.abs(v - last![i]) < 0.02 + 0.02 * Math.abs(v)) && m.defines.MANNER === manner;
+      const mood = skyMood(f.now), manner = stage.look.sky === 'real' ? 0 : 1, m = card.material, still = last && sameMood(mood, last) && m.defines.MANNER === manner;
       if (still && Math.abs(f.time - clock) < 1.5) return;
-      const { light: l } = f.now, s = l.sky, set = (x: { value: THREE.Vector3 }, v: readonly number[]): THREE.Vector3 => x.value.set(v[0], v[1], v[2]);
-      for (let i = 0; i < 2; i++) own.uTo.value[i].set(...(s.lights[i]?.to ?? s.lights[0]?.to ?? l.to)), own.uLight.value[i].set(...(s.lights[i]?.light ?? [0, 0, 0]));
+      const { light: l } = f.now, s = l.sky, lamps = skyLights(f.now), set = (x: { value: THREE.Vector3 }, v: readonly number[]): THREE.Vector3 => x.value.set(v[0], v[1], v[2]);
+      for (let i = 0; i < 2; i++) own.uTo.value[i].set(...lamps.to[i]), own.uLight.value[i].set(...lamps.light[i]);
       set(own.uSkyRay, s.ray), set(own.uSkyMie, s.mie), set(own.uSkyLost, s.lost), set(own.uSkyNight, s.night), set(own.uSkyEdge, s.edge), own.uSkyMore.value.set(s.ozone, s.gain, s.own?.low ?? 0, s.own ? 1 : 0), (own.uSkyMost.value = s.most);
       if (s.own) set(own.uOwnDay, s.own.day), set(own.uOwnEdge, s.own.edge), set(own.uOwnDusk, s.own.dusk);
       set(own.uZenith, l.zenith), set(own.uHorizon, l.horizon), set(own.uGlow, l.glow), (own.uClear.value = stage.look.clouds === 'puffs' || f.now.state.weather.cloud <= 0 ? 1 : 0);

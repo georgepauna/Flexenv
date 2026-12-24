@@ -4,41 +4,21 @@
 import * as THREE from 'three';
 import { FOLD, RAGGED } from '../mesh/tile';
 import { LEVEL } from '../sky/lying';
-import { Sheet } from '../surface/sheet';
+import { BARE, NOISES, noises as pictures } from '../paint/ground';
 import type { Dress } from './air';
 import { SURFACES_GLSL } from './surfaces';
 
-/** Four soft noises that repeat, side by side in one picture: three of many sizes and one of a single one. And a wood from above: how its crowns face, how high each point of them stands, and what tells one from the next. */
+/** The core's pictures of noise and of a wood's crowns, made once for the page. */
 let made: { blots: THREE.DataTexture; crowns: THREE.DataTexture } | null = null;
 export function noises(): { blots: THREE.DataTexture; crowns: THREE.DataTexture } {
   if (made) return made;
-  const n = 256, s = new Sheet(n, 1, 7, 1), a = new Uint8Array(n * n * 4), picture = (d: Uint8Array): THREE.DataTexture => {
-    const t = new THREE.DataTexture(d as Uint8Array<ArrayBuffer>, n, n);
+  const { blots, crowns } = pictures(), picture = (d: Uint8Array): THREE.DataTexture => {
+    const t = new THREE.DataTexture(d as Uint8Array<ArrayBuffer>, NOISES, NOISES);
     (t.wrapS = t.wrapT = THREE.RepeatWrapping), (t.generateMipmaps = true), (t.minFilter = THREE.LinearMipmapLinearFilter), (t.magFilter = THREE.LinearFilter), (t.anisotropy = 4), (t.needsUpdate = true);
     return t;
   };
-  [['a', 5], ['b', 5], ['c', 5], ['d', 1]].forEach(([name, octaves], c) => {
-    const f = s.noise(name as string, 0.25, octaves as number, 0.62);
-    // (spread to fill what there is: noise keeps to its middle)
-    let sum = 0;
-    for (const v of f) sum += v * v;
-    const k = 0.2 / Math.sqrt(sum / f.length);
-    for (let i = 0; i < f.length; i++) a[i * 4 + c] = Math.max(0, Math.min(255, Math.round((0.5 + f[i] * k) * 255)));
-  });
-  // crowns: round heads of many sizes and heights, one over the rim of another, each with boughs that stand out of it and leaves on those
-  const cells = s.cells('crowns', 1 / 12, { loose: 1, even: 1 }), boughs = s.noise('boughs', 1 / 26, 2, 0.7), leaves = s.noise('leaves', 1 / 64, 3, 0.8), h = new Float32Array(n * n), b = new Uint8Array(n * n * 4), whole = 1 / 17;
-  for (let i = 0; i < h.length; i++) {
-    const t = Math.min(1, Math.max(0, cells.edge[i] / whole + boughs[i] * 0.6)), own = 0.62 + 0.38 * (((cells.id[i] * 53) % 101) / 100);
-    h[i] = Math.max(0, Math.min(1, Math.sqrt(1 - (1 - t) * (1 - t)) * own * 0.78 + 0.24 * boughs[i] + 0.3 * leaves[i]));
-  }
-  for (let j = 0, i = 0; j < n; j++) for (let q = 0; q < n; q++, i++) {
-    const dx = h[j * n + ((q + 1) & 255)] - h[j * n + ((q + 255) & 255)], dy = h[((j + 1) & 255) * n + q] - h[((j + 255) & 255) * n + q], g = 2.2, l = Math.sqrt(1 + g * g * (dx * dx + dy * dy));
-    b.set([128 - (dx * g * 127) / l, 128 - (dy * g * 127) / l, h[i] * 255, (cells.id[i] * 97) % 256], i * 4);
-  }
-  return (made = { blots: picture(a), crowns: picture(b) });
+  return (made = { blots: picture(blots), crowns: picture(crowns) });
 }
-/** How much of the ground a wood without leaves hides, seen from above. */
-export const BARE = 0.72;
 /** Metres the picture of crowns covers. */
 const WOOD = 88;
 
@@ -264,6 +244,20 @@ ${MOMENT}
 diffuseColor.rgb = found.color; groundRough = found.rough; groundShut = found.shut; groundWay = face;
 }`;
 
+/** How a corner faces, and where it stands with what grows there; and what of the light comes to a place. */
+const FACING = 'float slid = slidBy(); vec3 objectNormal = normalize(mix(vec3(normal), vec3(above.x, sqrt(max(0.0, 1.0 - dot(above, above))), above.y), slid));';
+const RAISED = /* glsl */ `transformed.y = mix(position.y, morph, slid);
+vShareA = mix(shareA, overA, slid); vShareB = mix(shareB, overB, slid); vLies = lies; vLands = lands; vLayers = layers;
+#ifdef WOODED
+{ vec4 w = texelFetch(uWoods, ivec2(int(wood.x * 255.0 + 0.5), 0), 0); float much = woodAt(); vWood = vec4(w.rgb, much); vHides = w.a; transformed.y += wood.y * 40.0 * much * (2.0 - much) * woodRises() * massed() * mix(0.5, 1.0, w.a) * (0.5 + 0.25 * textureLod(uBlots, position.xz / 1370.0, 1.0).a + 0.4 * topsAt()); }
+#endif`;
+const SHUT = /* glsl */ `reflectedLight.indirectDiffuse *= groundShut; reflectedLight.indirectSpecular *= groundShut; reflectedLight.directDiffuse *= mix(1.0, groundShut, 0.35 * uGround.z);
+// (leaves that face every way have no shine together, and seen along its tops a wood would else be grey with sky)
+reflectedLight.directSpecular *= 1.0 - groundWood; reflectedLight.indirectSpecular *= 1.0 - groundWood;
+if (groundGlint > 0.0 && uShade.x < 0.5) reflectedLight.directSpecular += uSun * glints(vPlace, normalize(toEye(vPlace) + uSunTo)) * groundGlint * litAll * 6.0 * (1.0 - smoothstep(12.0, 60.0, distance(STANDS, vPlace)));`;
+/** The same for another renderer, which has its own way with light: what its two shaders share, what each says at its head, and the steps of their `main`. */
+export const GROUND_GLSL = { passed: PUT, vertex: VERTEX_HEAD, facing: FACING, raised: RAISED, fragment: FRAGMENT_HEAD, found: FIND, shut: SHUT };
+
 /** Makes the shader of a standard material the ground's: for `dress`, as its `more`. */
 export function groundMore(look: GroundLook, uniforms: Record<string, THREE.IUniform>, wooded: boolean): Pick<Dress, 'more' | 'key' | 'wet' | 'snow'> {
   const defines = `#define MIXES ${look.mixes}\n#define STRETCH ${look.stretch.toFixed(1)}\n${look.sides ? '#define SIDES\n' : ''}${look.close ? '#define CLOSE\n' : ''}${look.facet ? '#define FACET\n' : ''}${wooded ? '#define WOODED\n' : ''}`;
@@ -273,22 +267,14 @@ export function groundMore(look: GroundLook, uniforms: Record<string, THREE.IUni
       Object.assign(s.uniforms, uniforms);
       // (after all that `dress` has declared)
       s.vertexShader = s.vertexShader.replace('#include <clipping_planes_pars_vertex>', () => `#include <clipping_planes_pars_vertex>\n${defines}${PUT}${VERTEX_HEAD}${look.facet ? 'varying vec2 vGrid; flat varying vec4 vTile;' : ''}`)
-        .replace('#include <beginnormal_vertex>', 'float slid = slidBy(); vec3 objectNormal = normalize(mix(vec3(normal), vec3(above.x, sqrt(max(0.0, 1.0 - dot(above, above))), above.y), slid));')
-        .replace('#include <begin_vertex>', `#include <begin_vertex>\ntransformed.y = mix(position.y, morph, slid);
-vShareA = mix(shareA, overA, slid); vShareB = mix(shareB, overB, slid); vLies = lies; vLands = lands; vLayers = layers;
-#ifdef WOODED
-{ vec4 w = texelFetch(uWoods, ivec2(int(wood.x * 255.0 + 0.5), 0), 0); float much = woodAt(); vWood = vec4(w.rgb, much); vHides = w.a; transformed.y += wood.y * 40.0 * much * (2.0 - much) * woodRises() * massed() * mix(0.5, 1.0, w.a) * (0.5 + 0.25 * textureLod(uBlots, position.xz / 1370.0, 1.0).a + 0.4 * topsAt()); }
-#endif
+        .replace('#include <beginnormal_vertex>', FACING)
+        .replace('#include <begin_vertex>', `#include <begin_vertex>\n${RAISED}
 ${look.facet ? 'vGrid = (position.xz - facet.xy) / facet.z; vTile = vec4(facet.w, facet.z, tile.z, tile.w);' : ''}`);
       s.fragmentShader = s.fragmentShader.replace('#include <clipping_planes_pars_fragment>', () => `#include <clipping_planes_pars_fragment>\n${defines}${PUT}${FRAGMENT_HEAD}`)
         .replace('#include <map_fragment>', () => (look.facet ? FACETS : FIND))
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = groundRough;')
         .replace('#include <normal_fragment_maps>', () => `normal = normalize((viewMatrix * vec4(groundWay, 0.0)).xyz); ${look.facet ? '// (a facet is one flat face: no brush is seen on it)\nnonPerturbedNormal = normal; ownBrush = 1e-4;' : ''} ownSnow = 0.0;`)
-        .replace('#include <aomap_fragment>', () => `reflectedLight.indirectDiffuse *= groundShut; reflectedLight.indirectSpecular *= groundShut; reflectedLight.directDiffuse *= mix(1.0, groundShut, 0.35 * uGround.z);
-// (leaves that face every way have no shine together, and seen along its tops a wood would else be grey with sky)
-reflectedLight.directSpecular *= 1.0 - groundWood; reflectedLight.indirectSpecular *= 1.0 - groundWood;
-if (groundGlint > 0.0 && uShade.x < 0.5) reflectedLight.directSpecular += uSun * glints(vPlace, normalize(toEye(vPlace) + uSunTo)) * groundGlint * litAll * 6.0 * (1.0 - smoothstep(12.0, 60.0, distance(STANDS, vPlace)));
-#include <aomap_fragment>`);
+        .replace('#include <aomap_fragment>', () => `${SHUT}\n#include <aomap_fragment>`);
     },
   };
 }

@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { rng } from '../rng';
 import type { P3 } from '../geom';
+import { skyLights } from '../paint/clouds';
 import { capped, SKY_GLSL, starsTurn, type Daylight } from '../sky';
 import { AIR_GLSL } from './air';
 import { cloudsView, cloudUniforms, FLASH_GLSL, type Clouds } from './clouds';
@@ -244,8 +245,8 @@ export function skyView(stage: Stage): Piece {
     object,
     update(f: Frame) {
       eyeOf(f, stage.air.uniforms.uStands.value);
-      const { light: l, state } = f.now, s = l.sky, set = (x: { value: THREE.Vector3 }, v: readonly number[]): THREE.Vector3 => x.value.set(v[0], v[1], v[2]), model = stage.land.model;
-      for (let i = 0; i < 2; i++) (u.uTo.value[i].set(...(s.lights[i]?.to ?? s.lights[0]?.to ?? l.to))), u.uLight.value[i].set(...(s.lights[i]?.light ?? [0, 0, 0]));
+      const { light: l, state } = f.now, s = l.sky, set = (x: { value: THREE.Vector3 }, v: readonly number[]): THREE.Vector3 => x.value.set(v[0], v[1], v[2]), model = stage.land.model, lamps = skyLights(f.now);
+      for (let i = 0; i < 2; i++) u.uTo.value[i].set(...lamps.to[i]), u.uLight.value[i].set(...lamps.light[i]);
       set(u.uSkyRay, s.ray), set(u.uSkyMie, s.mie), set(u.uSkyLost, s.lost), set(u.uSkyNight, s.night), set(u.uSkyEdge, s.edge), u.uSkyMore.value.set(s.ozone, s.gain, s.own?.low ?? 0, s.own ? 1 : 0), (u.uSkyMost.value = s.most);
       if (s.own) set(u.uOwnDay, s.own.day), set(u.uOwnEdge, s.own.edge), set(u.uOwnDusk, s.own.dusk);
       // a picture laid out plainly shows nothing over white, and an orange that is brighter than that would come out yellow

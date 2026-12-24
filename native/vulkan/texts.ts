@@ -1,0 +1,151 @@
+// The text of the Vulkan renderer's shaders. What ground, water and sky look like is written once, in `src/three` and `src/sky`: here
+// that text is put between a head and an end of Vulkan's. `shaders.ts` compiles it.
+import { readFileSync } from 'node:fs';
+import { hash } from '../../src/rng';
+import { SKY_GLSL } from '../../src/sky';
+import { END_GLSL, IN_SHADE, NET_GLSL, RIM } from '../../src/three/air';
+import { CLOUDS_SEEN_GLSL } from '../../src/three/clouds';
+import { GROUND_GLSL } from '../../src/three/groundshader';
+import { HILLS_GLSL } from '../../src/three/light';
+import { LIQUID_GLSL } from '../../src/three/liquid';
+import { REAL } from '../../src/three/manners';
+import { SKY_PAINT } from '../../src/three/mirror';
+import { CLOUDY_GLSL, LOOK_GLSL, NOISE_GLSL, STANDS_GLSL } from '../../src/three/shaders';
+import { RIPPLE_GLSL, RIPPLES_PAINT } from '../../src/three/swell';
+
+/** What the shared frame has already, by the name our shaders have for it. */
+export const FRAME: Record<string, string> = {
+  uSunTo: 'flex.sunTo.xyz', uSun: '(flex.sun.rgb * 0.31830988618)', uFogColor: 'flex.fog.rgb', uFogGlow: 'flex.glow.rgb', uFogHue: 'flex.hue.rgb', uFog: 'vec2(flex.fog.w, flex.glow.w)', uFogFloor: 'flex.hue.w', uUnder: 'flex.under.yxz', uUnderColor: 'flex.underColor.rgb', uUnderFades: 'flex.underFades.rgb',
+  uSnow: 'flex.lying.xy', uWet: 'flex.lying.zw', uSeed: 'floatBitsToUint(flex.count.w)', uTime: 'flex.eye.w', uStands: 'flex.eye.xyz',
+};
+/** Numbers of a tile, sent with the call that draws it, in this order. */
+export const PUSHED = ['uvec4 layers', 'vec4 tile', 'vec4 facet', 'int first'];
+/** What goes from the corners to the points of a triangle: the same place in every shader. */
+export const VARIES = ['vPlace', 'vCloudy', 'vFacing', 'vShareA', 'vShareB', 'vLies', 'vLands', 'vLayers', 'vWood', 'vHides', 'vViewPosition', 'vFlow', 'vOf', 'vHigh', 'vWay', 'vRay', 'vMist', 'vEven', 'vRay2', 'vMist2', 'vEven2', 'vUv'];
+/** (no pair of shaders uses all of them, and a card need not have more than fifteen places) */
+export const PLACE: Record<string, number> = { vViewPosition: 2, vFlow: 3, vOf: 4, vHigh: 5, vWay: 0, vRay: 1, vMist: 2, vEven: 3, vRay2: 4, vMist2: 5, vEven2: 6, vUv: 0 };
+export const INPUTS: Record<string, number> = { position: 0, normal: 1, above: 2, morph: 3, shareA: 4, shareB: 5, overA: 6, overB: 7, lies: 8, lands: 9, wood: 10, depth: 1, flow: 2, of: 3 };
+
+const instead = (text: string, ...by: (readonly [was: string, is: string])[]): string => by.reduce((t, [was, is]) => {
+  if (!t.includes(was)) throw new Error(`a shader has no "${was.trim().slice(0, 80)}" to put anything in place of`);
+  return t.replace(was, () => is);
+}, text);
+
+/** What three.js puts before a shader or has under these names. "The eye's frame" of our fragments is one that stands where the eye does and is turned as the world is: nothing in them asks for more, and every way is one of the world's. */
+const COMMON = /* glsl */ `
+#define PI 3.141592653589793
+#define RECIPROCAL_PI 0.3183098861837907
+#define saturate(a) clamp(a, 0.0, 1.0)
+#define isOrthographic (flex.count.z > 0.0)
+#define cameraPosition flex.eye.xyz
+#define STANDS flex.eye.xyz
+struct IncidentLight { vec3 color; vec3 direction; };
+struct ReflectedLight { vec3 directDiffuse; vec3 directSpecular; vec3 indirectDiffuse; vec3 indirectSpecular; };
+vec3 toEye(vec3 place) { return isOrthographic ? vec3(flex.view[0][2], flex.view[1][2], flex.view[2][2]) : normalize(flex.eye.xyz - place); }
+`;
+/** The air, the hills and the clouds are asked of the shared frame, so that a house and the ground under it stand in one light. */
+const SHARED_AIR = 'float airGone(vec3 place) { return flexGone(place); } vec3 throughAir(vec3 color, vec3 place) { return flexAir(color, place); }\n';
+const SHARED_HILLS = 'float hillsLit(vec3 place) { return flexHills(place); }\n', SHARED_CLOUDS = 'float cloudy(vec3 place, vec3 to) { return flexClouds(place); }\n';
+const FRAGMENT = `#define FRAGMENT\n#define viewMatrix mat4(1.0)\n${COMMON}`;
+const VERTEX = `${COMMON}#define viewMatrix flex.view\n#define projectionMatrix flex.projection\n`;
+const INK = (told: string): string => `\n#ifdef INK\nlayout(location = 1) out vec4 ink;\n/* the way a triangle itself faces, to the eye: with one that is made soft over its corners flat ground would seem to have hollows */\nvec3 facetOf(vec3 at) { vec3 n = cross(dFdx(at), dFdy(at)), eye = flex.eye.xyz - at; return dot(n, n) > 0.0 ? n * (dot(n, eye) < 0.0 ? -1.0 : 1.0) : eye; }\n#define TELL_INK ${told}\n#else\n#define TELL_INK\n#endif\n`;
+const COLOR = 'layout(location = 0) out vec4 color0;\n';
+
+const GROUND = `#define MIXES 3\n#define SIDES\n#define CLOSE\n#define STRETCH cStretch\n`;
+const groundVertex = `${VERTEX}attribute vec3 position; attribute vec4 normal; varying vec3 vPlace, vFacing; varying float vCloudy;
+${SHARED_CLOUDS}${GROUND_GLSL.passed}${GROUND_GLSL.vertex}
+void main() {
+  ${instead(GROUND_GLSL.facing, ['vec3(normal)', 'normal.xyz'])} vFacing = objectNormal;
+  vec3 transformed = position; ${GROUND_GLSL.raised}
+  vPlace = transformed; vCloudy = flexClouds(transformed); gl_Position = flex.clip * vec4(transformed, 1.0);
+}`;
+const groundFragment = `${COLOR}${INK('ink = flexInk(facetOf(vPlace), 0u)')}${FRAGMENT}${GROUND}${NOISE_GLSL}${SHARED_AIR}${SHARED_HILLS}${LOOK_GLSL}${RIPPLE_GLSL}
+varying vec3 vPlace, vFacing; varying float vCloudy; uniform vec4 uGrade; uniform float uNet;
+#define vNormal vFacing
+${GROUND_GLSL.passed}${GROUND_GLSL.fragment}${NET_GLSL}
+/* a dull surface as three.js's standard one: GGX, with Smith's shade and Schlick's rise, and what is thrown to and fro between its little faces */
+struct Dull { vec3 color; float rough; vec2 fab; };
+/* (three.js has a table for this. Laid through it, for what is no smoother than wet earth: 0.002 from its gloss on average, 0.017 at most) */
+vec2 fabOf(float rough, float s) {
+  float r = max(rough, 0.3), k = 1.0 - s; k *= k;
+  return vec2(-0.0414 + s * (1.8585 - s * (0.4951 + 0.3459 * s)) + r * (2.568 - s * (3.5351 - 1.73 * s) + r * (0.2092 * s - 2.5573 + 0.9297 * r)), max(k * k * (0.9342 + s * (0.5802 + 0.1552 * s) + r * (1.2114 * r - 2.0718 - 0.7082 * s)), 0.0));
+}
+void shone(vec3 light, vec3 to, vec3 n, vec3 eye, Dull m, inout ReflectedLight sum) {
+  float l = saturate(dot(n, to)); if (l <= 0.0) return;
+  vec3 h = normalize(to + eye); float v = saturate(dot(n, eye)), c = saturate(dot(n, h)), a = m.rough * m.rough, a2 = a * a, f = 0.04 + 0.96 * exp2((-5.55473 * saturate(dot(eye, h)) - 6.98316) * saturate(dot(eye, h)));
+  float shade = 0.5 / max(l * sqrt(a2 + (1.0 - a2) * v * v) + v * sqrt(a2 + (1.0 - a2) * l * l), 1e-6), k = c * c * (a2 - 1.0) + 1.0, all = 0.04 * m.fab.x + m.fab.y;
+  sum.directSpecular += light * l * f * shade * RECIPROCAL_PI * a2 / (k * k) * (1.0 + 0.04 * (1.0 / max(m.fab.x + m.fab.y, 1e-4) - 1.0));
+  sum.directDiffuse += light * l * RECIPROCAL_PI * m.color * (1.0 - f);
+}
+float litAll = 0.0;
+void main() {
+  vec4 diffuseColor = vec4(1.0); vec3 totalEmissiveRadiance = vec3(0.0), vViewPosition = flex.eye.xyz - vPlace; vec3 vSpot = vPlace; const vec4 uOwn = vec4(0.0, 0.0, 1.0, 0.0); vec4 vSeen = vec4(flex.lens.w, vCloudy, 0.0, 0.0);
+${GROUND_GLSL.found}
+  vec3 plainFace = normalize(vFacing), normal = groundWay, eye = toEye(vPlace), upView = vec3(0.0, 1.0, 0.0), seenFace = mat3(flex.view) * plainFace, uneven = max(abs(dFdx(seenFace)), abs(dFdy(seenFace)));
+  diffuseColor.rgb = pigmentOf(diffuseColor.rgb);
+  Dull m; m.color = diffuseColor.rgb; m.rough = min(max(groundRough, 0.0525) + max(uneven.x, max(uneven.y, uneven.z)), 1.0); m.fab = fabOf(m.rough, saturate(dot(normal, eye)));
+  ReflectedLight reflectedLight = ReflectedLight(vec3(0.0), vec3(0.0), vec3(0.0), vec3(0.0));
+  float near = flexMapped(vPlace, plainFace), far = vCloudy * hillsLit(vPlace) * netted(vPlace); litAll = saturate(dot(normal, uSunTo)) * near;
+  shone(flex.sun.rgb * far * near, uSunTo, normal, eye, m, reflectedLight);
+  if (flex.secondTo.w > 0.0) shone(flex.second.rgb, flex.secondTo.xyz, normal, eye, m, reflectedLight), litAll = max(litAll, saturate(dot(normal, flex.secondTo.xyz)));
+  // the sky and the ground, in what is lit and in what shines
+  vec3 irradiance = flexSky(normal) * PI; float b = reflect(-eye, normal).y, r = m.rough, one = 0.04 * m.fab.x + m.fab.y, lost = 1.0 - (m.fab.x + m.fab.y), twice = one * 0.0857142 / (1.0 - lost * 0.0857142) * lost;
+  reflectedLight.indirectDiffuse = irradiance * RECIPROCAL_PI * m.color * (1.0 - one - twice);
+  reflectedLight.indirectSpecular = one * mix(mix(uBelow, uFogColor, smoothstep(-0.25 - r, 0.02, b)), uAbove, smoothstep(0.0, 0.7 + r * 0.6, b)) + twice * irradiance * RECIPROCAL_PI;
+${GROUND_GLSL.shut}
+${IN_SHADE}
+  vec3 outgoingLight = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + reflectedLight.directSpecular + reflectedLight.indirectSpecular;
+${RIM}
+${END_GLSL}
+  color0 = flexOut(outgoingLight, 1.0); TELL_INK;
+}`;
+
+const NONE = { '#include <common>': '', '#include <packing>': '', '#include <lights_pars_begin>': '', '#include <shadowmap_pars_vertex>': '', '#include <logdepthbuf_pars_vertex>': '', '#include <logdepthbuf_vertex>': '', '#include <shadowmap_vertex>': '', '#include <shadowmap_pars_fragment>': '', '#include <logdepthbuf_pars_fragment>': '', '#include <logdepthbuf_fragment>': '' };
+const plain = (text: string): string => Object.entries(NONE).reduce((t, [was, is]) => t.replaceAll(was, is), text);
+const WATER = '#define LIQUID 0\n#define MANNER 0\n#define FEW cFew\n#define NIGH cNigh\n#define SHARP cSharp\n#define SKIES cSkies\n#define REACHES cReaches\n#define REACH cReach\n#define BLIND\n#define USE_REVERSED_DEPTH_BUFFER\n';
+const waterVertex = `${VERTEX}#define modelMatrix mat4(1.0)\n#define normalMatrix mat3(flex.view)\nattribute vec3 position;\n${WATER}${instead(plain(LIQUID_GLSL.vertex), [CLOUDY_GLSL, SHARED_CLOUDS], [STANDS_GLSL, ''], ['vViewPosition = -mvPosition.xyz;', 'vViewPosition = flex.eye.xyz - worldPosition.xyz;'])}`;
+/** three.js's round of the lamps: each through `glinted`. */
+const ROUND = /* glsl */ `
+  { IncidentLight lamp = IncidentLight(flex.sun.rgb * flexMapped(vPlace, vec3(0.0, 1.0, 0.0)), uSunTo); glinted(lamp, -vViewPosition, normal, eye, vec3(0.0), material, reflectedLight);
+    if (flex.secondTo.w > 0.0) { lamp = IncidentLight(flex.second.rgb, flex.secondTo.xyz); glinted(lamp, -vViewPosition, normal, eye, vec3(0.0), material, reflectedLight); } }
+`;
+const waterFragment = `${COLOR}${INK('ink = flexInk(facetOf(vPlace), 1u) * hides')}${FRAGMENT}${WATER}${SHARED_AIR}${NOISE_GLSL}${LIQUID_GLSL.shared}${instead(LIQUID_GLSL.lamps, [HILLS_GLSL, SHARED_HILLS])}
+/* puts a color on the picture that hides so much of what is behind it */
+void lay(vec3 color, float hides) { color0 = flexOut(min(max(color, vec3(0.0)), vec3(40.0)), hides); TELL_INK; }
+${instead(plain(REAL), ['#include <lights_fragment_begin>', ROUND])}`;
+
+/** The clear sky behind everything, on a dome whose corners know the air along each way; closer together at its edge, where its colour changes most. */
+const skyVertex = `${VERTEX}${SKY_GLSL}
+uniform vec3 uTo[2]; uniform vec3 uLight[2]; varying vec3 vWay, vRay, vMist, vEven, vRay2, vMist2, vEven2;
+void main() {
+  int c = gl_VertexID % 73, r = gl_VertexID / 73; float k = float(max(r - 3, 0)) / 40.0, e = r == 0 ? -PI * 0.5 : r == 1 ? -PI / 6.0 : r == 2 ? -PI / 30.0 : k * k * PI * 0.5, a = float(c) / 72.0 * 2.0 * PI;
+  vWay = vec3(cos(e) * cos(a), sin(e), cos(e) * sin(a)); vec3 w = normalize(vec3(vWay.x, max(vWay.y, 0.0), vWay.z) + vec3(0.0, r < 3 ? 1e-6 : 0.0, 0.0));
+  airAlong(w, uTo[0], uLight[0], vRay, vMist, vEven); airAlong(w, uTo[1], uLight[1], vRay2, vMist2, vEven2);
+  vec3 v = mat3(flex.view) * vWay; vec4 at = isOrthographic ? vec4(v.x * 2.0 * projectionMatrix[0][0] / abs(projectionMatrix[1][1]), -v.y * 2.0, 0.0, -v.z) : projectionMatrix * vec4(v, 1.0); gl_Position = vec4(at.xy, 0.0, at.w);
+}`;
+const skyFragment = `${COLOR}${INK('ink = vec4(0.5, 0.5, 0.0, 1.0)')}${FRAGMENT}${SHARED_AIR}${SKY_GLSL}
+uniform vec3 uTo[2]; varying vec3 vWay, vRay, vMist, vEven, vRay2, vMist2, vEven2;
+void main() {
+  vec3 w = normalize(vWay); w = vec3(w.x, max(w.y, 0.0), w.z); vec3 c = skyTold(airPhase(vRay, vMist, vEven, dot(w, uTo[0])) + airPhase(vRay2, vMist2, vEven2, dot(w, uTo[1])), w, uTo[0]);
+  color0 = flexOut(max(throughAir(c, cameraPosition + w * 1e6), vec3(0.0)), 1.0);
+  // (a grain finer than a step of the screen's colours, or a clear evening shows them as rings)
+  if (FLEX_STRAIGHT) color0.rgb += (flexSpeck(gl_FragCoord.xy) - 0.5) / 255.0 * 0.6;
+  TELL_INK;
+}`;
+const wholeVertex = 'varying vec2 vUv;\nvoid main() { vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0); vUv = p * 0.5 + 0.5; gl_Position = vec4(p, 0.0, 1.0); }';
+/** The sky as water mirrors it, seen from over the water wherever the eye is. */
+const panorama = `${COLOR}${FRAGMENT.replace('#define cameraPosition flex.eye.xyz', '#define cameraPosition vec3(flex.eye.x, max(flex.eye.y, 1.0), flex.eye.z)').replace(/#define STANDS .*\n/, '').replace(/vec3 toEye.*\n/, '')}#define MANNER 0\n${instead(SKY_PAINT, [CLOUDS_SEEN_GLSL, '\nvec4 cloudsSeen(vec3 way) { return vec4(0.0); }\n']).replace(/gl_FragColor/g, 'color0')}`;
+const ripples = `${COLOR}${RIPPLES_PAINT.replace(/gl_FragColor/g, 'color0')}`;
+
+export interface Shader { name: string; stage: 'vert' | 'frag'; text: string; group: 'ground' | 'water' | 'trains'; defines?: string[]; frame?: Record<string, string>; bare?: boolean }
+const both = (name: string, text: string, group: Shader['group'], defines: string[] = []): Shader[] => [{ name: `${name}_frag`, stage: 'frag', text, group, defines }, { name: `${name}_ink_frag`, stage: 'frag', text, group, defines: [...defines, 'INK'] }];
+export const LIST: Shader[] = [
+  { name: 'ground_vert', stage: 'vert', text: groundVertex, group: 'ground' }, { name: 'wooded_vert', stage: 'vert', text: groundVertex, group: 'ground', defines: ['WOODED'] }, ...both('ground', groundFragment, 'ground'), ...both('wooded', groundFragment, 'ground', ['WOODED']),
+  { name: 'water_vert', stage: 'vert', text: waterVertex, group: 'water' }, { name: 'open_vert', stage: 'vert', text: waterVertex, group: 'water', defines: ['OPEN'] }, ...both('water', waterFragment, 'water'),
+  { name: 'sky_vert', stage: 'vert', text: skyVertex, group: 'water' }, ...both('sky', skyFragment, 'water'),
+  { name: 'whole_vert', stage: 'vert', text: wholeVertex, group: 'trains', bare: true }, { name: 'mirror_frag', stage: 'frag', text: panorama, group: 'water', frame: { ...FRAME, uUnder: 'vec3(0.0)' } }, { name: 'ripples_frag', stage: 'frag', text: ripples, group: 'trains', bare: true },
+];
+/** What a game's quality changes without another shader: the shared constants end at 9. */
+export const CONSTANTS = 'layout(constant_id = 10) const int cFew = 14;\nlayout(constant_id = 11) const float cNigh = 50.0;\nlayout(constant_id = 12) const float cSharp = 4.0;\nlayout(constant_id = 13) const int cSkies = 2;\nlayout(constant_id = 14) const int cReaches = 7;\nlayout(constant_id = 15) const float cReach = 2.815;\nlayout(constant_id = 16) const float cStretch = 8.0;\n';
+/** By what the compiled shaders are known to be made of this text (`tests/shaders.test.ts`): it is written into their header. */
+export const textOf = (): string => hash(0, JSON.stringify([LIST, CONSTANTS, PUSHED, VARIES, PLACE, INPUTS, readFileSync(new URL('./flex/flex_frame.glsl', import.meta.url), 'utf8')]).replaceAll('\\r\\n', '\\n')).toString(16);

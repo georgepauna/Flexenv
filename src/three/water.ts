@@ -4,14 +4,15 @@ import * as THREE from 'three';
 import { meets, type Rect } from '../geom';
 import { waterAt, type Tile } from '../land';
 import type { Jobs } from '../make';
-import { warmthOn, type Now } from '../sky';
+import { bedsOf, dropsOf, icesOf, liquidTold, weedOf } from '../paint/water';
+import type { Now } from '../sky';
 import { fallView } from './fall';
 import { straight } from './finish';
 import { foamMap } from './foam';
-import { icesOf, liquidMaterial, type LiquidOptions } from './liquid';
+import { liquidMaterial, type LiquidOptions } from './liquid';
 import { mirrorOf } from './mirror';
 import { opens, rectOf, seams, stitch, waterTiles, type Sheet } from '../mesh/sheets';
-import { bedsOf, shoreOf } from './shore';
+import { shoreOf } from './shore';
 import { fallMaterials, mistOf, sheetOfFall, wetOf } from './spray';
 import { swells, type Swells } from './swell';
 import { eyeOf, type Piece, type Quality, type Stage } from './types';
@@ -26,10 +27,6 @@ interface Laid {
   /** When it was last wanted. */
   last: number;
 }
-/** What each liquid throws back of what falls straight on it, how bright its foam is and how much of its own colour that has, and what light it has of itself. */
-const SHADES: Record<string, [number, number, number, number]> = { water: [0.02, 1, 0, 0], acid: [0.03, 0.9, 0.35, 0.14], methane: [0.012, 0.7, 0.1, 0] };
-/** What a metre of water takes of the red, the green and the blue, whatever is in it: so pale sand under it is turquoise. */
-const TAKES = [0.3, 0.048, 0.016] as const;
 /** What a point of the water may cost at each quality: see `LiquidOptions`. */
 const budgetOf = ({ calls, texture }: Quality): Omit<LiquidOptions, 'look' | 'of' | 'open' | 'sees'> =>
   texture <= 128 ? { few: 8, nigh: 22, sharp: 1, skies: 2, reaches: 0, steps: 0, rounds: false } : calls < 1000 ? { few: 10, nigh: 35, sharp: 2, skies: 2, reaches: 6, steps: 0, rounds: false } : calls < 2000 ? { few: 14, nigh: 50, sharp: 4, skies: 2, reaches: 7, steps: 0, rounds: true } : calls < 4000 ? { few: 18, nigh: 70, sharp: 8, skies: 3, reaches: 9, steps: 16, rounds: true } : { few: 20, nigh: 90, sharp: 8, skies: 4, reaches: 14, steps: 26, rounds: true };
@@ -41,19 +38,16 @@ const nameOf = (t: Tile): string => `${t.level}/${t.i}/${t.j}`;
 export function waterView(stage: Stage, told?: (far: number, seconds: number) => void): Piece {
   const object = new THREE.Group(), made = new Map<string, Laid>(), asked = new Set<string>(), stale = new Set<string>(), shore = shoreOf(stage.land), mirror = mirrorOf(stage), V4 = () => ({ value: new THREE.Vector4() });
   const own: Record<string, THREE.IUniform> = {
-    uLie: V4(), uIceAt: { value: new Float32Array(11) }, uTint: { value: new THREE.Vector3() }, uShadeOf: V4(), uDrops: { value: 0 }, uFoamMap: { value: foamMap() }, uTakes: V4(), uWeed: { value: 0 }, uBedOf: { value: bedsOf(stage.land) },
+    uLie: V4(), uIceAt: { value: new Float32Array(11) }, uTint: { value: new THREE.Vector3() }, uShadeOf: V4(), uDrops: { value: 0 }, uFoamMap: { value: foamMap() }, uTakes: V4(), uWeed: { value: 0 }, uBedOf: { value: bedsOf(stage.land).map((c) => new THREE.Vector3(...c)) },
   };
   let sea: Swells, wakes: Wakes, mats: { near: THREE.ShaderMaterial; open: THREE.ShaderMaterial; sheet: THREE.ShaderMaterial; mist: THREE.ShaderMaterial; wet: THREE.ShaderMaterial }, mist: THREE.Mesh | undefined, wet: THREE.Mesh | undefined, shafts: ReturnType<typeof shaftsOf> | undefined, goal: Tile[] = [], shown = new Set<string>(), left = 0, count = 0, near = 0, gone = false;
   const eye = new THREE.Vector3(), set = { at: new THREE.Vector3(NaN), near: 0, least: 0 };
   const style = (): void => {
-    const { look, quality, land: { model } } = stage, was = sea && [sea, wakes, ...Object.values(mats)], budget = budgetOf(quality), dense = 3 / Math.max(1, model.waters.clear);
+    const { look, quality, land: { model } } = stage, was = sea && [sea, wakes, ...Object.values(mats)], budget = budgetOf(quality), t = liquidTold(model);
     (sea = swells(model, quality.texture <= 128 ? 128 : 256, budget.few, budget.sharp)), (wakes = wakesOf(quality.texture <= 128 ? 160 : quality.calls < 2000 ? 256 : 384));
     Object.assign(stage.air.uniforms, sea.ripple);
-    const c = new THREE.Color(model.waters.tint), u = { ...stage.air.uniforms, ...own, ...sea.uniforms, ...shore.uniforms, ...mirror.uniforms, ...wakes.uniforms }, o = { look, of: model.waters.of, ...budget, sees: !straight(stage) };
-    own.uTint.value.set(c.r, c.g, c.b), own.uShadeOf.value.set(...(SHADES[o.of] ?? SHADES.water)), (near = quality.ground * (opens(stage.land) ? 0.6 : 1));
-    // (what is clear hides little by itself; what is thick with mud hides all)
-    const takes = o.of === 'water' ? TAKES : [0, 0, 0];
-    own.uTakes.value.set(takes[0], takes[1], takes[2], dense * (0.3 + 0.5 * THREE.MathUtils.smoothstep(dense, 0.25, 1.5)));
+    const u = { ...stage.air.uniforms, ...own, ...sea.uniforms, ...shore.uniforms, ...mirror.uniforms, ...wakes.uniforms }, o = { look, of: model.waters.of, ...budget, sees: !straight(stage) };
+    own.uTint.value.set(...t.tint), own.uShadeOf.value.fromArray(t.shade), own.uTakes.value.fromArray(t.takes), (near = quality.ground * (opens(stage.land) ? 0.6 : 1));
     mats = { near: liquidMaterial(u, o), open: liquidMaterial(u, { ...o, open: true }), ...fallMaterials(u, look, o.of) };
     for (const l of made.values()) l.parts.forEach(({ mesh }) => (mesh.material = mesh.userData.open ? mats.open : mats.near)), l.fall && (l.fall.material = mats.sheet);
     was?.forEach((x) => x.dispose());
@@ -124,11 +118,8 @@ export function waterView(stage: Stage, told?: (far: number, seconds: number) =>
     shown = new Set(names);
   };
   const tell = (n: Now): void => {
-    const { land: { model, step } } = stage, { state } = n, w = state.weather;
-    own.uLie.value.set(state.tide ?? 0, state.flood ?? 0, near, step), (own.uDrops.value = w.falls === 'rain' || w.falls === 'hail' ? w.hard : 0), icesOf(model, n, own.uIceAt.value as Float32Array);
-    // (duckweed: in summer, on what is still and brown)
-    const c = own.uTint.value as THREE.Vector3, { clear, of } = model.waters;
-    own.uWeed.value = of !== 'water' || n.lying.frozen > 0 ? 0 : THREE.MathUtils.smoothstep(warmthOn(model, state.day), 8, 17) * (1 - THREE.MathUtils.smoothstep(clear, 0.8, 1.7)) * (1 - THREE.MathUtils.smoothstep(0.2126 * c.x + 0.7152 * c.y + 0.0722 * c.z, 0.06, 0.12));
+    const { land: { model, step } } = stage, { state } = n;
+    own.uLie.value.set(state.tide ?? 0, state.flood ?? 0, near, step), (own.uDrops.value = dropsOf(n)), icesOf(model, n, own.uIceAt.value as Float32Array), (own.uWeed.value = weedOf(model, n));
     sea.update(n);
   };
   return {

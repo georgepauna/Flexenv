@@ -1,0 +1,329 @@
+// Draws a place without a window, writes the picture and says how long it took: what the renderer is looked at with, on a desk and
+// on a phone. `view out.png [--place hills/3] [--size 960x600] [--eye x,z] [--up 1.7] [--way 200] [--tilt -12] [--to x,z] [--fov 55]
+// [--day 196] [--hour 10] [--weather clear] [--heavens twins] [--look real] [--quality medium] [--shadow 0] [--plain] [--flat] [--still] [--check] [--frames 60] [--card 0] [--run] [--fly 40]`
+// `--flat`: no shade in corners; `--still`: an eye that does not get used to the light; `--run`: the waves go on; `--fly`: and the eye goes so many metres a second. The eye stands `up` metres over what is under it; it looks to a place, or a way in degrees from north, clockwise, and up.
+#include "../flexenv_view.h"
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+#include <thread>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#undef near
+#undef far
+#else
+#include <dlfcn.h>
+#endif
+using namespace flex;
+using Clock = std::chrono::steady_clock;
+static double ms(Clock::time_point a, Clock::time_point b = Clock::now()) { return std::chrono::duration<double, std::milli>(b - a).count(); }
+
+static void png(const char* name, const uint8_t* rgba, uint32_t w, uint32_t h) {
+  FILE* f = std::fopen(name, "wb");
+  if (!f) { std::fprintf(stderr, "%s cannot be written\n", name); std::exit(1); }
+  static uint32_t T[256];
+  for (uint32_t i = 0; i < 256; i++) { uint32_t c = i; for (int k = 0; k < 8; k++) c = c & 1 ? 0xedb88320u ^ c >> 1 : c >> 1; T[i] = c; }
+  const auto part = [&](const char* id, const std::vector<uint8_t>& d) {
+    const auto four = [&](uint32_t v) { for (int s = 24; s >= 0; s -= 8) std::fputc(v >> s & 255, f); };
+    uint32_t c = ~0u;
+    four((uint32_t)d.size());
+    for (int i = 0; i < 4; i++) c = T[(c ^ (uint8_t)id[i]) & 255] ^ c >> 8;
+    for (uint8_t b : d) c = T[(c ^ b) & 255] ^ c >> 8;
+    std::fwrite(id, 1, 4, f), std::fwrite(d.data(), 1, d.size(), f), four(~c);
+  };
+  std::fwrite("\x89PNG\r\n\x1a\n", 1, 8, f);
+  part("IHDR", {(uint8_t)(w >> 24), (uint8_t)(w >> 16), (uint8_t)(w >> 8), (uint8_t)w, (uint8_t)(h >> 24), (uint8_t)(h >> 16), (uint8_t)(h >> 8), (uint8_t)h, 8, 2, 0, 0, 0});
+  std::vector<uint8_t> raw, z{0x78, 1};
+  for (uint32_t y = 0; y < h; y++) { raw.push_back(0); for (uint32_t x = 0; x < w; x++) for (int c = 0; c < 3; c++) raw.push_back(rgba[(y * w + x) * 4 + c]); }
+  uint32_t a = 1, b = 0;
+  for (uint8_t v : raw) a = (a + v) % 65521, b = (b + a) % 65521;
+  for (size_t i = 0; i < raw.size(); i += 65535) {
+    const uint32_t n = (uint32_t)std::min<size_t>(65535, raw.size() - i);
+    for (uint8_t v : {(uint8_t)(i + n == raw.size()), (uint8_t)n, (uint8_t)(n >> 8), (uint8_t)~n, (uint8_t)(~n >> 8)}) z.push_back(v);
+    z.insert(z.end(), raw.begin() + (ptrdiff_t)i, raw.begin() + (ptrdiff_t)(i + n));
+  }
+  for (uint32_t v : {b, a}) z.push_back((uint8_t)(v >> 8)), z.push_back((uint8_t)v);
+  part("IDAT", z), part("IEND", {}), std::fclose(f);
+}
+
+static VKAPI_ATTR VkBool32 VKAPI_CALL says(VkDebugUtilsMessageSeverityFlagBitsEXT, VkDebugUtilsMessageTypeFlagsEXT, const VkDebugUtilsMessengerCallbackDataEXT* d, void* n) {
+  if (++*(int*)n <= 12) std::fprintf(stderr, "%s\n", d->pMessage);
+  return VK_FALSE;
+}
+
+int main(int argc, char** argv) {
+  std::string out = argc > 1 ? argv[1] : "view.png", quality = "medium", place = "hills/3", look = "real", heavens;
+  uint32_t W = 960, H = 600, which = ~0u;
+  int frames = 60, shadow = -1;
+  double x = 0, z = 0, up = 1.7, bearing = 0, tilt = 0, tx = 0, tz = 0, fly = 0;
+  float fov = 55;
+  bool validate = false, plain = false, hollows = true, still = false, to = false, tilted = false, run = false;
+  flexenv::Begins begins;
+  begins.hour = 10, begins.weather = "clear";
+  for (int i = 2; i < argc; i++) {
+    const std::string k = argv[i];
+    const char* v = i + 1 < argc ? argv[i + 1] : "";
+    if (k == "--check") { validate = true; continue; }
+    if (k == "--plain") { plain = true; continue; }
+    if (k == "--run") { run = true; continue; }
+    if (k == "--flat") { hollows = false; continue; }
+    if (k == "--still") { still = true; continue; }
+    i++;
+    if (k == "--quality") quality = v;
+    else if (k == "--size") std::sscanf(v, "%ux%u", &W, &H);
+    else if (k == "--frames") frames = std::atoi(v);
+    else if (k == "--hour") begins.hour = std::atof(v);
+    else if (k == "--day") begins.day = std::atof(v);
+    else if (k == "--weather") begins.weather = v;
+    else if (k == "--look") look = v;
+    else if (k == "--fov") fov = (float)std::atof(v);
+    else if (k == "--shadow") shadow = std::atoi(v);
+    else if (k == "--card") which = (uint32_t)std::atoi(v);
+    else if (k == "--place") place = v;
+    else if (k == "--heavens") heavens = v;
+    else if (k == "--eye") std::sscanf(v, "%lf,%lf", &x, &z);
+    else if (k == "--up") up = std::atof(v);
+    else if (k == "--way") bearing = std::atof(v) * 3.14159265358979 / 180;
+    else if (k == "--tilt") tilt = std::atof(v) * 3.14159265358979 / 180, tilted = true;
+    else if (k == "--to") std::sscanf(v, "%lf,%lf", &tx, &tz), to = true;
+    else if (k == "--fly") fly = std::atof(v), run = true;
+    else { std::fprintf(stderr, "what is %s?\n", k.c_str()); return 2; }
+  }
+
+  // ---- a device, as a game would make it
+#ifdef _WIN32
+  const auto get = (PFN_vkGetInstanceProcAddr)(void*)GetProcAddress(LoadLibraryA("vulkan-1.dll"), "vkGetInstanceProcAddr");
+#else
+  const auto get = (PFN_vkGetInstanceProcAddr)dlsym(dlopen("libvulkan.so", RTLD_NOW), "vkGetInstanceProcAddr");
+#endif
+  VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
+  app.apiVersion = VK_API_VERSION_1_1;
+  VkInstanceCreateInfo ii{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
+  const char *layer = "VK_LAYER_KHRONOS_validation", *debug = VK_EXT_DEBUG_UTILS_EXTENSION_NAME;
+  const VkValidationFeatureEnableEXT more[] = {VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT};
+  VkValidationFeaturesEXT vf{VK_STRUCTURE_TYPE_VALIDATION_FEATURES_EXT};
+  vf.enabledValidationFeatureCount = 1, vf.pEnabledValidationFeatures = more;
+  ii.pApplicationInfo = &app;
+  if (validate) ii.pNext = &vf, ii.enabledLayerCount = 1, ii.ppEnabledLayerNames = &layer, ii.enabledExtensionCount = 1, ii.ppEnabledExtensionNames = &debug;
+  VkInstance instance;
+  check(((PFN_vkCreateInstance)get(nullptr, "vkCreateInstance"))(&ii, nullptr, &instance), "an instance");
+#define I(n) const auto n = (PFN_##n)get(instance, #n)
+  I(vkEnumeratePhysicalDevices); I(vkGetPhysicalDeviceProperties); I(vkGetPhysicalDeviceFeatures); I(vkCreateDevice); I(vkGetDeviceProcAddr);
+  int wrong = 0;
+  if (validate) {
+    VkDebugUtilsMessengerCreateInfoEXT m{VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT};
+    m.messageSeverity = VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT, m.messageType = VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT, m.pfnUserCallback = says, m.pUserData = &wrong;
+    VkDebugUtilsMessengerEXT x;
+    I(vkCreateDebugUtilsMessengerEXT);
+    vkCreateDebugUtilsMessengerEXT(instance, &m, nullptr, &x);
+  }
+  uint32_t n = 8;
+  VkPhysicalDevice cards[8];
+  vkEnumeratePhysicalDevices(instance, &n, cards);
+  uint32_t best = 0;
+  for (uint32_t i = 0; i < n; i++) { VkPhysicalDeviceProperties p; vkGetPhysicalDeviceProperties(cards[i], &p); if (p.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU) best = i; }
+  if (which < n) best = which;
+  VkPhysicalDeviceFeatures has, use{};
+  vkGetPhysicalDeviceFeatures(cards[best], &has);
+  use.samplerAnisotropy = has.samplerAnisotropy, use.multiDrawIndirect = has.multiDrawIndirect, use.drawIndirectFirstInstance = has.drawIndirectFirstInstance, use.depthClamp = has.depthClamp, use.textureCompressionBC = has.textureCompressionBC, use.textureCompressionETC2 = has.textureCompressionETC2;
+  const float one = 1;
+  VkDeviceQueueCreateInfo qi{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
+  qi.queueCount = 1, qi.pQueuePriorities = &one;
+  VkDeviceCreateInfo di{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
+  di.queueCreateInfoCount = 1, di.pQueueCreateInfos = &qi, di.pEnabledFeatures = &use;
+  Host host;
+  check(vkCreateDevice(cards[best], &di, nullptr, &host.device), "a device");
+  host.instance = instance, host.card = cards[best], host.get = get, host.features = use;
+#define D(n) const auto n = (PFN_##n)vkGetDeviceProcAddr(host.device, #n)
+  D(vkGetDeviceQueue); D(vkCreateCommandPool); D(vkAllocateCommandBuffers); D(vkBeginCommandBuffer); D(vkEndCommandBuffer); D(vkQueueSubmit); D(vkCreateFence); D(vkWaitForFences); D(vkResetFences); D(vkDeviceWaitIdle); D(vkCreateQueryPool); D(vkCmdResetQueryPool); D(vkCmdWriteTimestamp); D(vkGetQueryPoolResults); D(vkCmdCopyImageToBuffer);
+  VkQueue queue;
+  vkGetDeviceQueue(host.device, 0, 0, &queue);
+
+  Quality q = qualityOf(levelOf(quality.c_str()));
+  if (plain) q.finish = false;
+  if (shadow >= 0) q.shadow = shadow;
+  const auto t0 = Clock::now();
+  flexenv::Asked asked;
+  asked.place = place.substr(0, place.find('/')), asked.seed = std::atof(place.c_str() + place.find('/') + 1);
+  if (!heavens.empty()) asked.heavens = heavens;
+  const auto planned = flexenv::planned(asked);
+  if (!planned) { std::fprintf(stderr, "%s\n", planned.why.c_str()); return 1; }
+  std::printf("planned in %.0f ms\n", ms(t0));
+  V3 eye, at;
+  // (how high the ground is only a thread with the land itself knows)
+  std::thread([&] {
+    const auto t = Clock::now();
+    const auto land = flexenv::hold(planned->model, true);
+    std::printf("land made in %.0f ms\n", ms(t));
+    if (!land) return;
+    const double y = *flexenv::heightOver(*land, x, z) + up;
+    eye = {(float)x, (float)y, (float)z};
+    if (to) at = {(float)tx, (float)(tilted ? y + std::tan(tilt) * std::hypot(tx - x, tz - z) : *flexenv::heightOver(*land, tx, tz)), (float)tz};
+    else at = {(float)(x + std::sin(bearing)), (float)(y + std::tan(tilt)), (float)(z - std::cos(bearing))};
+    flexenv::leave();
+  }).join();
+  {
+  Gpu gpu(host);
+  Stage stage(gpu, q);
+  flexenv::ViewOptions options;
+  options.look = look;
+  // (a look asks the finish for its own numbers, and the view that knows them is made for the finish's picture: so its place is asked first)
+  Look finishing;
+  {
+    const auto p = flexenv::hold(planned->model, false);
+    const auto f = flexenv::finishing(*p, look);
+    if (!f) { std::fprintf(stderr, "%s\n", f.why.c_str()); return 1; }
+    finishing.line = (float)f->line, finishing.hollows = hollows ? (float)f->hollows : 0, finishing.bloom = (float)f->bloom, finishing.corners = (float)f->corners, finishing.saturation = (float)f->saturation, finishing.opens = still ? -1 : (float)f->opens, finishing.shadow = {(float)f->shadow[0], (float)f->shadow[1], (float)f->shadow[2]};
+    flexenv::letGo(*p);
+  }
+  // ---- the picture: four samples a pixel, brought together into one that is read back
+  VkAttachmentDescription a[3]{};
+  const VkFormat COLOR = VK_FORMAT_R8G8B8A8_SRGB, DEPTH = VK_FORMAT_D32_SFLOAT;
+  // (with a finish the many samples are the finish's, and this pass is only what a game shows)
+  const bool finished = !plain && Finish::wanted(q, finishing);
+  const VkSampleCountFlagBits S = (VkSampleCountFlagBits)q.samples;
+  a[0].format = a[2].format = COLOR, a[1].format = DEPTH, a[0].samples = a[1].samples = S, a[2].samples = VK_SAMPLE_COUNT_1_BIT;
+  for (auto& x : a) x.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR, x.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE, x.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE, x.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE, x.finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+  a[1].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, a[2].loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE, a[2].storeOp = VK_ATTACHMENT_STORE_OP_STORE, a[2].finalLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+  const VkAttachmentReference c0{0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL}, c1{1, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL}, c2{2, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+  VkSubpassDescription sub{};
+  sub.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS, sub.colorAttachmentCount = 1, sub.pColorAttachments = &c0, sub.pDepthStencilAttachment = &c1, sub.pResolveAttachments = &c2;
+  VkSubpassDependency dep[2]{};
+  const VkPipelineStageFlags into = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+  const VkAccessFlags wrote = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+  dep[0] = {VK_SUBPASS_EXTERNAL, 0, into | VK_PIPELINE_STAGE_TRANSFER_BIT, into, wrote | VK_ACCESS_TRANSFER_READ_BIT, wrote | VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT, 0};
+  dep[1] = {0, VK_SUBPASS_EXTERNAL, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT, 0};
+  VkRenderPassCreateInfo pi{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
+  pi.attachmentCount = 3, pi.pAttachments = a, pi.subpassCount = 1, pi.pSubpasses = &sub, pi.dependencyCount = 2, pi.pDependencies = dep;
+  VkRenderPass pass;
+  check(gpu.vk.CreateRenderPass(host.device, &pi, nullptr, &pass), "a pass");
+  ImageWish w;
+  w.width = W, w.height = H, w.format = COLOR, w.samples = S, w.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT;
+  Image many = gpu.image(w, Where::within);
+  w.format = DEPTH, w.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT, w.aspect = VK_IMAGE_ASPECT_DEPTH_BIT;
+  Image depth = gpu.image(w, Where::within);
+  w.format = COLOR, w.samples = VK_SAMPLE_COUNT_1_BIT, w.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, w.aspect = VK_IMAGE_ASPECT_COLOR_BIT;
+  Image picture = gpu.image(w);
+  const VkImageView views[3] = {many.view, depth.view, picture.view};
+  VkFramebufferCreateInfo fi{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
+  fi.renderPass = pass, fi.attachmentCount = 3, fi.pAttachments = views, fi.width = W, fi.height = H, fi.layers = 1;
+  VkFramebuffer frame;
+  check(gpu.vk.CreateFramebuffer(host.device, &fi, nullptr, &frame), "a framebuffer");
+  Buffer back = gpu.buffer((VkDeviceSize)W * H * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT, Where::sent);
+
+  VkRenderPass shown = VK_NULL_HANDLE;
+  VkFramebuffer shownInto = VK_NULL_HANDLE;
+  std::unique_ptr<Finish> finish;
+  if (finished) {
+    VkAttachmentDescription o = a[2];
+    const VkAttachmentReference c{0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+    VkSubpassDescription s{};
+    s.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS, s.colorAttachmentCount = 1, s.pColorAttachments = &c;
+    VkRenderPassCreateInfo i = pi;
+    i.attachmentCount = 1, i.pAttachments = &o, i.pSubpasses = &s;
+    check(gpu.vk.CreateRenderPass(host.device, &i, nullptr, &shown), "a pass to show");
+    VkFramebufferCreateInfo k = fi;
+    k.renderPass = shown, k.attachmentCount = 1, k.pAttachments = &picture.view;
+    check(gpu.vk.CreateFramebuffer(host.device, &k, nullptr, &shownInto), "a framebuffer");
+    finish = std::make_unique<Finish>(stage, finishing, W, H, Target{shown, 0, VK_SAMPLE_COUNT_1_BIT}, COLOR);
+  }
+  const Target target = finished ? finish->target() : Target{pass, 0, S};
+
+  std::vector<double> cpu[2], card, parts[3];
+  {
+    const auto t1 = Clock::now();
+    flexenv::View land(gpu, stage, target, planned->model, options);
+    std::printf("pipelines %.0f ms\n", ms(t1));
+    flexenv::State now = *flexenv::stateAt(land.place(), begins);
+    Frame f;
+    f.width = (float)W, f.height = (float)H, f.near_ = 0.1f, f.far_ = 40000, f.projection = lens(fov * 3.14159265f / 180, (float)W / (float)H, f.near_, f.far_);
+
+    // ---- frames, two on their way at once
+    VkCommandPoolCreateInfo ci{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
+    ci.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
+    VkCommandPool cp;
+    vkCreateCommandPool(host.device, &ci, nullptr, &cp);
+    VkCommandBufferAllocateInfo ai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+    ai.commandPool = cp, ai.commandBufferCount = 2;
+    VkCommandBuffer cmds[2];
+    vkAllocateCommandBuffers(host.device, &ai, cmds);
+    VkFence fences[2];
+    VkFenceCreateInfo fc{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+    fc.flags = VK_FENCE_CREATE_SIGNALED_BIT;
+    for (auto& x : fences) vkCreateFence(host.device, &fc, nullptr, &x);
+    VkQueryPoolCreateInfo qp{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
+    qp.queryType = VK_QUERY_TYPE_TIMESTAMP, qp.queryCount = 12;
+    VkQueryPool times;
+    vkCreateQueryPool(host.device, &qp, nullptr, &times);
+    int left = frames, all = 0;
+    double ready = 0;
+    for (; left > 0; all++) {
+      const uint32_t s = (uint32_t)all % 2;
+      vkWaitForFences(host.device, 1, &fences[s], VK_TRUE, ~0ull), vkResetFences(host.device, 1, &fences[s]);
+      if (left < frames - 2) { uint64_t v[6]; if (vkGetQueryPoolResults(host.device, times, s * 6, 6, sizeof v, v, 8, VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) { const double t = gpu.card.limits.timestampPeriod / 1e6; card.push_back((double)(v[5] - v[0]) * t); for (int k = 0; k < 3; k++) parts[k].push_back((double)(v[k + 2] - v[k + 1]) * t); } }
+      VkCommandBuffer cmd = cmds[s];
+      VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+      vkBeginCommandBuffer(cmd, &bi), vkCmdResetQueryPool(cmd, times, s * 6, 6);
+      const auto c0t = Clock::now();
+      gpu.begin(s);
+      if (left < frames && run) now = *flexenv::later(land.place(), now, 1.0 / 60, {});
+      if (left < frames && fly > 0) { const V3 on = normal(V3{at.x - eye.x, 0, at.z - eye.z}) * (float)(fly / 60); eye = eye + on, at = at + on; }
+      f.slot = s, f.view = looking(eye, at);
+      const auto stamp = [&](uint32_t k, VkPipelineStageFlagBits when = VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT) { vkCmdWriteTimestamp(cmd, when, times, s * 6 + k); };
+      stamp(0, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT);
+      land.light(f, now);
+      // (the finish has an eye that gets used to the light in its own time, and until all was there it looked into the dark)
+      if (left > frames - 16) f.time += 0.5 * (frames - left);
+      stage.begin(cmd, f), land.prepare(cmd);
+      const auto c1t = Clock::now();
+      stamp(1);
+      VkClearValue clear[3]{};
+      VkRenderPassBeginInfo rb{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+      rb.renderPass = pass, rb.framebuffer = frame, rb.renderArea = {{0, 0}, {W, H}}, rb.clearValueCount = 3, rb.pClearValues = clear;
+      if (finished) finish->begin(cmd);
+      else gpu.vk.CmdBeginRenderPass(cmd, &rb, VK_SUBPASS_CONTENTS_INLINE);
+      const VkViewport vp{0, 0, (float)W, (float)H, 0, 1};
+      const VkRect2D sc{{0, 0}, {W, H}};
+      gpu.vk.CmdSetViewport(cmd, 0, 1, &vp), gpu.vk.CmdSetScissor(cmd, 0, 1, &sc);
+      land.draw(cmd), stamp(2), land.waters(cmd), stamp(3);
+      if (finished) {
+        finish->end(cmd);
+        rb.renderPass = shown, rb.framebuffer = shownInto, rb.clearValueCount = 0;
+        gpu.vk.CmdBeginRenderPass(cmd, &rb, VK_SUBPASS_CONTENTS_INLINE), gpu.vk.CmdSetViewport(cmd, 0, 1, &vp), gpu.vk.CmdSetScissor(cmd, 0, 1, &sc);
+        finish->draw(cmd);
+      }
+      gpu.vk.CmdEndRenderPass(cmd);
+      stamp(4), stamp(5);
+      if (left == 1) {
+        const VkBufferImageCopy c{0, 0, 0, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {}, {W, H, 1}};
+        vkCmdCopyImageToBuffer(cmd, picture.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, back.buffer, 1, &c);
+        gpu.barrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_HOST_BIT, VK_ACCESS_HOST_READ_BIT);
+      }
+      vkEndCommandBuffer(cmd);
+      if (left < frames) cpu[0].push_back(ms(c0t, c1t)), cpu[1].push_back(ms(c1t));
+      VkSubmitInfo su{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+      su.commandBufferCount = 1, su.pCommandBuffers = &cmd;
+      check(vkQueueSubmit(queue, 1, &su, fences[s]), "a frame");
+      const flexenv::Drawing& d = land.drawing();
+      if (d.stopped) { std::fprintf(stderr, "%s\n", d.why.c_str()); std::_Exit(1); }
+      // (one who flies on is always on the way to something)
+      if ((!d.coming && !d.painting) || (fly > 0 && left < frames)) { if (left == frames) ready = ms(t1); left--; }
+      else if (ms(t1) > 120000) { std::fprintf(stderr, "it never got ready: %u tiles and %u pictures are still to come. %s\n", d.coming, d.painting, d.why.c_str()); std::_Exit(1); }
+      else std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    check(vkDeviceWaitIdle(host.device), "waiting");
+    const auto mid = [](std::vector<double> v) { if (v.empty()) return 0.0; std::sort(v.begin(), v.end()); return v[v.size() / 2]; };
+    std::printf("%s, %s, %ux%u: all there after %.0f ms and %d frames\n", gpu.card.deviceName, quality.c_str(), W, H, ready, all - frames);
+    const flexenv::Drawing& d = land.drawing();
+    std::printf("card %.3f ms (ground %.3f, sky and water %.3f, finish %.3f), processor %.3f ms to look round (at most %.3f) and %.3f to record\n", mid(card), mid(parts[0]), mid(parts[1]), mid(parts[2]), mid(cpu[0]), cpu[0].empty() ? 0 : *std::max_element(cpu[0].begin(), cpu[0].end()), mid(cpu[1]));
+    std::printf("%u tiles and %u sheets of water; %u draws of %u triangles; meshes %.1f MB, surfaces %.1f MB, all of it %.1f MB%s%s\n", d.tiles, d.sheets, d.draws, d.triangles, d.meshes / 1e6, d.surfaces / 1e6, gpu.taken() / 1e6, d.why.empty() ? "" : "; could not be made: ", d.why.c_str());
+    png(out.c_str(), back.memory.at, W, H);
+  }
+  }
+  if (validate) std::printf("%d complaints of the validation layer\n", wrong);
+  return wrong ? 3 : 0;
+}

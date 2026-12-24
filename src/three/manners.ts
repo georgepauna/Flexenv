@@ -49,7 +49,7 @@ const SHAPE = /* glsl */ `
   vec2 slope = vec2(0.0); float lost = 0.0, away = smoothstep(NIGH, NIGH * 3.5, far), gone = 0.0, all = uSteep.x * (1.0 - calm) * (1.0 - calm); vec3 pinch = vec3(0.0), ripple;
   if (calm < 0.99) {
     if (away < 1.0) { waved(p, px, pz, slope, lost, pinch); lost += uSteep.y; gone = clamp(lost / max(uSteep.x, 1e-6), 0.0, 1.0); slope *= 1.0 - away; lost *= 1.0 - away; pinch *= 1.0 - away; }
-    if (away > 0.0) { slope += pieced(uChop, p / ${CHOP}.0, p / 1130.0).xy * sqrt(uSteep.x) * away * 0.9; lost += uSteep.x * rippleLost(fine * SOFT / ${CHOP / RIPPLE}.0) * away; gone = max(gone, away); }
+    if (away > 0.0) { slope += pieced(uChop, p, ${CHOP}.0, 1130.0, px, pz).xy * sqrt(uSteep.x) * away * 0.9; lost += uSteep.x * rippleLost(fine * SOFT / ${CHOP / RIPPLE}.0) * away; gone = max(gone, away); }
     // (a point of the screen that is longer than the waves, low over the sea, has no slope of its own; and from high up, where only the longest of them are wide enough to be seen, these few would cross as a weave in the light of the sun)
     { float flat1 = max(0.9 * smoothstep(9.0, 45.0, max(lx, lz)), 0.95 * smoothstep(0.8, 3.0, wide)); slope *= 1.0 - flat1; lost += uSteep.x * 0.8 * flat1; }
     float k = 1.0 - calm; slope *= k; lost *= k * k; pinch *= k;
@@ -63,7 +63,7 @@ const SHAPE = /* glsl */ `
     // threads of the stream, slick and rough side by side
     if (wide < 0.6) { thread = mix(clamp(0.5 + (threaded(p, run, 0.5 + 0.35 * min(speed, 2.0), 9.1, 5) - 0.5) * 1.9, 0.0, 1.0), 0.5, smoothstep(0.2, 0.6, wide)); blow *= mix(1.0, mix(0.25, 1.9, smoothstep(0.25, 0.75, thread)), river); }
   }
-  ripple = rippledBy(p, run, speed, wide); slope += ripple.xy * sqrt(blow); lost += blow * rippleLost(fine * SOFT);
+  ripple = rippledBy(p, run, speed, wide, px, pz); slope += ripple.xy * sqrt(blow); lost += blow * rippleLost(fine * SOFT);
   // (where it runs hard it stands in heaps that stay where they are while the water goes through them, white on some and dark between)
   if (rapid > 0.0) { vec2 o = p / 13.0; heap = texture2D(uFoamMap, o).b * 0.65 + texture2D(uFoamMap, o * 2.6 + 0.3).b * 0.35; slope += rapid * 0.55 * (vec2(texture2D(uFoamMap, o + vec2(0.04, 0.0)).b, texture2D(uFoamMap, o + vec2(0.0, 0.04)).b) - texture2D(uFoamMap, o).b) / 0.52 + rapid * 0.12 * (carried(p, run, 2.6, 1.5).rg - 0.5); }
   // (under a fall it boils: heaps that come up one beside the other)
@@ -146,7 +146,9 @@ ${SHAPE}${FOAMS}${LIT}${BELOW}
 #endif
 
   // and what is seen through it
-  float edge = smoothstep(0.0, 0.035, deep), into = sqrt(1.0 - (1.0 - m2 * m2) * 0.565), path = deep / into, below = deep; vec3 bed = vec3(0.0); float hides = 1.0; vec3 left;
+  float edge = smoothstep(0.0, 0.035, deep), into = sqrt(1.0 - (1.0 - m2 * m2) * 0.565);
+  // (where the land is told in wider steps than a brook is wide, a brook is as deep as brooks are)
+  float brook = max(deep, 1.6 * river * smoothstep(1.0, 4.0, 2.0 * uLie.w * (distance(vPlace.xz, STANDS.xz) / uLie.z - 0.5))), path = brook / into, below = brook; vec3 bed = vec3(0.0); float hides = 1.0; vec3 left;
   if (uSeen.z > 0.5) {
     vec2 uv = gl_FragCoord.xy * uSeen.xy, by = (mat3(viewMatrix) * vec3(-slope.x, 0.0, -slope.y)).xy * min(deep, 2.5) * 0.35 / max(far, 1.0) * vec2(uClip[0][0], uClip[1][1]) * 0.5, u2 = clamp(uv + by, uSeen.xy, 1.0 - uSeen.xy); float z = seenFar(u2), own = vViewPosition.z;
     if (z < own) u2 = uv, z = seenFar(uv);
@@ -163,7 +165,7 @@ ${SHAPE}${FOAMS}${LIT}${BELOW}
   vec3 color;
   if (uSeen.z > 0.5) color = mix(bed * left + body * (1.0 - left), sky, back) + glint * edge;
   // (laid over the scene it can hide no more of one colour than of another: so much of the bed as comes through of the one that is taken most is the scene's own, and the rest of the others is guessed)
-  else { float t = min(left.r, min(left.g, left.b)); hides = 1.0 - t * (1.0 - back); vec3 guess = bedAt(deep) * fallen; if (deep > 0.0 && deep < 6.0 && wide < 0.25) guess *= 1.0 + 0.6 * (caustics(p, deep) - 1.0) * exp(-deep * 0.3); color = ((guess * (left - t) + body * (1.0 - left)) * (1.0 - back) + sky * back + glint * edge) / max(hides, 1e-3); }
+  else { float t = min(left.r, min(left.g, left.b)); hides = 1.0 - t * (1.0 - back); vec3 guess = bedAt(brook) * fallen; if (deep > 0.0 && deep < 6.0 && wide < 0.25) guess *= 1.0 + 0.6 * (caustics(p, deep) - 1.0) * exp(-deep * 0.3); color = ((guess * (left - t) + body * (1.0 - left)) * (1.0 - back) + sky * back + glint * edge) / max(hides, 1e-3); }
 
   // the foam over it, with small bubbles in it and a shade of its own
   vec4 lace = speed > 0.03 ? carried(p, run, 3.6, 2.4) : texture2D(uFoamMap, p / 5.3 + slope * 0.02), bubbles = texture2D(uFoamMap, p / 1.35 + slope * 0.03);

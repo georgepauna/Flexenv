@@ -9,7 +9,7 @@ Rules that make places: a request becomes a model (plain data), the model become
 | `docs/CATALOGUE.md` | every place, world, plant, rock, surface, look and weather there is; written by `npm run catalogue` |
 | `docs/STATUS.md` | what exists, what was not tried, known faults |
 | `docs/BUDGETS.md` | what a frame may cost, and what was measured |
-| `docs/NATIVE.md` | the core as C++, made from `src/core.ts`, and what may not be written there; the design of a renderer for Vulkan, not built |
+| `docs/NATIVE.md` | the core as C++, made from `src/core.ts`, and what may not be written there; the renderer for Vulkan, what of it is built and the design of the rest |
 
 ## Commands
 
@@ -20,6 +20,8 @@ npm test                       # `npx vitest run tests/land.test.ts` for one fil
 npm run sheet -- looks         # a contact sheet into sheets/ (names in scripts/sheets/)
 npm run prints                 # fingerprints of what the core makes, after a change that is meant to alter it
 npm run native                 # the core as C++, held to those fingerprints; once before: npm ci --prefix native
+npm run native -- view a.png --place hills/3 --check   # draws a place with Vulkan (native/vulkan/test/view.cpp)
+npm run shaders                # after any change to GLSL in src/three or src/sky: the same text for Vulkan (needs glslc)
 npm run dev                    # http://localhost:5200/sheet.html
 ```
 
@@ -35,7 +37,8 @@ npm run dev                    # http://localhost:5200/sheet.html
 - Coordinates: metres, +Y up, sea at y = 0, north is -Z, east +X. Plan points are `[x, z]`. A turn is about +Y as three.js's `rotation.y`.
 - **Look at what you make**: a sheet, opened, for anything drawn.
 - Registering is a side effect of importing: a module that registers is imported from `src/core.ts` and matched by `sideEffects`.
-- **What `src/core.ts` reaches is made into C++** (`docs/NATIVE.md`): no promises, no workers, no class gone through with `for ... of`. `native/js` and `native/translate` are shared with Flexitect: never change them here alone.
+- **What `src/core.ts` reaches is made into C++** (`docs/NATIVE.md`): no promises, no workers, no class gone through with `for ... of`. `native/js`, `native/translate` and `native/vulkan/flex` are shared with Flexitect: never change them here alone.
+- **GLSL in `src/three` and `src/sky` is drawn by WebGL and by Vulkan**: `npm run shaders` after a change, and look at both. Numbers a shader is told, which know no engine, are worked out in `src/paint`.
 - The words of worlds (`src/catalogue/worlds.ts`) are shared with the two siblings: never rename one here alone. `tests/words.json` is the shared list; change it in all three or not at all.
 - Code style: compact, a comment where the *why* is not obvious, no banners.
 - No licence has been chosen; do not add one unasked.

@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { SunLight } from 'three/addons/lights/SunLight.js';
 import type { P3 } from '../geom';
 import type { Land } from '../land';
-import { cubic } from '../land/raster';
+import { hasMoved, hillsOf, paled, shadeOfHills, SWEEP } from '../paint/light';
 import { skyAt, type Daylight, type Now } from '../sky';
 import type { Air } from './air';
 import { groundFar, type Frame, type Quality, type Stage } from './types';
@@ -23,36 +23,10 @@ float hillsLit(vec3 place) {
 }`;
 /** What three.js asks its shadows with, but that a place is lifted off its own shade by as much more in the farther of the two maps as that is coarser: by one measure for both either the near one stands off its things or the far one has a grain. For `#include <shadowmap_pars_fragment>`. */
 export const SHADOWS_GLSL = (): string => THREE.ShaderChunk.shadowmap_pars_fragment.replace('sunLightShadow.shadowNormalBias', '( sunLightShadow.shadowNormalBias * mix( 1.0, 3.7, smoothstep( sunShadowCascade[ shadowIndex * SUN_LIGHT_CASCADES ].z, sunShadowCascade[ shadowIndex * SUN_LIGHT_CASCADES ].y, vSunShadowWorldPosition.w ) ) )');
-/** Points a side of that sweep, and how far the light may go on before it is swept anew, as a share of the length of shadows. */
-const SWEEP = 256, MOVED = 0.012;
-/** How much of its colour the sky's light loses on what it falls on. */
-const PALE = 0.35;
 /** Points of a picture that tell how near and how far off the ground in it is. */
 const RIMS = [[-1, -1], [0, -1], [1, -1], [-1, 0], [0, 0], [1, 0], [-1, 1], [0, 1], [1, 1]] as const;
 
-/** Fills `out` with two numbers a point: how high the shade stands, metres over the sea, and over how many metres its edge is soft. `to` is the way to the light. */
-export function shadeOfHills(h: Float32Array, nx: number, nz: number, cell: number, to: P3, out: Float32Array): void {
-  const flat = Math.hypot(to[0], to[2]), low = to[1] / Math.max(flat, 1e-4), NONE = -1e5;
-  if (flat < 0.02 || low <= 0) {
-    for (let k = 0; k < nx * nz; k++) (out[k * 2] = to[1] <= 0 && flat >= 0.02 ? 1e5 : NONE), (out[k * 2 + 1] = 1);
-    return;
-  }
-  // a row at a time away from the light, each from the one before it, askew by as much as the light goes sideways meanwhile
-  const along = Math.abs(to[0]) >= Math.abs(to[2]), n = along ? nx : nz, m = along ? nz : nx, a = along ? 1 : nx, b = along ? nx : 1, main = along ? to[0] : to[2], side = along ? to[2] : to[0], from = main > 0 ? n - 1 : 0, step = main > 0 ? -1 : 1, slip = side / Math.abs(main), far = cell * Math.sqrt(1 + slip * slip), falls = low * far, soft = 0.009 * far;
-  for (let q = 0; q < n; q++) {
-    const i = from + q * step;
-    for (let j = 0; j < m; j++) {
-      const k = i * a + j * b;
-      (out[k * 2] = NONE), (out[k * 2 + 1] = 1);
-      if (!q) continue;
-      const v = j + slip, c = Math.min(m - 2, Math.max(0, Math.floor(v))), t = Math.min(1, Math.max(0, v - c)), was = (i - step) * a, e = was + c * b, f = e + b, over = h[e] + (h[f] - h[e]) * t, shade = out[e * 2] + (out[f * 2] - out[e * 2]) * t;
-      if (v < 0 || v > m - 1) continue;
-      // (the edge begins sharp at each crest and is the softer the farther it has come)
-      if (over > shade) (out[k * 2] = over - falls), (out[k * 2 + 1] = 1 + soft);
-      else (out[k * 2] = shade - falls), (out[k * 2 + 1] = (out[e * 2 + 1] + (out[f * 2 + 1] - out[e * 2 + 1]) * t) + soft);
-    }
-  }
-}
+export { shadeOfHills } from '../paint/light';
 
 export interface Lamps {
   object: THREE.Group;
@@ -68,7 +42,7 @@ export interface Lamps {
 const same = (a: THREE.Vector3, b: P3, by: number): boolean => Math.abs(a.x - b[0]) < by && Math.abs(a.y - b[1]) < by && Math.abs(a.z - b[2]) < by;
 
 export function makeLamps(stage: Stage): Lamps {
-  const object = new THREE.Group(), second = new THREE.DirectionalLight(0xffffff, Math.PI), sky = new THREE.HemisphereLight(0xffffff, 0xffffff, Math.PI), hills = hillsOf(stage.air), around = environment();
+  const object = new THREE.Group(), second = new THREE.DirectionalLight(0xffffff, Math.PI), sky = new THREE.HemisphereLight(0xffffff, 0xffffff, Math.PI), hills = sweepOf(stage.air), around = environment();
   let sun!: Lamps['sun'], flat: THREE.Camera | null = null, off = 0, deep = 0, wide = 0;
   const shadows = (q: Quality): void => {
     const s = sun.shadow;
@@ -122,9 +96,7 @@ export function makeLamps(stage: Stage): Lamps {
     },
     update(f) {
       const { light: l } = f.now;
-      // (an eye, and a photograph's white, take some of the blue of what the sky lights for white: with all of it shade is slate and not shade)
-      const [r, g, b] = l.above, white = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-      sun.color.setRGB(...l.sun), sky.color.setRGB(r + (white - r) * PALE, g + (white - g) * PALE, b + (white - b) * PALE), sky.groundColor.setRGB(...l.below);
+      sun.color.setRGB(...l.sun), sky.color.setRGB(...paled(l.above)), sky.groundColor.setRGB(...l.below);
       sun.position.set(...l.to);
       const two = l.others[0];
       second.visible = !!two;
@@ -139,30 +111,22 @@ export function makeLamps(stage: Stage): Lamps {
     dispose: () => (sun.dispose(), second.dispose(), sky.dispose(), hills.dispose(), around.dispose()),
   };
 
-  function hillsOf(air: Air): { update(to: P3): void; changed(land: Land): void; dispose(): void } {
-    const data = new Float32Array(SWEEP * SWEEP * 2), half = new Uint16Array(SWEEP * SWEEP * 2), t = new THREE.DataTexture(half, SWEEP, SWEEP, THREE.RGFormat, THREE.HalfFloatType), at: THREE.Vector4 = air.uniforms.uHillsAt.value, last = new THREE.Vector3();
-    let h: Float32Array = new Float32Array(0), wide = 1;
+  function sweepOf(air: Air): { update(to: P3): void; changed(land: Land): void; dispose(): void } {
+    const data = new Float32Array(SWEEP * SWEEP * 2), half = new Uint16Array(SWEEP * SWEEP * 2), t = new THREE.DataTexture(half, SWEEP, SWEEP, THREE.RGFormat, THREE.HalfFloatType), at: THREE.Vector4 = air.uniforms.uHillsAt.value;
+    let h: Float32Array = new Float32Array(0), wide = 1, last: P3 = [9, 9, 9];
     (t.minFilter = t.magFilter = THREE.LinearFilter), (t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping);
     air.uniforms.uHills.value = t;
     const changed = (land: Land): void => {
-      // the place with as much again round it: hills outside throw their shade in
-      const { model, beyond: b } = land, [w, d] = model.size, long = Math.max(w, d) * (b ? 1.6 : 1);
-      (wide = long / (SWEEP - 1)), (h = new Float32Array(SWEEP * SWEEP));
-      for (let j = 0, k = 0; j < SWEEP; j++) for (let i = 0; i < SWEEP; i++, k++) {
-        const x = i * wide - long / 2, z = j * wide - long / 2;
-        if (Math.abs(x) <= w / 2 && Math.abs(z) <= d / 2) h[k] = cubic(land.height, land.nx, land.nz, (x + w / 2) / land.cell, (z + d / 2) / land.cell) + Math.max(0, cubic(land.ice, land.nx, land.nz, (x + w / 2) / land.cell, (z + d / 2) / land.cell));
-        else h[k] = b ? cubic(b.height, b.nx, b.nz, x / b.cell + (b.nx - 1) / 2, z / b.cell + (b.nz - 1) / 2) : -1e4;
-      }
-      at.set(-long / 2 - wide / 2, -long / 2 - wide / 2, 1 / (long + wide), 1 / (long + wide)), last.set(9, 9, 9);
+      const { high, wide: w, long } = hillsOf(land);
+      (wide = w), (h = high);
+      at.set(-long / 2 - wide / 2, -long / 2 - wide / 2, 1 / (long + wide), 1 / (long + wide)), (last = [9, 9, 9]);
     };
     changed(stage.land);
     return {
       changed,
       update(to) {
-        // (as the sun sinks shadows grow the faster: what counts is how far their ends have gone)
-        const by = MOVED * Math.max(0.02, to[1]) * (to[1] > 0 ? 1 : 100);
-        if (same(last, to, by)) return;
-        last.set(...to), shadeOfHills(h, SWEEP, SWEEP, wide, to, data);
+        if (!hasMoved(last, to)) return;
+        (last = to), shadeOfHills(h, SWEEP, SWEEP, wide, to, data);
         for (let i = 0; i < data.length; i++) half[i] = THREE.DataUtils.toHalfFloat(Math.max(-65000, Math.min(65000, data[i])));
         t.needsUpdate = true;
       },
