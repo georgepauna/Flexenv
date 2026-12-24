@@ -8,7 +8,7 @@ qualities, weather, seasons, snow and ice, water, game data, the view for three.
 Five scenes were made with [Flexoid](https://github.com/georgepauna/Flexoid) and Flexitect as `CONTRACT.md` says (medieval, norse, a caravan's oasis, the south seas, another planet: houses with their yards on sites the land offered, ways between
 them, people before the door): yards, floors, ways, colliders and light fit, and no library knows of another.
 
-The core is there a second time as C++, made from the TypeScript ([NATIVE.md](NATIVE.md)). It gives every one of the 2,260 fingerprints, built by GCC on Windows and by Clang on Linux; MSVC does not build it yet. All in all it is as fast as the TypeScript, but takes 1.3 to 1.4 times as long to make a land.
+The core is there a second time as C++, made from the TypeScript ([NATIVE.md](NATIVE.md)). It gives every one of the 2,260 fingerprints, built by GCC and by MSVC on Windows and by Clang on Linux, and is faster than the TypeScript: about 1.6 times all in all, a little at a land.
 
 ## What has not been tried
 

@@ -8,6 +8,8 @@ file(GLOB CORE CONFIGURE_DEPENDS js/*.cpp gen/*.cpp)
 add_library(flexenv STATIC ${CORE})
 target_include_directories(flexenv PUBLIC js gen)
 target_compile_features(flexenv PUBLIC cxx_std_20)
+# (a name of its own for what js/ is here: a game may have another library in it that stands on the same files)
+target_compile_definitions(flexenv PUBLIC JS_ABI=flexenv)
 # Numbers are those of JavaScript to the last bit: no two steps in one, and nothing put in another order.
 if(MSVC)
   # (Visual Studio's own builds take one file of a library at a time if not told otherwise)

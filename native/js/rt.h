@@ -5,7 +5,9 @@
 // a shape (which name is in which slot), and every place that reads a property remembers the shape it saw last. Memory is
 // marked and swept; the stack is looked through for whatever may be a pointer, so compiled code keeps no lists of its own.
 //
-// One thread at a time: the state below belongs to the library, not to a thread.
+// Everything that changes is kept in one place, `rt()`. Built plainly there is one of it, and one thread at a time may be in
+// the library. Built with FLEX_THREADS every thread has its own: its own heap, strings and tables, nothing shared and nothing
+// locked, so as many buildings are made at once as there are threads. What passes between threads is plain data.
 #pragma once
 #include <cmath>
 #include <cstdint>
@@ -24,7 +26,7 @@
 #define JS_COLD __attribute__((noinline))
 #endif
 
-namespace js {
+JS_BEGIN
 
 /**
  * A value is a double, or one of the numbers that are none and that no arithmetic gives. `undefined` is one of those that
@@ -126,7 +128,8 @@ JS_INLINE bool truthy(V v) { return isPtr(v) && cell(v)->kind != STR ? true : tr
 JS_INLINE bool truthy(double d) { return d == d && d != 0; }
 JS_INLINE bool truthy(bool b) { return b; }
 int32_t toInt32Slow(double d);
-JS_INLINE int32_t toInt32(double d) { const int32_t i = (int32_t)(int64_t)d; return (double)i == d ? i : toInt32Slow(d); }
+/** The low 32 bits of the whole part. All that goes into 64 bits is cut off there; a processor answers what does not with the least or the greatest there is, or, for what is no number, with nought. */
+JS_INLINE int32_t toInt32(double d) { const int64_t i = (int64_t)d; return i != INT64_MIN && i != INT64_MAX ? (int32_t)(uint32_t)(uint64_t)i : toInt32Slow(d); }
 bool sameSlow(V a, V b);
 /** `a < b` of what may be text or numbers: -1, 0, 1, or 2 where they cannot be compared. */
 int order(V a, V b);
@@ -156,9 +159,11 @@ V typeOf(V v);
 V strSlice(V s, double from, V to);
 V strSplit(V s, V by);
 V strReplace(V s, V what, V with);
-bool strStarts(V s, V t);
+bool strStarts(V s, V t, V from = U);
 bool strEnds(V s, V t);
-double strIndexOf(V s, V t);
+double strIndexOf(V s, V t, V from = U);
+double strLastIndexOf(V s, V t, V from = U);
+V strOfCodes(std::initializer_list<double> codes);
 V strTrim(V s);
 V strPad(V s, double n, V with);
 double strCode(V s, double i);
@@ -175,22 +180,42 @@ V regexExec(V re, V s);
 
 // ---- memory
 struct Heap {
-  size_t since = 0, limit = 96u << 20, live = 0, floor = 96u << 20;
+  // (so much is made before what is still wanted is looked for; it grows with what is kept. More of it is not faster: it only leaves the processor's own memory)
+  size_t since = 0, limit = 16u << 20, live = 0, floor = 16u << 20;
   uint64_t runs = 0;
   double spent = 0;
 };
-extern Heap heap;
 void* allocSlow(size_t bytes, int size);
 struct FreeCell { uint64_t head; FreeCell* next; };
-extern FreeCell* freeCells[];
 extern const uint8_t sizeClass[];
 constexpr size_t SMALL = 1024;
+constexpr int CLASSES = 17;
+struct Inside;
+/** All there is that changes. */
+struct Rt {
+  FreeCell* freeCells[CLASSES] = {};
+  /** Below this the stack is nearly spent. A call that goes round in circles is then an error that can be caught, as it is in JavaScript, and not the end of the game. */
+  uintptr_t stackFloor = 0;
+  /** The shape with no names, and what every Error has. */
+  Shape* plain = nullptr;
+  V errorProto{TAG_UNDEF};
+  void* stackBase = nullptr;
+  Heap heap;
+  Inside* in = nullptr;
+};
+#if defined(FLEX_THREADS)
+extern constinit thread_local Rt* rtNow;
+JS_INLINE Rt& rt() { return *rtNow; }
+#else
+extern Rt rtOne;
+JS_INLINE Rt& rt() { return rtOne; }
+#endif
 JS_INLINE Cell* alloc(size_t bytes, Kind kind) {
   Cell* c;
   if (bytes <= SMALL) {
     const int s = sizeClass[(bytes + 15) >> 4];
-    FreeCell* f = freeCells[s];
-    if (f) freeCells[s] = f->next, c = (Cell*)f;
+    FreeCell** at = &rt().freeCells[s], *f = *at;
+    if (f) *at = f->next, c = (Cell*)f;
     else c = (Cell*)allocSlow(bytes, s);
   } else c = (Cell*)allocSlow(bytes, -1);
   c->kind = kind, c->mark = 0, c->flags = 0, c->aux = 0, c->shape = nullptr;
@@ -199,11 +224,14 @@ JS_INLINE Cell* alloc(size_t bytes, Kind kind) {
 /** A place outside the heap that holds a value for good. */
 void root(V* v);
 void collect();
-/** Where the stack of the thread that works begins. Called by whatever enters the library. */
+/** Where the stack of the thread that works begins. Made by whatever enters the library, on every thread that does. */
 struct Enter { Enter(); ~Enter(); void* had; };
+/** Gives back all the memory of the library on this thread, with everything that was made in it. Not from inside an Enter. A thread that ends does it by itself. */
+void leave();
+/** What is to be done when that happens. */
+void atLeave(void* what, void (*then)(void*));
 
 // ---- objects
-extern Shape* plain;
 Shape* shapeWith(Shape* s, Str* k);
 Shape* shapeOf(Obj* proto, std::initializer_list<Str*> keys);
 Shape* rootShape(Obj* proto);
@@ -257,15 +285,14 @@ V newObject();
 /** `Object.create(proto, { name: { value } })`: an object that has what another has, and some things of its own over it. */
 V create(V proto, V described);
 V newError(V proto, V message);
-extern V errorProto;
+/** What every RangeError, TypeError and the like has. */
+V errorNamed(const char* name);
 
 // ---- functions
 V fnv(Code code, uint32_t arity, std::initializer_list<V> caps);
 [[noreturn]] JS_COLD void notCallable(V f);
-/** Below this the stack is nearly spent. A call that goes round in circles is then an error that can be caught, as it is in JavaScript, and not the end of the game. */
-extern uintptr_t stackFloor;
 [[noreturn]] JS_COLD void tooDeep();
-JS_INLINE void mindStack() { volatile char here; if ((uintptr_t)&here < stackFloor) tooDeep(); }
+JS_INLINE void mindStack() { volatile char here; if ((uintptr_t)&here < rt().stackFloor) tooDeep(); }
 JS_INLINE V callv(V f, V me, const V* a, int n) { mindStack();
   if (!isFn(f)) notCallable(f);
   Fn* g = (Fn*)cell(f);
@@ -553,7 +580,7 @@ JS_INLINE double round(double x) { const double f = js::floor(x), r = x - f >= 0
 JS_INLINE double sign(double x) { return x > 0 ? 1 : x < 0 ? -1 : x != x ? std::nan("") : x; }
 JS_INLINE double mod(double a, double b) {
   const uint32_t x = (uint32_t)(int64_t)a, y = (uint32_t)(int64_t)b;
-  return (double)x == a && (double)y == b && y && !(x == 0 && std::signbit(a)) ? (double)(x % y) : std::fmod(a, b);
+  return (double)x == a && (double)y == b && y && !(x == 0 && std::signbit(a)) ? (double)(x % y) : a != a || b != b ? std::nan("") : std::fmod(a, b);
 }
 /** A rest as a place in a list: -1, where nothing is, for a rest of nothing. */
 JS_INLINE int64_t irem(int64_t a, int64_t b) { return b ? a % b : -1; }
@@ -565,4 +592,4 @@ double hypotOf(V list);
 V jsonText(V v);
 V jsonParse(const std::string& s);
 
-}  // namespace js
+JS_END

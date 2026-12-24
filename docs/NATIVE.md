@@ -20,12 +20,12 @@ npm ci --prefix native     # once: the TypeScript 5 that the translator asks for
 npm run native             # makes the C++, builds it and asks it for every fingerprint
 ```
 
-It needs CMake and **GCC or Clang**, with C++20. MSVC does not build it yet: it refuses one line of `js/jsmath.cpp`, a division by a constant 0. With that line written otherwise it gave every fingerprint too. So on Windows say which compiler, for CMake takes MSVC there by itself: `CMAKE_GENERATOR="MinGW Makefiles" CXX=g++`. `NATIVE_BUILD` names another folder to build in. One to two minutes the first time.
+It needs CMake and a compiler with C++20. GCC 13 and MSVC 14.44 on Windows and Clang 14 on Linux each give all 2,260 fingerprints. CMake takes MSVC on Windows by itself, which is the slowest at building it: three to four minutes, and GCC one. `CMAKE_GENERATOR="MinGW Makefiles" CXX=g++` asks for GCC, and `NATIVE_BUILD` names another folder to build in.
 
 | In `native/` | |
 |---|---|
 | `translate/` | makes C++ from TypeScript, by the types TypeScript's own compiler finds. What it cannot say it names, with file and line, and ends with 1 |
-| `js/` | what of JavaScript the made code stands on: numbers, text, objects, lists, memory, and a twin of `polygon-clipping` |
+| `js/` | what of JavaScript the made code stands on: numbers, text, objects, lists, memory, and a twin of `polygon-clipping`. A program with two libraries that do so gives each a name for it (`JS_ABI`, here `flexenv`) |
 | `prints/` | a program that asks the C++ for every case of `tests/prints.json` |
 | `gen/`, `build/` | what is made; not kept in the repository |
 
@@ -34,28 +34,28 @@ It needs CMake and **GCC or Clang**, with C++20. MSVC does not build it yet: it 
 `src/core.ts` is what is made into C++: all of the library but what only JavaScript has a use for, which `src/index.ts` adds (packing a land for a worker, and the queue with its promises). So in what `src/core.ts` reaches:
 
 - no `async`, no promises, no workers, no `TextEncoder`;
-- no class that is gone through with `for ... of`: the translator leaves its iterator out, **and that shows only when it runs**. A `Cover` is gone through by its `ids` and `shares`;
-- a list of numbers that is read at every point names its kind (`Float32Array`, not `ArrayLike<number>`): of an open kind, C++ asks at every read;
+- no class that is gone through with `for ... of`: the translator has no word for its iterator, and says where it met one. A `Cover` is gone through by its `ids` and `shares`;
+- a list of numbers that is read at every point names its kind (`Float32Array`, not `ArrayLike<number>`) and stands under a `const` name: then C++ asks once what it is, and else at every read;
 - a function that is kept must not change the counter of the loop it was made in;
 - a module is no object to look a name up in.
 
 What is made in pieces in JavaScript (a `function*`, behind `prepare`) is made in one go in C++: the first pieces of a land then come as one long one, which in a game belongs on a thread of its own.
 
-**All in all it is as fast as Node, and slower at a land.** A fifth of the fingerprints on one thread, GCC 13 beside Node 24, both at the same moment and each on a fast core of its own:
+**It is faster than Node, at every kind of thing that takes long enough to be timed.** A fifth of the fingerprints on one thread, GCC 13 beside Node 24, both at the same moment and each on a fast core of its own, the better of two runs:
 
 | | C++ | Node |
 |---|---|---|
-| all of it | 6.2 s | 6.8 s |
-| 10 lands | 3.3 s | 2.6 s |
-| 160 plants | 0.69 s | 0.84 s |
-| 60 surfaces | 0.49 s | 0.61 s |
-| 33 rocks | 0.36 s | 0.59 s |
-| 14 tiles of ground | 0.28 s | 0.39 s |
+| all of it | 4.2 s | 6.7 s |
+| 10 lands | 1.9 s | 2.6 s |
+| 160 plants | 0.58 s | 0.84 s |
+| 60 surfaces | 0.38 s | 0.53 s |
+| 33 rocks | 0.29 s | 0.56 s |
+| 14 tiles of ground | 0.20 s | 0.41 s |
 | 56 leaves | 0.14 s | 0.30 s |
 
-A land takes 1.3 times as long as in Node here, and 1.4 times over all 48. What is left of that lies in `js/` and `translate/`: every number read from a list asks again of what kind the list is and how long, and a number over 2^31 goes a long way round to become a whole one. In a trial without the two, and with small functions built into whoever calls them, the 48 lands took 11.3 s in both, and every one was the same.
+All 48 lands take 9.6 s, and 11.0 s in Node: at a land the two are closest.
 
-Measure the two at the same moment and on the same kind of core: Windows puts a program without a window on the slow ones, which made the first numbers here far too bad.
+Measure the two at the same moment and on the same kind of core: Windows puts a program without a window on the slow ones.
 
 **Not known yet**: what it does with several threads, and how it is on a telephone.
 

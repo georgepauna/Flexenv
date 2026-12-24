@@ -2,7 +2,14 @@
 #pragma once
 #include <cstdint>
 
-namespace js {
+// (two libraries in one program may each bring this along, and not the same version of it: their names are kept apart)
+#ifndef JS_ABI
+#define JS_ABI flex
+#endif
+#define JS_BEGIN namespace js { inline namespace JS_ABI {
+#define JS_END } }
+
+JS_BEGIN
 double sin(double x);
 double cos(double x);
 double tan(double x);
@@ -19,4 +26,4 @@ double pow(double x, double y);
 double hypot(const double* v, int n);
 inline double hypot(double a, double b) { const double v[2] = {a, b}; return hypot(v, 2); }
 inline double hypot(double a, double b, double c) { const double v[3] = {a, b, c}; return hypot(v, 3); }
-}  // namespace js
+JS_END

@@ -6,6 +6,7 @@
 #include <csetjmp>
 #include <cstdio>
 #include <cstdlib>
+#include <deque>
 #include <unordered_map>
 
 #if defined(_WIN32)
@@ -21,27 +22,52 @@
 #include <sys/mman.h>
 #endif
 
-namespace js {
+JS_BEGIN
 
 // ---- memory ---------------------------------------------------------------------------------------------------------
-Heap heap;
-constexpr int SIZES[] = {32, 48, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384, 512, 640, 768, 1024}, CLASSES = sizeof(SIZES) / sizeof(SIZES[0]);
+constexpr int SIZES[] = {32, 48, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384, 512, 640, 768, 1024};
+static_assert(sizeof(SIZES) / sizeof(SIZES[0]) == CLASSES);
 constexpr size_t BLOCK = 65536, HEAD = 64;
-FreeCell* freeCells[CLASSES];
 // (which class so many sixteens of bytes go in)
 const uint8_t sizeClass[65] = {0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 11, 11, 12, 12, 12, 12, 13, 13, 13, 13, 13, 13, 13, 13, 14, 14, 14, 14, 14, 14, 14, 14, 15, 15, 15, 15, 15, 15, 15, 15, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16};
 
 struct Block { uint32_t size; int32_t cls; size_t bytes; };
+/** The names the code here asks for itself. */
+struct Names {
+#define WORD(x) Str* x = intern(#x);
+  WORD(length) WORD(size) WORD(buffer) WORD(byteLength) WORD(byteOffset) WORD(hasOwnProperty) WORD(message)
+  WORD(push) WORD(pop) WORD(shift) WORD(slice) WORD(splice) WORD(reverse) WORD(includes) WORD(indexOf) WORD(join) WORD(concat) WORD(sort) WORD(map) WORD(filter) WORD(forEach) WORD(some) WORD(every)
+  WORD(get) WORD(set) WORD(has) WORD(add) WORD(toFixed) WORD(toString) WORD(split) WORD(startsWith) WORD(endsWith) WORD(replace) WORD(trim) WORD(toLowerCase)
+  WORD(number) WORD(string) WORD(boolean) WORD(undefined) WORD(function) WORD(object)
+#undef WORD
+  Str* remove = intern("delete");
+};
+/** What only this file asks for. */
+struct Inside {
+  std::vector<Block*> blocks, spare;
+  std::unordered_map<uintptr_t, Block*> pages;
+  uintptr_t lowest = ~(uintptr_t)0, highest = 0;
+  std::vector<V*> roots;
+  std::deque<V> kept;
+  std::vector<Cell*> todo;
+  std::vector<Map*> weak;
+  V thrown = U;
+  std::vector<Str*> interned = std::vector<Str*>(4096, nullptr);
+  uint32_t internedN = 0;
+  std::vector<Shape*> shapes;
+  std::unordered_map<uint64_t, Shape*> kids, ofErrors;
+  std::unordered_map<std::string, V> errors;
+  std::vector<std::pair<void*, void (*)(void*)>> ends;
+  Names* names = nullptr;
+};
+#if defined(FLEX_THREADS)
+constinit thread_local Rt* rtNow = nullptr;
+#else
+Rt rtOne;
+#endif
+static JS_INLINE Names& names() { return *rt().in->names; }
+static Shape* newShape() { Shape* s = new Shape(); rt().in->shapes.push_back(s); return s; }
 namespace {
-std::vector<Block*> blocks;
-std::unordered_map<uintptr_t, Block*> pages;
-uintptr_t lowest = ~(uintptr_t)0, highest = 0;
-std::vector<Block*> spare;
-std::vector<V*> roots;
-std::vector<Cell*> todo;
-std::vector<Map*> weak;
-void* stackBase = nullptr;
-V thrown = U;
 
 void* reserve(size_t bytes) {
 #if defined(_WIN32)
@@ -67,19 +93,20 @@ void giveBack(void* p, size_t bytes) {
 #endif
 }
 Block* blockOf(size_t bytes, uint32_t size, int cls) {
+  Inside& in = *rt().in;
   Block* b;
-  if (cls >= 0 && !spare.empty()) b = spare.back(), spare.pop_back();
+  if (cls >= 0 && !in.spare.empty()) b = in.spare.back(), in.spare.pop_back();
   else b = (Block*)reserve(bytes);
   b->size = size, b->cls = cls, b->bytes = bytes;
-  blocks.push_back(b);
-  for (uintptr_t p = (uintptr_t)b; p < (uintptr_t)b + bytes; p += BLOCK) pages[p >> 16] = b;
-  lowest = std::min(lowest, (uintptr_t)b), highest = std::max(highest, (uintptr_t)b + bytes);
+  in.blocks.push_back(b);
+  for (uintptr_t p = (uintptr_t)b; p < (uintptr_t)b + bytes; p += BLOCK) in.pages[p >> 16] = b;
+  in.lowest = std::min(in.lowest, (uintptr_t)b), in.highest = std::max(in.highest, (uintptr_t)b + bytes);
   return b;
 }
-Cell* cellAt(uintptr_t p) {
-  if (p < lowest || p >= highest) return nullptr;
-  const auto it = pages.find(p >> 16);
-  if (it == pages.end()) return nullptr;
+Cell* cellAt(const Inside& in, uintptr_t p) {
+  if (p < in.lowest || p >= in.highest) return nullptr;
+  const auto it = in.pages.find(p >> 16);
+  if (it == in.pages.end()) return nullptr;
   Block* b = it->second;
   const uintptr_t first = (uintptr_t)b + HEAD;
   if (p < first) return nullptr;
@@ -87,37 +114,37 @@ Cell* cellAt(uintptr_t p) {
   if (b->cls >= 0 && (uintptr_t)c + b->size > (uintptr_t)b + BLOCK) return nullptr;
   return c->kind == FREE ? nullptr : c;
 }
-inline void markCell(Cell* c) { if (!c->mark) c->mark = 1, todo.push_back(c); }
-inline void markV(V v) { if (isPtr(v)) markCell(cell(v)); }
-void drain() {
-  while (!todo.empty()) {
-    Cell* c = todo.back();
-    todo.pop_back();
+inline void markCell(Inside& in, Cell* c) { if (!c->mark) c->mark = 1, in.todo.push_back(c); }
+inline void markV(Inside& in, V v) { if (isPtr(v)) markCell(in, cell(v)); }
+void drain(Inside& in) {
+  while (!in.todo.empty()) {
+    Cell* c = in.todo.back();
+    in.todo.pop_back();
     switch (c->kind) {
       case FN: {
         Fn* f = (Fn*)c;
-        for (uint32_t i = 0; i < f->held; i++) markV(f->caps()[i]);
+        for (uint32_t i = 0; i < f->held; i++) markV(in, f->caps()[i]);
       }
         [[fallthrough]];
       case OBJ: {
         Obj* o = (Obj*)c;
         if (o->shape) {
-          if (o->shape->proto) markCell(o->shape->proto);
-          for (uint32_t i = 0; i < o->shape->n; i++) markV(o->slots[i]);
+          if (o->shape->proto) markCell(in, o->shape->proto);
+          for (uint32_t i = 0; i < o->shape->n; i++) markV(in, o->slots[i]);
         }
         break;
       }
       case ARR: {
         Arr* a = (Arr*)c;
-        for (uint32_t i = 0; i < a->len; i++) markV(a->d[i]);
+        for (uint32_t i = 0; i < a->len; i++) markV(in, a->d[i]);
         break;
       }
-      case BOX: markV(((Box*)c)->v); break;
-      case TYPED: if (((Typed*)c)->of) markCell(((Typed*)c)->of); break;
+      case BOX: markV(in, ((Box*)c)->v); break;
+      case TYPED: if (((Typed*)c)->of) markCell(in, ((Typed*)c)->of); break;
       case MAP: {
         Map* m = (Map*)c;
-        if (m->flags & 2) { weak.push_back(m); break; }
-        for (uint32_t i = 0; i < m->used; i++) if (m->e[i].k.b != HOLE) markV(m->e[i].k), markV(m->e[i].v);
+        if (m->flags & 2) { in.weak.push_back(m); break; }
+        for (uint32_t i = 0; i < m->used; i++) if (m->e[i].k.b != HOLE) markV(in, m->e[i].k), markV(in, m->e[i].v);
         break;
       }
       default: break;
@@ -138,7 +165,7 @@ void letGo(Cell* c) {
     default: break;
   }
 }
-JS_COLD void scanStack() {
+JS_COLD void scanStack(Inside& in) {
   std::jmp_buf regs;
 #if defined(__GNUC__) || defined(__clang__)
   // (setjmp of some systems hides what it keeps; this has every register that a caller may hold something in put on the stack)
@@ -146,15 +173,14 @@ JS_COLD void scanStack() {
 #endif
   setjmp(regs);
   volatile uintptr_t here = 0;
-  const uintptr_t from = std::min((uintptr_t)&regs, (uintptr_t)&here) & ~(uintptr_t)7, to = (uintptr_t)stackBase;
+  const uintptr_t from = std::min((uintptr_t)&regs, (uintptr_t)&here) & ~(uintptr_t)7, to = (uintptr_t)rt().stackBase;
   for (uintptr_t p = from; p < to; p += 8) {
     const uint64_t w = *(const uint64_t*)p;
-    if (Cell* c = cellAt((uintptr_t)(w >= TAG_PTR ? w & PTR_MASK : w))) markCell(c);
+    if (Cell* c = cellAt(in, (uintptr_t)(w >= TAG_PTR ? w & PTR_MASK : w))) markCell(in, c);
   }
 }
 }  // namespace
 
-uintptr_t stackFloor = 0;
 static uintptr_t stackEnd() {
 #ifdef _WIN32
   ULONG_PTR lo = 0, hi = 0;
@@ -169,41 +195,93 @@ static uintptr_t stackEnd() {
 #endif
 }
 void tooDeep() {
-  const uintptr_t floor = stackFloor;
-  stackFloor = 0;  // (saying so takes some of what is left)
-  const V why = newError(errorProto, str("Maximum call stack size exceeded"));
-  stackFloor = floor;
+  const uintptr_t floor = rt().stackFloor;
+  rt().stackFloor = 0;  // (saying so takes some of what is left)
+  const V why = newError(rt().errorProto, str("Maximum call stack size exceeded"));
+  rt().stackFloor = floor;
   throwV(why);
 }
-Enter::Enter() : had(stackBase) {
-  if (stackBase) return;
-  stackBase = (void*)(this + 1);
-  const uintptr_t end = stackEnd() + 96 * 1024, most = (uintptr_t)this - 16 * 1024 * 1024;
-  stackFloor = end > most ? end : most;
+void root(V* v) { rt().in->roots.push_back(v); }
+void atLeave(void* what, void (*then)(void*)) { rt().in->ends.push_back({what, then}); }
+#if defined(FLEX_THREADS)
+namespace { struct Last { bool on = false; ~Last() { if (on) leave(); } }; thread_local Last last; }
+#endif
+static void begin() {
+#if defined(FLEX_THREADS)
+  rtNow = new Rt();
+  last.on = true;
+#endif
+  rt().in = new Inside();
+  rt().plain = newShape();
+  rt().in->names = new Names();
+  root(&rt().errorProto);
+  rt().errorProto = newObject();
+  define(rt().errorProto, intern("name"), lit("Error"));
 }
-Enter::~Enter() { stackBase = had; }
-
-void root(V* v) { roots.push_back(v); }
+void leave() {
+#if defined(FLEX_THREADS)
+  if (!rtNow) return;
+#endif
+  if (!rt().in || rt().stackBase) return;
+  Inside& in = *rt().in;
+  for (size_t i = in.ends.size(); i-- > 0;) in.ends[i].second(in.ends[i].first);
+  for (Block* b : in.blocks) {
+    const uint32_t n = b->cls < 0 ? 1 : (uint32_t)((BLOCK - HEAD) / b->size);
+    for (uint32_t i = 0; i < n; i++) { Cell* c = (Cell*)((uint8_t*)b + HEAD + (size_t)i * b->size); if (c->kind != FREE) letGo(c); }
+    giveBack(b, b->bytes);
+  }
+  for (Block* b : in.spare) giveBack(b, BLOCK);
+  for (Shape* s : in.shapes) delete s;
+  delete in.names;
+  delete &in;
+#if defined(FLEX_THREADS)
+  delete rtNow;
+  rtNow = nullptr;
+#else
+  const size_t floor = rtOne.heap.floor;
+  rtOne = Rt();
+  rtOne.heap.floor = floor;
+#endif
+}
+static void* baseNow() {
+#if defined(FLEX_THREADS)
+  if (!rtNow) begin();
+#else
+  if (!rtOne.in) begin();
+#endif
+  return rt().stackBase;
+}
+Enter::Enter() : had(baseNow()) {
+  if (had) return;
+  rt().stackBase = (void*)(this + 1);
+  const uintptr_t end = stackEnd() + 96 * 1024, most = (uintptr_t)this - 16 * 1024 * 1024;
+  rt().stackFloor = end > most ? end : most;
+}
+Enter::~Enter() { rt().stackBase = had; }
 
 void collect() {
-  if (!stackBase) return;
+  Rt& r0 = rt();
+  if (!r0.stackBase) return;
+  Inside& in = *r0.in;
+  Heap& heap = r0.heap;
   const auto t0 = std::chrono::steady_clock::now();
-  todo.clear(), weak.clear();
-  for (V* r : roots) markV(*r);
-  markV(thrown);
-  scanStack();
-  drain();
+  in.todo.clear(), in.weak.clear();
+  for (V* r : in.roots) markV(in, *r);
+  for (V v : in.kept) markV(in, v);
+  markV(in, in.thrown);
+  scanStack(in);
+  drain(in);
   for (bool more = true; more;) {
     more = false;
-    const std::vector<Map*> ws = weak;
+    const std::vector<Map*> ws = in.weak;
     for (Map* m : ws)
       for (uint32_t i = 0; i < m->used; i++)
-        if (m->e[i].k.b != HOLE && (!isPtr(m->e[i].k) || cell(m->e[i].k)->mark) && isPtr(m->e[i].v) && !cell(m->e[i].v)->mark) markV(m->e[i].v), more = true;
-    drain();
+        if (m->e[i].k.b != HOLE && (!isPtr(m->e[i].k) || cell(m->e[i].k)->mark) && isPtr(m->e[i].v) && !cell(m->e[i].v)->mark) markV(in, m->e[i].v), more = true;
+    drain(in);
   }
   {
     std::vector<Map*> ws;
-    ws.swap(weak);
+    ws.swap(in.weak);
     std::sort(ws.begin(), ws.end());
     ws.erase(std::unique(ws.begin(), ws.end()), ws.end());
     for (Map* m : ws)
@@ -211,20 +289,20 @@ void collect() {
         if (m->e[i].k.b != HOLE && isPtr(m->e[i].k) && !cell(m->e[i].k)->mark) mapDelete(ptr(m), m->e[i].k);
   }
   size_t live = 0;
-  for (auto& f : freeCells) f = nullptr;
+  for (auto& f : r0.freeCells) f = nullptr;
   size_t kept = 0;
-  for (Block* b : blocks) {
+  for (Block* b : in.blocks) {
     uint8_t* first = (uint8_t*)b + HEAD;
     if (b->cls < 0) {
       Cell* c = (Cell*)first;
-      if (c->mark) { if (c->mark == 1) c->mark = 0; live += b->bytes; blocks[kept++] = b; continue; }
+      if (c->mark) { if (c->mark == 1) c->mark = 0; live += b->bytes; in.blocks[kept++] = b; continue; }
       letGo(c);
-      for (uintptr_t p = (uintptr_t)b; p < (uintptr_t)b + b->bytes; p += BLOCK) pages.erase(p >> 16);
+      for (uintptr_t p = (uintptr_t)b; p < (uintptr_t)b + b->bytes; p += BLOCK) in.pages.erase(p >> 16);
       giveBack(b, b->bytes);
       continue;
     }
     const uint32_t n = (uint32_t)((BLOCK - HEAD) / b->size);
-    FreeCell* list = freeCells[b->cls];
+    FreeCell* list = r0.freeCells[b->cls];
     uint32_t used = 0;
     for (uint32_t i = n; i-- > 0;) {
       Cell* c = (Cell*)(first + (size_t)i * b->size);
@@ -240,18 +318,20 @@ void collect() {
       FreeCell* f = (FreeCell*)c;
       f->head = 0, f->next = list, list = f;
     }
-    if (used) { freeCells[b->cls] = list; blocks[kept++] = b; }
-    else pages.erase((uintptr_t)b >> 16), spare.push_back(b);
+    if (used) { r0.freeCells[b->cls] = list; in.blocks[kept++] = b; }
+    else in.pages.erase((uintptr_t)b >> 16), in.spare.push_back(b);
   }
-  blocks.resize(kept);
+  in.blocks.resize(kept);
   // (what is free for good is given back, but for as much as is likely to be asked for again)
-  while (spare.size() * BLOCK > heap.floor) giveBack(spare.back(), BLOCK), spare.pop_back();
+  while (in.spare.size() * BLOCK > heap.floor) giveBack(in.spare.back(), BLOCK), in.spare.pop_back();
   heap.live = live, heap.since = 0, heap.limit = std::max(heap.floor, live);
   heap.runs++;
   heap.spent += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
 }
 
 JS_COLD void* allocSlow(size_t bytes, int s) {
+  Heap& heap = rt().heap;
+  FreeCell** freeCells = rt().freeCells;
   if (heap.since > heap.limit) collect();
   if (s < 0) {
     const size_t all = (HEAD + bytes + BLOCK - 1) & ~(BLOCK - 1);
@@ -277,7 +357,7 @@ JS_COLD void* allocSlow(size_t bytes, int s) {
 static void* room(size_t bytes) {
   void* p = std::malloc(bytes ? bytes : 1);
   if (!p) throw std::bad_alloc();
-  heap.since += bytes;
+  rt().heap.since += bytes;
   return p;
 }
 
@@ -321,30 +401,27 @@ static Str* ofUtf8(const char* p, size_t n) {
   return ofUnits(u.data(), (uint32_t)u.size());
 }
 namespace {
-struct Interned { std::vector<Str*> t; uint32_t n = 0; };
-Interned& interned() { static Interned i; return i; }
 Str* internStr(Str* s) {
   if (s->flags & 2) return s;
-  Interned& in = interned();
-  if (in.t.empty()) in.t.assign(4096, nullptr);
+  std::vector<Str*>& all = rt().in->interned;
   const uint32_t h = hashS(s);
-  uint32_t m = (uint32_t)in.t.size() - 1, i = h & m;
-  for (; in.t[i]; i = (i + 1) & m) if (in.t[i]->hash == h && eq(in.t[i], s)) return in.t[i];
+  uint32_t m = (uint32_t)all.size() - 1, i = h & m;
+  for (; all[i]; i = (i + 1) & m) if (all[i]->hash == h && eq(all[i], s)) return all[i];
   Str* k = strRoom(s->aux, s->wide());
   std::memcpy((void*)k->c8(), s->c8(), (size_t)s->aux * (s->wide() ? 2 : 1));
   k->flags |= 2, k->mark = 2, k->hash = h;
   // (written as a place in an array is: digits, with no nought before them)
   if (k->aux && k->aux < 10 && !k->wide()) {
-    uint32_t v = 0; bool all = k->aux == 1 || k->c8()[0] != '0';
-    for (uint32_t q = 0; all && q < k->aux; q++) { if (k->c8()[q] < '0' || k->c8()[q] > '9') all = false; else v = v * 10 + (k->c8()[q] - '0'); }
-    if (all) k->index = v + 1;
+    uint32_t v = 0; bool digits = k->aux == 1 || k->c8()[0] != '0';
+    for (uint32_t q = 0; digits && q < k->aux; q++) { if (k->c8()[q] < '0' || k->c8()[q] > '9') digits = false; else v = v * 10 + (k->c8()[q] - '0'); }
+    if (digits) k->index = v + 1;
   }
-  in.t[i] = k;
-  if (++in.n * 2 > in.t.size()) {
-    std::vector<Str*> t(in.t.size() * 2, nullptr);
+  all[i] = k;
+  if (++rt().in->internedN * 2 > all.size()) {
+    std::vector<Str*> t(all.size() * 2, nullptr);
     m = (uint32_t)t.size() - 1;
-    for (Str* x : in.t) if (x) { uint32_t q = x->hash & m; while (t[q]) q = (q + 1) & m; t[q] = x; }
-    in.t.swap(t);
+    for (Str* x : all) if (x) { uint32_t q = x->hash & m; while (t[q]) q = (q + 1) & m; t[q] = x; }
+    all.swap(t);
   }
   return k;
 }
@@ -465,8 +542,8 @@ V add(V a, V b) {
   return num(toNum(a) + toNum(b));
 }
 V typeOf(V v) {
-  static const V n = lit("number"), s = lit("string"), b = lit("boolean"), u = lit("undefined"), f = lit("function"), o = lit("object");
-  return isNum(v) ? n : isU(v) ? u : isBool(v) ? b : isStr(v) ? s : isFn(v) ? f : o;
+  const Names& n = names();
+  return ptr(isNum(v) ? n.number : isU(v) ? n.undefined : isBool(v) ? n.boolean : isStr(v) ? n.string : isFn(v) ? n.function : n.object);
 }
 static double clampAt(V v, double other, double n) {
   double d = isU(v) ? other : toNum(v);
@@ -486,15 +563,26 @@ static int64_t findIn(const Str* s, const Str* t, uint32_t from) {
   for (uint32_t i = from; i + t->aux <= s->aux; i++) { uint32_t k = 0; while (k < t->aux && s->at(i + k) == t->at(k)) k++; if (k == t->aux) return i; }
   return -1;
 }
-bool strStarts(V a, V b) { const Str *s = toStr(a), *t = toStr(b); if (t->aux > s->aux) return false; for (uint32_t i = 0; i < t->aux; i++) if (s->at(i) != t->at(i)) return false; return true; }
+bool strStarts(V a, V b, V from) { const Str *s = toStr(a), *t = toStr(b); const double at = isU(from) ? 0 : std::fmax(0, std::trunc(toNum(from))); if (at + t->aux > s->aux) return false; for (uint32_t i = 0; i < t->aux; i++) if (s->at((uint32_t)at + i) != t->at(i)) return false; return true; }
 bool strEnds(V a, V b) { const Str *s = toStr(a), *t = toStr(b); if (t->aux > s->aux) return false; for (uint32_t i = 0; i < t->aux; i++) if (s->at(s->aux - t->aux + i) != t->at(i)) return false; return true; }
-double strIndexOf(V a, V b) { return (double)findIn(toStr(a), toStr(b), 0); }
+double strIndexOf(V a, V b, V from) { const Str *s = toStr(a), *t = toStr(b); return (double)findIn(s, t, isU(from) ? 0 : (uint32_t)std::fmin(std::fmax(0, std::trunc(toNum(from))), s->aux)); }
+double strLastIndexOf(V a, V b, V from) {
+  const Str *s = toStr(a), *t = toStr(b);
+  if (t->aux > s->aux) return -1;
+  const double most = s->aux - t->aux, at = isU(from) ? most : toNum(from);
+  for (int64_t i = at != at ? (int64_t)most : (int64_t)std::fmin(std::fmax(0, std::trunc(at)), most); i >= 0; i--) { uint32_t k = 0; while (k < t->aux && s->at((uint32_t)i + k) == t->at(k)) k++; if (k == t->aux) return (double)i; }
+  return -1;
+}
+V strOfCodes(std::initializer_list<double> codes) { std::vector<uint16_t> u; for (double c : codes) u.push_back((uint16_t)toInt32(c)); return ptr(ofUnits(u.data(), (uint32_t)u.size())); }
 static bool blank(uint16_t c) { return c == ' ' || (c >= 9 && c <= 13) || c == 0xA0 || c == 0xFEFF || c == 0x2028 || c == 0x2029; }
 V strTrim(V v) { Str* s = toStr(v); uint32_t a = 0, b = s->aux; while (a < b && blank(s->at(a))) a++; while (b > a && blank(s->at(b - 1))) b--; return a == 0 && b == s->aux ? ptr(s) : ptr(sub(s, a, b)); }
 V strPad(V v, double n, V with) {
-  std::string s = utf8(v); const std::string w = isU(with) ? " " : utf8(with); std::string p;
-  for (size_t i = 0; s.size() + p.size() < (size_t)n; i++) p += w[i % w.size()];
-  return str(p + s);
+  Str *s = toStr(v), *w = isU(with) ? intern(" ") : toStr(with);
+  if (!(n > s->aux) || !w->aux) return ptr(s);
+  std::vector<uint16_t> u;
+  for (uint32_t i = 0; u.size() + s->aux < (size_t)n; i++) u.push_back(w->at(i % w->aux));
+  for (uint32_t i = 0; i < s->aux; i++) u.push_back(s->at(i));
+  return ptr(ofUnits(u.data(), (uint32_t)u.size()));
 }
 double strCode(V v, double i) { const Str* s = toStr(v); return i >= 0 && i < s->aux ? s->at((uint32_t)i) : std::nan(""); }
 V strAt(V v, double i) { Str* s = toStr(v); return i >= 0 && i < s->aux && i == std::floor(i) ? ptr(sub(s, (uint32_t)i, (uint32_t)i + 1)) : U; }
@@ -600,11 +688,9 @@ int Shape::find(Str* k) {
   for (uint32_t q = k->hash & m; table[q]; q = (q + 1) & m) if (keys[table[q] - 1] == k) return (int)table[q] - 1;
   return -1;
 }
-Shape* rootShape(Obj* proto) { Shape* s = new Shape(); s->proto = proto; if (proto) root(new V(ptr(proto))); return s; }
+Shape* rootShape(Obj* proto) { Shape* s = newShape(); s->proto = proto; if (proto) rt().in->kept.push_back(ptr(proto)); return s; }
 Shape nothing;
-Shape* plain = rootShape(nullptr);
 constexpr uint32_t MANY = 96;
-static std::unordered_map<uint64_t, Shape*>& kidsOf() { static std::unordered_map<uint64_t, Shape*> m; return m; }
 Shape* shapeWith(Shape* s, Str* k) {
   if (s->own || s->n >= MANY) {
     Shape* o = s;
@@ -615,19 +701,19 @@ Shape* shapeWith(Shape* s, Str* k) {
   }
   for (Shape* c : s->kids) if (c->key == k) return c;
   const uint64_t id = ((uint64_t)(uintptr_t)s * 0x9E3779B97F4A7C15ull) ^ (uint64_t)(uintptr_t)k;
-  if (s->kids.size() >= 12) { const auto it = kidsOf().find(id); if (it != kidsOf().end() && it->second->parent == s && it->second->key == k) return it->second; }
-  Shape* c = new Shape();
+  if (s->kids.size() >= 12) { const auto& more = rt().in->kids; const auto it = more.find(id); if (it != more.end() && it->second->parent == s && it->second->key == k) return it->second; }
+  Shape* c = newShape();
   c->parent = s, c->key = k, c->proto = s->proto, c->keys = s->keys, c->n = s->n + 1;
   c->keys.push_back(k);
-  if (s->kids.size() < 12) s->kids.push_back(c); else kidsOf()[id] = c;
+  if (s->kids.size() < 12) s->kids.push_back(c); else rt().in->kids[id] = c;
   return c;
 }
 Shape* shapeOf(Obj* proto, std::initializer_list<Str*> keys) {
-  Shape* s = proto ? rootShape(proto) : plain;
+  Shape* s = proto ? rootShape(proto) : rt().plain;
   for (Str* k : keys) s = shapeWith(s, k);
   return s;
 }
-V newObject() { return ptr(objOf(plain, 4)); }
+V newObject() { return ptr(objOf(rt().plain, 4)); }
 static void grow(Obj* o, uint32_t least) {
   const uint32_t n = std::max(least, o->aux * 2 < 6 ? 6 : o->aux * 2);
   V* s = (V*)room(n * sizeof(V));
@@ -635,9 +721,14 @@ static void grow(Obj* o, uint32_t least) {
   if (o->flags & 1) std::free(o->slots);
   o->slots = s, o->aux = n, o->flags |= 1;
 }
+/** Only an object or a function has names of its own here: a list, a map or a text is something else, and stays whole. */
+static Obj* namesOf(V v, const char* what) {
+  if (!is(v, OBJ) && !isFn(v)) fail((std::string("cannot set '") + what + "' here").c_str());
+  return (Obj*)cell(v);
+}
 void define(V v, Str* k, V x) {
-  Obj* o = (Obj*)cell(v);
-  if (!o->shape) o->shape = plain;
+  Obj* o = is(v, OBJ) || isFn(v) ? (Obj*)cell(v) : namesOf(v, utf8(ptr(k)).c_str());
+  if (!o->shape) o->shape = rt().plain;
   const int i = o->shape->find(k);
   if (i >= 0) { o->slots[i] = x; return; }
   const uint32_t n = o->shape->n;
@@ -646,32 +737,46 @@ void define(V v, Str* k, V x) {
   o->shape = shapeWith(o->shape, k);
 }
 static std::string named(Str* k) { return utf8(ptr(k)); }
-JS_COLD void fail(const char* why) { thrown = newError(errorProto, str(why)); throw Thrown{thrown}; }
-JS_COLD void throwV(V v) { thrown = v; throw Thrown{v}; }
+JS_COLD void fail(const char* why) { throwV(newError(rt().errorProto, str(why))); }
+JS_COLD void throwV(V v) { rt().in->thrown = v; throw Thrown{v}; }
 JS_COLD void notCallable(V f) { fail(isU(f) ? "undefined is not a function" : "not a function"); }
 JS_COLD void notArr(V a) { fail(("not an array: " + utf8(typeOf(a))).c_str()); }
 static V builtIn(V o, Str* k) {
-  static Str *len = intern("length"), *size = intern("size"), *buffer = intern("buffer"), *bytes = intern("byteLength"), *off = intern("byteOffset");
-  if (k == len) return num(length(o));
-  if (is(o, MAP) && k == size) return num(mapSize(o));
+  const Names& n = names();
+  if (k == n.length) return num(length(o));
+  if (is(o, MAP) && k == n.size) return num(mapSize(o));
   if (is(o, TYPED)) {
     Typed* t = (Typed*)cell(o);
-    if (k == buffer) return ptr(t->of);
-    if (k == off) return num((double)(t->d - t->of->d));
+    if (k == n.buffer) return ptr(t->of);
+    if (k == n.byteOffset) return num((double)(t->d - t->of->d));
     static const int w[] = {1, 1, 2, 2, 4, 4, 4, 8};
-    if (k == bytes) return num((double)t->aux * w[t->flags]);
+    if (k == n.byteLength) return num((double)t->aux * w[t->flags]);
   }
-  if (is(o, BUFFER) && k == bytes) return num((double)((Buffer*)cell(o))->bytes);
+  if (is(o, BUFFER) && k == n.byteLength) return num((double)((Buffer*)cell(o))->bytes);
   if (k->index && isArr(o)) return idx(o, k->index - 1);
   if (k->index && isStr(o)) return strAt(o, k->index - 1);
   return U;
 }
+// what every function can do
+static V callFn(Fn*, V me, const V* a, int n) { return callv(me, arg(a, n, 0), a + 1, n > 1 ? n - 1 : 0); }
+static V applyFn(Fn*, V me, const V* a, int n) { return nullish(arg(a, n, 1)) ? callv(me, arg(a, n, 0), nullptr, 0) : callArr(me, arg(a, n, 0), a[1]); }
+static V boundFn(Fn* self, V, const V* a, int n) {
+  const V* c = self->caps();
+  const Arr* first = arr(c[2]);
+  if (!first->len) return callv(c[0], c[1], a, n);
+  std::vector<V> all(first->d, first->d + first->len);
+  all.insert(all.end(), a, a + n);
+  return callv(c[0], c[1], all.data(), (int)all.size());
+}
+static V bindFn(Fn*, V me, const V* a, int n) { return fnv(boundFn, 0, {me, arg(a, n, 0), restOf(a, n, 1)}); }
+static V ofFn(Str* k) { const std::string n = utf8(ptr(k)); return n == "call" ? fnv(callFn, 1, {}) : n == "apply" ? fnv(applyFn, 2, {}) : n == "bind" ? fnv(bindFn, 1, {}) : U; }
 JS_COLD V getSlow(V o, Str* k, IC& ic) {
   if (nullish(o)) fail(("cannot read '" + named(k) + "' of " + (isU(o) ? "undefined" : "null")).c_str());
   if (!isPtr(o)) return U;
   Cell* c = cell(o);
   if (c->kind != OBJ && c->kind != FN) return builtIn(o, k);
   Obj* p = (Obj*)c;
+  if (c->kind == FN && (!p->shape || p->shape->find(k) < 0)) { const V f = ofFn(k); if (!isU(f)) return f; }
   if (!p->shape) return U;
   int i = p->shape->find(k);
   if (i >= 0) { if (!p->shape->own) ic.s = p->shape, ic.i = (uint32_t)i; return p->slots[i]; }
@@ -686,8 +791,7 @@ JS_COLD void setSlow(V o, Str* k, V v, IC& ic) {
   if (nullish(o)) fail(("cannot set '" + named(k) + "' of " + (isU(o) ? "undefined" : "null")).c_str());
   Cell* c = cell(o);
   if (!isPtr(o) || (c->kind != OBJ && c->kind != FN)) {
-    static Str* len = intern("length");
-    if (isArr(o) && k == len) { setLength(o, toNum(v)); return; }
+    if (isArr(o) && k == names().length) { setLength(o, toNum(v)); return; }
     if (isArr(o) && k->index) { setIdx(o, k->index - 1, v); return; }
     fail(("cannot set '" + named(k) + "' here").c_str());
   }
@@ -748,9 +852,10 @@ void removeKey(V o, V k) {
 void spreadInto(V v, V from) {
   if (nullish(from) || !isPtr(from)) return;
   if (isArr(from)) { for (uint32_t i = 0; i < arr(from)->len; i++) define(v, toKey(num(i)), arr(from)->d[i]); return; }
-  Obj *o = (Obj*)cell(v), *f = (Obj*)cell(from);
+  Obj* f = (Obj*)cell(from);
   if ((f->kind != OBJ && f->kind != FN) || !f->shape || !f->shape->n) return;
-  if (o->shape == plain && !f->shape->own && !f->shape->proto) {
+  Obj* o = namesOf(v, utf8(ptr(f->shape->keys[0])).c_str());
+  if (o->shape == rt().plain && !f->shape->own && !f->shape->proto) {
     if (f->shape->n + 1 > o->aux) grow(o, f->shape->n + 4);
     std::memcpy((void*)o->slots, f->slots, f->shape->n * sizeof(V));
     o->shape = f->shape;
@@ -797,14 +902,19 @@ bool instanceOf(V v, V proto) {
   for (Obj* q = ((Obj*)cell(v))->shape->proto; q; q = q->shape->proto) if (q == (Obj*)cell(proto)) return true;
   return false;
 }
-static V makeErrorProto() { const V p = newObject(); define(p, intern("name"), lit("Error")); return p; }
-V errorProto = (root(&errorProto), makeErrorProto());
+V errorNamed(const char* name) {
+  const auto it = rt().in->errors.find(name);
+  if (it != rt().in->errors.end()) return it->second;
+  const V p = ptr(objOf(rootShape((Obj*)cell(rt().errorProto)), 2));
+  define(p, intern("name"), lit(name));
+  rt().in->kept.push_back(p);
+  return rt().in->errors[name] = p;
+}
 V newError(V proto, V message) {
-  static std::unordered_map<uint64_t, Shape*> shapes;
-  Shape*& s = shapes[proto.b];
+  Shape*& s = rt().in->ofErrors[proto.b];
   if (!s) s = rootShape((Obj*)cell(proto));
   const V o = ptr(objOf(s, 4));
-  define(o, intern("message"), message);
+  define(o, names().message, message);
   return o;
 }
 
@@ -813,7 +923,7 @@ V fnv(Code code, uint32_t arity, std::initializer_list<V> caps) {
   Fn* f = (Fn*)alloc(sizeof(Fn) + caps.size() * sizeof(V), FN);
   f->slots = nullptr, f->code = code, f->arity = arity, f->held = (uint32_t)caps.size();
   std::memcpy((void*)f->caps(), caps.begin(), caps.size() * sizeof(V));
-  f->shape = plain;
+  f->shape = rt().plain;
   return ptr(f);
 }
 V callArr(V f, V me, V list) {
@@ -828,54 +938,51 @@ V callDyn(V o, Str* k, std::initializer_list<V> l) {
   const int n = (int)l.size();
   if (nullish(o)) fail(("'" + utf8(ptr(k)) + "' of nothing is called").c_str());
   if (is(o, OBJ) || isFn(o)) {
-    static Str* own = intern("hasOwnProperty");
-    if (k == own) return boolean(hasOwn(o, arg(a, n, 0)));
+    if (k == names().hasOwnProperty) return boolean(hasOwn(o, arg(a, n, 0)));
     return callv(getName(o, k), o, a, n);
   }
-  static Str *push_ = intern("push"), *pop_ = intern("pop"), *shift_ = intern("shift"), *slice_ = intern("slice"), *splice_ = intern("splice"), *reverse_ = intern("reverse"), *includes_ = intern("includes"), *indexOf_ = intern("indexOf"), *join_ = intern("join"),
-             *concat_ = intern("concat"), *sort_ = intern("sort"), *map_ = intern("map"), *filter_ = intern("filter"), *each_ = intern("forEach"), *some_ = intern("some"), *every_ = intern("every"), *get_ = intern("get"), *set_ = intern("set"), *has_ = intern("has"), *add_ = intern("add"),
-             *remove_ = intern("delete"), *fixed_ = intern("toFixed"), *string_ = intern("toString"), *split_ = intern("split"), *starts_ = intern("startsWith"), *ends_ = intern("endsWith"), *replace_ = intern("replace"), *trim_ = intern("trim"), *lower_ = intern("toLowerCase");
+  const Names& w = names();
   const V x = arg(a, n, 0), y = arg(a, n, 1);
   if (isArr(o)) {
-    if (k == push_) return num(push(o, l));
-    if (k == pop_) return arrPop(o);
-    if (k == shift_) return arrShift(o);
-    if (k == slice_) return arrSlice(o, x, y);
-    if (k == splice_) return arrSplice(o, x, y, restOf(a, n, 2));
-    if (k == reverse_) return arrReverse(o);
-    if (k == includes_) return boolean(arrIncludes(o, x));
-    if (k == indexOf_) return num(arrIndexOf(o, x));
-    if (k == join_) return arrJoin(o, x);
-    if (k == concat_) return arrConcat(o, restOf(a, n, 0));
-    if (k == sort_) return isU(x) ? arrSortText(o) : arrSort(o, [&](V p, V q) { return toNum(call(x, U, {p, q})); });
-    if (k == map_) return arrMap(o, [&](V v, double i, V all) { return call(x, U, {v, num(i), all}); });
-    if (k == filter_) return arrFilter(o, [&](V v, double i, V all) { return truthy(call(x, U, {v, num(i), all})); });
-    if (k == each_) return arrEach(o, [&](V v, double i, V all) { call(x, U, {v, num(i), all}); }), U;
-    if (k == some_) return boolean(arrSome(o, [&](V v, double i, V all) { return truthy(call(x, U, {v, num(i), all})); }));
-    if (k == every_) return boolean(arrEvery(o, [&](V v, double i, V all) { return truthy(call(x, U, {v, num(i), all})); }));
+    if (k == w.push) return num(push(o, l));
+    if (k == w.pop) return arrPop(o);
+    if (k == w.shift) return arrShift(o);
+    if (k == w.slice) return arrSlice(o, x, y);
+    if (k == w.splice) return arrSplice(o, x, y, restOf(a, n, 2));
+    if (k == w.reverse) return arrReverse(o);
+    if (k == w.includes) return boolean(arrIncludes(o, x));
+    if (k == w.indexOf) return num(arrIndexOf(o, x));
+    if (k == w.join) return arrJoin(o, x);
+    if (k == w.concat) return arrConcat(o, restOf(a, n, 0));
+    if (k == w.sort) return isU(x) ? arrSortText(o) : arrSort(o, [&](V p, V q) { return toNum(call(x, U, {p, q})); });
+    if (k == w.map) return arrMap(o, [&](V v, double i, V all) { return call(x, U, {v, num(i), all}); });
+    if (k == w.filter) return arrFilter(o, [&](V v, double i, V all) { return truthy(call(x, U, {v, num(i), all})); });
+    if (k == w.forEach) return arrEach(o, [&](V v, double i, V all) { call(x, U, {v, num(i), all}); }), U;
+    if (k == w.some) return boolean(arrSome(o, [&](V v, double i, V all) { return truthy(call(x, U, {v, num(i), all})); }));
+    if (k == w.every) return boolean(arrEvery(o, [&](V v, double i, V all) { return truthy(call(x, U, {v, num(i), all})); }));
   } else if (isStr(o)) {
-    if (k == slice_) return strSlice(o, isU(x) ? 0 : toNum(x), y);
-    if (k == includes_) return boolean(strIndexOf(o, x) >= 0);
-    if (k == indexOf_) return num(strIndexOf(o, x));
-    if (k == split_) return strSplit(o, x);
-    if (k == starts_) return boolean(strStarts(o, x));
-    if (k == ends_) return boolean(strEnds(o, x));
-    if (k == replace_) return strReplace(o, x, y);
-    if (k == trim_) return strTrim(o);
-    if (k == lower_) return strLower(o);
-    if (k == string_) return o;
+    if (k == w.slice) return strSlice(o, isU(x) ? 0 : toNum(x), y);
+    if (k == w.includes) return boolean(strIndexOf(o, x) >= 0);
+    if (k == w.indexOf) return num(strIndexOf(o, x));
+    if (k == w.split) return strSplit(o, x);
+    if (k == w.startsWith) return boolean(strStarts(o, x));
+    if (k == w.endsWith) return boolean(strEnds(o, x));
+    if (k == w.replace) return strReplace(o, x, y);
+    if (k == w.trim) return strTrim(o);
+    if (k == w.toLowerCase) return strLower(o);
+    if (k == w.toString) return o;
   } else if (is(o, MAP)) {
-    if (k == get_) return mapGet(o, x);
-    if (k == set_) return mapSet(o, x, y);
-    if (k == has_) return boolean(mapHas(o, x));
-    if (k == add_) return setAdd(o, x);
-    if (k == remove_) return boolean(mapDelete(o, x));
+    if (k == w.get) return mapGet(o, x);
+    if (k == w.set) return mapSet(o, x, y);
+    if (k == w.has) return boolean(mapHas(o, x));
+    if (k == w.add) return setAdd(o, x);
+    if (k == w.remove) return boolean(mapDelete(o, x));
   } else if (is(o, TYPED)) {
-    if (k == slice_) return typedSlice(o, x, y);
-    if (k == set_) return typedPut(o, x, y), U;
+    if (k == w.slice) return typedSlice(o, x, y);
+    if (k == w.set) return typedPut(o, x, y), U;
   } else if (isNum(o)) {
-    if (k == fixed_) return toFixed(rawNum(o), isU(x) ? 0 : toNum(x));
-    if (k == string_) return numToString(rawNum(o), x);
+    if (k == w.toFixed) return toFixed(rawNum(o), isU(x) ? 0 : toNum(x));
+    if (k == w.toString) return numToString(rawNum(o), x);
   }
   fail(("nothing here can do '" + utf8(ptr(k)) + "'").c_str());
 }
@@ -904,7 +1011,7 @@ void growArr(Arr* a, uint32_t least) {
   if (a->flags & 1) {
     V* d = (V*)std::realloc((void*)a->d, n * sizeof(V));
     if (!d) throw std::bad_alloc();
-    heap.since += (n - a->aux) * sizeof(V);
+    rt().heap.since += (n - a->aux) * sizeof(V);
     a->d = d;
   } else {
     V* d = (V*)room(n * sizeof(V));
@@ -992,7 +1099,7 @@ V arrJoin(V a, V by) {
   return ptr(o);
 }
 double arrIndexOf(V a, V v, V from) {
-  if (isStr(a)) { if (!isU(from)) fail("indexOf in a text from a place on"); return strIndexOf(a, v); }
+  if (isStr(a)) { return strIndexOf(a, v, from); }
   const double n = length(a);
   if (is(a, TYPED)) { if (isNum(v)) for (uint32_t i = (uint32_t)clampAt(from, 0, n); i < n; i++) if (typedGet(a, i) == rawNum(v)) return i; return -1; }
   const Arr* r = arr(a);
@@ -1000,6 +1107,7 @@ double arrIndexOf(V a, V v, V from) {
   return -1;
 }
 double arrLastIndexOf(V a, V v, V from) {
+  if (isStr(a)) return strLastIndexOf(a, v, from);
   const double n = length(a), at = isU(from) ? n - 1 : std::trunc(toNum(from));
   for (int64_t i = (int64_t)(at < 0 ? n + at : std::min(at, n - 1)); i >= 0; i--) if (is(a, TYPED) ? isNum(v) && typedGet(a, (double)i) == rawNum(v) : same(arr(a)->d[i], v)) return (double)i;
   return -1;
@@ -1069,7 +1177,7 @@ static void makeRoom(Map* m) {
   while (size < m->room * 2) size *= 2;
   std::free(m->table);
   m->table = (uint32_t*)std::calloc(size, 4), m->mask = size - 1;
-  heap.since += size * 4;
+  rt().heap.since += size * 4;
   for (uint32_t i = 0; i < m->used; i++) if (m->e[i].k.b != HOLE) { uint32_t q = hashV(m->e[i].k) & m->mask; while (m->table[q]) q = (q + 1) & m->mask; m->table[q] = i + 1; }
 }
 V mapSet(V mv, V k, V v) {
@@ -1117,7 +1225,7 @@ V newBuffer(double bytes) {
   b->d = nullptr, b->bytes = 0;
   b->d = (uint8_t*)std::calloc((size_t)bytes + 1, 1);
   if (!b->d) throw std::bad_alloc();
-  b->bytes = (uint64_t)bytes, heap.since += (size_t)bytes;
+  b->bytes = (uint64_t)bytes, rt().heap.since += (size_t)bytes;
   return ptr(b);
 }
 static Typed* view(TypedKind k, V buffer, uint64_t off, uint32_t n) {
@@ -1173,7 +1281,19 @@ void typedPut(V a, V from, V at) {
 }
 V typedSub(V a, V from, V to) { Typed* t = typed(a); const double n = t->aux, x = clampAt(from, 0, n), y = std::max(x, clampAt(to, n, n)); return ptr(view((TypedKind)t->flags, ptr(t->of), (t->d - t->of->d) + (uint64_t)x * WIDE[t->flags], (uint32_t)(y - x))); }
 V typedSlice(V a, V from, V to) { return newTyped((TypedKind)typed(a)->flags, typedSub(a, from, to), U, U); }
-V typedFill(V a, double v, V from, V to) { const double n = typed(a)->aux; for (uint32_t i = (uint32_t)clampAt(from, 0, n), e = (uint32_t)clampAt(to, n, n); i < e; i++) typedSet(a, i, v); return a; }
+template <class E> static void fillWith(Typed* t, uint32_t i, uint32_t e, double v) { if (i < e) std::fill((E*)t->d + i, (E*)t->d + e, fromNum<E>(v)); }
+V typedFill(V a, double v, V from, V to) {
+  Typed* t = typed(a);
+  const double n = t->aux;
+  const uint32_t i = (uint32_t)clampAt(from, 0, n), e = (uint32_t)clampAt(to, n, n);
+  switch (t->flags) {
+    case I8: fillWith<int8_t>(t, i, e, v); break; case U8: fillWith<uint8_t>(t, i, e, v); break;
+    case I16: fillWith<int16_t>(t, i, e, v); break; case U16: fillWith<uint16_t>(t, i, e, v); break;
+    case I32: fillWith<int32_t>(t, i, e, v); break; case U32: fillWith<uint32_t>(t, i, e, v); break;
+    case F32: fillWith<float>(t, i, e, v); break; default: fillWith<double>(t, i, e, v);
+  }
+  return a;
+}
 
 V typedMove(V a, double to, V from, V end) {
   Typed* t = typed(a);
@@ -1517,4 +1637,4 @@ struct Read {
 }  // namespace
 V jsonParse(const std::string& s) { Read r{s}; const V v = r.value(); r.skip(); if (r.i != s.size()) r.bad(); return v; }
 
-}  // namespace js
+JS_END

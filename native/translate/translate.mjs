@@ -3,18 +3,21 @@
 // used in place (the function given to `map`) is written in place. What it cannot say in C++ it names, and stops.
 //
 //   node native/translate/translate.mjs <entry.ts> <folder for the C++> [--ts <package.json beside a TypeScript 5>]
-//                                       [--map <package>=<file.ts>] [--map <file.ts>=<another file.ts>]
+//                                       [--map <package>=<file.ts>] [--map <file.ts>=<another file.ts>] [--api <name>]
 //
 // Two rules of JavaScript that C++ does not have are kept here: operands and arguments are worked out from left to
 // right (`inOrder`), and a module's own lines run once, after those of the modules it imports (`init`).
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
+import { apiOf } from './api.mjs';
 
 const argv = process.argv.slice(2), at = argv.indexOf('--ts'), tsAt = at >= 0 ? argv.splice(at, 2)[1] : import.meta.url;
 // `--map name=file` reads a package from a file of the project's own, and `--map src/a.ts=native/a.ts` one of its files from another.
 const mapped = {}, instead = new Map();
 for (let i; (i = argv.indexOf('--map')) >= 0; ) { const [, m] = argv.splice(i, 2), [from, to] = m.split('='), full = (p) => path.resolve(p).replaceAll('\\', '/'); /\.ts$/.test(from) ? instead.set(full(from), full(to)) : (mapped[from] = [full(to)]); }
+// `--api name` writes `name.h` and `name.cpp` as well: what the entry file exports, for a game that knows nothing of JavaScript.
+const apiAt = argv.indexOf('--api'), apiName = apiAt >= 0 ? argv.splice(apiAt, 2)[1] : undefined;
 const [entry, outDir] = argv.filter((p) => !p.startsWith('--')).map((p) => path.resolve(p));
 const ts = createRequire(tsAt)('typescript'), K = ts.SyntaxKind, TF = ts.TypeFlags, SF = ts.SymbolFlags;
 const root = path.resolve(import.meta.dirname, '../..').replaceAll('\\', '/');
@@ -84,6 +87,8 @@ function kindOf(t) {
 }
 const held = (t) => { const k = kindOf(t); return k === 'u' ? 'V' : k; };
 const numeric = (t) => kindOf(t) === 'd' || !!(t.flags & TF.TypeParameter && t.getConstraint() && kindOf(t.getConstraint()) === 'd');
+/** A number or nothing: nothing stays so where a number is asked for, or a parameter's default would not be taken. */
+const maybeNumber = (t) => t.isUnion() && t.types.some((x) => x.flags & TF.Undefined) && t.types.every((x) => x.flags & (TF.Undefined | TF.NumberLike));
 const typeOf = (n) => ck.getTypeAtLocation(n);
 const TYPED = { Float32Array: 'float', Float64Array: 'double', Uint8Array: 'uint8_t', Uint16Array: 'uint16_t', Uint32Array: 'uint32_t', Int8Array: 'int8_t', Int16Array: 'int16_t', Int32Array: 'int32_t' };
 const NAMED = { Array: 'array', ReadonlyArray: 'array', ArrayLike: 'array', IArguments: 'array', Map: 'map', ReadonlyMap: 'map', WeakMap: 'map', Set: 'set', ReadonlySet: 'set', WeakSet: 'set', RegExp: 'regexp', DataView: 'view', ArrayBuffer: 'buffer', Function: 'function', RegExpExecArray: 'found', RegExpMatchArray: 'found', String: 'string', Number: 'number',
@@ -114,7 +119,7 @@ const isFnExpr = (n) => ts.isArrowFunction(n) || ts.isFunctionExpression(n);
 const isFn = (n) => isFnExpr(n) || ts.isFunctionDeclaration(n) || ts.isMethodDeclaration(n) || ts.isConstructorDeclaration(n) || ts.isGetAccessor(n) || ts.isSetAccessor(n);
 const strings = new Map(), S = (s) => { if (!strings.has(s)) strings.set(s, strings.size); return strings.get(s); };
 const note = (s) => (/^[\w .:#+-]{1,24}$/.test(s) ? `/*${s}*/` : '');
-const Sv = (s) => `S[${S(s)}]${note(s)}`, Kv = (s) => `K[${S(s)}]${note(s)}`;
+const Sv = (s) => `G.S[${S(s)}]${note(s)}`, Kv = (s) => `G.K[${S(s)}]${note(s)}`;
 let ids = 0;
 const uid = () => ++ids;
 const clean = (s) => s.replace(/\W/g, '_');
@@ -135,7 +140,7 @@ function varOf(decl) {
   const isParam = ts.isParameter(top), list = isParam ? undefined : top.parent, stmt = list?.parent, own = ownerOf(decl);
   const global = !isParam && !!stmt && ts.isVariableStatement(stmt) && ts.isSourceFile(stmt.parent);
   const nameText = decl.name.text;
-  v = { k: 'var', decl, name: global ? `${moduleName.get(decl.getSourceFile())}_${clean(nameText)}` : `${clean(nameText)}_${uid()}`, t: held(typeOf(decl.name)), global, owner: own, writes: 0, isVar: !isParam && !!list && ts.isVariableDeclarationList(list) && !(list.flags & ts.NodeFlags.BlockScoped), refs: [], end: isParam ? decl.pos : top.end, isParam };
+  v = { k: 'var', decl, name: global ? `G.${moduleName.get(decl.getSourceFile())}_${clean(nameText)}` : `${clean(nameText)}_${uid()}`, t: held(typeOf(decl.name)), global, owner: own, writes: 0, isVar: !isParam && !!list && ts.isVariableDeclarationList(list) && !(list.flags & ts.NodeFlags.BlockScoped), refs: [], end: isParam ? decl.pos : top.end, isParam };
   const init = !isParam && ts.isVariableDeclaration(decl) && decl.initializer && bare(decl.initializer);
   if (init && isFnExpr(init) && list.flags & ts.NodeFlags.Const) (v.fn = fnOf(init)), (v.fn.ent = v);
   if (init && global && list.flags & ts.NodeFlags.Const && v.t === 'd' && ts.isNumericLiteral(init)) v.literal = Number(init.text);
@@ -153,6 +158,8 @@ function mathOf(n) {
 }
 const MATHF = new Set(['floor', 'ceil', 'trunc', 'sqrt', 'abs', 'round', 'sign', 'sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'exp', 'log', 'log2', 'cbrt', 'tanh', 'fround', 'clz32', 'min', 'max', 'hypot', 'atan2', 'pow', 'imul']);
 function fnOf(node) {
+  // (one method with several signatures is declared once for each, and only the last of them has the lines)
+  if (ts.isMethodDeclaration(node) && !node.body && ts.isClassLike(node.parent)) { const still = (m) => !!m.modifiers?.some((x) => x.kind === K.StaticKeyword); node = node.parent.members.find((m) => ts.isMethodDeclaration(m) && m.body && still(m) === still(node) && nameOf(m.name) === nameOf(node.name)) ?? node; }
   let f = fns.get(node);
   if (f) return f;
   f = { k: 'fn', node, id: uid(), refs: [], free: new Set(), owner: ownerOf(node), usesThis: false, usesArgs: false };
@@ -237,6 +244,20 @@ for (const c of classes.values()) for (let b = baseOf(c); b && !b.error; b = bas
   if (!m.name || m.modifiers?.some((x) => x.kind === K.StaticKeyword)) continue;
   for (const o of b.node.members) if (o.name && o.kind === m.kind && !ts.isPropertyDeclaration(m) && o.name.getText() === m.name.getText()) overridden.add(o);
 }
+// (and methods that one object is given another of, `o.press = …`, with those of the same name in the classes made from its class)
+for (const f of modules) {
+  const look = (n) => {
+    if (ts.isBinaryExpression(n) && n.operatorToken.kind === K.EqualsToken && ts.isPropertyAccessExpression(n.left)) {
+      const m = ck.getSymbolAtLocation(n.left.name)?.valueDeclaration;
+      if (m && ts.isMethodDeclaration(m) && ts.isClassLike(m.parent)) for (const c of classes.values()) for (let b = c; b && !b.error; b = baseOf(b)) if (b.node === m.parent) {
+        for (const o of c.node.members) if (o.name && ts.isMethodDeclaration(o) && o.name.getText() === m.name.getText()) overridden.add(o);
+        break;
+      }
+    }
+    ts.forEachChild(n, look);
+  };
+  look(f);
+}
 
 // ---- how each function is written -------------------------------------------------------------------------------------
 for (const F of fns.values()) {
@@ -246,7 +267,7 @@ for (const F of fns.values()) {
     let o = n;
     while (ts.isParenthesizedExpression(o.parent) || ts.isAsExpression(o.parent)) o = o.parent;
     if (!F.usesArgs && ts.isCallExpression(o.parent) && ((o.parent.expression === o && !o.parent.arguments.some(ts.isSpreadElement)) || (o.parent.arguments.includes(o) && spec(o.parent, o.parent.arguments.indexOf(o))))) { F.mode = 'inline'; continue; }
-    if (F.ent?.global) { F.mode = 'top'; F.name = F.ent.name; continue; }
+    if (F.ent?.global) { F.mode = 'top'; F.name = F.ent.name.replace(/^G\./, ''); continue; }
     F.mode = F.ent && !F.usesArgs ? 'lambda' : 'heap';
   } else F.mode = ts.isSourceFile(n.parent) ? 'top' : F.usesArgs ? 'heap' : 'lambda';
 }
@@ -392,7 +413,7 @@ function conv(e, k) {
   if (e.t === k) return e.c;
   if (e.t === 'u') return `(${e.c}, ${k === 'V' ? 'U' : k === 'd' ? 'UD' : 'false'})`;
   switch (k) {
-    case 'd': return e.u ? 'UD' : e.t === 'V' ? (e.n ? `numOf(${e.c})` : `toNum(${e.c})`) : e.t === 'b' ? `(${e.c} ? 1.0 : 0.0)` : `(double)(${e.c})`;
+    case 'd': return e.u ? 'UD' : e.t === 'V' ? (e.n || e.m ? `numOf(${e.c})` : `toNum(${e.c})`) : e.t === 'b' ? `(${e.c} ? 1.0 : 0.0)` : `(double)(${e.c})`;
     case 'V': return e.t === 'd' ? `num(${e.c})` : e.t === 'b' ? `boolean(${e.c})` : `num((double)(${e.c}))`;
     case 'l': return asInt(e) ?? `(int64_t)(${conv(e, 'd')})`;
     case 'b': return e.t === 'i' || e.t === 'l' || e.t === 'uu' ? `((${e.c}) != 0)` : `truthy(${e.c})`;
@@ -410,7 +431,7 @@ function inOrder(es, ks, build, t, p = most(...es)) {
 }
 const lam = (t, body) => `[&]() -> ${CT[t]} { ${body} }()`;
 let cx; // the function that is being written: { ret, mod, chain }
-const ic = () => `ic[${cx.mod.ics++}]`;
+const ic = () => `IC_[${cx.mod.ics++}]`;
 
 /** One of Math's functions as a value. */
 const mathValue = (f, n) => (f === 'min' || f === 'max' ? { c: `fnv(${f}Fn, 2, {})`, t: 'V', p: 0, n: false } : f === 'atan2' || f === 'pow' ? { c: `fnv(mathFn2<js::${f}>, 2, {})`, t: 'V', p: 0, n: false } : MATHS[f] && !/[(]/.test(MATHS[f]) ? { c: `fnv(mathFn<${MATHS[f].replace(/^std::|^js::(?=floor$|ceil$|trunc$)/, 'plain_')}>, 1, {})`, t: 'V', p: 0, n: false } : bad(n, `Math.${f} as a value`));
@@ -426,11 +447,12 @@ const readVar = (e) => {
 };
 const valued = new Map();
 /** The value of a function that stands by itself: one for each, made before anything runs. */
-function fnValue(F) { if (!valued.has(F)) valued.set(F, valued.size); return `FV[${valued.get(F)}]`; }
+function fnValue(F) { if (!valued.has(F)) valued.set(F, valued.size); return `G.FV[${valued.get(F)}]`; }
 
 function ex(n) {
   const e = ex0(n);
-  if (e.t === 'V' && e.n === undefined) e.n = numeric(typeOf(n));
+  // (`m`, a number that may be missing, is one only where it is handed on as a double: compared as numbers, two that are missing would not be the same)
+  if (e.t === 'V' && e.n === undefined && !(e.n = numeric(typeOf(n)))) e.m = maybeNumber(typeOf(n));
   return e;
 }
 const val = (n, k) => conv(ex(n), k);
@@ -458,7 +480,7 @@ function ex0(n) {
     case K.FalseKeyword: return { c: 'false', t: 'b', p: 0 };
     case K.NullKeyword: return { c: 'N', t: 'V', p: 0, n: false };
     case K.ThisKeyword: return { c: 'me', t: 'V', p: 0, n: false };
-    case K.RegularExpressionLiteral: { const m = /^\/(.*)\/(\w*)$/s.exec(n.text); regexes.push([m[1], m[2]]); return { c: `RE[${regexes.length - 1}]`, t: 'V', p: 0, n: false }; }
+    case K.RegularExpressionLiteral: { const m = /^\/(.*)\/(\w*)$/s.exec(n.text); regexes.push([m[1], m[2]]); return { c: `G.RE[${regexes.length - 1}]`, t: 'V', p: 0, n: false }; }
     case K.Identifier: {
       const e = entOf(symOf(n));
       if (e) return e.k === 'class' ? bad(n, 'a class used as a value') : readVar(e);
@@ -501,11 +523,11 @@ function concat(es, template) {
 const spreads = (list) => list.some(ts.isSpreadElement);
 function arrayLit(els) {
   if (!spreads(els)) { const es = els.map((e) => (ts.isOmittedExpression(e) ? CONST.undefined : ex(e))); return { c: `array({${es.map((e) => conv(e, 'V')).join(', ')}})`, t: 'V', p: most(...es), n: false }; }
-  if (els.length === 1) { const e = ex(els[0].expression); return { c: `listOf(${conv(e, 'V')})`, t: 'V', p: Math.max(1, e.p), n: false }; }
+  if (els.length === 1) { const e = ex(through(els[0].expression)); return { c: `listOf(${conv(e, 'V')})`, t: 'V', p: Math.max(1, e.p), n: false }; }
   const t = `t${uid()}`;
   let p = 1, body = '', run = [];
   const flush = () => { if (run.length) body += `push(${t}, {${run.join(', ')}}); `; run = []; };
-  for (const el of els) { if (ts.isSpreadElement(el)) { flush(); const e = ex(el.expression); p = Math.max(p, e.p); body += `pushAll(${t}, ${conv(e, 'V')}); `; } else { const e = ex(el); p = Math.max(p, e.p); run.push(conv(e, 'V')); } }
+  for (const el of els) { if (ts.isSpreadElement(el)) { flush(); const e = ex(through(el.expression)); p = Math.max(p, e.p); body += `pushAll(${t}, ${conv(e, 'V')}); `; } else { const e = ex(el); p = Math.max(p, e.p); run.push(conv(e, 'V')); } }
   flush();
   return { c: lam('V', `const V ${t} = ptr(newArr(8)); ${body}return ${t};`), t: 'V', p, n: false };
 }
@@ -515,7 +537,7 @@ const shapeNo = (keys) => { const k = JSON.stringify(keys); if (!shapes.has(k)) 
 const propValue = (p) => (ts.isShorthandPropertyAssignment(p) ? ex(p.name) : ts.isPropertyAssignment(p) ? ex(p.initializer) : ts.isMethodDeclaration(p) ? closure(fnOf(p)) : bad(p, `${K[p.kind]} in an object`));
 function objectLit(n) {
   const ps = n.properties, names = ps.map((p) => (p.name ? nameOf(p.name) : undefined));
-  if (names.every((x) => x !== undefined) && new Set(names).size === names.length) { const es = ps.map(propValue); return { c: ps.length ? `object(Sh[${shapeNo(names)}], {${es.map((e) => conv(e, 'V')).join(', ')}})` : 'newObject()', t: 'V', p: most(...es), n: false }; }
+  if (names.every((x) => x !== undefined) && new Set(names).size === names.length) { const es = ps.map(propValue); return { c: ps.length ? `object(G.Sh[${shapeNo(names)}], {${es.map((e) => conv(e, 'V')).join(', ')}})` : 'newObject()', t: 'V', p: most(...es), n: false }; }
   const t = `t${uid()}`;
   let p = 1, room = 0;
   const lay = (list) => list.map((q) => {
@@ -535,7 +557,7 @@ function objectLit(n) {
     return `{ const V ${b} = ${conv(v, 'V')}; put(${t}, ${Kv(nameOf(q.name))}, ${b}, ${ic()}); } `;
   }).join('');
   const body = lay(ps);
-  return { c: lam('V', `const V ${t} = ptr(objOf(plain, ${Math.max(4, Math.min(40, room))})); ${body}return ${t};`), t: 'V', p, n: false };
+  return { c: lam('V', `const V ${t} = ptr(objOf(rt().plain, ${Math.max(4, Math.min(40, room))})); ${body}return ${t};`), t: 'V', p, n: false };
 }
 
 function prefix(n) {
@@ -611,8 +633,9 @@ function binary(n) {
     case K.InKeyword: return inOrder([ex(l), ex(r)], ['V', 'V'], (k, o) => `hasKey(${o}, ${k})`, 'b', 1);
     case K.InstanceOfKeyword: {
       const e = ex(l), c = bare(r), k = ts.isIdentifier(c) && entOf(symOf(c));
-      if (k?.k === 'class') return { c: `instanceOf(${conv(e, 'V')}, ${k.name}_0proto)`, t: 'b', p: Math.max(1, e.p) };
-      if (ts.isIdentifier(c) && c.text === 'Error') return { c: `instanceOf(${conv(e, 'V')}, errorProto)`, t: 'b', p: Math.max(1, e.p) };
+      if (k?.k === 'class') return { c: `instanceOf(${conv(e, 'V')}, G.${k.name}_0proto)`, t: 'b', p: Math.max(1, e.p) };
+      if (ts.isIdentifier(c) && /^(Range|Type|Syntax)Error$/.test(c.text)) return { c: `instanceOf(${conv(e, 'V')}, errorNamed("${c.text}"))`, t: 'b', p: Math.max(1, e.p) };
+      if (ts.isIdentifier(c) && c.text === 'Error') return { c: `instanceOf(${conv(e, 'V')}, rt().errorProto)`, t: 'b', p: Math.max(1, e.p) };
       if (ts.isIdentifier(c) && TYPED[c.text]) return { c: `isTyped(${conv(e, 'V')}, TypedOf<${TYPED[c.text]}>::k)`, t: 'b', p: e.p };
       return bad(n, `instanceof ${c.getText()}`);
     }
@@ -634,6 +657,26 @@ function binary(n) {
   return e ?? bad(n, `the operator ${K[op]}`);
 }
 
+// ---- lists of numbers, looked at once ---------------------------------------------------------------------------------
+/**
+ * What a name that never changes holds of a typed array, read once beside it: where its numbers lie and how many there are.
+ * So that a read in a loop is a read, and does not ask again what it reads from.
+ */
+const lookOf = (on) => {
+  const n = bare(on), v = ts.isIdentifier(n) ? entOf(symOf(n)) : undefined;
+  return v?.k === 'var' && kindLooked(v) ? `${v.name}l` : undefined;
+};
+const kindLooked = (v) => {
+  if (v.look === undefined) { const T = v.t === 'V' && !v.boxed && !v.global && !v.writes && !v.isVar && !v.math && !v.fn && ck.getNonNullableType(typeOf(v.decl.name)); v.look = T && cat(T) === 'typed' ? (typedOf(T) ?? false) : false; }
+  return v.look;
+};
+/** Where such a look would stand; `looked` puts it there in a function that has a use for it. */
+const lookHere = (v) => (v.k === 'var' && kindLooked(v) ? `/*look ${v.name} ${v.look}*/` : '');
+function looked(text) {
+  const used = new Set(text.match(/\w+_\d+l\b/g));
+  return text.replace(/\/\*look (\w+) (\w+)\*\//g, (_, name, e) => (used.has(`${name}l`) ? `const Look<${e}> ${name}l(${name}); const Held ${name}h(${name}); ` : ''));
+}
+
 // ---- setting ----------------------------------------------------------------------------------------------------------
 const setVar = (e, v) => ({ ...setVar1(e, v), bits: e.bits });
 const setVar1 = (e, v) => {
@@ -650,7 +693,9 @@ function setProp(o, name, v, on) {
 }
 function setEl(o, k, v, on, kn) {
   const T = typeOf(on), c = cat(T), e = c === 'typed' && typedOf(T);
-  const at = asPlace(k);
+  const at = asPlace(k), look = e && lookOf(on);
+  if (look && at) return inOrder([at, v], ['l', 'd'], (i, x) => `tseti(${look}, ${i}, ${x})`, 'd', 2);
+  if (look) return inOrder([k, v], ['d', 'd'], (i, x) => `tset(${look}, ${i}, ${x})`, 'd', 2);
   if (e && at) return inOrder([o, at, v], ['V', 'l', 'd'], (a, i, x) => `tseti<${e}>(${a}, ${i}, ${x})`, 'd', 2);
   if (e) return inOrder([o, k, v], ['V', 'd', 'd'], (a, i, x) => `tset<${e}>(${a}, ${i}, ${x})`, 'd', 2);
   if (k.s !== undefined) return setProp(o, k.s, v, on);
@@ -679,7 +724,7 @@ function unpackTo(target, t) {
 /** Reads, works out, sets: `+=` and its like, and with `only` those that set only sometimes. */
 function change(target, work, only, post) {
   target = bare(target);
-  const pre = [], hold = (e, k) => { if (e.p === 0) return { ...e, c: conv(e, k), t: k }; const t = `t${uid()}`; pre.push(`const ${CT[k]} ${t} = ${conv(e, k)};`); return { c: t, t: k, p: 0, n: e.n }; };
+  const pre = [], hold = (e, k) => { if (e.p === 0) return { ...e, c: conv(e, k), t: k }; const t = `t${uid()}`; pre.push(`const ${CT[k]} ${t} = ${conv(e, k)};`); return { c: t, t: k, p: 0, n: e.n, m: e.m }; };
   let get, set;
   if (ts.isIdentifier(target)) { const v = entOf(symOf(target)); (get = () => ({ ...readVar(v), p: 1, n: numeric(typeOf(target)) })), (set = (e) => setVar(v, e)); }
   else if (ts.isPropertyAccessExpression(target)) { const o = hold(ex(target.expression), 'V'); (get = () => ({ ...readProp(o, target), n: numeric(typeOf(target)) })), (set = (e) => setProp(o, target.name.text, e, target.expression)); }
@@ -690,7 +735,7 @@ function change(target, work, only, post) {
   }
   if (post) { const t = `t${uid()}`; return { c: lam('d', `${pre.join(' ')} const double ${t} = ${conv(get(), 'd')}; ${set(work({ c: t, t: 'd', p: 0 })).c}; return ${t};`), t: 'd', p: 2 }; }
   const e = set(work(get()));
-  return pre.length ? { c: lam(e.t, `${pre.join(' ')} ${e.t === 'u' ? '' : 'return '}${e.c};`), t: e.t, p: 2, n: e.n } : e;
+  return pre.length ? { c: lam(e.t, `${pre.join(' ')} ${e.t === 'u' ? '' : 'return '}${e.c};`), t: e.t, p: 2, n: e.n, m: e.m } : e;
 }
 function step(target, by, post) {
   const v = ts.isIdentifier(bare(target)) && entOf(symOf(bare(target)));
@@ -717,7 +762,7 @@ function base(n) {
   if (!chain || !n.parent.questionDotToken) return e;
   const t = `t${uid()}`;
   chain.push(`const V ${t} = ${conv(e, 'V')}; if (nullish(${t})) return U;`);
-  return { c: t, t: 'V', p: 0, n: e.n };
+  return { c: t, t: 'V', p: 0, n: e.n, m: e.m };
 }
 const outside = (f) => { const had = cx.chain; cx.chain = undefined; const r = f(); cx.chain = had; return r; };
 /** The class member a property is, where the class is ours. */
@@ -741,11 +786,14 @@ function property(n) {
   if (ownGlobal(l) && l.text === 'Math' && MATHF.has(n.name.text)) return mathValue(n.name.text, n);
   if (ownGlobal(l)) { const k = `${l.text}.${n.name.text}`; if (Object.hasOwn(NUMBERS, k)) return D(NUMBERS[k]); if (inLib(symOf(l)) || !symOf(l)) return l.text === 'arguments' ? readProp(ex(l), n) : bad(n, k); }
   if (ts.isIdentifier(l) && entOf(symOf(l))?.k === 'class') { const d = ck.getSymbolAtLocation(n.name)?.valueDeclaration; return d && ts.isGetAccessor(d) ? { c: `${methodName(d)}()`, t: abi(fnOf(d)).ret, p: 2 } : d && ts.isMethodDeclaration(d) ? { c: fnValue(fnOf(d)), t: 'V', p: 0, n: false } : bad(n, 'something a class itself has'); }
+  if (n.name.text === 'length' && lookOf(l)) return { c: `(double)lengthi(${lookOf(l)})`, t: 'd', i: `lengthi(${lookOf(l)})`, p: 1 };
   return readProp(base(l), n);
 }
 function readEl(o, k, on) {
   const T = ck.getNonNullableType(typeOf(on)), c = cat(T), e = c === 'typed' && typedOf(T);
-  const at = isNumE(k) ? asPlace(k) : undefined;
+  const at = isNumE(k) ? asPlace(k) : undefined, look = e && isNumE(k) && lookOf(on);
+  if (look && at) return { c: `tgeti(${look}, ${conv(at, 'l')})`, t: 'd', p: Math.max(1, k.p) };
+  if (look) return { c: `tget(${look}, ${conv(k, 'd')})`, t: 'd', p: Math.max(1, k.p) };
   if (e && at) return inOrder([o, at], ['V', 'l'], (a, i) => `tgeti<${e}>(${a}, ${i})`, 'd', Math.max(1, o.p, k.p));
   if (e) return inOrder([o, k], ['V', 'd'], (a, i) => `tget<${e}>(${a}, ${i})`, 'd', Math.max(1, o.p, k.p));
   if (k.s !== undefined) return { c: `get(${conv(o, 'V')}, ${Kv(k.s)}, ${ic()})`, t: 'V', p: Math.max(1, o.p) };
@@ -756,7 +804,15 @@ function readEl(o, k, on) {
 const element = (n) => { const o = base(n.expression); return readEl(o, outside(() => ex(n.argumentExpression)), n.expression); };
 
 // ---- calls ------------------------------------------------------------------------------------------------------------
-const methodName = (d) => `${classOf(d.parent).name}_${ts.isGetAccessor(d) ? 'get_' : ts.isSetAccessor(d) ? 'set_' : ''}${clean(nameOf(d.name))}`;
+const nameOfMethod = (d) => `${classOf(d.parent).name}_${ts.isGetAccessor(d) ? 'get_' : ts.isSetAccessor(d) ? 'set_' : ''}${clean(nameOf(d.name))}`;
+/** The C++ name of a method that is called at a place: one that yields has none, and the place is told. */
+const methodName = (d, at) => (d.asteriskToken && at && bad(at, `a call of ${d.parent.name?.text ?? 'a class'}.${nameOf(d.name)}, a method that yields`), nameOfMethod(d));
+/** What is gone through one by one: a class that says itself how that is done has no C++ for it here, and a compiler would not notice. */
+function through(x) {
+  const T = ck.getNonNullableType(typeOf(x)), d = (T.symbol ?? T.aliasSymbol)?.valueDeclaration;
+  if (d && ts.isClassLike(d) && inProgram.has(d.getSourceFile())) bad(x, `going through a ${d.name?.text ?? 'class'}, which says itself how that is done`);
+  return x;
+}
 /** Arguments, one by one; three dots before something of a known length are its places. Nothing, where the length is not known. */
 function flat(args, pre) {
   const out = [];
@@ -854,11 +910,11 @@ function call(n) {
     if (isModule(f.expression)) { const F = fnEnt(entOf(real(ck.getSymbolAtLocation(f.name)))); return direct(F.name, F, args); }
     if (ownGlobal(f.expression)) { const r = own(`${f.expression.text}.${f.name.text}`, n, args); if (r) return r; }
     const d = declOf(f);
-    if (f.expression.kind === K.SuperKeyword) return d ? outside(() => direct(methodName(d), fnOf(d), args, { c: 'me', t: 'V', p: 0 })) : bad(n, 'super of something not ours');
+    if (f.expression.kind === K.SuperKeyword) return d ? outside(() => direct(methodName(d, n), fnOf(d), args, { c: 'me', t: 'V', p: 0 })) : bad(n, 'super of something not ours');
     if (d && ts.isMethodDeclaration(d) && !overridden.has(d)) {
-      if (d.modifiers?.some((m) => m.kind === K.StaticKeyword)) return outside(() => direct(methodName(d), fnOf(d), args));
+      if (d.modifiers?.some((m) => m.kind === K.StaticKeyword)) return outside(() => direct(methodName(d, n), fnOf(d), args));
       const o = base(f.expression);
-      return outside(() => direct(methodName(d), fnOf(d), args, o));
+      return outside(() => direct(methodName(d, n), fnOf(d), args, o));
     }
     const T = ck.getNonNullableType(typeOf(f.expression)), c = cat(T), name = f.name.text;
     let o = f.questionDotToken || ts.isOptionalChain(f) ? base(f.expression) : outside(() => ex(f.expression));
@@ -928,11 +984,13 @@ function own(name, n, args) {
   }
   if (name === 'Object.is') return inOrder([ex(args[0]), ex(args[1])], ['V', 'V'], (a, b) => `isSame(${a}, ${b})`, 'b');
   if (name === 'Object.hasOwn') return inOrder([ex(args[0]), ex(args[1])], ['V', 'V'], (o, k) => `hasOwn(${o}, ${k})`, 'b', 1);
-  if (name === 'Object.assign') { const t = `t${uid()}`; return { c: lam('V', `const V ${t} = ${val(args[0], 'V')}; ${args.slice(1).map((a) => (ts.isSpreadElement(a) ? `{ const V l = asList(${val(a.expression, 'V')}); for (uint32_t i = 0; i < arr(l)->len; i++) spreadInto(${t}, arr(l)->d[i]); }` : `spreadInto(${t}, ${val(a, 'V')});`)).join(' ')} return ${t};`), t: 'V', p: 2, n: false }; }
+  if (name === 'Object.assign' && ['array', 'typed', 'map', 'set', 'string'].includes(cat(typeOf(args[0])))) return bad(n, `names of its own put on a value of the kind '${cat(typeOf(args[0]))}'`);
+  if (name === 'Object.assign') { const t = `t${uid()}`; return { c: lam('V', `const V ${t} = ${val(args[0], 'V')}; ${args.slice(1).map((a) => (ts.isSpreadElement(a) ? `{ const V l = asList(${val(through(a.expression), 'V')}); for (uint32_t i = 0; i < arr(l)->len; i++) spreadInto(${t}, arr(l)->d[i]); }` : `spreadInto(${t}, ${val(a, 'V')});`)).join(' ')} return ${t};`), t: 'V', p: 2, n: false }; }
   const one = { 'Object.keys': 'keysOf', 'Object.values': 'valuesOf', 'Object.entries': 'entriesOf', 'Object.fromEntries': 'fromEntries', 'JSON.stringify': 'jsonText', 'Object.freeze': '' }[name];
   if (one !== undefined) { if (args.length > 1) return bad(n, `${name} with more`); const e = ex(args[0]); return { c: `${one}(${conv(e, 'V')})`, t: 'V', p: Math.max(1, e.p), n: false }; }
   if (name === 'JSON.parse') return { c: `jsonParse(utf8(${val(args[0], 'V')}))`, t: 'V', p: 2, n: false };
   if (name === 'Object.create') return { ...inOrder([ex(args[0]), args[1] ? ex(args[1]) : CONST.undefined], ['V', 'V'], (a, b) => `create(${a}, ${b})`, 'V', 1), n: false };
+  if (name === 'String.fromCharCode' && !args.some(ts.isSpreadElement)) return { ...inOrder(args.map(ex), args.map(() => 'd'), (...xs) => `strOfCodes({${xs.join(', ')}})`, 'V'), n: false };
   if (name === 'Array.isArray') { const e = ex(args[0]); return O(`isArr(${conv(e, 'V')})`, 'b', e.p); }
   if (name === 'Array.of') return arrayLit(args);
   if (name === 'ArrayBuffer.isView') { const e = ex(args[0]); return O(`is(${conv(e, 'V')}, TYPED)`, 'b', e.p); }
@@ -957,7 +1015,7 @@ function method(c, name, o, args, n, T) {
   if (c === 'array') switch (name) {
     case 'push':
       if (!spreads(args)) { const a = es(); return inOrder([o, ...a], ['V', ...a.map(() => 'V')], (x, ...ys) => `push(${x}, {${ys.join(', ')}})`, 'd', 2); }
-      if (args.length === 1) return inOrder([o, ex(args[0].expression)], ['V', 'V'], (x, y) => `pushAll(${x}, ${y})`, 'd', 2);
+      if (args.length === 1) return inOrder([o, ex(through(args[0].expression))], ['V', 'V'], (x, y) => `pushAll(${x}, ${y})`, 'd', 2);
       return inOrder([o, arrayLit(args)], ['V', 'V'], (x, y) => `pushAll(${x}, ${y})`, 'd', 2);
     case 'unshift': return inOrder([o, arrayLit(args)], ['V', 'V'], (x, y) => `arrUnshift(${x}, ${y})`, 'd', 2);
     case 'concat': return inOrder([o, arrayLit(args)], ['V', 'V'], (x, y) => `arrConcat(${x}, ${y})`, 'V', 2);
@@ -981,8 +1039,8 @@ function method(c, name, o, args, n, T) {
     case 'reduce': { if (args.length < 2) return G('arrReduce1', 'V'); const g = given(args[0], CB.reduce), from = ex(args[1]); return inOrder([o, from], ['V', 'V'], (x, y) => `arrReduce(${x}, ${g.c}, ${y})`, 'V', 2); }
   }
   if (c === 'string') switch (name) {
-    case 'slice': return F('strSlice', 'dV', 'V'); case 'split': return F('strSplit', 'V', 'V'); case 'startsWith': return F('strStarts', 'V', 'b'); case 'endsWith': return F('strEnds', 'V', 'b');
-    case 'includes': return F('arrIncludes', 'V', 'b'); case 'indexOf': return F('strIndexOf', 'V', 'd'); case 'replace': case 'replaceAll': return name === 'replaceAll' && !ts.isRegularExpressionLiteral(bare(args[0])) ? bad(n, 'string.replaceAll()') : F('strReplace', 'VV', 'V', 2);
+    case 'slice': return F('strSlice', 'dV', 'V'); case 'split': return F('strSplit', 'V', 'V'); case 'startsWith': return F('strStarts', 'VV', 'b'); case 'endsWith': return F('strEnds', 'V', 'b');
+    case 'includes': return F('arrIncludes', 'V', 'b'); case 'indexOf': return F('strIndexOf', 'VV', 'd'); case 'lastIndexOf': return F('strLastIndexOf', 'VV', 'd'); case 'replace': case 'replaceAll': return name === 'replaceAll' && !ts.isRegularExpressionLiteral(bare(args[0])) ? bad(n, 'string.replaceAll()') : F('strReplace', 'VV', 'V', 2);
     case 'trim': return F('strTrim', '', 'V'); case 'padStart': return F('strPad', 'dV', 'V'); case 'charCodeAt': return F('strCode', 'd', 'd'); case 'charAt': return F('strAt', 'd', 'V'); case 'toLowerCase': return F('strLower', '', 'V'); case 'toString': return o;
   }
   if (c === 'number') switch (name) { case 'toFixed': return inOrder([o, args[0] ? ex(args[0]) : D(0)], ['d', 'd'], (x, y) => `toFixed(${x}, ${y})`, 'V'); case 'toString': return inOrder([o, args[0] ? ex(args[0]) : CONST.undefined], ['d', 'V'], (x, y) => `numToString(${x}, ${y})`, 'V'); }
@@ -1015,7 +1073,8 @@ function make(n) {
   switch (c.text) {
     case 'Map': case 'WeakMap': { const e = first(); return { c: `newMap(false, ${c.text === 'WeakMap'}, ${conv(e, 'V')})`, t: 'V', p: Math.max(0, e.p), n: false }; }
     case 'Set': case 'WeakSet': { const e = first(); return { c: `newMap(true, ${c.text === 'WeakSet'}, ${conv(e, 'V')})`, t: 'V', p: Math.max(0, e.p), n: false }; }
-    case 'Error': { const e = first(); return { c: `newError(errorProto, ${conv(e, 'V')})`, t: 'V', p: e.p, n: false }; }
+    case 'RangeError': case 'TypeError': case 'SyntaxError': { const e = first(); return { c: `newError(errorNamed("${c.text}"), ${conv(e, 'V')})`, t: 'V', p: Math.max(1, e.p), n: false }; }
+    case 'Error': { const e = first(); return { c: `newError(rt().errorProto, ${conv(e, 'V')})`, t: 'V', p: e.p, n: false }; }
     case 'Array': { if (args.length !== 1) return arrayLit(args); const e = first(); return { c: `arrOfLength(${conv(e, 'd')})`, t: 'V', p: e.p, n: false }; }
     case 'ArrayBuffer': { const e = first(); return { c: `newBuffer(${conv(e, 'd')})`, t: 'V', p: e.p, n: false }; }
   }
@@ -1095,7 +1154,7 @@ function closure(F) {
     // (a method of an object has a `this` of its own)
     F.holdsMe = F.usesThis && ts.isArrowFunction(F.node);
     let s = '';
-    caps.forEach((e, i) => { s += `const ${e.boxed ? 'V' : CT[e.k === 'fn' ? 'V' : e.t]} ${e.name} = ${e.boxed ? `self->caps()[${i}]` : reads(e.k === 'fn' ? 'V' : e.t, `self->caps()[${i}]`)}; `; });
+    caps.forEach((e, i) => { s += `const ${e.boxed ? 'V' : CT[e.k === 'fn' ? 'V' : e.t]} ${e.name} = ${e.boxed ? `self->caps()[${i}]` : reads(e.k === 'fn' ? 'V' : e.t, `self->caps()[${i}]`)}; ${lookHere(e)}`; });
     if (F.holdsMe) s += `me = self->caps()[${caps.length}]; `;
     if (self) s += `const V ${self.name} = ${self.boxed ? 'box(ptr(self))' : 'ptr(self)'}; `;
     const { params } = abi(F), head = `static V fn_${F.id}(Fn* self, V me, const V* a, int n)`;
@@ -1122,7 +1181,7 @@ function closure(F) {
 const declare = (v, e) => {
   if (v.global || (v.isVar && !v.global)) return `${v.boxed ? setVar(v, e).c : `${v.name} = ${conv(e, v.t)}`}; `;
   if (v.boxed) return v.hoist ? `unbox(${v.name}) = ${conv(v.t === 'b' && e.t !== 'b' ? { c: conv(e, 'b'), t: 'b' } : e, 'V')}; ` : `const V ${v.name} = box(${conv(e, 'V')}); `;
-  return `${v.writes ? '' : 'const '}${CT[v.t]} ${v.name} = ${conv(e, v.t)}; `;
+  return `${v.writes ? '' : 'const '}${CT[v.t]} ${v.name} = ${conv(e, v.t)}; ${lookHere(v)}`;
 };
 /** `const { a, b: [c] } = …` */
 function unpack(pattern, e) {
@@ -1203,7 +1262,7 @@ function forOf(n) {
       const at = { c: `(double)${i}`, t: 'd', p: 1 }, v = { c: `at(${list}, ${i})`, t: 'V', p: 1 };
       return `{ const V ${list} = asList(${val(src.on, 'V')}); for (uint32_t ${i} = 0; ${i} < count(${list}); ${i}++) { ${src.what === 'entries' ? two(at, v) : set(src.what === 'keys' ? at : v)}${loopBody(n.statement, label)} } }`;
     }
-    return `{ const V ${list} = asList(${val(n.expression, 'V')}); for (uint32_t ${i} = 0; ${i} < count(${list}); ${i}++) { ${set({ c: `at(${list}, ${i})`, t: 'V', p: 1, n: d ? undefined : numeric(typeOf(init)) })}${loopBody(n.statement, label)} } }`;
+    return `{ const V ${list} = asList(${val(through(n.expression), 'V')}); for (uint32_t ${i} = 0; ${i} < count(${list}); ${i}++) { ${set({ c: `at(${list}, ${i})`, t: 'V', p: 1, n: d ? undefined : numeric(typeOf(init)) })}${loopBody(n.statement, label)} } }`;
   });
 }
 function st(n) {
@@ -1250,7 +1309,11 @@ function st(n) {
 
 // ---- writing it down --------------------------------------------------------------------------------------------------
 const leftOut = [];
+/** What changes while the library works, all of it in one struct: there is one of it, or one for every thread. */
+const owned = [];
 const header = [], wrappers = [], files = [], protos = [];
+/** Functions of a few lines that take and give numbers alone: every file sees them whole, so that a compiler can build them into whoever calls them. */
+const smalls = [];
 const wrapper = (F, name, me) => {
   const { params, ret } = abi(F), xs = params.map((p, i) => (p.rest ? `restOf(a, n, ${i})` : reads(p.k, `arg(a, n, ${i})`))), c = `${name}(${[...(me ? ['me'] : []), ...xs].join(', ')})`;
   return `V ${name}_w(Fn*, V me, const V* a, int n) { (void)me, (void)a, (void)n; ${ret === 'u' ? `${c}; return U;` : `return ${conv({ c, t: ret }, 'V')};`} }`;
@@ -1259,14 +1322,14 @@ const nameOfFn = (F) => (F.mode === 'top' ? F.name : methodName(F.node));
 for (const f of modules) {
   const name = moduleName.get(f), mod = { name, ics: 0, head: [], fns: [] };
   cx = { mod, ret: 'u', labels: [] };
-  const direct1 = (F, name1, me, cls) => { const sig = signature(F, me); cx = { mod, ret: sig.ret, labels: [], cls }; if (F.node.asteriskToken) cx.ret = 'V'; const s = F.node.asteriskToken ? running(F, sig) : bodyOf(F, sig.names, sig.ret, ''); header.push(`${CT[sig.ret]} ${name1}(${sig.text});`); mod.fns.push(`// ${where(F.node)}\n${CT[sig.ret]} ${name1}(${sig.text}) {\n${s}\n}`); };
+  const direct1 = (F, name1, me, cls) => { const sig = signature(F, me); cx = { mod, ret: sig.ret, labels: [], cls }; if (F.node.asteriskToken) cx.ret = 'V'; const s = F.node.asteriskToken ? running(F, sig) : bodyOf(F, sig.names, sig.ret, ''); const text = `${CT[sig.ret]} ${name1}(${sig.text}) {\n${s}\n}`, small = !me && s.length < 900 && 'dbil'.includes(sig.ret) && sig.names.every((a) => a.k !== 'V') && !/\bIC_\b|\bfn_\d/.test(s); header.push(`${small ? 'inline ' : ''}${CT[sig.ret]} ${name1}(${sig.text});`); if (small) smalls.push(`// ${where(F.node)}\ninline ${looked(text)}`); else mod.fns.push(`// ${where(F.node)}\n${text}`); };
   for (const F of fns.values()) if (F.mode === 'top' && F.node.getSourceFile() === f) direct1(F, F.name);
-  for (const v of ents.values()) if (v.global && v.decl.getSourceFile() === f && v.literal === undefined && !v.math && v.fn?.mode !== 'top') { header.push(`extern ${CT[v.t]} ${v.name};`); mod.head.push(`${CT[v.t]} ${v.name} = ${NONE[v.t]};`); if (v.t === 'V') protos.push(`root(&${v.name});`); }
+  for (const v of ents.values()) if (v.global && v.decl.getSourceFile() === f && v.literal === undefined && !v.math && v.fn?.mode !== 'top') { owned.push(`${CT[v.t]} ${v.name.slice(2)} = ${NONE[v.t]};`); if (v.t === 'V') protos.push(`root(&${v.name});`); }
   for (const c of classes.values()) {
     if (c.node.getSourceFile() !== f) continue;
     const b = baseOf(c), F = ctorFn(c), own1 = ctorOf(c);
-    header.push(`extern V ${c.name}_0proto; extern Shape* ${c.name}_0shape;`), mod.head.push(`V ${c.name}_0proto = U; Shape* ${c.name}_0shape = nullptr;`);
-    protos.push(`root(&${c.name}_0proto); ${c.name}_0proto = ptr(objOf(${b ? `rootShape((Obj*)cell(${b.error ? 'errorProto' : `${b.name}_0proto`}))` : 'plain'}, 8)); ${c.name}_0shape = rootShape((Obj*)cell(${c.name}_0proto));`);
+    owned.push(`V ${c.name}_0proto = U;`, `Shape* ${c.name}_0shape = nullptr;`);
+    protos.push(`root(&G.${c.name}_0proto); G.${c.name}_0proto = ptr(objOf(${b ? `rootShape((Obj*)cell(${b.error ? 'rt().errorProto' : `G.${b.name}_0proto`}))` : 'rt().plain'}, 8)); G.${c.name}_0shape = rootShape((Obj*)cell(G.${c.name}_0proto));`);
     const sig = signature(F, true), pass = sig.names.map((a) => a.c);
     cx = { mod, ret: 'u', labels: [], cls: c.node };
     let s;
@@ -1274,13 +1337,13 @@ for (const f of modules) {
     else s = `${b ? (b.error ? `put(me, ${Kv('message')}, ${pass[0]}, ${ic()}); ` : `${b.name}_0ctor(${['me', ...pass].join(', ')}); `) : ''}${fields(c)}`;
     header.push(`void ${c.name}_0ctor(${sig.text});`, `V ${c.name}_0new(${sig.names.map((a) => `${CT[a.k]} ${a.c}`).join(', ')});`);
     const room = c.node.members.filter(ts.isPropertyDeclaration).length + (own1?.parameters.filter((p) => p.modifiers?.length).length ?? 0) + (b ? 2 : 0);
-    mod.fns.push(`// ${where(c.node)}\nvoid ${c.name}_0ctor(${sig.text}) {\n${s}\n}\nV ${c.name}_0new(${sig.names.map((a) => `${CT[a.k]} ${a.c}`).join(', ')}) { const V me = ptr(objOf(${c.name}_0shape, ${Math.max(4, room)})); ${c.name}_0ctor(${['me', ...pass].join(', ')}); return me; }`);
+    mod.fns.push(`// ${where(c.node)}\nvoid ${c.name}_0ctor(${sig.text}) {\n${s}\n}\nV ${c.name}_0new(${sig.names.map((a) => `${CT[a.k]} ${a.c}`).join(', ')}) { const V me = ptr(objOf(G.${c.name}_0shape, ${Math.max(4, room)})); ${c.name}_0ctor(${['me', ...pass].join(', ')}); return me; }`);
     for (const m of c.node.members) {
       if (!((ts.isMethodDeclaration(m) && m.body) || ts.isAccessor(m))) { if (ts.isPropertyDeclaration(m) && m.modifiers?.some((x) => x.kind === K.StaticKeyword)) bad(m, 'something a class itself has'); continue; }
       if (nameOf(m.name) === undefined || m.asteriskToken) { leftOut.push(`${where(m)} ${m.name.getText()}`); continue; }
       const st1 = m.modifiers?.some((x) => x.kind === K.StaticKeyword);
       direct1(fnOf(m), methodName(m), !st1, c.node);
-      if (ts.isMethodDeclaration(m) && !st1) protos.push(`define(${c.name}_0proto, ${Kv(nameOf(m.name))}, ${fnValue(fnOf(m))});`);
+      if (ts.isMethodDeclaration(m) && !st1) protos.push(`define(G.${c.name}_0proto, ${Kv(nameOf(m.name))}, ${fnValue(fnOf(m))});`);
     }
   }
   cx = { mod, ret: 'u', labels: [] };
@@ -1292,10 +1355,12 @@ for (const f of modules) {
   mod.fns.push(`void ${name}_init() {\n${open}${inits.join('\n')}\n}`);
   files.push(mod);
 }
+if (apiName) for (const s of program.getSourceFile(entry.replaceAll('\\', '/')).statements) if (ts.isFunctionDeclaration(s) && s.body && s.modifiers?.some((m) => m.kind === K.ExportKeyword)) fnValue(fnOf(s));
 // (values made while the wrappers are written may ask for more)
 for (const F of valued.keys()) { const name = nameOfFn(F), st1 = F.node.modifiers?.some((x) => x.kind === K.StaticKeyword); wrappers.push(wrapper(F, name, F.mode === 'method' && !st1)); }
 
-const cStr = (s) => { let o = ''; for (const b of Buffer.from(s, 'utf8')) o += b === 34 || b === 92 ? `\\${String.fromCharCode(b)}` : b >= 32 && b < 127 && b !== 63 ? String.fromCharCode(b) : `\\${b.toString(8).padStart(3, '0')}`; return `"${o}"`; };
+// (in pieces of a few thousand letters, for a compiler may take no longer ones)
+const cStr = (s) => { let o = '', n = 0; for (const b of Buffer.from(s, 'utf8')) { if (n && n % 8000 === 0) o += '"\n"'; n++; o += b === 34 || b === 92 ? `\\${String.fromCharCode(b)}` : b >= 32 && b < 127 && b !== 63 ? String.fromCharCode(b) : `\\${b.toString(8).padStart(3, '0')}`; } return `"${o}"`; };
 if (problems.size) {
   const list = [...problems].sort((a, b) => b[1].length - a[1].length);
   console.error(`${list.reduce((s, [, w]) => s + w.length, 0)} things have no C++:`);
@@ -1304,9 +1369,40 @@ if (problems.size) {
 fs.mkdirSync(outDir, { recursive: true });
 const put1 = (name, text) => { const p = path.join(outDir, name); if (!fs.existsSync(p) || fs.readFileSync(p, 'utf8') !== text) fs.writeFileSync(p, text); };
 const made = '// Made from the TypeScript by native/translate/translate.mjs. A change is made there, not here.\n';
-put1('gen.h', `${made}#pragma once\n#include "rt.h"\n#include "gen_help.h"\n#include "clip.h"\nnamespace gen {\nusing namespace js;\nextern V S[${strings.size}];\nextern Str* K[${strings.size}];\nextern Shape* Sh[${Math.max(1, shapes.size)}];\nextern V FV[${Math.max(1, valued.size)}];\nextern V RE[${Math.max(1, regexes.length)}];\n/** Runs the library's own lines, once: call it before anything else here. */\nvoid init();\n${header.join('\n')}\n}\n`);
+put1('gen.h', `${made}#pragma once
+#include <new>
+#include "rt.h"
+#include "gen_help.h"
+#include "clip.h"
+namespace gen { inline namespace JS_ABI {
+using namespace js;
+/** What changes while the library works: its words, the shapes of its objects, what its files keep, and what each place that reads a property saw last. */
+struct Own {
+V S[${strings.size}];
+Str* K[${strings.size}];
+Shape* Sh[${Math.max(1, shapes.size)}];
+V FV[${Math.max(1, valued.size)}];
+V RE[${Math.max(1, regexes.length)}];
+${owned.join('\n')}
+${files.map((m) => `IC ic_${m.name}[${Math.max(1, m.ics)}];`).join('\n')}
+};
+#if defined(FLEX_THREADS)
+extern constinit thread_local Own* own;
+#define G (*gen::own)
+#else
+extern unsigned char own[];
+#define G (*(gen::Own*)gen::own)
+#endif
+/** Runs the library's own lines, once on each thread that makes something: call it before anything else here, after an Enter. */
+void init();
+${header.join('\n')}
+${smalls.join('\n')}
+} }
+`);
+// (before the words are written down, for it has some of its own)
+const api = apiName && apiOf({ ts, ck, file: program.getSourceFile(entry.replaceAll('\\', '/')), name: apiName, made, wrapped: (n) => `${nameOfFn(fnOf(n))}_w`, word: (w) => `G.K[${S(w)}]` });
 const words = [...strings.keys()];
-put1('tables.cpp', `${made}#include "gen.h"\nnamespace gen {\nV S[${words.length}];\nStr* K[${words.length}];\nShape* Sh[${Math.max(1, shapes.size)}];\nV FV[${Math.max(1, valued.size)}];\nV RE[${Math.max(1, regexes.length)}];\nstatic const struct { const char* s; uint32_t n; } WORDS[] = {\n${words.map((s) => `{${cStr(s)}, ${Buffer.byteLength(s)}}`).join(',\n')}\n};\nstatic const uint16_t KEYS[] = {${[...shapes.keys()].flatMap((k) => { const ks = JSON.parse(k); return [ks.length, ...ks.map((x) => S(x))]; }).join(', ')}, 0};\n${wrappers.join('\n')}\nvoid init() {\n  static bool done = false;\n  if (done) return;\n  done = true;\n  for (uint32_t i = 0; i < ${words.length}; i++) K[i] = intern(WORDS[i].s, WORDS[i].n), S[i] = ptr(K[i]);\n  const uint16_t* k = KEYS;\n  for (uint32_t i = 0; i < ${shapes.size}; i++) { Shape* s = plain; for (int n = *k++; n--;) s = shapeWith(s, K[*k++]); Sh[i] = s; }\n${[...valued.keys()].map((F, i) => `  root(&FV[${i}]); FV[${i}] = fnv(${nameOfFn(F)}_w, ${F.node.parameters.length}, {});`).join('\n')}\n${regexes.map(([s, f], i) => `  RE[${i}] = regex(${cStr(s)}, "${f}");`).join('\n')}\n  ${protos.join('\n  ')}\n${files.map((m) => `  ${m.name}_init();`).join('\n')}\n}\n}\n`);
+put1('tables.cpp', `${made}#include "gen.h"\nnamespace gen { inline namespace JS_ABI {\nstatic const struct { const char* s; uint32_t n; } WORDS[] = {\n${words.map((s) => `{${cStr(s)}, ${Buffer.byteLength(s)}}`).join(',\n')}\n};\nstatic const uint16_t KEYS[] = {${[...shapes.keys()].flatMap((k) => { const ks = JSON.parse(k); return [ks.length, ...ks.map((x) => S(x))]; }).join(', ')}, 0};\n${wrappers.join('\n')}\n#if defined(FLEX_THREADS)\nconstinit thread_local Own* own = nullptr;\n#else\nalignas(Own) unsigned char own[sizeof(Own)];\nstatic bool made = false;\n#endif\nvoid init() {\n#if defined(FLEX_THREADS)\n  if (own) return;\n  own = new Own();\n  atLeave(own, [](void* p) { delete (Own*)p; own = nullptr; });\n#else\n  if (made) return;\n  made = true;\n  new (own) Own();\n  atLeave(nullptr, [](void*) { made = false; });\n#endif\n  for (uint32_t i = 0; i < ${words.length}; i++) G.K[i] = intern(WORDS[i].s, WORDS[i].n), G.S[i] = ptr(G.K[i]);\n  const uint16_t* k = KEYS;\n  for (uint32_t i = 0; i < ${shapes.size}; i++) { Shape* s = rt().plain; for (int n = *k++; n--;) s = shapeWith(s, G.K[*k++]); G.Sh[i] = s; }\n${[...valued.keys()].map((F, i) => `  root(&G.FV[${i}]); G.FV[${i}] = fnv(${nameOfFn(F)}_w, ${F.node.parameters.length}, {});`).join('\n')}\n${regexes.map(([s, f], i) => `  G.RE[${i}] = regex(${cStr(s)}, "${f}");`).join('\n')}\n  ${protos.join('\n  ')}\n${files.map((m) => `  ${m.name}_init();`).join('\n')}\n}\n} }\n`);
 /** What a package asks to be kept with whatever is made from it. */
 const notices = new Map();
 function noticeOf(f) {
@@ -1322,7 +1418,8 @@ function noticeOf(f) {
 }
 const noticeFor = new Map(modules.map((f) => [moduleName.get(f), Object.keys(written).some((k) => f.fileName.endsWith(k)) ? '' : noticeOf(f)]));
 const keep = new Set(['gen.h', 'tables.cpp']);
-for (const m of files) { keep.add(`${m.name}.cpp`); put1(`${m.name}.cpp`, `${made}${noticeFor.get(m.name)}#include "gen.h"\nnamespace gen {\nstatic IC ic[${Math.max(1, m.ics)}];\n${m.head.join('\n')}\n${m.fns.join('\n')}\n}\n`); }
+if (api) keep.add(`${apiName}.h`).add(`${apiName}.cpp`), put1(`${apiName}.h`, api.header), put1(`${apiName}.cpp`, api.source), console.log(`${apiName}.h: ${api.functions} functions, ${api.structs} structs`);
+for (const m of files) { keep.add(`${m.name}.cpp`); put1(`${m.name}.cpp`, `${made}${noticeFor.get(m.name)}#include "gen.h"\n#define IC_ G.ic_${m.name}\nnamespace gen { inline namespace JS_ABI {\n${m.head.join('\n')}\n${m.fns.map(looked).join('\n')}\n} }\n#undef IC_\n`); }
 for (const f of fs.readdirSync(outDir)) if (f.endsWith('.cpp') && !keep.has(f)) fs.rmSync(path.join(outDir, f));
 if (leftOut.length) console.log(`left out, for nothing here can call them: ${leftOut.join(', ')}`);
 const modes = {};

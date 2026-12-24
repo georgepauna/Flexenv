@@ -30,7 +30,7 @@
 #include <cstring>
 #include <type_traits>
 #include <vector>
-namespace js {
+JS_BEGIN
 namespace {
 // ---- memory: all of a run lies in blocks that are used again by the next
 struct Arena {
@@ -49,7 +49,12 @@ struct Arena {
     return p;
   }
 };
-thread_local Arena arena;
+#if defined(FLEX_THREADS)
+#define EACH_THREAD static thread_local
+#else
+#define EACH_THREAD static
+#endif
+EACH_THREAD Arena arena;
 template <class T> T* make() { return new (arena.take(sizeof(T))) T(); }
 template <class T> struct List {
   T* d = nullptr;
@@ -280,7 +285,7 @@ struct Run {
   int multis;
   double ids;
 };
-thread_local Run run;
+EACH_THREAD Run run;
 [[noreturn]] void broken(const char* why) { fail(why); std::abort(); }
 
 bool inBox(const Rect& b, XY p) { return b.ll.x <= p.x && p.x <= b.ur.x && b.ll.y <= p.y && p.y <= b.ur.y; }
@@ -752,10 +757,8 @@ V clip(Clip type, const V* geoms, int n) {
 }
 
 V clipping() {
-  static V all = U;
-  if (isU(all)) {
-    root(&all);
-    all = newObject();
+  const V all = newObject();
+  {
     define(all, intern("union"), fnv([](Fn*, V, const V* a, int n) -> V { return clip(UNION, a, n); }, 1, {}));
     define(all, intern("intersection"), fnv([](Fn*, V, const V* a, int n) -> V { return clip(INTERSECTION, a, n); }, 1, {}));
     define(all, intern("xor"), fnv([](Fn*, V, const V* a, int n) -> V { return clip(XOR, a, n); }, 1, {}));
@@ -763,4 +766,4 @@ V clipping() {
   }
   return all;
 }
-}  // namespace js
+JS_END

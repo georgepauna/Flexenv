@@ -925,8 +925,8 @@ double __ieee754_log(double x)
 	k=0;
 	if (hx < 0x00100000) {			/* x < 2**-1022  */
 	    if (((hx&0x7fffffff)|lx)==0)
-		return -two54/zero;		/* log(+-0)=-inf */
-	    if (hx<0) return (x-x)/zero;	/* log(-#) = NaN */
+		return -HUGE_VAL;		/* log(+-0)=-inf */
+	    if (hx<0) return (x-x)/(x-x);	/* log(-#) = NaN */
 	    k -= 54; x *= two54; /* subnormal number, scale up x */
 	    GET_HIGH_WORD(hx,x);
 	}
@@ -1387,7 +1387,7 @@ double log2_(double x) {
 }
 }  // namespace
 
-namespace js {
+JS_BEGIN
 double sin(double x) { return n_sin::sin(x); }
 double cos(double x) { return n_cos::cos(x); }
 double tan(double x) { return n_tan::tan(x); }
@@ -1425,4 +1425,4 @@ double hypot(const double* v, int n) {
   }
   return std::sqrt(sum) * most;
 }
-}  // namespace js
+JS_END
