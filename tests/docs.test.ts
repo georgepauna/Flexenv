@@ -30,6 +30,7 @@ const unsaid = (code: string): string[] => Object.keys(core).filter((name) => us
 
 describe('the code in the documents', () => {
   it('compiles', () => {
+    expect(PIECES.length).toBeGreaterThan(20);   // (none are found where the documents have Windows line ends)
     const at = join(ROOT, 'node_modules/.docs');
     rmSync(at, { recursive: true, force: true }), mkdirSync(at, { recursive: true });
     writeFileSync(join(at, 'given.d.ts'), GIVEN), writeFileSync(join(at, 'my-species.ts'), 'export {};\n'), writeFileSync(join(at, 'env.worker.ts'), 'export {};\n');

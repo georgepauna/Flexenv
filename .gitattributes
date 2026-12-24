@@ -1,0 +1,2 @@
+# the tests read the documents letter for letter: the catalogue against what `npm run catalogue` writes, and the code in the others by its fences
+*.md text eol=lf
