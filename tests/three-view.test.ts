@@ -287,13 +287,18 @@ describe('a camera without perspective, wherever it is put', () => {
     const g = new Game(land);
     g.view.set({ weather: 'rain' });
     for (const [far, high] of [[60, 40], [400, 40], [400, 120]]) {
-      const c = flat(far, high);
-      for (let i = 0; i < 8; i++) g.view.tread(mid.x + i * 0.3, mid.z, 0.4), g.view.tread(c.position.x + i * 0.3, c.position.z, 0.4);
-      g.view.update(g.r, g.scene, c, 0.03);
+      const c = flat(far, high), frame = (): void => {
+        for (let i = 0; i < 8; i++) g.view.tread(mid.x + i * 0.3, mid.z, 0.4), g.view.tread(c.position.x + i * 0.3, c.position.z, 0.4);
+        g.view.update(g.r, g.scene, c, 0.03);
+      };
+      frame();
       // (what falls, before all the ground that is seen; and where it comes down, on it)
       const all = [...found(g.scene)].filter((x) => x.uNear && x.uBox && x.uAt), [falls, lands] = [Math.max, Math.min].map((most) => ((far) => all.find((x) => (x.uMid.value as THREE.Vector3).distanceTo(mid) === far)!)(most(...all.map((x) => (x.uMid.value as THREE.Vector3).distanceTo(mid)))));
       expect((lands.uMid.value as THREE.Vector3).distanceTo(mid)).toBeLessThan(1), expect(falls.uBox.value * 0.8, `${high} m high`).toBeGreaterThan(Math.hypot(high, high * 1.6) * 0.95), expect(falls.uBox.value).toBeLessThan(high * 4);
-      const { x: x0, y: z0, z: one } = lands.uPatchAt.value as THREE.Vector4, w = lands.uWide.value as number;
+      // (the map of where it comes down has 64 rows, and a slow machine makes one of them a frame: until it is whole the old one is seen)
+      const w = lands.uWide.value as number, map = lands.uPatchAt.value as THREE.Vector4;
+      for (let k = 0; k < 64 && 1 / map.z < w; k++) frame();
+      const { x: x0, y: z0, z: one } = map;
       expect(w * 0.8, `splashes, ${high} m high`).toBeGreaterThan(Math.hypot(high, high * 1.6) * 0.95), expect(Math.min(mid.x - x0, mid.z - z0)).toBeGreaterThan(w / 2 - 1), expect(Math.max(mid.x - x0, mid.z - z0)).toBeLessThan(1 / one - w / 2 + 1);
       const at = (falls.uMid.value as THREE.Vector3).clone().applyMatrix4(c.matrixWorldInverse.copy(c.matrixWorld).invert());
       expect(Math.hypot(at.x, at.y)).toBeLessThan(1);
