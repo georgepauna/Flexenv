@@ -8,6 +8,7 @@ Rules that make places: a request becomes a model (plain data), the model become
 | `docs/CONTRACT.md` | what a game is given, field by field; how it meets Flexoid and Flexitect |
 | `docs/CATALOGUE.md` | every place, world, plant, rock, surface, look and weather there is; written by `npm run catalogue` |
 | `docs/STATUS.md` | what exists, what was not tried, known faults |
+| `docs/BUDGETS.md` | what a frame may cost, and what was measured |
 
 ## Commands
 

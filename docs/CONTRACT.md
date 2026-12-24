@@ -527,7 +527,7 @@ Worlds are asked for by the same word in all three: `plan({ world: 'norse' })` h
 | `environment` | the sky all round as a picture, for a game's own metal and glass; made anew when the light changes, so take it each frame. Null before the first `update` |
 | `dress(object)`, `tread(x, z, r)` | puts a game's own things in the same light and air, once for each when it is made (an `InstancedMesh` too); lays the grass down where somebody walks, each frame for each who does, and leaves a wake where it is called for something in the water |
 | `thing(of, lod?)` | one plant or rock as an object of the game's own, a promise of it: a felled tree that falls, a stone in the hand. `of` is what `thingOf` gives, or `{ kind }` alone. When it is there take the one it stands for off the land (`withGone`) |
-| `object` | what is put into the scene, once, and **left at its origin**: neither it nor what it is in may be moved, turned or scaled |
+| `object` | what is put into the scene, once, and **left at its origin**: neither it nor what it is in may be moved, turned or scaled. What of it is not see-through has an order (`renderOrder` from -100 to 1), so that what hides goes before what it hides: a game's things, at 0, come after the ground and what stands near. One that hides much itself, a house by the eye, may go sooner, at -55; the picture is the same |
 | `sun`, `stats` | the main light, to be read; what the last frame took: draws, triangles, jobs that wait |
 | `setLook`, `setQuality`, `dispose()` | another look or quality of the same place as it runs; takes the view down, with all it holds on the card |
 

@@ -5,9 +5,10 @@
 | Command | Does |
 |---|---|
 | `npm run typecheck` | types of everything, tests and pages too |
-| `npm test` | all tests, some minutes; `npx vitest run tests/land.test.ts` for one file |
+| `npm test` | all tests, some minutes; `npx vitest run tests/land.test.ts` for one file. With many cores it is soonest in three parts side by side, `npx vitest run --shard=1/3 --maxWorkers=7` and so on: 4 to 5 minutes with 32 threads |
 | `npm run sheet -- <name> [file.png] [--scale 2]` | a contact sheet into `sheets/`, by a browser without a graphics card: seconds to minutes. A JSON file of the same shape does as well as a name |
 | `npm run maps -- hills,fjord 1,2,3` | lands from above, by seed: quick, no browser |
+| `npm run measure -- [places] [looks] [sizes] [moments]` | what a frame costs on this machine's graphics card, against the budgets of [BUDGETS.md](BUDGETS.md): ten minutes for all but the last, with nothing else running. `--only jungle,high` for one |
 | `npm run surfaces` | pictures of surfaces and leaves |
 | `npm run survey` | what `derive` finds in every place: where levels, ways and water are missing |
 | `npm run catalogue` | writes `docs/CATALOGUE.md` from the registries. A test fails while it is out of date |
@@ -47,6 +48,8 @@ from one that stood alone: variants 1 and 4 are of a wood (`grewClose`). A new f
 
 They are strings put into three.js's own at `#include` lines (`before(…)` throws if the line is not there), so that shadows, instancing and tone mapping go on working. `dress` in `src/three/air.ts` is the one that every material goes through. What a shader works out that a game must know as well (waves, snow, puddles, gusts) is written once in
 `src/sky/` and told to the shader as numbers; a test holds the two together. Two materials that put in different code need different keys.
+
+What a frame may cost is in [BUDGETS.md](BUDGETS.md). A new mesh that is not see-through takes its place in the order of `DRAWN` (`src/three/batches.ts`), or it is painted under what hides it.
 
 After a change to a shader draw at least `lookshills` and one sheet of what was changed, in `phone` and `high` too: they compile different code.
 

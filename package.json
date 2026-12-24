@@ -28,6 +28,7 @@
     "typecheck": "tsc --noEmit -p .",
     "test": "vitest run",
     "sheet": "node scripts/shot.cjs",
+    "measure": "node scripts/measure.cjs",
     "maps": "tsx scripts/maps.ts",
     "surfaces": "tsx scripts/surfaces.ts",
     "survey": "tsx scripts/survey.ts",

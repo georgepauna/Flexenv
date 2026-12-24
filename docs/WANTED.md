@@ -24,7 +24,8 @@ What is not there yet, roughly by how much a game would gain. What is there and 
 
 ## Drawing
 
-- A measure on real graphics cards, and budgets set by it.
+- The measure of [BUDGETS.md](BUDGETS.md) on a weak card, on a telephone and on a Mac: `npm run measure` runs where there is Node and a browser, a telephone needs a page of its own.
+- Fewer draws: they are what the processor's time goes to, some 16 µs each. And a place that is whole sooner than after 10 to 33 s at `high` and 16 to 67 at `ultra`.
 - A finer picture of near rock and bark by relief that moves with the eye, for `real` at `ultra`.
 - Leaves of trees near the eye as shapes at `ultra` in place of cards.
 - WebGPU.

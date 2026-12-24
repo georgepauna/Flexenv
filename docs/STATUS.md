@@ -10,7 +10,7 @@ them, people before the door): yards, floors, ways, colliders and light fit, and
 
 ## What has not been tried
 
-- **No real graphics card.** Every picture was drawn by a software renderer, so frame rates are unknown: only draws and triangles were counted (at `medium`, some 100 to 500 draws and 0.4 to 1.5 million triangles, shadows among them).
+- **Any graphics card but one.** What a frame costs was measured on a laptop's strong one ([BUDGETS.md](BUDGETS.md)): 6 ms at `medium` and 10 at `high` in the dearest place. A weak card, one built into a processor and a Mac's are unknown. The sheets are still drawn by a software renderer.
 - Firefox, Safari, a real phone, a headset.
 - Long play: hours of it were run without a picture (walking, flying, turning, changing look and works, a lost context), and pictures were looked at still, not moving.
 
