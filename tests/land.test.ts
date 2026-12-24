@@ -2,7 +2,8 @@
 // and each form and each kind of wear does what is said of it.
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { V2 } from '../src/geom';
-import { beyondAt, firnLine, groundAt, heightAt, landFrom, packLand, printOf, shape, waterAt, LAKE, NONE, SEA, type Land } from '../src/land';
+import { beyondAt, firnLine, groundAt, heightAt, printOf, shape, waterAt, LAKE, NONE, SEA, type Land } from '../src/land';
+import { landFrom, packLand } from '../src/land/pack';
 import { cubic } from '../src/land/raster';
 import { formersOf, raise } from '../src/land/raise';
 import type { Model } from '../src/model';

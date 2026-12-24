@@ -62,8 +62,10 @@ export function footing(land: Land, x: number, z: number, from = Infinity, now?:
     (f.sinks += g.sinks * share), (f.grip += g.grip * share), (f.pace += g.pace * share);
     if (share > most) (most = share), (f.surface = id), (f.sound = g.sound);
   };
-  if (bare) for (const [id, share] of coverAt(land, x, z, { wide: 0.4, y })) take(SURFACE_IDS[id], share);
-  else take(laid ? (laid.surface ?? 'deadwood') : body ? surfaceOf(land, body) : 'ice', 1);
+  if (bare) {
+    const { ids, shares } = coverAt(land, x, z, { wide: 0.4, y });
+    for (let q = 0; q < ids.length; q++) take(SURFACE_IDS[ids[q]], shares[q]);
+  } else take(laid ? (laid.surface ?? 'deadwood') : body ? surfaceOf(land, body) : 'ice', 1);
   if (now) {
     const wet = deep > 0 ? 1 : ice ? 0 : Math.max(wetAt(land, x, z, now), puddleAt(land, x, z, now)), snow = deep > 0 ? 0 : body || laid ? snowLies(land, x, z, y, 1, now) : snowAt(land, x, z, now);
     f.grip *= 1 - SLIPS[f.sound] * wet;

@@ -1,17 +1,59 @@
-# Flexenv in C++, drawn with Vulkan: the design
+# Flexenv in C++, drawn with Vulkan
 
-**Nothing of this is built.** It says how the renderer is to be, so that it can be argued with before there is code. What is not settled stands under [Open](#open).
+**The core is there as C++, and makes what the TypeScript makes to the last bit. Of the renderer nothing is built**: what is said of it here is a design, to be argued with before there is code. What is not settled stands under [Open](#open).
 
 ## What it is
 
 Two libraries in C++20, for a game that has no JavaScript in it:
 
-- **The core**: plan, land, scatter, plants, rocks, surfaces, meshes, game data. No graphics and no dependency. It makes what the TypeScript makes, bit for bit.
+- **The core**: plan, land, scatter, plants, rocks, surfaces, meshes, game data. No graphics and no dependency. It is made from the TypeScript by a program ([below](#the-core)).
 - **The renderer**: takes what the core makes and records it into the game's command buffers. It opens no window, owns no device and shows no picture.
 
-The TypeScript stays the reference, and the view for three.js stays. A rule is changed there first. `tests/prints.json` has a fingerprint of everything the core makes, with what was asked for; a C++ core is right when it gives the same ones ([DEVELOPMENT.md](DEVELOPMENT.md#fingerprints)). Pictures are not compared so: two shader compilers do not agree on the last bit.
+The TypeScript stays the reference, and the view for three.js stays. A rule is changed there and nowhere else. `tests/prints.json` has a fingerprint of everything the core makes, with what was asked for; the C++ is right when it gives the same ones ([DEVELOPMENT.md](DEVELOPMENT.md#fingerprints)). Pictures are not compared so: two shader compilers do not agree on the last bit.
 
 It is no export: there is no file between the two, and none for another engine.
+
+## The core
+
+```bash
+npm ci --prefix native     # once: the TypeScript 5 that the translator asks for types
+npm run native             # makes the C++, builds it and asks it for every fingerprint
+```
+
+It needs CMake and **GCC or Clang**, with C++20. MSVC does not build it yet: it refuses one line of `js/jsmath.cpp`, a division by a constant 0. With that line written otherwise it gave every fingerprint too. So on Windows say which compiler, for CMake takes MSVC there by itself: `CMAKE_GENERATOR="MinGW Makefiles" CXX=g++`. `NATIVE_BUILD` names another folder to build in. One to two minutes the first time.
+
+| In `native/` | |
+|---|---|
+| `translate/` | makes C++ from TypeScript, by the types TypeScript's own compiler finds. What it cannot say it names, with file and line, and ends with 1 |
+| `js/` | what of JavaScript the made code stands on: numbers, text, objects, lists, memory, and a twin of `polygon-clipping` |
+| `prints/` | a program that asks the C++ for every case of `tests/prints.json` |
+| `gen/`, `build/` | what is made; not kept in the repository |
+
+`translate/` and `js/` are the same files in Flexitect, where they are looked after: do not change them here alone.
+
+`src/core.ts` is what is made into C++: all of the library but what only JavaScript has a use for, which `src/index.ts` adds (packing a land for a worker, and the queue with its promises). So in what `src/core.ts` reaches:
+
+- no `async`, no promises, no workers, no `TextEncoder`;
+- no class that is gone through with `for ... of`: the translator leaves its iterator out, **and that shows only when it runs**. A `Cover` is gone through by its `ids` and `shares`;
+- a function that is kept must not change the counter of the loop it was made in;
+- a module is no object to look a name up in.
+
+What is made in pieces in JavaScript (a `function*`, behind `prepare`) is made in one go in C++: the first pieces of a land then come as one long one, which in a game belongs on a thread of its own.
+
+**It is right, but not fast yet.** A fifth of the fingerprints, one after the other on one thread, GCC 13 beside Node 24, the better of two runs:
+
+| | C++ | Node |
+|---|---|---|
+| all of it | 14.2 s | 10.9 s |
+| 10 lands | 6.9 s | 2.7 s |
+| 160 plants | 1.7 s | 1.8 s |
+| 60 surfaces | 1.2 s | 1.1 s |
+| 14 tiles of ground | 0.8 s | 0.8 s |
+| 56 leaves | 0.35 s | 0.56 s |
+
+Making a land is what holds it back; why has not been looked into.
+
+**Not known yet**: what it does with several threads, and how it is on a telephone.
 
 ## Who owns what
 
@@ -118,7 +160,7 @@ Flexenv needs more of it than a house or a body does, and brings it itself where
 
 ## Lines
 
-A look with lines writes a second picture in stage 5, four bytes a pixel: which way a thing faces (2 bytes), what lines it wants, and whose it is. The finish reads it with the depth. What lines a thing wants matters as much as whose it is:
+A look with lines writes a second picture in stage 5, four bytes a pixel: which way a thing faces (2 bytes), what lines it wants together with whose it is (1 byte, of which 0 is "no line"), and how much of the pixel it covers. The finish reads it with the depth. What lines a thing wants matters as much as whose it is:
 
 - grass has none;
 - leaves on cards have an outline only, and none between leaves of one crown;
@@ -126,6 +168,8 @@ A look with lines writes a second picture in stage 5, four bytes a pixel: which 
 - ground, rocks, trunks and what is built have all of them.
 
 It is not resolved: the finish reads sample 0 of both, so that what belongs together stays together. The three.js view cannot, and has to find out mixed points by a check byte.
+
+Water writes "no line" over what is behind it, for its depth is there too: else the stones of the bed would have their lines drawn on it. Both pictures are blended in the same way, so that no device need do two at once.
 
 ## Memory
 
@@ -163,8 +207,8 @@ A thing's level and all distances are for a screen of 1080 lines.
 
 ## In which order
 
-1. `maths`, `rng` and `noise`, against their fingerprints.
-2. Plans and lands. Then water and ground of one place, drawn at `medium` with one sun and no shadow.
+1. The core, against its fingerprints. *Done.*
+2. Water and ground of one place, drawn at `medium` with one sun and no shadow.
 3. Shadow maps, surfaces, rocks.
 4. Plants: shapes, then pictures, then grass.
 5. Sky, weather, water that mirrors.
@@ -173,19 +217,9 @@ A thing's level and all distances are for a screen of 1080 lines.
 
 Each step ends with a place one can stand in, and with its time.
 
-## What is hard to carry over
-
-- **A package**: `polygon-clipping`, with `robust-predicates` and `splaytree`, cuts fields and floors (`src/fields/index.ts`, `src/game/bodies.ts`). The core needs a twin that gives the same corners in the same order.
-- **What is remembered beside a thing** and goes when it goes: `WeakMap` in 27 files. In C++ it must belong to the land.
-- **The order of things**: a `Map` gives back in the order of putting in, and a sort leaves equals as they were.
-- **How numbers are kept**: a `Float32Array` rounds, a `Uint8Array` wraps, and a compiler may not join a product and a sum into one step (`-ffp-contract=off`).
-- **Functions inside data**, optional fields, copies with changes (`{ ...a, b }`), four files with generators.
-
-There is no trouble with sines and powers: the core has its own (`src/maths.ts`), of sums, products, quotients and square roots alone.
-
 ## Open
 
-- Whether the C++ is written by hand or made from the TypeScript. A trial decides.
+- Whether the made C++ is kept in the repository, or made anew by whoever builds.
 - One description of a frame, one ink picture and one finish for Flexenv, Flexitect and Flexoid, or one for each.
 - Whether the three share more words of quality than they do.
 - Whether a third shadow map is worth its draws, and choosing on the card its second way.

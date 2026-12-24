@@ -391,7 +391,8 @@ function snowed(l: Lie, c: Country, x: number, z: number): boolean {
   if (c.warmth - LAPSE * l.land.high > -3) return false;
   if (c.warmth - LAPSE * heightOf(l.land, x, z) > -3) return false;
   let s = 0;
-  for (const [id, v] of wildCover(l.land, x, z, 1)) if (WHITE.has(SURFACE_IDS[id])) s += v;
+  const { ids, shares } = wildCover(l.land, x, z, 1);
+  for (let q = 0; q < ids.length; q++) if (WHITE.has(SURFACE_IDS[ids[q]])) s += shares[q];
   return s > 0.6;
 }
 /** How much of what lies on the rock shows where so much sand or earth lies over it. */

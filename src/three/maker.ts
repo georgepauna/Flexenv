@@ -1,6 +1,7 @@
 // A maker that has its jobs done in workers, so that a frame's time goes to nothing but drawing. Whoever asks cannot tell
 // it from the one that does them here, but for the time it takes.
-import { packLand, type Land } from '../land';
+import type { Land } from '../land';
+import { packLand } from '../land/pack';
 import { changeFrom, goesByLand, isOwn, makeHere, Queue, type Answer, type Job, type JobKind, type Maker } from '../make';
 
 /** What of a worker is needed here: a browser's own has it, and one of node's put behind the same names. */

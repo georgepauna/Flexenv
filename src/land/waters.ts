@@ -155,7 +155,8 @@ export function shut(g: Ground, w: Lying, found: readonly River[]): void {
     for (let b = Math.max(0, Math.ceil(v - q)); b <= Math.min(nz - 1, v + q); b++) for (let a = Math.max(0, Math.ceil(u - q)); a <= Math.min(nx - 1, u + q); a++) free[b * nx + a] = 1;
   });
   // (what is raised beside one may still be under another)
-  for (let again = true; again; ) {
+  let again = true;
+  while (again) {
     again = false;
     for (let k = 0; k < N; k++) if (lakeOf[k] >= 0) {
       const n = lakeOf[k], { level } = lakes[n];

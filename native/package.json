@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "description": "The compiler that native/translate asks for types: TypeScript 7 has no interface for programs yet.",
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}

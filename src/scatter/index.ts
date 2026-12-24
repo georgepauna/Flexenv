@@ -236,7 +236,8 @@ function small(land: Land, px: number, pz: number, h: Heap): void {
     if (!floats) {
       if (sown(x, z)) continue;
       let soft = 0;
-      for (const [id, s] of wildCover(land, x, z, 0.5)) soft += SOFT[id] * s;
+      const { ids, shares } = wildCover(land, x, z, 0.5);
+      for (let q = 0; q < ids.length; q++) soft += SOFT[ids[q]] * shares[q];
       if (soft < 0.6) continue;
     }
     // (in the midst of a drift they stand head by head)
@@ -270,8 +271,8 @@ function grass(land: Land, px: number, pz: number, h: Heap): void {
     const x = clamp(x0 + (k % NODES) * 2, -hx, hx), z = clamp(z0 + ((k / NODES) | 0) * 2, -hz, hz), c = l.countries[countriesAt(l, x, z).at[0]], { grass: list, sward } = c.kind.stand, cover = laid ? coverAt(land, x, z, { wide: 1.2 }) : wildCover(land, x, z, 1.2), over = overWater(l, x, z);
     (level[k] = over < 1.2 ? groundAt(land, x, z) - over : -1e9), (tall[k] = 0.82 + 0.42 * rank(l.b(x / 13 + 5, z / 13) / WIDTH));
     let n = 0;
-    for (const [id, share] of cover) {
-      const t = TUFT_AT[id];
+    for (let q = 0; q < cover.ids.length; q++) {
+      const id = cover.ids[q], share = cover.shares[q], t = TUFT_AT[id];
       if (!t || n === 3) continue;
       const sown = t.of[0] === 'wheat' || t.of[0] === 'rice' || SURFACE_IDS[id] === 'pasture', of = sown ? t.of[0] : (t.of.find((s) => list.some(([o]) => o === s)) ?? list[0]?.[0]), much = share * t.much * (sown ? 0.95 : sward);
       if (!of || much <= 0.004) continue;

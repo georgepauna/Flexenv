@@ -22,7 +22,7 @@ import { apron, bedsOf, cutBeds, edgeOf, lean, lift, seaOf, wear, type Ground, t
 export * from './types';
 export { beyondAt } from './beyond';
 export { firnLine } from './ice';
-export { landFrom, packLand, printOf } from './pack';
+export { printOf } from './print';
 export { bedAt, bodyAt, evenly, groundAt, heightAt, iceAt, LATTICE, ledgeAt, levelAt, normalAt, openAt, riverAt, riversAt, squareOpen, stepOf, tileOf, turnTo, wallsOf, waterAt, wildAt, withGone, withWorks, worksFor, type Footprint, type OnRiver, type Placed, type Wall } from './sample';
 export { coverAt, type Cover, type CoverOptions } from './cover';
 

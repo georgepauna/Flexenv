@@ -29,7 +29,7 @@ What is not there yet, roughly by how much a game would gain. What is there and 
 - A finer picture of near rock and bark by relief that moves with the eye, for `real` at `ultra`.
 - Leaves of trees near the eye as shapes at `ultra` in place of cards.
 - WebGPU.
-- For a game without JavaScript: the core in C++ and a renderer for Vulkan. [NATIVE.md](NATIVE.md) is the design; [fingerprints](DEVELOPMENT.md#fingerprints) of what the core makes are there to hold it to.
+- For a game without JavaScript: a renderer for Vulkan. The core is there as C++, and [NATIVE.md](NATIVE.md) has the design of the rest.
 - Rasters shared between threads where a page allows it (`SharedArrayBuffer`): each worker has a copy of the land today.
 
 ## The three libraries
