@@ -510,7 +510,14 @@ One clock, numbers alone: a `State` is plain JSON, and what a server sends.
 
 What lies on the ground for now is `snowAt`, `frozenAt`, `wetAt` and `puddleAt`, each of `(land, x, z, now)`; `footing` has asked them already.
 
-Worlds are asked for by the same word in all three: `plan({ world: 'norse' })` here, `world: 'norse'` of Flexitect and of Flexoid. The words are in `src/catalogue/worlds.ts`.
+Worlds are asked for by the same word in all three: `plan({ world: 'norse' })` here, `world: 'norse'` of Flexitect and of Flexoid. The words are in `src/catalogue/worlds.ts`, and `tests/words.json` is the list that all three are to agree with. Beside the word they differ:
+
+| | Here | Flexitect | Flexoid |
+|---|---|---|---|
+| `alien`, the world and the culture | country that something else grew | what something else built | **left out: nobody there is a person.** For people who go there ask it for `scifi` |
+| A world that is not there | refused (`PlanError`) | refused | **taken as no world at all, so anybody of any age**: look in its `WORLD_IDS` first |
+| Ages, cultures, genres beside a world | `tags`: written in the model after the world's own, and **choose nothing** | `tags`: narrow the world, and must be the world's own | `era`, `culture`, `genres`: each stands in place of the world's own |
+| An age is called | `AGES` | `AGES`; an era there is a way of building | `ERAS`; its `AGES` are of a life, child to elder |
 
 ## Drawn with three.js
 

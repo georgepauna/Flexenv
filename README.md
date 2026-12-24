@@ -10,6 +10,8 @@ weather, and the plain data a game needs to put characters and buildings there. 
 - **5 qualities**: `phone`, `low`, `medium`, `high`, `ultra`. How a thing is drawn and how much a machine is asked to do are two questions.
 - **129 plants, 23 rocks, 75 surfaces, 22 weathers, 7 skies**, any hour of any day of the year. All of them: [docs/CATALOGUE.md](docs/CATALOGUE.md).
 
+**[Walk about in it](https://georgepauna.github.io/Flexenv/)**: the preview page, in a browser on a computer or a phone. It takes some seconds to make a place, up to half a minute for a great one.
+
 It stands beside [Flexoid](https://github.com/georgepauna/Flexoid) (people) and Flexitect (structures). None of the three
 imports another; they agree on metres, axes, collider shapes and the names of worlds.
 

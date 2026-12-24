@@ -1,6 +1,7 @@
 // When, where and what kind of story. These words, their spelling and what each world stands for are shared with
 // Flexoid (people) and Flexitect (structures) by convention: none of the three reads another, and a game that asks all
-// of them for `norse` gets people, houses and country of one time and place. Do not rename one here alone.
+// of them for `norse` gets people, houses and country of one time and place. Do not rename one here alone: `tests/words.json`
+// is the list all three hold, and `tests/words.test.ts` compares.
 export const AGES = ['prehistoric', 'ancient', 'medieval', 'renaissance', 'sail', 'steam', 'machine', 'modern', 'scifi', 'wasteland'] as const;
 export const CULTURES = ['europe', 'norse', 'mediterranean', 'nile', 'mideast', 'steppe', 'eastasia', 'southasia', 'southseas', 'africa', 'americas', 'frontier', 'alien'] as const;
 export const GENRES = ['fantasy', 'horror'] as const;

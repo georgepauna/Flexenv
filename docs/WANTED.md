@@ -33,5 +33,6 @@ What is not there yet, roughly by how much a game would gain. What is there and 
 
 ## The three libraries
 
-- One small package with the words of worlds, ages, cultures and genres, the shapes of colliders and the units, which all three read. They are kept alike by hand now, and have begun to differ.
+- `tests/words.json`, the list of worlds, ages, cultures and genres, taken into Flexoid and Flexitect too, each with a test of its own against it as `tests/words.test.ts` is here; and in Flexoid a world that is not there refused, as the list says. Until then only this library is held to it.
+- The same for the shapes of colliders and the units, which are kept alike by hand.
 - A realistic look in Flexoid and Flexitect: beside `real` land their people and houses are drawn.

@@ -32,6 +32,6 @@ npm run dev                    # http://localhost:5200/sheet.html
 - Coordinates: metres, +Y up, sea at y = 0, north is -Z, east +X. Plan points are `[x, z]`. A turn is about +Y as three.js's `rotation.y`.
 - **Look at what you make**: a sheet, opened, for anything drawn.
 - Registering is a side effect of importing: a module that registers is imported from `src/index.ts` and matched by `sideEffects`.
-- The words of worlds (`src/catalogue/worlds.ts`) are shared with the two siblings: never rename one here alone.
+- The words of worlds (`src/catalogue/worlds.ts`) are shared with the two siblings: never rename one here alone. `tests/words.json` is the shared list; change it in all three or not at all.
 - Code style: compact, a comment where the *why* is not obvious, no banners.
 - No licence has been chosen; do not add one unasked.

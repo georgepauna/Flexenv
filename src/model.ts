@@ -222,7 +222,7 @@ export interface Model {
   grid: { cell: number; step: number };
   /** What kind of place it is: an id of `PLACES`. */
   place: string;
-  /** The world it was asked for, and the tags that stand for it. */
+  /** The world it was asked for, and the tags that stand for it with those the request added. Nothing of the land goes by the tags. */
   world?: string;
   tags: string[];
   seed: number;

@@ -424,7 +424,7 @@ A wood of rock needles over green ground, passages between them, and an open flo
 
 ## Worlds
 
-A world gives the place, the weather, the fields and the tags where a request leaves them open. The words are shared with Flexoid and Flexitect.
+A world gives the place, the weather and the fields where a request leaves them open, and its tags, to which a request may add. The words are shared with Flexoid and Flexitect; `alien`, which is not of people, Flexoid leaves out.
 
 | World |  | Places | Year, °C | Rain | Latitude | Fields | Seen first in |
 | --- | --- | --- | --- | --- | --- | --- | --- |

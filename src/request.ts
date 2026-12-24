@@ -24,8 +24,9 @@ export interface Country {
 export interface Request {
   /** What kind of place: an id of `PLACES`. Left out, the world's own (a fjord for the north, dunes for the caravans), drawn by the seed. */
   place?: string;
-  /** A world by name (`norse`, `medieval`, `scifi`): the same words Flexoid and Flexitect are asked by. */
+  /** A world by name (`norse`, `medieval`, `scifi`): the same words Flexoid and Flexitect are asked by. One that is not there is refused. */
   world?: string;
+  /** More ages, cultures and genres to be written in `Model.tags` after the world's own, for whoever reads the model. They choose nothing: place, weather, plants and fields go by the world. */
   tags?: string[];
   seed?: number;
   /** Metres along each side, 64 (a glade) to 16384; or along x and along z. */

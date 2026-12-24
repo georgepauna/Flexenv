@@ -31,7 +31,7 @@ export function catalogue(): string {
     if (Object.keys(p.params).length) put(table(['Parameter', 'What it is', 'Drawn from'], Object.entries(p.params).map(([k, d]) => [id(k), d.says, param(d)])));
   }
   const there = new Set(PLACES.map((p) => p.id));
-  put('## Worlds', 'A world gives the place, the weather, the fields and the tags where a request leaves them open. The words are shared with Flexoid and Flexitect.');
+  put('## Worlds', 'A world gives the place, the weather and the fields where a request leaves them open, and its tags, to which a request may add. The words are shared with Flexoid and Flexitect; `alien`, which is not of people, Flexoid leaves out.');
   put(table(['World', '', 'Places', 'Year, °C', 'Rain', 'Latitude', 'Fields', 'Seen first in'], WORLDS.map((w) => [`${w.label}: ${id(w.id)}`, w.says, shares(w.places.filter(([p]) => there.has(p))), `${span(w.climate.warmth)}, summer to winter ± ${span(w.climate.swing)}`, span(w.climate.rain), span(w.climate.latitude), w.use ? `${span(w.use.share.map((v) => v * 100))} in 100; ${shares(w.use.crops)}; ${w.use.lay.join(' or ')}; ${w.use.bounds.join(' or ')}` : 'none', shares(w.weather)])));
   put(table(['World', 'Ages', 'Cultures', 'Genres'], WORLDS.map((w) => [id(w.id), ids(w.ages), w.cultures.length ? ids(w.cultures) : 'any', w.genres.length ? ids(w.genres) : 'any'])));
   put('## Kinds of country', `Every point of a land is of the kind whose weather is nearest its own. ${asked.length} are never there by weather alone: *made* ones lie where water or a shore makes them or where a place has them, *asked* ones only where a place or a request names them.`);

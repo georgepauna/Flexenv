@@ -1,7 +1,7 @@
 # The preview page (demo/preview.html) as a site of its own, published on GitHub Pages from the default branch.
 #
-# Pages has to be turned on for the repository (Settings, Pages, Source: GitHub Actions). Until it is, the page is built
-# all the same and can be had from the run's artifacts, and nothing is published.
+# It is at https://georgepauna.github.io/Flexenv/. Where Pages is not turned on (Settings, Pages, Source: GitHub Actions;
+# in a copy of this repository it is not), the page is built all the same and can be had from the run's artifacts.
 name: preview
 on:
   push:
