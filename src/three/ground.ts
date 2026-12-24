@@ -12,6 +12,7 @@ import type { GroundTile } from '../mesh/tile';
 import type { Now } from '../sky';
 import { SURFACE_AT, surfaceInfo } from '../surface';
 import { dress } from './air';
+import { DRAWN } from './batches';
 import { toGeometry } from './geometry';
 import { BARE, groundMore, groundShape, noises, type GroundLook, type GroundUniforms } from './groundshader';
 import { materialOf } from './materials';
@@ -120,10 +121,10 @@ export function groundView(stage: Stage): Piece {
       g.instanceCount = 1;
       const tall = t.wood ? 36 : 0, low = t.low, high = t.high + tall, mid = new THREE.Vector3((x0 + x1) / 2, (low + high) / 2, (z0 + z1) / 2);
       (g.boundingBox = new THREE.Box3(new THREE.Vector3(x0, low, z0), new THREE.Vector3(x1, high, z1))), (g.boundingSphere = new THREE.Sphere(mid, Math.hypot((x1 - x0) / 2, (high - low) / 2, (z1 - z0) / 2)));
-      m.mesh = new THREE.Mesh(g, mats.plain), (m.mesh.onBeforeShadow = coarsely), (m.mesh.onAfterShadow = finely), (m.mesh.receiveShadow = true), (m.mesh.matrixAutoUpdate = false), (m.mesh.name = w.key), (m.mesh.visible = false), object.add(m.mesh);
+      m.mesh = new THREE.Mesh(g, mats.plain), (m.mesh.onBeforeShadow = coarsely), (m.mesh.onAfterShadow = finely), (m.mesh.receiveShadow = true), (m.mesh.matrixAutoUpdate = false), (m.mesh.name = w.key), (m.mesh.renderOrder = DRAWN.ground), (m.mesh.visible = false), object.add(m.mesh);
       if (t.walls) for (const [p, b] of Object.entries(t.walls.groups[0].parts)) {
         const x = new THREE.Mesh(toGeometry(b), mats.plain);
-        (x.userData.paint = t.walls.paints[p]), (x.castShadow = x.receiveShadow = true), (x.visible = false), (x.matrixAutoUpdate = false), m.walls.push(x), object.add(x);
+        (x.userData.paint = t.walls.paints[p]), (x.castShadow = x.receiveShadow = true), (x.visible = false), (x.matrixAutoUpdate = false), (x.renderOrder = DRAWN.ground), m.walls.push(x), object.add(x);
       }
     }
     if (was) drop(was);
@@ -252,7 +253,7 @@ export function groundView(stage: Stage): Piece {
     void stage.make.ask('rim', {}, 50).then((m) => {
       if (gone) return;
       if (rim) object.remove(rim), rim.geometry.dispose();
-      rim = new THREE.Mesh(toGeometry(m.groups[0].parts.rim), wallMat(m.paints.rim)), (rim.userData.paint = m.paints.rim), (rim.receiveShadow = rim.castShadow = true), object.add(rim);
+      rim = new THREE.Mesh(toGeometry(m.groups[0].parts.rim), wallMat(m.paints.rim)), (rim.userData.paint = m.paints.rim), (rim.receiveShadow = rim.castShadow = true), (rim.renderOrder = DRAWN.ground), object.add(rim);
     });
   };
 

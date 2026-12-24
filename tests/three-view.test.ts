@@ -197,6 +197,23 @@ describe('shaders', () => {
   }, 60000);
 });
 
+describe('what hides something', () => {
+  // (leaves and ground cost a card most, and in a jungle a frame took up to half as long again when they were painted in the order they had been made in: docs/BUDGETS.md)
+  it('is drawn before it: what stands near, near grass, the ground, what is farther off, the game\'s own, and pictures of what is far', async () => {
+    const g = await new Game(landOf('meadow'), { quality: { ...small('low'), plants: qualityOf('low').plants, far: qualityOf('low').far } }).calm(), house = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial()), ranks: number[] = [], { renderBufferDirect } = g.r;
+    const rank = (name: string): number => ((plant) => (plant ? (/^(grass|small)/.test(name) ? [2, 2, 4] : [0, 1, 5])[Number(plant[1])] : /^[gc]\d+\//.test(name) ? 3 : name === 'house' ? 6 : name.startsWith('pictures/') ? 7 : -1))(/^\w+\/.*\/(\d)\/\d+$/.exec(name));
+    (house.name = 'house'), (house.frustumCulled = false), g.scene.add(house);
+    g.r.renderBufferDirect = (camera, scene, geometry, m, o, group) => {
+      if (camera === g.camera && !m.transparent && !(m as THREE.MeshDepthMaterial).isMeshDepthMaterial && rank(o.name) >= 0) ranks.push(rank(o.name));
+      renderBufferDirect.call(g.r, camera, scene, geometry, m, o, group);
+    };
+    g.frame();
+    expect([...new Set(ranks)]).toEqual(expect.arrayContaining([2, 3, 4, 5, 6, 7])), expect(Math.min(...ranks)).toBeLessThan(2);
+    expect(ranks).toEqual([...ranks].sort((a, b) => a - b));
+    g.view.dispose();
+  }, 60000);
+});
+
 describe('odd frames', () => {
   it('leave a view as it was: no time since the last, no picture at all, a clock that jumps', async () => {
     const g = await new Game(landOf('meadow')).calm(), run = g.view.now.wind.run;

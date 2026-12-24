@@ -18,6 +18,13 @@ import { eyeOf, type Frame, type Quality, type Stage } from './types';
 
 export type Lod = 0 | 1 | 2;
 
+/**
+ * When what is not see-through is drawn (`renderOrder`), by its level where it has one: what hides goes before what it hides, so that no point is painted twice. Leaves and ground are what costs a graphics card most, and left to itself
+ * three.js goes by which material was made first. The ground goes in the middle: near by things stand before it, and farther off they stand behind its ridges. The sky goes before all of it (from -100 on), and what a game puts into the
+ * scene (0) after it, before the pictures of what is far. `npm run measure` tells whether another order would be better.
+ */
+export const DRAWN = { near: [-60, -50, -30], grass: [-48, -47, -35], ground: -40, pictures: 1 } as const;
+
 // ---- how near is near ----
 /** To how many metres a thing is at levels 0, 1 and 2, and how far off it is last seen; `pictured`: from the end of level 2 on it is a picture. */
 export interface Ranges {
@@ -239,8 +246,10 @@ export class Batch {
   readonly name: string;
   /** Its shadows go into the farther map too. */
   private far: boolean;
-  constructor(sight: Sight, into: THREE.Object3D, name: string, far = false) {
-    (this.sight = sight), (this.into = into), (this.name = name), (this.far = far);
+  /** When it is drawn. */
+  private order: number;
+  constructor(sight: Sight, into: THREE.Object3D, name: string, far = false, order = 0) {
+    (this.sight = sight), (this.into = into), (this.name = name), (this.far = far), (this.order = order);
   }
   private hold(): void {
     for (const [meshes, l] of [[this.meshes, this.picture], [this.shades, this.shade]] as const) for (const x of meshes) if (x.instanceMatrix !== l.matrix) x.geometry.dispose(), x.dispose(), (x.instanceMatrix = l.matrix), x.geometry.setAttribute('state', l.state);
@@ -251,7 +260,7 @@ export class Batch {
     (this.parts = parts), (this.triangles = triangles);
     const mesh = (g: THREE.BufferGeometry, p: Part, l: List): THREE.InstancedMesh => {
       const m = new THREE.InstancedMesh(g, p.material, 0);
-      (m.name = this.name), (m.instanceMatrix = l.matrix), g.setAttribute('state', l.state);
+      (m.name = this.name), (m.renderOrder = this.order), (m.instanceMatrix = l.matrix), g.setAttribute('state', l.state);
       // (each is let through by hand, thing by thing; the box of a batch is the country)
       (m.frustumCulled = false), (m.matrixAutoUpdate = false), (m.count = l.first), (m.visible = l.all > 0);
       return this.into.add(m), m;
@@ -318,7 +327,7 @@ export class Shelf {
   private hold(sort: Sort, lod: Lod, variant: number): Held {
     const key = `${sort.key}/${lod}/${variant}`;
     let b = this.batches.get(key);
-    if (!b) this.batches.set(key, (b = { batch: new Batch(this.sight, this.object, key, lod === 2), sort, lod, variant, made: -1, asked: -1, last: performance.now() }));
+    if (!b) this.batches.set(key, (b = { batch: new Batch(this.sight, this.object, key, lod === 2, DRAWN[sort.layer === 'grass' || sort.layer === 'small' ? 'grass' : 'near'][lod]), sort, lod, variant, made: -1, asked: -1, last: performance.now() }));
     return (sort.held[lod * 16 + variant] = b);
   }
   private fetch(b: Held, near: number): void {

@@ -7,7 +7,7 @@ import type { Layer } from '../model';
 import { PLOT, type Strewn } from '../scatter';
 import { GUST_GLSL } from '../sky';
 import { dress } from './air';
-import { before, type Part, type Shelf, type Sight, type Sort } from './batches';
+import { before, DRAWN, type Part, type Shelf, type Sight, type Sort } from './batches';
 import { BOLE_GLSL, pictured } from './materials';
 import { NOISE_GLSL } from './shaders';
 import { eyeOf, type Frame, type Quality, type Stage } from './types';
@@ -259,7 +259,7 @@ if (uSnow.x > 0.0) ownSnow = onTwigs(normal, vPlace, vSpot, vBare.x);`);
   private block(layer: Layer, bx: number, bz: number): Block {
     const g = new THREE.InstancedBufferGeometry(), mesh = new THREE.Mesh(g, this.material), wide = SIDE * PLOT, room = 256;
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3)), g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]), 3)), g.setIndex([0, 1, 2, 0, 2, 3]);
-    mesh.position.set((bx + 0.5) * wide, 0, (bz + 0.5) * wide), mesh.updateMatrix(), (mesh.matrixAutoUpdate = false), (mesh.name = `pictures/${layer}`), (mesh.customDepthMaterial = this.shadow), (mesh.visible = false), (mesh.receiveShadow = true);
+    mesh.position.set((bx + 0.5) * wide, 0, (bz + 0.5) * wide), mesh.updateMatrix(), (mesh.matrixAutoUpdate = false), (mesh.name = `pictures/${layer}`), (mesh.renderOrder = DRAWN.pictures), (mesh.customDepthMaterial = this.shadow), (mesh.visible = false), (mesh.receiveShadow = true);
     const b: Block = { mesh, layer, of: new Set(), room, data: new THREE.InstancedInterleavedBuffer(new Float32Array(room * WIDE), WIDE), ends: LOTS.map(() => 0), anew: false };
     this.hold(b), this.object.add(mesh);
     return b;
