@@ -20,7 +20,7 @@ imports another; they agree on metres, axes, collider shapes and the names of wo
 ## Into a project
 
 ```bash
-npm install github:georgepauna/Flexenv#claude/friendly-volta-f3gcoh three
+npm install github:georgepauna/Flexenv#main three
 ```
 
 The package is TypeScript source: Vite, Vitest and esbuild take it as it is. `three` (0.187 or later) is needed for `flexenv/three` alone.
