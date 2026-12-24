@@ -4,7 +4,7 @@
 import { alongLine, offRing } from '../geom';
 import { boundsNear, cropOf, fieldAt, stepEdge, within, type Field } from '../fields';
 import { clamp, smooth } from '../maths';
-import { countriesAt, groveAt, heightLeaves, LAPSE, lead, lieOf, pointOf, read, shutAt, WIDTH, type Country, type Lie } from '../scatter/lie';
+import { countriesAt, groveAt, heightLeaves, LAPSE, lead, lieOf, pointOf, read, read8, shutAt, WIDTH, type Country, type Lie } from '../scatter/lie';
 import { offMPoly, partsAt, type Part } from '../scatter/works';
 import { snowAt } from '../sky/lying';
 import type { Now } from '../sky/types';
@@ -151,7 +151,7 @@ function wild(land: Land, x: number, z: number, wide: number, y0?: number): void
   many = 0;
   // the three noises everything here is broken up by; what is finer than the ground asked about is evened out
   const fine = 1 / (1 + (wide / 4) * (wide / 4)), mid = 1 / (1 + (wide / 14) * (wide / 14)), a = l.a(x / 33, z / 33), b = l.b(x / 9.7, z / 9.7) * mid, c = l.c(x / 3.1, z / 3.1) * fine, grove = groveAt(l, x, z);
-  const { nx, nz } = land, u = clamp((x + land.model.size[0] / 2) / land.cell, 0, nx - 1), v = clamp((z + land.model.size[1] / 2) / land.cell, 0, nz - 1), damp = read(land, land.damp, x, z) / 255, soil = read(land, land.soil, x, z), slope = read(land, l.slope, x, z), deep = smooth(0.1, 1.1, soil) - 0.5, y = cubic(land.height, nx, nz, u, v);
+  const { nx, nz } = land, u = clamp((x + land.model.size[0] / 2) / land.cell, 0, nx - 1), v = clamp((z + land.model.size[1] / 2) / land.cell, 0, nz - 1), damp = read8(land, land.damp, x, z) / 255, soil = read(land, land.soil, x, z), slope = read(land, l.slope, x, z), deep = smooth(0.1, 1.1, soil) - 0.5, y = cubic(land.height, nx, nz, u, v);
   let main = l.countries[here.at[0]], most = 0, stone = 0;
   for (let m = 0; m < here.n; m++) {
     const k = l.countries[here.at[m]], f = floorOf(k), share = here.share[m], shade = Math.max(shutAt(k, grove), k.lone * 1.4) * (k.line === Infinity ? 1 : heightLeaves(l, k, x, z, y));
@@ -184,14 +184,14 @@ function wild(land: Land, x: number, z: number, wide: number, y0?: number): void
       } else rock *= 1 - 0.75 * smooth(0.2, 0.55, b * 0.8 - a * 0.5 + c * 0.3) * smooth(2.3, 1, slope);
     }
   }
-  const fallen = read(land, l.fallen, x, z) / 255;
+  const fallen = read8(land, l.fallen, x, z) / 255;
   if (fallen > 0.05) over(own.scree, smooth(0.25, 0.62, fallen * smooth(0.1, 0.34, slope) + rough * 0.4) * (1 - rock * 0.6));
   if (slope > 0.5 && rock < 0.95) over(cold < -4 || main.rain < 0.2 ? own.gravel : S.dirt, smooth(0.62, 1.05, slope + rough * 0.5 - thick * 0.1) * 0.55);
   if (rock > 0) {
     over(stone, rock);
     // moss on the side the sun does not reach, where it is damp
     if (damp > 0.45 && cold > -6 && cold < 22) {
-      const shut = 1 - read(land, land.open, x, z) / 255, north = (cubic(land.height, nx, nz, u, v + 0.6) - cubic(land.height, nx, nz, u, v - 0.6)) / (1.2 * land.cell) * (land.model.climate.latitude < 0 ? -1 : 1);
+      const shut = 1 - read8(land, land.open, x, z) / 255, north = (cubic(land.height, nx, nz, u, v + 0.6) - cubic(land.height, nx, nz, u, v - 0.6)) / (1.2 * land.cell) * (land.model.climate.latitude < 0 ? -1 : 1);
       over(S.moss, smooth(0.5, 1.15, damp * 0.75 + shut * 0.7 + clamp(north) * 0.3 + rough * 0.7) * 0.55);
     }
   }

@@ -6,7 +6,7 @@ import { clamp, exp, log, smooth } from '../maths';
 import type { Kind } from '../model';
 import { noise2, type Noise2 } from '../noise';
 import { hash } from '../rng';
-import { linear } from '../land/raster';
+import { linear, linear8 } from '../land/raster';
 import { NONE, type Land } from '../land/types';
 import { slow } from './slow';
 
@@ -171,7 +171,8 @@ function country(land: Land, kind: Kind, at: number): Country {
 
 export const LAPSE = 0.0065;
 /** A raster of the land read straight between its points, at a place. */
-export const read = (land: Land, f: ArrayLike<number>, x: number, z: number): number => linear(f, land.nx, land.nz, (x + land.model.size[0] / 2) / land.cell, (z + land.model.size[1] / 2) / land.cell);
+export const read = (land: Land, f: Float32Array, x: number, z: number): number => linear(f, land.nx, land.nz, (x + land.model.size[0] / 2) / land.cell, (z + land.model.size[1] / 2) / land.cell);
+export const read8 = (land: Land, f: Uint8Array, x: number, z: number): number => linear8(f, land.nx, land.nz, (x + land.model.size[0] / 2) / land.cell, (z + land.model.size[1] / 2) / land.cell);
 /** The number of the point a place is just past, for a raster of flags. */
 export const pointOf = (land: Land, x: number, z: number): number => clamp(Math.floor((z + land.model.size[1] / 2) / land.cell), 0, land.nz - 1) * land.nx + clamp(Math.floor((x + land.model.size[0] / 2) / land.cell), 0, land.nx - 1);
 

@@ -5,7 +5,7 @@ import { LATTICE, NONE, SEA, type Land, type Tile } from '../land';
 import { RIMMED, rimmedOf, wet, wetAt } from '../land/sample';
 import { clamp, smooth } from '../maths';
 import { treesOver } from '../scatter';
-import { countriesAt, lieOf, pointOf, read } from '../scatter/lie';
+import { countriesAt, lieOf, pointOf, read8 } from '../scatter/lie';
 import { BAYS, HOLLOWS, noisesOf, roofed, snowLies } from '../sky/lying';
 import { landAt } from './around';
 import { groundLaid, topLevel } from './ground';
@@ -61,7 +61,7 @@ export function lying(land: Land, at: Float32Array, step: number, wood: boolean,
   const gathers = (k: number, x: number, y: number, z: number): void => void (lies[k * 4 + 1] = Math.max(1, byte(snowLies(on, x, z, y, 1, CLEAR) / FOLD)));
   const slow = (k: number, x: number, y: number, z: number): void => {
     const q = k * 4;
-    fine || gathers(k, x, y, z), (lies[q + 3] = byte(smooth(150, 250, read(on, on.damp, x, z)) * 0.6)), (place[q] = byte(read(on, on.open, x, z) / 255));
+    fine || gathers(k, x, y, z), (lies[q + 3] = byte(smooth(150, 250, read8(on, on.damp, x, z)) * 0.6)), (place[q] = byte(read8(on, on.open, x, z) / 255));
     if (!woods) return;
     const [shut, high] = treesOver(on, x, z), here = countriesAt(l, x, z);
     let best = 0;

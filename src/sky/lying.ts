@@ -2,7 +2,7 @@
 // once a frame); the rest say how much of it is at one place, for a foot, a wheel, or the shader that paints it.
 import { inside, type Rect } from '../geom';
 import { bodyAt, heightAt, normalAt, waterAt } from '../land/sample';
-import { linear } from '../land/raster';
+import { linear, linear8 } from '../land/raster';
 import { SEA, type Laid, type Land } from '../land/types';
 import { clamp, lerp, smooth } from '../maths';
 import type { Model } from '../model';
@@ -113,7 +113,7 @@ export function wetAt(land: Land, x: number, z: number, n: Now): number {
     const reach = 0.2 + 1.4 * Math.sqrt(high), top = (n.state.tide ?? 0) + reach;
     run = smooth(top, top - reach * 0.7, y);
   }
-  return clamp(Math.max(rain, run, smooth(150, 250, linear(land.damp, nx, nz, u, v)) * 0.6));
+  return clamp(Math.max(rain, run, smooth(150, 250, linear8(land.damp, nx, nz, u, v)) * 0.6));
 }
 /** How much of a puddle there is at a place, 0 none to 1 its middle: on level ground after rain, more of it as `Lying.pools` rises. */
 export function puddleAt(land: Land, x: number, z: number, n: Now): number {

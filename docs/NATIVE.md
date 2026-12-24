@@ -35,23 +35,27 @@ It needs CMake and **GCC or Clang**, with C++20. MSVC does not build it yet: it 
 
 - no `async`, no promises, no workers, no `TextEncoder`;
 - no class that is gone through with `for ... of`: the translator leaves its iterator out, **and that shows only when it runs**. A `Cover` is gone through by its `ids` and `shares`;
+- a list of numbers that is read at every point names its kind (`Float32Array`, not `ArrayLike<number>`): of an open kind, C++ asks at every read;
 - a function that is kept must not change the counter of the loop it was made in;
 - a module is no object to look a name up in.
 
 What is made in pieces in JavaScript (a `function*`, behind `prepare`) is made in one go in C++: the first pieces of a land then come as one long one, which in a game belongs on a thread of its own.
 
-**It is right, but not fast yet.** A fifth of the fingerprints, one after the other on one thread, GCC 13 beside Node 24, the better of two runs:
+**All in all it is as fast as Node, and slower at a land.** A fifth of the fingerprints on one thread, GCC 13 beside Node 24, both at the same moment and each on a fast core of its own:
 
 | | C++ | Node |
 |---|---|---|
-| all of it | 14.2 s | 10.9 s |
-| 10 lands | 6.9 s | 2.7 s |
-| 160 plants | 1.7 s | 1.8 s |
-| 60 surfaces | 1.2 s | 1.1 s |
-| 14 tiles of ground | 0.8 s | 0.8 s |
-| 56 leaves | 0.35 s | 0.56 s |
+| all of it | 6.2 s | 6.8 s |
+| 10 lands | 3.3 s | 2.6 s |
+| 160 plants | 0.69 s | 0.84 s |
+| 60 surfaces | 0.49 s | 0.61 s |
+| 33 rocks | 0.36 s | 0.59 s |
+| 14 tiles of ground | 0.28 s | 0.39 s |
+| 56 leaves | 0.14 s | 0.30 s |
 
-Making a land is what holds it back; why has not been looked into.
+A land takes 1.3 times as long as in Node here, and 1.4 times over all 48. What is left of that lies in `js/` and `translate/`: every number read from a list asks again of what kind the list is and how long, and a number over 2^31 goes a long way round to become a whole one. In a trial without the two, and with small functions built into whoever calls them, the 48 lands took 11.3 s in both, and every one was the same.
+
+Measure the two at the same moment and on the same kind of core: Windows puts a program without a window on the slow ones, which made the first numbers here far too bad.
 
 **Not known yet**: what it does with several threads, and how it is on a telephone.
 

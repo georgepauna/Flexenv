@@ -81,7 +81,7 @@ function halve(add: Add, u0: number, u1: number, v0: number, v1: number, area: n
   else halve(add, u0, u1, v0, v0 + h * t, area, off, r), halve(add, u0, u1, v0 + h * t, v1, area, off, r);
 }
 /** The way most of the good ground falls, as a turn: fields are ploughed along the hill and not down it. */
-export function hang(height: ArrayLike<number>, good: Uint8Array, nx: number, nz: number): number {
+export function hang(height: Float32Array, good: Uint8Array, nx: number, nz: number): number {
   let a = 0, b = 0;
   // (a slope to the east and one to the west ask for the same furrows, so the ways are added up at twice their angle)
   for (let j = 1; j < nz - 1; j++) for (let i = 1; i < nx - 1; i++) {

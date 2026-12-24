@@ -72,17 +72,20 @@ function skyOf(h: Float32Array, frame: Frame): Float32Array {
 
 /** Which kind of country weather makes: the one whose own is nearest, with a zone's kinds before the others in it. */
 function chooser(model: Model): (warm: number, wet: number, zone: string | undefined) => number {
-  const all = model.kinds.map((k, at) => ({ at, zone: k.zone, b: biomeOf(k.biome) })), wild = all.filter((k) => k.b.only !== 'made'), zoned = new Map<string | undefined, typeof wild>();
+  const all = model.kinds.map((k, at) => ({ at, zone: k.zone, b: biomeOf(k.biome) })), wild = all.filter((k) => k.b.only !== 'made'), zoned = new Map<string | undefined, Float64Array>();
   for (const z of [undefined, ...model.zones.map((q) => q.id)]) {
     // (a zone may name country that water makes elsewhere: a marsh, a beach)
     const own = (z === undefined ? wild : all).filter((k) => k.zone === z);
-    zoned.set(z, own.length ? own : wild.filter((k) => k.zone === undefined));
+    // (which, its warmth and its damp, one kind after another: this is asked for every point there is)
+    zoned.set(z, Float64Array.from((own.length ? own : wild.filter((k) => k.zone === undefined)).flatMap((k) => [k.at, k.b.warmth, k.b.damp])));
   }
+  let last: string | undefined, kinds = zoned.get(undefined)!;
   return (warm, wet, zone) => {
+    if (zone !== last) (last = zone), (kinds = zoned.get(zone)!);
     let best = 0, far = Infinity;
-    for (const k of zoned.get(zone)!) {
-      const a = (k.b.warmth - warm) / 12, c = (k.b.damp - wet) / 0.35, f = a * a + c * c;
-      if (f < far) (far = f), (best = k.at);
+    for (let i = 0; i < kinds.length; i += 3) {
+      const a = (kinds[i + 1] - warm) / 12, c = (kinds[i + 2] - wet) / 0.35, f = a * a + c * c;
+      if (f < far) (far = f), (best = kinds[i]);
     }
     return best;
   };

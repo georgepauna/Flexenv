@@ -8,7 +8,7 @@ import { hash2 } from '../rng';
  * tenth of the wall's height, and every table of rock would have a rim of teeth. (Asked for by the million: written out, and
  * held by `min` and `max`, as a branch taken now and then costs more than all the rest.)
  */
-export function cubic(f: ArrayLike<number>, nx: number, nz: number, u: number, v: number): number {
+export function cubic(f: Float32Array, nx: number, nz: number, u: number, v: number): number {
   const i = clamp(Math.floor(u), 0, nx - 2), j = clamp(Math.floor(v), 0, nz - 2), s = clamp(u - i, 0, 1), t = clamp(v - j, 0, 1);
   const s2 = s * s, s3 = s2 * s, t2 = t * t, t3 = t2 * t;
   const a0 = -0.5 * s3 + s2 - 0.5 * s, a1 = 1.5 * s3 - 2.5 * s2 + 1, a2 = -1.5 * s3 + 2 * s2 + 0.5 * s, a3 = 0.5 * s3 - 0.5 * s2;
@@ -21,13 +21,19 @@ export function cubic(f: ArrayLike<number>, nx: number, nz: number, u: number, v
 /** Four times how far, metres. */
 const SWING = 2.4;
 /** The same read straight between its four nearest points. */
-export function linear(f: ArrayLike<number>, nx: number, nz: number, u: number, v: number): number {
+export function linear(f: Float32Array, nx: number, nz: number, u: number, v: number): number {
+  const i = clamp(Math.floor(u), 0, nx - 2), j = clamp(Math.floor(v), 0, nz - 2), s = clamp(u - i, 0, 1), t = clamp(v - j, 0, 1), k = j * nx + i;
+  const a = f[k] + (f[k + 1] - f[k]) * s, b = f[k + nx] + (f[k + nx + 1] - f[k + nx]) * s;
+  return a + (b - a) * t;
+}
+/** The same of a raster of bytes: one function for both would ask at every read which of the two it has. */
+export function linear8(f: Uint8Array, nx: number, nz: number, u: number, v: number): number {
   const i = clamp(Math.floor(u), 0, nx - 2), j = clamp(Math.floor(v), 0, nz - 2), s = clamp(u - i, 0, 1), t = clamp(v - j, 0, 1), k = j * nx + i;
   const a = f[k] + (f[k + 1] - f[k]) * s, b = f[k + nx] + (f[k + nx + 1] - f[k + nx]) * s;
   return a + (b - a) * t;
 }
 /** Each point the mean of those within `r` points, both ways, `times` over: three is near enough a bell. */
-export function blur(f: ArrayLike<number>, nx: number, nz: number, r: number, times = 2): Float32Array {
+export function blur(f: Float32Array, nx: number, nz: number, r: number, times = 2): Float32Array {
   const a = Float32Array.from(f), b = new Float32Array(f.length);
   const run = (from: Float32Array, to: Float32Array, n: number, step: number, rows: number, next: number): void => {
     for (let q = 0; q < rows; q++) {

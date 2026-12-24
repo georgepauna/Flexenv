@@ -13,7 +13,7 @@ import { hash, hash2, roll2 } from '../rng';
 import { ROCK_VARIANTS, rockForm, rockOf, ROCKS } from '../rocks';
 import { SURFACE_IDS } from '../surface/ids';
 import { bedOf, habitOf, type Bed, type Habit } from './habits';
-import { countryAt, fits, groveAt, heightLeaves, LAPSE, lieOf, pointOf, rank, read, shutAt, WIDTH, type Country, type Lie } from './lie';
+import { countryAt, fits, groveAt, heightLeaves, LAPSE, lieOf, pointOf, rank, read, read8, shutAt, WIDTH, type Country, type Lie } from './lie';
 import { Sower, type Seed } from './sow';
 import { PLOT } from './types';
 
@@ -109,7 +109,7 @@ function crops(l: Lie, c: Country, x: number, z: number, y: number): number {
 }
 /** What grows of a list at a place, by share, by how well it lives there, by its own patches: the one drawn, or none. `left` is what the height leaves of trees there, and `stand` how thickly they stand beside the rest of the country. */
 function choose(l: Lie, c: Country, list: readonly Grower[], x: number, z: number, y: number, over: number, shade: number, roll: number, left = 1, stand = 1): Grower | null {
-  const { land } = l, band = clamp(Math.floor((y - land.low) / 64), 0, 200), damp = Math.max(c.fed, read(land, land.damp, x, z) / 255), slope = read(land, l.slope, x, z) * (c.fed ? 0.4 : 1);
+  const { land } = l, band = clamp(Math.floor((y - land.low) / 64), 0, 200), damp = Math.max(c.fed, read8(land, land.damp, x, z) / 255), slope = read(land, l.slope, x, z) * (c.fed ? 0.4 : 1);
   let total = 0, lost = 0, still = -1;
   for (let i = 0; i < list.length; i++) {
     const g = list[i], s = g.species, h = g.habit;
@@ -285,7 +285,7 @@ function rules(l: Lie): Rules {
     if (!thrown(sb, i, j, CELLS.blocks, s)) return false;
     const { x, z } = s, over = overWater(l, x, z), c = over < -1.3 && bodyAt(land, x, z) === SEA ? l.sea : countryAt(l, x, z, roll2(sb + 2, i, j)), { blocks: list, great: has, white } = listsOf(c), share = c.kind.stand.rocks.share;
     if (!list.length || !share || (over < -0.9 && c !== l.sea) || over < UNSEEN) return false;
-    const slope = read(land, l.slope, x, z), fallen = read(land, l.fallen, x, z) / 255, u = roll2(sb + 3, i, j);
+    const slope = read(land, l.slope, x, z), fallen = read8(land, l.fallen, x, z) / 255, u = roll2(sb + 3, i, j);
     if (u > share * 7 + 1.2 * fallen + 0.4) return false;
     // where rock came down, in the beds of quick streams, round a crag; else in fields of it here and there
     const lies = field(l, x, z, slope), fell = smooth(0.12, 0.6, fallen) * 0.34 * (0.25 + 0.75 * lies) * smooth(1.1, 0.8, slope);
@@ -369,7 +369,7 @@ function rules(l: Lie): Rules {
     if (!thrown(ss, i, j, CELLS.stones, s)) return false;
     const { x, z } = s, c0 = countryAt(l, x, z, roll2(ss + 2, i, j)), over = overWater(l, x, z), c = over < -1.3 && bodyAt(land, x, z) === SEA ? l.sea : c0, { stones: list, white } = listsOf(c), share = c.kind.stand.stones.share;
     if (!list.length || !share || (over < -0.7 && c !== l.sea) || over < UNSEEN) return false;
-    const slope = read(land, l.slope, x, z), fallen = read(land, l.fallen, x, z) / 255, u = roll2(ss + 3, i, j);
+    const slope = read(land, l.slope, x, z), fallen = read8(land, l.fallen, x, z) / 255, u = roll2(ss + 3, i, j);
     if (u > share * 6 + fallen * 1.6 + 0.32) return false;
     const lies = field(l, x, z, slope);
     let p = share * 0.6 * lies * smooth(1.1, 0.8, slope) * buried(l, x, z), fell = smooth(0.1, 0.5, fallen) * 0.55 * (0.4 + 0.6 * lies) * smooth(1.15, 0.85, slope);

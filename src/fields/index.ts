@@ -107,9 +107,10 @@ const put = <T>(m: Map<number, T[]>, box: Rect, t: T): void => {
     l ? l.push(t) : m.set(k, [t]);
   }
 };
-const meanOf = (land: Land, f: ArrayLike<number>, box: Rect): number => {
+/** The point of the land's rasters in the middle of a box. */
+const middleOf = (land: Land, box: Rect): number => {
   const [hx, hz] = land.model.size, i = clamp(Math.round(((box[0] + box[2]) / 2 + hx / 2) / land.cell), 0, land.nx - 1), j = clamp(Math.round(((box[1] + box[3]) / 2 + hz / 2) / land.cell), 0, land.nz - 1);
-  return f[j * land.nx + i];
+  return j * land.nx + i;
 };
 
 // ---- fields between tracks ----
@@ -155,7 +156,7 @@ function* shared(l: Lie, use: Use, k: Kept, want: number, good: Uint8Array, rate
   for (const [at, p] of [...order.keys()].sort((a, b) => order.get(a)! - order.get(b)!).entries()) {
     if (at && at % each === 0) yield;
     const side = (b: number): number => (strip && !(p.edge & b) ? 0.2 : inset), r: Rect = [p.u0 + side(1), p.v0 + side(4), p.u1 - side(2), p.v1 - side(8)], outline = around(lay, r), box = boxOf(outline), id = `field.${p.bi}.${p.bj}.${p.n}`;
-    const slope = meanOf(land, l.slope, box), wet = meanOf(land, land.damp, box) / 255, crop = strip && roll2(cropSeed + 1, p.bi * 64 + p.n, p.bj) < 0.72 ? cropFor(use, cropSeed + 2, p.bi, p.bj, slope, wet) : cropFor(use, cropSeed, p.bi * 64 + p.n, p.bj, slope, wet);
+    const m = middleOf(land, box), slope = l.slope[m], wet = land.damp[m] / 255, crop = strip && roll2(cropSeed + 1, p.bi * 64 + p.n, p.bj) < 0.72 ? cropFor(use, cropSeed + 2, p.bi, p.bj, slope, wet) : cropFor(use, cropSeed, p.bi * 64 + p.n, p.bj, slope, wet);
     const a = lay.to((p.u0 + p.u1) / 2, (p.v0 + p.v1) / 2), b = lay.to((p.u0 + p.u1) / 2 + (p.down ? 0 : 6), (p.v0 + p.v1) / 2 + (p.down ? 6 : 0)), turnOfField = atan2(b[0] - a[0], b[1] - a[1]);
     // a gate, onto a track where there is one
     const sides = [1, 2, 4, 8].filter((s) => (p.track || p.edge) & s && (!p.track || p.track & s)), s = sides.length ? sides[Math.floor(roll2(gateSeed, p.bi * 64 + p.n, p.bj) * sides.length)] : 1, t = lerp(0.2, 0.8, roll2(gateSeed + 1, p.bi * 64 + p.n, p.bj));
@@ -320,7 +321,7 @@ function* terraces(l: Lie, use: Use, k: Kept, want: number, rate: (x: number, z:
   for (const { id, e } of rated) {
     if (has >= want) break;
     has += e.n * near * near;
-    const box = grown(e.box, near * 1.5), slope = meanOf(land, l.slope, box), wet = meanOf(land, land.damp, box) / 255, c = hash2(s.seed, e.step.b * 911 + e.step.p, e.step.q);
+    const box = grown(e.box, near * 1.5), m = middleOf(land, box), slope = l.slope[m], wet = land.damp[m] / 255, c = hash2(s.seed, e.step.b * 911 + e.step.p, e.step.q);
     const f: Field = { id: `field.${id}`, outline: [], crop: cropFor(use, cropSeed, c, 0, slope, wet), bounds: use.bounds, gates: [], turn: along(land, s, e.x / e.n, e.z / e.n), level: e.y / e.n, thin: thinOf(cropSeed, c, 1), box };
     s.kept.set(id, f), k.fields.push(f), put(k.near, box, f);
   }

@@ -6,7 +6,7 @@ import { groundAt, heightAt, wildIceAt } from '../land/sample';
 import { clamp, len, lerp, smooth } from '../maths';
 import type { Layer } from '../model';
 import { PLOT, strew, type Strewn } from '../scatter';
-import { read } from '../scatter/lie';
+import { read, read8 } from '../scatter/lie';
 
 const wides = new WeakMap<Float32Array, Land>(), worked = new WeakMap<Land, Land>();
 /** The country round as a land of its own, so that every rule that asks a land what lies and grows at a place can be asked about it. What was built on the land is on it too. */
@@ -28,8 +28,8 @@ function wildLand(land: Land, b: NonNullable<Land['beyond']>): Land {
     const dx = (h[k + (i < b.nx - 1 ? 1 : 0)] - h[k - (i > 0 ? 1 : 0)]) / (2 * b.cell), dz = (h[k + (j < b.nz - 1 ? b.nx : 0)] - h[k - (j > 0 ? b.nx : 0)]) / (2 * b.cell);
     // (at the edge what the place has there, and farther off what weather and slope alone would make)
     soil[k] = lerp((1 - smooth(0.42, 0.95, Math.sqrt(dx * dx + dz * dz))) * 0.95, read(land, land.soil, ex, ez), own);
-    damp[k] = lerp(clamp(model.climate.rain * 0.92) * 255, read(land, land.damp, ex, ez), own);
-    open[k] = lerp(245, read(land, land.open, ex, ez), own);
+    damp[k] = lerp(clamp(model.climate.rain * 0.92) * 255, read8(land, land.damp, ex, ez), own);
+    open[k] = lerp(245, read8(land, land.open, ex, ez), own);
     if (far === 0) kind[k] = land.kind[clamp(Math.round((z + hz) / land.cell), 0, land.nz - 1) * land.nx + clamp(Math.round((x + hx) / land.cell), 0, land.nx - 1)];
     (low = Math.min(low, h[k])), (high = Math.max(high, h[k]));
   }
