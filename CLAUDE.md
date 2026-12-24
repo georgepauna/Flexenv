@@ -9,6 +9,7 @@ Rules that make places: a request becomes a model (plain data), the model become
 | `docs/CATALOGUE.md` | every place, world, plant, rock, surface, look and weather there is; written by `npm run catalogue` |
 | `docs/STATUS.md` | what exists, what was not tried, known faults |
 | `docs/BUDGETS.md` | what a frame may cost, and what was measured |
+| `docs/NATIVE.md` | a design, not built: the core in C++ and a renderer for Vulkan |
 
 ## Commands
 
@@ -17,6 +18,7 @@ npm ci
 npm run typecheck
 npm test                       # `npx vitest run tests/land.test.ts` for one file
 npm run sheet -- looks         # a contact sheet into sheets/ (names in scripts/sheets/)
+npm run prints                 # fingerprints of what the core makes, after a change that is meant to alter it
 npm run dev                    # http://localhost:5200/sheet.html
 ```
 

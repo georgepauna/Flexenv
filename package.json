@@ -33,6 +33,7 @@
     "surfaces": "tsx scripts/surfaces.ts",
     "survey": "tsx scripts/survey.ts",
     "catalogue": "tsx scripts/catalogue.ts",
+    "prints": "tsx scripts/prints.ts",
     "build:preview": "vite build --config vite.preview.config.ts"
   },
   "repository": {

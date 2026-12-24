@@ -12,6 +12,7 @@
 | `npm run surfaces` | pictures of surfaces and leaves |
 | `npm run survey` | what `derive` finds in every place: where levels, ways and water are missing |
 | `npm run catalogue` | writes `docs/CATALOGUE.md` from the registries. A test fails while it is out of date |
+| `npm run prints` | writes `tests/prints.json`, the [fingerprints](#fingerprints) of what the core makes, and says of how many kinds it is other than before: a minute |
 | `npm run dev` | the pages: `/sheet.html`, `/preview.html` |
 | `npm run build:preview` | the preview page as files, into `dist-preview/`. In its console `flexenv` has the view, the land and the game data |
 | `node scripts/shots-preview.cjs <folder> [walk build water phone panel gallery]` | uses that page as a person would, and keeps pictures of it. After a change to land look at `gallery`: its views are fixed places |
@@ -56,3 +57,15 @@ After a change to a shader draw at least `lookshills` and one sheet of what was 
 ## Tests
 
 `tests/support/` has a land made by hand (`madeLand`), so a test of water or works need not find a river first, and a graphics card that draws nothing (`gl.ts`), so that a whole `View` runs in Node and what it holds can be counted. `tests/docs.test.ts` compiles and runs the code in README and CONTRACT. `tests/words.json` is the list of worlds, ages, cultures and genres shared with Flexoid and Flexitect, letter for letter the same file in each (`git hash-object tests/words.json` tells): a word is changed in all three or in none. Do not make a test measure seconds: other programs run on the machine too (`tests/game.test.ts` shows a way to compare with a yardstick).
+
+## Fingerprints
+
+`tests/prints.json` has a print of what the core makes, sixteen digits that are the same only where every number is, to the last bit. The three `tests/prints*.test.ts` make it all again and name what is other. A change that is not meant to alter anything alters no print. After one that is meant to, `npm run prints` writes them anew, and what it says of how much is other goes into the commit.
+
+They are also what a core in another language is held to ([NATIVE.md](NATIVE.md)). It needs that file and this rule:
+
+- **The file.** `lands`: how each is made, by name: `plan(request).model`, with `cell` for `grid.cell` and `beyond` for `beyond` where they are given, then `shape`. `cases`: `of`, the kind of question; `ask`; `land`, if it is asked of one; and `gives`, one print or one for each field. `MAKES` in `tests/support/prints.ts` says what answers each kind, the lowest first: where several are other, look at the first.
+- **The print** is two numbers of 32 bits, `a` from `811c9dc5` and `b` from `9e3779b9`, written one after the other as eight hexadecimal digits each. Whatever comes is eaten as whole numbers `n` of 32 bits: `a = (a ^ n) * 01000193`, `a ^= a >>> 15`; `b = (b ^ n) * 85ebca6b`, `b ^= b >>> 13`.
+- **A number** is its 64 bits, the low half first; -0 is 0, and what is no number is `7ff80000 00000000`. **Yes and no** are 1 and 2, **null** is 0. **Text** is its length and its units of UTF-16.
+- **A list** is its length and then what is in it. One of `Float32Array` gives the 32 bits of each (-0 as 0, no number as `7fc00000`), one of `Float64Array` numbers as above, one of whole numbers each as 32 bits, those under 0 with their sign.
+- **An object** is how many fields it has, and then each: its name as text, and what it holds, in the order of the names' UTF-16 units. A field that is undefined is not there.
