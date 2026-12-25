@@ -134,6 +134,8 @@ template <class L, class F> int findIndex(const L& l, F f) { int i = 0; for (con
 template <class L, class T> int indexOf(const L& l, const T& one) { int i = 0; for (const auto& x : l) { if (x == one) return i; i++; } return -1; }
 template <class L, class T> bool includes(const L& l, const T& one) { return indexOf(l, one) >= 0; }
 template <class T> bool includes(std::initializer_list<T> l, const std::type_identity_t<T>& one) { return std::find(l.begin(), l.end(), one) != l.end(); }
+/** Whether a word is one of these. */
+inline bool includes(std::initializer_list<std::string_view> l, std::string_view one) { return std::find(l.begin(), l.end(), one) != l.end(); }
 /** `list.push(...more)`. */
 template <class T, class L> void append(std::vector<T>& to, const L& more) { to.insert(to.end(), std::begin(more), std::end(more)); }
 /** `list.slice(from, to)`, counted from the end where below 0. */
@@ -269,6 +271,8 @@ template <class T> class Shared {
   const Side& side() const { return p->side; }
   /** Whether it is the same list, not only one like it. */
   bool same(const Shared& o) const { return p == o.p; }
+  /** The same list, without keeping it: for what is kept beside the list and holds it too, or neither would ever go. */
+  Shared unowned() const { Shared s; s.p = std::shared_ptr<const Held>(std::shared_ptr<const Held>(), p.get()); return s; }
 };
 /** What is worked out once for the whole program, by a key, and never changed: any thread may ask. What it gives stays where it is. */
 template <class K, class V> class Once {

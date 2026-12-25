@@ -1,0 +1,424 @@
+// What a game in C++ calls. It stands by itself: of the library's own headers nobody who includes this needs any.
+// It holds no rules of its own: how a land lies and what is seen of it the core decides. A place is held by the thread that asked
+// for it and no other knows it: a game has threads that make things, each with the same place, and one that draws and holds only its model.
+#pragma once
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <utility>
+#include <variant>
+#include <vector>
+
+namespace flexenv {
+
+using Vec2 = std::array<double, 2>;
+using Vec3 = std::array<double, 3>;
+/** Names and what stands under them, in the order they were given. */
+template <class T> struct Named : std::vector<std::pair<std::string, T>> {
+  using std::vector<std::pair<std::string, T>>::vector;
+  const T* find(const std::string& name) const { for (const auto& e : *this) if (e.first == name) return &e.second; return nullptr; }
+};
+/** What was asked for, or why it cannot be. */
+template <class T> struct Answer {
+  std::optional<T> value;
+  /** Why there is nothing: a request that contradicts itself says what does. */
+  std::string why;
+  explicit operator bool() const { return value.has_value(); }
+  T& operator*() { return *value; }
+  const T& operator*() const { return *value; }
+  T* operator->() { return &*value; }
+  const T* operator->() const { return &*value; }
+};
+
+// ---- asking for a place ----------------------------------------------------------------------------------
+// In what follows a list or a set of names that is empty counts as left out, as a field that says nothing does.
+
+/** Kinds of something and how much there is of each beside the others. */
+using Shares = std::vector<std::pair<std::string, double>>;
+struct CountryStandRocks { double share = 0; Shares of; };
+struct CountryStandStones { double share = 0; Shares of; };
+struct CountryStand {
+  /** How close trees stand, 0 (none) to 1 (a shut forest). */
+  std::optional<double> close;
+  Shares trees;
+  /** What grows under them or in their place, and how much of the ground that is, 0 to 1. */
+  Shares under;
+  std::optional<double> thick;
+  /** Flowers and small things drawn near by. */
+  Shares small;
+  /** Grass, by species, and how much of the ground it stands on. */
+  Shares grass;
+  std::optional<double> sward;
+  /** Rocks one goes round, and stones one steps over: how much there is of each, 0 to 1, and in which forms. */
+  std::optional<CountryStandRocks> rocks;
+  std::optional<CountryStandStones> stones;
+};
+/** Which country, where weather alone should not say: only these biomes, with changes to what they grow, other rock, other land use. */
+struct Country {
+  std::vector<std::string> biomes;
+  std::optional<CountryStand> stand;
+  std::optional<std::string> stone;
+};
+struct AskedLook {
+  std::string id;
+  Named<std::variant<double, bool, std::string>> set;
+  Named<std::string> paints;
+};
+/** What must be where: `place` is `peak`, `lake`, `river` or `clearing`, with what goes with that; or `forbid` keeps something out of an outline. */
+struct Constraint {
+  std::optional<std::string> place;
+  std::optional<Vec2> at;
+  std::optional<double> height, radius;
+  /** Tried, and let go if it cannot be. */
+  std::optional<bool> soft;
+  std::vector<Vec2> line;
+  std::optional<double> width;
+  std::optional<std::string> forbid;
+  std::vector<Vec2> within;
+  std::optional<double> slope;
+};
+struct AskedWatersSaid { std::optional<std::string> id; std::vector<Vec2> line; double width = 0; std::optional<double> depth; };
+struct AskedWatersHeld { std::optional<std::string> id; Vec2 at{}; double radius = 0; std::optional<double> level; };
+struct AskedWaters {
+  std::optional<std::string> of;
+  std::optional<double> clear;
+  std::optional<std::string> tint;
+  std::optional<double> rivers, lakes;
+  std::vector<AskedWatersSaid> said;
+  std::vector<AskedWatersHeld> held;
+};
+struct AskedHeavensBodies {
+  std::string id, kind;
+  double size = 0;
+  std::string color;
+  double light = 0, lag = 0;
+  std::optional<bool> rings;
+  std::optional<Vec3> fixed;
+};
+struct AskedHeavens {
+  /** How much air there is: 1 as on Earth, 0 none (a black sky by day, no haze, no weather). */
+  std::optional<double> air;
+  /** The colour of the sky overhead at noon, at its edge, and round a low sun. */
+  std::optional<std::string> day, edge, dusk;
+  /** Lean of the axis, degrees; hours in a day; days in a year. */
+  std::optional<double> tilt, hours, days;
+  /** m/s²: 9.81 on Earth. For a game's bodies, and for how things fall out of the air. */
+  std::optional<double> gravity;
+  std::vector<AskedHeavensBodies> bodies;
+};
+/** A part of a place that is other country: inside an outline, that frays over so many metres. `warmth` and `rain` are added to the place's. */
+struct Region {
+  std::string id;
+  std::vector<Vec2> outline;
+  std::optional<double> fade, warmth, rain;
+  std::vector<std::string> biomes;
+  std::optional<CountryStand> stand;
+  std::optional<std::string> stone;
+};
+struct AskedGone { std::string layer; Vec2 at{}; };
+struct AskedState { std::optional<double> day, hour; std::optional<std::string> weather; };
+struct AskedClimateWind { Vec2 to{}; double speed = 0; };
+struct AskedClimate {
+  /** Mean temperature of the year at sea level, °C. It falls by 6.5 for every 1000 m up. */
+  std::optional<double> warmth;
+  /** How much warmer than that the middle of summer is, and how much colder the middle of winter, °C. */
+  std::optional<double> swing;
+  /** 0 a desert, 0.5 fields and woods, 1 a rain forest. */
+  std::optional<double> rain;
+  /** Degrees north (below 0: south): the path of the sun and the length of the day. */
+  std::optional<double> latitude;
+  /** The wind it mostly has: the way it blows to, in plan, a unit vector, and how fast, m/s. */
+  std::optional<AskedClimateWind> wind;
+};
+struct AskedUse {
+  /** How much of the good ground is kept, 0 to 1. */
+  std::optional<double> share;
+  /** The size of a parcel, metres. */
+  std::optional<double> parcel;
+  /** What lies in them, by share: surfaces (`wheat`, `plough`, `pasture`, `paddy`). */
+  Shares crops;
+  /** What stands between them. */
+  std::optional<std::string> bounds;
+  /** How they lie: thrown together, in strips, or square to one another. */
+  std::optional<std::string> lay;
+};
+/** What a place is asked for by. */
+struct Asked {
+  /** What is built there from the beginning, as JSON: a list of `Work` (src/model.h). */
+  std::optional<std::string> works;
+  std::optional<std::string> beyond;
+  std::optional<Country> country;
+  /** How it is drawn, by id of `LOOKS`, with sliders and colours of your own over it. */
+  std::optional<std::variant<std::string, AskedLook>> look;
+  std::vector<Constraint> constraints;
+  /** What kind of place: an id of `PLACES`. Left out, the world's own (a fjord for the north, dunes for the caravans), drawn by the seed. */
+  std::optional<std::string> place;
+  /**
+   * What its water is, how far one sees into it, and how readily streams and lakes are found (`Waters`). `said` are rivers whose
+   * way you say, from where each begins (outside the place, if it comes in) to where it ends, and `held` lakes whose place you
+   * say: they stand in place of the place's own, and are laid as they are. Where one cannot be, or may move the land about it
+   * to be there at all, ask for it as a constraint, which is tried and refused with the reason.
+   */
+  std::optional<AskedWaters> waters;
+  /** Metres along each side, 64 (a glade) to 16384; or along x and along z. */
+  std::optional<std::variant<double, Vec2>> size;
+  /** A world by name (`norse`, `medieval`, `scifi`): the same words Flexoid and Flexitect are asked by. One that is not there is refused. */
+  std::optional<std::string> world;
+  /** The sky of another world: one of `HEAVENS` by name, or what differs from Earth's. Left out, that of the world asked for. */
+  std::optional<std::variant<std::string, AskedHeavens>> heavens;
+  /** Parts of the place that are other country, later ones over earlier. */
+  std::vector<Region> zones;
+  /** Things of the land that are gone from the beginning, as `Model.gone` has them: what a player felled, told to the same request again. */
+  std::vector<AskedGone> gone;
+  std::optional<AskedState> state;
+  std::optional<double> seed;
+  /** More ages, cultures and genres to be written in `Model.tags` after the world's own, for whoever reads the model. They choose nothing: place, weather, plants and fields go by the world. */
+  std::vector<std::string> tags;
+  std::optional<AskedClimate> climate;
+  /** Metres between points of the walked ground, 0.5, 1 or 2; left out, by the size. */
+  std::optional<double> step;
+  /** Fields and hedges; `false` for wild land whatever the world. */
+  std::optional<std::variant<bool, AskedUse>> use;
+  Named<std::variant<double, bool, std::string, Vec2>> params;
+};
+
+struct ReportSoft { Constraint constraint; bool met = false; std::optional<std::string> why; };
+struct Report {
+  /** What the world, the place and the seed chose, as it ended up. */
+  Named<std::variant<double, bool, std::string>> chose;
+  /** How often something was rolled again, and what failed. */
+  double attempts = 0;
+  std::vector<std::string> rolled;
+  std::vector<ReportSoft> soft;
+};
+/** A place that was planned: its model as JSON, which is all of it (keep it, send it, hold it on any thread), and what was chosen. */
+struct Plan { std::string model; Report report; };
+
+// ---- what stays the same of it ---------------------------------------------------------------------------
+/** What stays the same of a place as long as its land does. Metres. */
+struct Facts {
+  Vec2 size{};
+  double low = 0, high = 0;
+  /** Between two points of the ground at its finest; and the side of a tile of it, whose tile (0, 0) begins at the middle. Every level is twice the one before, up to `top`. */
+  double step = 0, side = 0, top = 0;
+  /** From the middle to where the ground's own tiles end and the country's begin. */
+  Vec2 around{};
+  /** Whether a sea goes on past its edge. */
+  bool open = false;
+  /** The highest that anything stands in it and round it. */
+  double highest = 0;
+  /** The colour of the bed near the shore and farther down, as light. */
+  std::array<Vec3, 2> beds{};
+};
+/** Two numbers a point, `wide` by `high` points; `by`: what a place in plan is multiplied by, and what is added, to find its point (0 to 1). */
+struct Field { double wide = 0, high = 0; std::vector<float> data; std::array<double, 4> by{}; };
+/** The pictures that a place is drawn with and that stay as they are. Those in bytes have 256 points a side and four numbers a point. */
+struct Pictures {
+  std::vector<uint8_t> blots, crowns, foam, clouds;
+  /** Metres to the shore, and how high the land stands; the same past the edge, where there is a country. */
+  Field shore;
+  std::optional<Field> country;
+  /** What ripples are painted from, by the metre and from afar: four numbers a train. */
+  std::vector<float> ripples, chop;
+};
+/** The shade that whole hills throw while the light comes from one way: two numbers a point, how high it stands and over how many metres its edge is soft; where the picture begins, and how wide and deep it is. */
+struct HillShade { double points = 0; std::vector<float> data; double from = 0, wide = 0; };
+
+// ---- its moments -----------------------------------------------------------------------------------------
+struct Weather {
+  /** How much of the sky is cloud, 0 to 1, and how thick and dark that cloud is. */
+  double cloud = 0, dark = 0;
+  /** What falls, and how hard, 0 to 1. */
+  std::string falls;
+  double hard = 0;
+  /** How far one sees on level ground, metres; how thick it lies in hollows (0 even, 1 only there) and of what colour, where it is not the sky's. */
+  double sight = 0, lies = 0;
+  std::optional<std::string> haze;
+  /** How much of its colour that haze has, 0 to 1; left out, all of it. */
+  std::optional<double> tints;
+  /** Beside the wind of the place: how strong, and how gusty, 0 to 1. */
+  double wind = 0, gusts = 0, thunder = 0;
+};
+struct StateWind { Vec2 to{}; double speed = 0; };
+/** What a game keeps and sends: plain JSON. Two machines with the same model and state see the same waves. */
+struct State {
+  /** Seconds on the game's own clock, the same on every machine of it. Waves go by it. */
+  double time = 0;
+  /** Day of the year, 0 to 365, 0 the first of January. It may run on past the end of the year: the seasons go round by it, and the moon and the weather simply go on. */
+  double day = 0;
+  /** Hour of the day by the sun, 0 to 24. */
+  double hour = 0;
+  Weather weather;
+  /** The wind, where it is not the place's own: the way it blows to, a unit vector, and m/s. */
+  std::optional<StateWind> wind;
+  /** Metres of air gone by since the clock began: gusts, clouds and rain go by it, never by time times speed, which would jump when the wind changes. Left out, as if this wind had blown all along. */
+  std::optional<double> run;
+  /** Metres the sea stands over its mean, and rivers and their lakes over theirs. */
+  std::optional<double> tide, flood;
+  /** Lying snow on level open ground at the sea's height, metres. Left out, the season's own. */
+  std::optional<double> snow;
+  /** How wet everything is, 0 to 1, and how thick ice lies on still water, metres. Left out, what weather and season make them. */
+  std::optional<double> wet, ice;
+};
+/** What a state is to begin with; what is left out is as the place has it. `weather` by name: one of `WEATHERS`. */
+struct Begins { std::optional<double> day, hour; std::optional<std::string> weather; };
+/** How time goes by. */
+struct Passing {
+  /** Hours of the day in a second of the game; left out, as fast as real ones. */
+  std::optional<double> hoursPerSecond;
+  /** The weather goes its own way. */
+  std::optional<bool> wander;
+};
+
+// ---- what is seen of it ----------------------------------------------------------------------------------
+/** A tile of ground: `LATTICE` squares a side whatever its level, each square `step * 2^level` metres, so a tile of the next level covers four of this one. */
+struct Tile { double level = 0, i = 0, j = 0; };
+/** A tile that is to be drawn: of the place, or of the country round it, and whether a wood too far off for trees may be painted on it. */
+struct Seen { Tile tile; bool country = false, wood = false; };
+/** A tile of water, and which of its sides lie along wider squares, a bit to each: 1 west, 2 east, 4 north, 8 south. */
+struct Wet { Tile tile; double seams = 0; };
+/** Water that stands where the eye is: its level and depth, and how much of the waves it lacks. */
+struct Over { double level = 0, depth = 0, calm = 0; };
+/** What is to be drawn for an eye. */
+struct Chosen { std::vector<Seen> ground; std::vector<Wet> water; std::optional<Over> over; };
+/** A tile of ground for the card. The numbers at its corners are told in `GroundTile` (src/mesh/tile.h). */
+struct Ground {
+  std::vector<float> position;
+  std::vector<int16_t> normal, above;
+  std::vector<float> morph;
+  std::vector<uint8_t> share, over, lies, lands;
+  /** Nothing, but where woods are painted. */
+  std::vector<uint8_t> wood;
+  std::vector<uint32_t> index;
+  /** The surfaces that lie on it, eight at the most. */
+  std::vector<std::string> palette;
+  /** Where it begins and ends in plan; metres between two points of it and squares along a side; the least and greatest height of all that is drawn of it. */
+  std::array<double, 4> box{};
+  double step = 0, side = 0, low = 0, high = 0;
+};
+/** What a tile of water is to the graphics card. */
+struct Sheet {
+  std::vector<float> position, depth, flow;
+  /** Whose it is (0 the sea's, 0.3 a harbour's, 1 a lake's, 2 a river's, 3 dug), how open to the wind, 0 to 1, and how much a fall has beaten it. */
+  std::vector<float> of;
+  std::vector<uint32_t> index;
+  /** For each side the places in the index that go to another point where the tile beside it has wider squares: place, own point, other point. */
+  std::vector<std::vector<uint32_t>> rims;
+};
+/** The water of a tile: what lies in the place, and what of the open sea past its edge. */
+struct Sheets { std::optional<Sheet> here, open; };
+/** The two pictures of a surface: colour with height, and the way it faces, how dull it is and how much light reaches it; and metres from its lowest height to its highest. */
+struct Surface { double deep = 0; std::vector<uint8_t> color, detail; };
+
+/** Who looks: from where, and the water that stands there (`Chosen.over`). */
+struct Eye { Vec3 at{}; std::optional<Over> over; };
+/** The light and the air of a moment, as one frame of a game is told of them. */
+struct Light {
+  /** The way to the sun, or at night the moon, and its light: 1 is a white sheet in full sun. The same of a second one. */
+  Vec3 sunTo{}, sun{}, secondTo{}, second{};
+  /** What a white wall has from the sky and from the ground below, as things take it. */
+  Vec3 above{}, below{};
+  Vec3 fog{}, glow{}, hue{};
+  double thick = 0, thins = 0;
+  /** From what height on the air grows thinner. */
+  double floor = 0;
+  /** What to multiply light by, and whether it is laid out as film does. */
+  double exposure = 0;
+  bool film = false;
+  Vec2 wind{};
+  double speed = 0, gusts = 0, run = 0;
+  /** Whether the eye is under water, how high that stands, and what it does to what is seen. */
+  bool drowned = false;
+  double level = 0, murk = 0;
+  Vec3 underColor{}, underFades{};
+  double snow = 0, line = 0, wet = 0, pools = 0, seed = 0, year = 0;
+  /** How far the clouds have gone, in maps; from what number of the map on there is a cloud, and how much of the sun one takes. */
+  Vec2 drift{};
+  double cloudFrom = 0, cloudTakes = 0;
+};
+/** What a look and a moment make of ground, water and sky: by the names the shaders have for them. */
+struct Told {
+  std::vector<double> uShade, uShadowTint, uMore, uGrade;
+  double uPoster = 0, uExpose = 0;
+  Vec3 uAbove{}, uBelow{}, uLine{};
+  std::vector<double> uGround, uShore;
+  std::vector<float> uWaves, uWaveAgo;
+  double uWaveTime = 0;
+  std::vector<double> uFoam;
+  double uSurf = 0;
+  Vec2 uSteep{};
+  std::vector<float> uIceAt;
+  Vec3 uTint{};
+  std::vector<double> uShadeOf, uTakes;
+  double uDrops = 0, uWeed = 0;
+  std::vector<double> uWind;
+  double uRun = 0, uTide = 0, uFlood = 0;
+  std::vector<Vec3> uTo, uLight;
+  Vec3 uSkyRay{}, uSkyMie{}, uSkyLost{}, uSkyNight{}, uSkyEdge{};
+  std::vector<double> uSkyMore;
+  double uSkyMost = 0;
+  Vec3 uOwnDay{}, uOwnEdge{}, uOwnDusk{}, uZenith{}, uHorizon{}, uGlow{};
+};
+struct Moment {
+  Light light;
+  Told told;
+  /** Since it was last said here: whether the sun has gone so far that the hills' shade is another, and whether the sky looks so different that its mirror is to be painted anew. */
+  bool turned = false, changed = false;
+};
+/** What a look asks of the finish (`flex::Look`), and the colour of its shade; colours as light. */
+struct Finishing {
+  double line = 0;
+  Vec3 lineColor{};
+  double lineOwn = 0, folds = 0, hollows = 0, corners = 0, opens = 0, bloom = 0, smear = 0, saturation = 0;
+  Vec3 shadow{};
+};
+
+// ---- the questions ---------------------------------------------------------------------------------------
+/** Plans a place. The same request gives the same model wherever it is asked for, to the last bit. */
+Answer<Plan> planned(const Asked& request);
+/** Holds a place on this thread and gives the number to ask for it by. `land`: with its land, which takes from a tenth of a second to some seconds; what only wants to know the moment needs none. */
+Answer<double> hold(const std::string& model, bool land);
+Answer<bool> letGo(double place);
+Answer<Facts> facts(double place);
+/** How high the ground is at a place, or the water that stands on it. */
+Answer<double> heightOver(double place, double x, double z);
+Answer<Pictures> pictures(double place);
+Answer<HillShade> hillShade(double place, const Vec3& to);
+/** The tiles that are seen from a place: ground at its finest to `near_` metres and woods painted from `far_` on, water by its own `wet`, where the sea is cut down to level `least`. */
+Answer<Chosen> chosen(double place, const State& state, const Vec3& eye, double near_, double far_, double wet, double least);
+/** Makes a tile that `chosen` asks for; nothing where there is nothing to see of it. Upright faces of what was built are not in it. */
+Answer<std::optional<Ground>> ground(double place, const Seen& seen);
+/** Makes a tile of water. What falls is not in it. */
+Answer<Sheets> water(double place, const Tile& tile);
+/** What a surface that lies on the ground is, at a time of the year: twenty numbers (`kindOf` and `turnOf` in src/paint/ground.h). */
+Answer<std::vector<double>> kind(double place, const std::string& id, double year);
+Answer<Surface> surface(double place, const std::string& id, double size, const std::string& look);
+/** What the woods of each country look like from afar at a time of the year: four numbers to each of 64. */
+Answer<std::vector<float>> woods(double place, double year, const std::string& look);
+Answer<State> stateAt(double place, const Begins& from);
+/** The state some seconds later. */
+Answer<State> later(double place, const State& state, double seconds, const Passing& how);
+/** Settles a state for the one frame that is drawn at it. `low`: how low the land goes (`Facts`); `few`: how many trains of waves a point of the screen reckons with. */
+Answer<Moment> moment(double place, const State& state, const std::string& look, double low, const Eye& from, double few);
+Answer<Finishing> finishing(double place, const std::string& look);
+/** From where on, of the metres to which plants are drawn, the woods of a tile are painted: they begin to rise there, and stand by the second. */
+Answer<Vec2> woodsFrom();
+
+/** Any of these as JSON, and back: false for a text that is none. */
+#define FLEXENV_JSON(T) std::string json(const T& o); bool read(const std::string& text, T& o);
+FLEXENV_JSON(CountryStandRocks) FLEXENV_JSON(CountryStandStones) FLEXENV_JSON(CountryStand) FLEXENV_JSON(Country) FLEXENV_JSON(AskedLook) FLEXENV_JSON(Constraint)
+FLEXENV_JSON(AskedWatersSaid) FLEXENV_JSON(AskedWatersHeld) FLEXENV_JSON(AskedWaters) FLEXENV_JSON(AskedHeavensBodies) FLEXENV_JSON(AskedHeavens) FLEXENV_JSON(Region)
+FLEXENV_JSON(AskedGone) FLEXENV_JSON(AskedState) FLEXENV_JSON(AskedClimateWind) FLEXENV_JSON(AskedClimate) FLEXENV_JSON(AskedUse) FLEXENV_JSON(Asked)
+FLEXENV_JSON(ReportSoft) FLEXENV_JSON(Report) FLEXENV_JSON(Plan) FLEXENV_JSON(Facts) FLEXENV_JSON(Field) FLEXENV_JSON(Pictures) FLEXENV_JSON(HillShade)
+FLEXENV_JSON(Weather) FLEXENV_JSON(StateWind) FLEXENV_JSON(State) FLEXENV_JSON(Begins) FLEXENV_JSON(Passing) FLEXENV_JSON(Tile) FLEXENV_JSON(Seen) FLEXENV_JSON(Wet)
+FLEXENV_JSON(Over) FLEXENV_JSON(Chosen) FLEXENV_JSON(Ground) FLEXENV_JSON(Sheet) FLEXENV_JSON(Sheets) FLEXENV_JSON(Surface) FLEXENV_JSON(Eye) FLEXENV_JSON(Light)
+FLEXENV_JSON(Told) FLEXENV_JSON(Moment) FLEXENV_JSON(Finishing)
+#undef FLEXENV_JSON
+
+/** Makes the library ready, which the first call does otherwise: some hundredths of a second. */
+void start();
+/** Lets go of every place that is held on this thread. A thread that ends does it by itself. What was handed out stays. */
+void leave();
+
+}  // namespace flexenv

@@ -34,6 +34,8 @@ struct Strewn {
   Side side;
 };
 FIELDS(Strewn, layer, px, pz, count, kinds, kind, variant, at, turn, scale, lean, tint, number, stones, stone, names)
+/** Plots are kept, some hundreds of them, and let go again: whoever has this has the plot. */
+using StrewnPtr = std::shared_ptr<const Strewn>;
 /** Where the numbers of what is not wild begin: rows of crops, the hedges and walls round fields, and what was put there. */
 inline constexpr uint32_t ROWS = 100000, EDGES = 200000, PUT = 0xf0000000u;
 /** One thing, taken out of its plot. */

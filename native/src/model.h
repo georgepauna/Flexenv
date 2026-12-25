@@ -242,6 +242,7 @@ struct Use {
   Str bounds;
   /** How they lie: thrown together (`patch`), in strips (`strip`), square to one another (`square`), or `terrace`. */
   Str lay;
+  bool operator==(const Use&) const = default;
 };
 FIELDS(Use, share, parcel, crops, bounds, lay)
 

@@ -30,6 +30,8 @@ struct Given {
 };
 /** One thing: `return given(plants);` */
 template <class T> Given given(T x) { Given g; g.fields.emplace_back("", [x = std::make_shared<const T>(std::move(x))](Eater& e) { see(e, *x); }); return g; }
+/** What may be nothing (`T | null`) as a field that says so, and is not left out. */
+template <class T> OrNull<T> orNull(Opt<T> x) { return x ? OrNull<T>(std::move(*x)) : OrNull<T>(); }
 /** Each field of a thing apart; more can be added to it. `Given{true}` begins with none. */
 template <class T> Given apart(T x) {
   const auto all = std::make_shared<const T>(std::move(x));
