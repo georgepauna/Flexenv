@@ -26,6 +26,7 @@ stay as they are; more may come beside them.
 - [Hour, day, weather and worlds](#hour-day-weather-and-worlds)
 - [Drawn with three.js](#drawn-with-threejs)
 - [Art of a game's own](#art-of-a-games-own)
+- [In C++, and on a server](#in-c-and-on-a-server)
 - [What is shared and must not be written in](#what-is-shared-and-must-not-be-written-in)
 - [What it costs](#what-it-costs)
 
@@ -562,6 +563,39 @@ bringOwn({                                                        // before the 
 
 It changes what is seen and nothing else: how large a plant is, what of it stops a body and how a foot sounds stay as `plantOf`, `rockOf` and `surfaceInfo` have them, so an authored thing should fill that size, and a texture should come out, in the mean, near the surface's `color`, which is what far ground is painted in.
 A worker has no part in it: what the game draws itself is asked for on the thread that brought it.
+
+## In C++, and on a server
+
+A game in C++ includes `flexenv.h` and links `flexenv_core` ([NATIVE.md](NATIVE.md#the-core)); built with `FLEXENV_VULKAN=OFF` it asks for no view and no graphics card. These calls are a game's to use. They go by the rules of this page and
+have its names and fields; a place is named by the number that `hold` gave, and each answer says why where there is none.
+
+```cpp
+const auto plan = flexenv::planned({.place = "hills", .size = 512.0, .seed = 3.0});
+const double place = *flexenv::hold(plan->model, true);                               // the land is made: some tenths of a second to some seconds
+const auto game = *flexenv::derive(place);
+const auto& [x0, z0, x1, z1] = game.bounds.rect;
+const flexenv::GroundGrid grid{.x = x0, .z = z0, .step = 1, .nx = x1 - x0 + 1, .nz = z1 - z0 + 1};
+const std::vector<double> ground = *flexenv::groundOver(place, grid);                 // number j * nx + i
+const std::vector<std::optional<double>> water = *flexenv::waterOver(place, grid);    // its level, or nothing where it is dry
+const std::vector<flexenv::Collider> solid = *flexenv::collidersIn(place, game.bounds.rect);
+```
+
+| Call | What it gives |
+|---|---|
+| `groundAt`, `groundOver` | the ground alone, at a place or at every point of a grid; under water its bed |
+| `waterAt`, `waterOver` | the water at a place, all that is said of it; or its level at every point of a grid |
+| `heightOver` | the higher of the two |
+| `floorAt(place, x, z, from, state, own)` | what a body stands on that comes from height `from`, with floors of the game's own |
+| `collidersIn`, `ledgesIn` | what stops a body in a rectangle, and what it can get up onto. A `Collider` has the fields of every shape, and those of its own are filled |
+| `derive` | bounds, marks with the `spawn`, parcels with their gates, rivers, lakes, crossings |
+
+With a `state` (`stateAt`, `later`) tide, flood and ice are in the answer; without one the water lies at its mean and nothing is frozen.
+A grid of 263 000 points takes 0.1 s, all colliders of 512 m 0.1 to 0.2 s, `floorAt` half a microsecond.
+
+**Every number is the same `double`, to the last bit, wherever the library runs.** It was tried with MSVC 19.44 and GCC 13 on Windows, Clang 14 on Linux, all on x86-64, and the Clang of Android's NDK 29 on a 64-bit ARM: each gives every fingerprint
+that Node gives, and `native/src/test/served.cpp`, which writes down all of the above for four places, writes the same file on Windows, Linux and the ARM. So a server and a player's device may each ask for themselves, and **where two of them differ it is a fault**: a build
+with other flags (`-ffp-contract=off` or `/fp:precise` belongs to it, `-ffast-math` breaks it), another version of the library, or a mistake of ours. Processors of 32 bits and other compilers have not been tried.
+It holds for one version of the library: a model says by which rules it was made, and other rules are refused.
 
 ## What is shared and must not be written in
 

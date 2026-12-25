@@ -4,6 +4,8 @@
 #pragma once
 #include <array>
 #include <cstdint>
+#include <functional>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -240,8 +242,9 @@ struct Weather {
   std::optional<double> tints;
   /** Beside the wind of the place: how strong, and how gusty, 0 to 1. */
   double wind = 0, gusts = 0, thunder = 0;
+  bool operator==(const Weather&) const = default;
 };
-struct StateWind { Vec2 to{}; double speed = 0; };
+struct StateWind { Vec2 to{}; double speed = 0; bool operator==(const StateWind&) const = default; };
 /** What a game keeps and sends: plain JSON. Two machines with the same model and state see the same waves. */
 struct State {
   /** Seconds on the game's own clock, the same on every machine of it. Waves go by it. */
@@ -261,6 +264,7 @@ struct State {
   std::optional<double> snow;
   /** How wet everything is, 0 to 1, and how thick ice lies on still water, metres. Left out, what weather and season make them. */
   std::optional<double> wet, ice;
+  bool operator==(const State&) const = default;
 };
 /** What a state is to begin with; what is left out is as the place has it. `weather` by name: one of `WEATHERS`. */
 struct Begins { std::optional<double> day, hour; std::optional<std::string> weather; };
@@ -377,6 +381,62 @@ struct Finishing {
   bool mixed = false, drawn = false;
 };
 
+// ---- what a body meets -----------------------------------------------------------------------------------
+/** The water at a place. `kind`: `sea`, `lake`, `river` or `pool`; `of`: whose it is; `liquid`: what it is of. `depth` is from its level down to the bed, `flow` how it runs in plan, m/s, and `ice` how thick ice lies on it, metres: 0.1 bears a body, 0.4 a cart. */
+struct Water { std::string kind, of, liquid; double level = 0, depth = 0; Vec2 flow{}; double ice = 0; };
+/** Points in rows over a place: point (i, j) stands at `x + i * step`, `z + j * step` and is number `j * nx + i`. */
+struct GroundGrid { double x = 0, z = 0, step = 1, nx = 0, nz = 0; };
+/** A floor of the game's own: a bridge's deck, a jetty, a floor of a house. `surface`: what it is of; left out, boards. */
+struct Floor { double y = 0; std::string on; std::optional<std::string> surface; };
+/**
+ * What a game has for a floor under a foot that comes down from height `from`, or nothing where it has none there or none that such a foot can step onto.
+ * Where there is one it is the floor, though the ground be higher.
+ */
+using Floors = std::function<std::optional<Floor>(double x, double z, double from)>;
+/**
+ * What stops a body, as Flexitect tells it. `shape`: a `box` has `at`, the middle of its base, `size` and `yaw`; a `cylinder` `at`, `radius` and `height`; a `prism`,
+ * which is a level slab, its `outline`, its top at `y`, and how `thick` it is.
+ */
+struct Collider {
+  std::string shape;
+  std::optional<Vec3> at, size;
+  std::optional<double> yaw, radius, height;
+  /** Polygons, each a ring and the rings of its holes. */
+  std::vector<std::vector<std::vector<Vec2>>> outline;
+  std::optional<double> y, thick;
+  /** `post`: a trunk; `prop`: what is gone round; `wall`: an upright face of a work; `rail`: a hedge or a field's wall; `floor`: what is stood on and gone under. */
+  std::string role;
+  /** The thing, the work or the parcel it is of. */
+  std::string of;
+  /** Always 0: a land has no storeys. */
+  double storey = 0;
+  /** Of a prism that lies with a slope: how high its top is at each corner of the outline, where `y` has it level at the height of its middle. */
+  std::vector<double> tops;
+};
+/** An edge one can get up onto: from `a` to `b` along its top, `inward` the level way onto it, `depth` metres of floor behind it. */
+struct Ledge { Vec3 a{}, b{}; Vec2 inward{}; double depth = 0; std::string of; };
+/** The place in plan (`rect`: least x and z, greatest x and z), and the least and greatest height in it, the bed of the sea too. */
+struct Bounds { std::array<double, 4> rect{}; double low = 0, high = 0; };
+/** Somewhere worth a name: a `summit`, `pass`, `spring`, `mouth`, `meeting`, `fall`, `ford`, `beach`, `cove`, `clearing`, `view`, `lake`, `headland`, `crossing`, or the `spawn`, of which there is always one. What `facing` and `size` say of each stands in docs/CONTRACT.md. */
+struct Mark { std::string id, kind; Vec3 at{}; std::optional<Vec2> facing; double size = 0; std::optional<std::string> of; };
+struct Gate { Vec2 at{}; double width = 0; };
+/** A field, with what stands round it (`hedge`, `wall`, `ditch`, `trees`, `none`); `gates` are places in the outline that are open. */
+struct Parcel { std::string id; std::vector<Vec2> outline; std::string crop, bounds; std::vector<Gate> gates; };
+/** Rivers and lakes as a map draws them. */
+struct MapRiver { std::string id, from; std::vector<Vec3> line; std::vector<double> width; std::string into; };
+struct MapLake { std::string id; Vec2 middle{}; double level = 0, deep = 0, area = 0; };
+/** Where a way comes to water and leaves a gap for a bridge. */
+struct Crossing { std::string id, way, of; Vec3 at{}; double turn = 0, span = 0, wide = 0; Vec2 reach{}; double level = 0, deep = 0; };
+/** What a game is given once of a place, field by field in docs/CONTRACT.md. */
+struct GameData {
+  Bounds bounds;
+  std::vector<Mark> marks;
+  std::vector<Parcel> parcels;
+  std::vector<MapRiver> rivers;
+  std::vector<MapLake> lakes;
+  std::vector<Crossing> crossings;
+};
+
 // ---- the questions ---------------------------------------------------------------------------------------
 /** Plans a place. The same request gives the same model wherever it is asked for, to the last bit. */
 Answer<Plan> planned(const Asked& request);
@@ -420,6 +480,25 @@ Answer<Finishing> finishing(double place, const std::string& look);
 /** From where on, of the metres to which plants are drawn, the woods of a tile are painted: they begin to rise there, and stand by the second. */
 Answer<Vec2> woodsFrom();
 
+// What a game asks of the land for its rules. None of it asks for a view or a graphics card, and all of it is the same number to the last bit wherever the library runs.
+/** How high the ground is at a place, as it is walked and as it is drawn near by; the bed where there is water. */
+Answer<double> groundAt(double place, double x, double z);
+/** The water at a place, or nothing where it is dry; with a state, as its tide, flood and frost have it. */
+Answer<std::optional<Water>> waterAt(double place, double x, double z, const std::optional<State>& state = {});
+/** The two at many places in one call: how high the ground is, and the level of the water or nothing where it is dry. */
+Answer<std::vector<double>> groundOver(double place, const GroundGrid& grid);
+Answer<std::vector<std::optional<double>>> waterOver(double place, const GroundGrid& grid, const std::optional<State>& state = {});
+/**
+ * How high a body stands at a place, that comes from height `from`: on the highest of the ground, what bears it (a rock, a log) and, with a state, ice that bears, that is
+ * no more than a step of 0.35 m over `from`; and on the ground wherever that is higher. Without `from`, the highest there is. `own`: the game's own floors, which come before all of these.
+ */
+Answer<double> floorAt(double place, double x, double z, double from = std::numeric_limits<double>::infinity(), const std::optional<State>& state = {}, const Floors& own = {});
+/** What stops a body, and what one can get up onto, in a rectangle (least x and z, greatest x and z): all that comes into it, each once. */
+Answer<std::vector<Collider>> collidersIn(double place, const std::array<double, 4>& rect);
+Answer<std::vector<Ledge>> ledgesIn(double place, const std::array<double, 4>& rect);
+/** What a game is given once: bounds, marks with the place one begins at, fields and their gates, rivers and lakes for a map. The first time takes some tenths of a second. */
+Answer<GameData> derive(double place);
+
 /** Any of these as JSON, and back: false for a text that is none. */
 #define FLEXENV_JSON(T) std::string json(const T& o); bool read(const std::string& text, T& o);
 FLEXENV_JSON(CountryStandRocks) FLEXENV_JSON(CountryStandStones) FLEXENV_JSON(CountryStand) FLEXENV_JSON(Country) FLEXENV_JSON(AskedLook) FLEXENV_JSON(Constraint)
@@ -428,7 +507,8 @@ FLEXENV_JSON(AskedGone) FLEXENV_JSON(AskedState) FLEXENV_JSON(AskedClimateWind) 
 FLEXENV_JSON(ReportSoft) FLEXENV_JSON(Report) FLEXENV_JSON(Plan) FLEXENV_JSON(Facts) FLEXENV_JSON(Field) FLEXENV_JSON(Pictures) FLEXENV_JSON(HillShade)
 FLEXENV_JSON(Weather) FLEXENV_JSON(StateWind) FLEXENV_JSON(State) FLEXENV_JSON(Begins) FLEXENV_JSON(Passing) FLEXENV_JSON(Tile) FLEXENV_JSON(Seen) FLEXENV_JSON(Wet)
 FLEXENV_JSON(Over) FLEXENV_JSON(Chosen) FLEXENV_JSON(Ground) FLEXENV_JSON(Sheet) FLEXENV_JSON(Sheets) FLEXENV_JSON(Surface) FLEXENV_JSON(Eye) FLEXENV_JSON(Light)
-FLEXENV_JSON(Told) FLEXENV_JSON(Moment) FLEXENV_JSON(Finishing)
+FLEXENV_JSON(Told) FLEXENV_JSON(Moment) FLEXENV_JSON(Finishing) FLEXENV_JSON(Water) FLEXENV_JSON(GroundGrid) FLEXENV_JSON(Floor) FLEXENV_JSON(Collider) FLEXENV_JSON(Ledge)
+FLEXENV_JSON(Bounds) FLEXENV_JSON(Mark) FLEXENV_JSON(Gate) FLEXENV_JSON(Parcel) FLEXENV_JSON(MapRiver) FLEXENV_JSON(MapLake) FLEXENV_JSON(Crossing) FLEXENV_JSON(GameData)
 #undef FLEXENV_JSON
 
 /** Makes the library ready, which the first call does otherwise: some hundredths of a second. */

@@ -1,6 +1,7 @@
 #include "../include/flexenv.h"
 #include "catalogue/places.h"
 #include "flora/index.h"
+#include "game/index.h"
 #include "json.h"
 #include "kept.h"
 #include "land/index.h"
@@ -67,6 +68,19 @@ FIELDS(Light, sunTo, sun, secondTo, second, above, below, fog, glow, hue, thick,
 FIELDS(Told, uShade, uShadowTint, uMore, uGrade, uPoster, uExpose, uAbove, uBelow, uLine, uGround, uShore, uWaves, uWaveAgo, uWaveTime, uFoam, uSurf, uSteep, uIceAt, uTint, uShadeOf, uTakes, uDrops, uWeed, uWind, uRun, uTide, uFlood, uTo, uLight, uSkyRay, uSkyMie, uSkyLost, uSkyNight, uSkyEdge, uSkyMore, uSkyMost, uOwnDay, uOwnEdge, uOwnDusk, uZenith, uHorizon, uGlow)
 FIELDS(Moment, light, told, turned, changed)
 FIELDS(Finishing, line, lineColor, lineOwn, folds, hollows, corners, opens, bloom, smear, saturation, shadow, mixed, drawn)
+FIELDS(Water, kind, of, liquid, level, depth, flow, ice)
+FIELDS(GroundGrid, x, z, step, nx, nz)
+FIELDS(Floor, y, on, surface)
+ASKED_FIELDS(Collider, shape, at, size, yaw, radius, height, outline, y, thick, role, of, storey, tops)
+FIELDS(Ledge, a, b, inward, depth, of)
+FIELDS(Bounds, rect, low, high)
+FIELDS(Mark, id, kind, at, facing, size, of)
+FIELDS(Gate, at, width)
+FIELDS(Parcel, id, outline, crop, bounds, gates)
+FIELDS(MapRiver, id, from, line, width, into)
+FIELDS(MapLake, id, middle, level, deep, area)
+FIELDS(Crossing, id, way, of, at, turn, span, wide, reach, level, deep)
+FIELDS(GameData, bounds, marks, parcels, rivers, lakes, crossings)
 
 // (found by env::toJson and env::fromJson for what is of this namespace)
 template <class T> void write(std::string& out, const Named<T>& x) {
@@ -84,7 +98,7 @@ struct Asker {
   env::few::Writer to;
   template <class T> void operator()(std::string_view name, const T& x) {
     // (an outline is asked for with whatever it has: without it nobody could say what is wrong)
-    if constexpr (requires { x.empty(); } && !std::is_same_v<T, std::string>) if (x.empty() && name != "outline") return;
+    if constexpr (requires { x.empty(); } && !std::is_same_v<T, std::string>) if (x.empty() && !(name == "outline" && std::is_same_v<T, std::vector<Vec2>>)) return;
     to(name, x);
   }
 };
@@ -105,7 +119,8 @@ FLEXENV_JSON(AskedGone) FLEXENV_JSON(AskedState) FLEXENV_JSON(AskedClimateWind) 
 FLEXENV_JSON(ReportSoft) FLEXENV_JSON(Report) FLEXENV_JSON(Plan) FLEXENV_JSON(Facts) FLEXENV_JSON(Field) FLEXENV_JSON(Pictures) FLEXENV_JSON(HillShade)
 FLEXENV_JSON(Weather) FLEXENV_JSON(StateWind) FLEXENV_JSON(State) FLEXENV_JSON(Begins) FLEXENV_JSON(Passing) FLEXENV_JSON(Tile) FLEXENV_JSON(Seen) FLEXENV_JSON(Wet)
 FLEXENV_JSON(Over) FLEXENV_JSON(Chosen) FLEXENV_JSON(Ground) FLEXENV_JSON(Sheet) FLEXENV_JSON(Sheets) FLEXENV_JSON(Surface) FLEXENV_JSON(Eye) FLEXENV_JSON(Light)
-FLEXENV_JSON(Told) FLEXENV_JSON(Moment) FLEXENV_JSON(Finishing)
+FLEXENV_JSON(Told) FLEXENV_JSON(Moment) FLEXENV_JSON(Finishing) FLEXENV_JSON(Water) FLEXENV_JSON(GroundGrid) FLEXENV_JSON(Floor) FLEXENV_JSON(Collider) FLEXENV_JSON(Ledge)
+FLEXENV_JSON(Bounds) FLEXENV_JSON(Mark) FLEXENV_JSON(Gate) FLEXENV_JSON(Parcel) FLEXENV_JSON(MapRiver) FLEXENV_JSON(MapLake) FLEXENV_JSON(Crossing) FLEXENV_JSON(GameData)
 
 struct Made {
   /** (nobody asks this one itself: each who holds it takes one apart from it) */
@@ -127,6 +142,9 @@ struct Held {
   /** What the hills' shade and the painted sky were last asked for at. */
   env::P3 sun{9, 9, 9};
   std::vector<double> mood;
+  /** The state that was last asked by, and what the rules make of it. */
+  std::optional<State> at;
+  std::optional<env::Now> now;
 };
 std::map<int, Held>& held() { static thread_local flexitect::in::Kept<std::map<int, Held>> mine; return mine(); }
 thread_local int last = 0;
@@ -166,6 +184,27 @@ State told(const env::State& s) {
   State o{.time = s.time, .day = s.day, .hour = s.hour, .weather = told(s.weather), .run = s.run, .tide = s.tide, .flood = s.flood, .snow = s.snow, .wet = s.wet, .ice = s.ice};
   if (s.wind) o.wind = StateWind{s.wind->to, s.wind->speed};
   return o;
+}
+/** A moment as the rules go by it, worked out again only when it is another. */
+const env::Now* momentOf(double place, const std::optional<State>& s) {
+  if (!s) return nullptr;
+  Held& h = of(place);
+  if (h.at != s) h.now = env::sky::now(*h.model, stateOf(*s)), h.at = s;
+  return &*h.now;
+}
+Water told(const env::Water& w) { return {.kind = w.kind, .of = w.of, .liquid = w.liquid, .level = w.level, .depth = w.depth, .flow = w.flow, .ice = w.ice}; }
+Collider told(const env::Collider& c) {
+  Collider o{.role = c.role, .of = c.of, .storey = double(c.storey)};
+  if (const auto* b = c.solid.as<env::BoxSolid>()) o.shape = b->shape, o.at = b->at, o.size = b->size, o.yaw = b->yaw;
+  if (const auto* r = c.solid.as<env::CylinderSolid>()) o.shape = r->shape, o.at = r->at, o.radius = r->radius, o.height = r->height;
+  if (const auto* p = c.solid.as<env::PrismSolid>()) o.shape = p->shape, o.outline = p->outline, o.y = p->y, o.thick = p->thick;
+  if (c.tops) o.tops = *c.tops;
+  return o;
+}
+/** As many points as a grid has, if it is one that can be asked for. */
+std::size_t pointsOf(const GroundGrid& g) {
+  if (!(g.nx >= 1 && g.nz >= 1 && g.nx * g.nz <= 1 << 28) || !env::isInteger(g.nx) || !env::isInteger(g.nz)) throw env::Refused("a grid has whole numbers of points, one at the least and 2^28 at the most, not " + env::text(g.nx) + " by " + env::text(g.nz));
+  return static_cast<std::size_t>(g.nx) * static_cast<std::size_t>(g.nz);
 }
 Sheet told(const env::mesh::Sheet& s) { return {floats(s.position), floats(s.depth), floats(s.flow), floats(s.of), s.index, s.rims}; }
 }  // namespace
@@ -422,6 +461,59 @@ Answer<Finishing> finishing(double place, const std::string& look) {
                      .mixed = l.poster != 0 || l.saturation != 1 || l.warm != 0 || l.shadowed != 0 || l.fill != 0, .drawn = l.rim != 0 || l.hatch != 0 || l.contrast != 1};
   });
 }
+// ---- what a body meets -----------------------------------------------------------------------------------
+Answer<double> groundAt(double place, double x, double z) { return answered([&] { return env::land::groundAt(landOf(place), x, z); }); }
+Answer<std::optional<Water>> waterAt(double place, double x, double z, const std::optional<State>& state) {
+  return answered([&]() -> std::optional<Water> {
+    const auto w = env::land::waterAt(landOf(place), x, z, momentOf(place, state));
+    return w ? std::optional(told(*w)) : std::nullopt;
+  });
+}
+Answer<std::vector<double>> groundOver(double place, const GroundGrid& g) {
+  return answered([&] {
+    const env::Land& land = landOf(place);
+    std::vector<double> out(pointsOf(g));
+    std::size_t k = 0;
+    for (int j = 0; j < g.nz; j++) for (int i = 0; i < g.nx; i++) out[k++] = env::land::groundAt(land, g.x + i * g.step, g.z + j * g.step);
+    return out;
+  });
+}
+Answer<std::vector<std::optional<double>>> waterOver(double place, const GroundGrid& g, const std::optional<State>& state) {
+  return answered([&] {
+    const env::Land& land = landOf(place);
+    const env::Now* now = momentOf(place, state);
+    std::vector<std::optional<double>> out(pointsOf(g));
+    std::size_t k = 0;
+    for (int j = 0; j < g.nz; j++) for (int i = 0; i < g.nx; i++, k++) if (const auto w = env::land::waterAt(land, g.x + i * g.step, g.z + j * g.step, now)) out[k] = w->level;
+    return out;
+  });
+}
+Answer<double> floorAt(double place, double x, double z, double from, const std::optional<State>& state, const Floors& own) {
+  return answered([&] {
+    env::Floors mine;
+    if (own) mine = [&](double x, double z, double from) -> env::Opt<env::Floor> {
+      auto f = own(x, z, from);
+      return f ? env::Opt<env::Floor>(env::Floor{f->y, std::move(f->on), std::move(f->surface)}) : std::nullopt;
+    };
+    return env::game::floorAt(landOf(place), x, z, from, momentOf(place, state), mine);
+  });
+}
+Answer<std::vector<Collider>> collidersIn(double place, const std::array<double, 4>& rect) {
+  return answered([&] {
+    std::vector<Collider> out;
+    for (const env::Collider& c : env::game::collidersIn(landOf(place), env::Rect(rect))) out.push_back(told(c));
+    return out;
+  });
+}
+Answer<std::vector<Ledge>> ledgesIn(double place, const std::array<double, 4>& rect) {
+  return answered([&] {
+    std::vector<Ledge> out;
+    for (const env::Ledge& l : env::game::ledgesIn(landOf(place), rect)) out.push_back({.a = l.a, .b = l.b, .inward = l.inward, .depth = l.depth, .of = l.of});
+    return out;
+  });
+}
+Answer<GameData> derive(double place) { return answered([&] { return env::fromJson<GameData>(env::toJson(env::game::derive(landOf(place)))); }); }
+
 Answer<Vec2> woodsFrom() { return {env::paint::WOODS, {}}; }
 
 void start() { env::SPECIES(), env::growerOf("boughs"), env::rocks::ROCKS(), env::surface::SURFACE_INFO(), env::LOOKS(), env::catalogue::PLACES(); }

@@ -16,7 +16,7 @@ It is no export: there is no file between the two, and none for another engine.
 ## The core
 
 ```bash
-npm run native             # builds it and asks it for every fingerprint
+npm run native             # builds it, asks it for every fingerprint, and holds what a game may call to the TypeScript
 ```
 
 It is C++20 as one writes it by hand, in `native/src`: a file for each file of `src/` that knows no engine, with the same names in the same order. It asks for CMake and a compiler, and for no Node and no other library. A game takes `native/` into its own build with `add_subdirectory` and links `flexenv_core`, or `flexenv_vulkan` for the renderer too. What it calls is `flexenv.h`, which stands by itself: standard types, and none of the library's own headers.
