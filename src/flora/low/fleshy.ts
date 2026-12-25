@@ -239,9 +239,9 @@ function daggers(out: Sink, at: P3, r: number, n: number, seed: number, tone: nu
     out.tri(first, first + 1, first + 2);
   }
 }
-/** The same as a cartoonist's burr: a ball whose faces are drawn out into points. */
-function burr(out: Sink, at: P3, r: number, tone: number, sway: number, cuts: number, low: number, dead?: P3): void {
-  const { ways, faces } = ball(cuts);
+/** The same as a cartoonist's burr: a ball whose faces are drawn out into points, but for those that look down farther than `low`, and turned by `turn` about the upright. */
+function burr(out: Sink, at: P3, r: number, tone: number, sway: number, cuts: number, low: number, turn: number, dead?: P3): void {
+  const { ways: all, faces } = ball(cuts), ways = turn ? all.map((v) => about(v, UP, turn)) : all;
   out.moves = [sway, 0, 0.5];
   for (const [a, b, c] of faces) {
     const m = unit(add(add(ways[a], ways[b]), ways[c]));
@@ -262,7 +262,7 @@ const yucca: Grower = {
   mesh(s, variant, { look, lod }) {
     const p = yucca.plant(s, variant), k = new Kit(s, variant, look, lod), leaves = k.part('leaves', { color: s.leaves[1], varies: s.leaves[0], kind: 'matte', both: true }), dead = ratio('#a58d5c', s.leaves[1]), blooms = variant % 2 === 0, r = p.crown, at: P3 = [0, r * 0.4, 0], solid = !k.drawn;
     if (solid && lod === 2) mass(leaves, at, [r * 0.8, 0, 0], [0, r * 0.8, 0], [0, 0, r * 0.8], 0, { tint: (_, n) => grey(lerp(0.7, 1.05, n[1] * 0.5 + 0.5)) });
-    else if (solid) burr(leaves, at, r, 1, 0, k.at(1, 0, 0), -0.45, dead);
+    else if (solid) burr(leaves, at, r, 1, 0, k.at(1, 0, 0), -0.45, 0, dead);
     else swords(leaves, at, UP, r, k.at(Math.round(k.by(110, 60)), 26, 8), k.at(k.by(0.055, 0.085), 0.12, 0.24), -0.36, k.seed, 1, 0, dead);
     if (blooms) {
       const flowers = k.part('flowers', { color: '#f0e9d0', varies: '#e8dcc0', kind: 'matte' }), stalk = ratio('#8a8a50', '#f0e9d0'), w = p.height * k.by(0.012, 0.022), sway = (t: number): P3 => [p.height * 0.05 * t * t, 0, 0.4], from = p.height * 0.52, n = k.at(k.chunk > 0.7 ? 12 : 34, 8, 0);
@@ -333,7 +333,8 @@ const joshua: Grower = {
     const each = Math.floor((k.at(2900, 690, 0) - k.spent) / 3 / heads.length);
     heads.forEach((h, i) => {
       const at = add(h.at, h.up, h.r * 0.05), tone = lerp(0.85, 1.08, smooth(0.4, 1, h.at[1] / p.height));
-      if (!k.drawn && !lod) burr(leaves, at, h.r * 1.05, tone, sway(h.at[1]), 0, -0.8, dead), burr(leaves, at, h.r * 0.92, tone * 0.92, sway(h.at[1]), 0, 2);
+      // (the living ones twice, the lesser with their points in the gaps of the others)
+      if (!k.drawn && !lod) burr(leaves, at, h.r * 1.05, tone, sway(h.at[1]), 0, -0.8, 0, dead), burr(leaves, at, h.r * 0.92, tone * 0.92, sway(h.at[1]), 0, -0.2, 1.12);
       else swords(leaves, at, h.up, h.r, Math.min(k.at(Math.round(k.by(64, 38)), 14, 5), Math.max(5, each)), k.at(k.by(0.085, 0.12), k.by(0.2, 0.42), 0.4), -0.92, k.seed + i, tone, sway(h.at[1]), dead);
     });
     return k.mesh(p);

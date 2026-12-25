@@ -340,14 +340,15 @@ void daggers(Sink& out, const P3& at, double r, int n, uint32_t seed, double ton
     out.tri(first, first + 1, first + 2);
   }
 }
-/** The same as a cartoonist's burr: a ball whose faces are drawn out into points. */
-void burr(Sink& out, const P3& at, double r, double tone, double sway, int cuts, double low, const Opt<P3>& dead = {}) {
+/** The same as a cartoonist's burr: a ball whose faces are drawn out into points, but for those that look down farther than `low`, and turned by `turn` about the upright. */
+void burr(Sink& out, const P3& at, double r, double tone, double sway, int cuts, double low, double turn, const Opt<P3>& dead = {}) {
   const mesh::Ball& b = ball(cuts);
+  const auto way = [&](int i) { return turn ? about(b.ways[i], UP, turn) : b.ways[i]; };
   out.moves = {sway, 0, 0.5};
   for (const auto& face : b.faces) {
-    const P3 m = unit(add(add(b.ways[face[0]], b.ways[face[1]]), b.ways[face[2]]));
+    const P3 m = unit(add(add(way(face[0]), way(face[1])), way(face[2])));
     if (m[1] < low) continue;
-    const auto p = [&](int i) { return add(at, b.ways[face[i % 3]], r * 0.42); };
+    const auto p = [&](int i) { return add(at, way(face[i % 3]), r * 0.42); };
     const P3 tip = add(at, m, r), t = dyed(dead && m[1] < -0.2 ? *dead : P3{1, 1, 1}, tone * lerp(0.75, 1.1, m[1] * 0.5 + 0.5));
     for (int i = 0; i < 3; i++) {
       const P3 from = p(i), to = p(i + 1), n = unit(cross(add(to, from, -1), add(tip, from, -1)));
@@ -372,7 +373,7 @@ Mesh yuccaMesh(const Species& s, int variant, const PlantOptions& of) {
   const double r = p.crown;
   const P3 dead = ratio("#a58d5c", *s.leaves[1]), at{0, r * 0.4, 0};
   if (solid && lod == 2) mass(leaves, at, {r * 0.8, 0, 0}, {0, r * 0.8, 0}, {0, 0, r * 0.8}, 0, {.tint = [](const P3&, const P3& n) { return grey(lerp(0.7, 1.05, n[1] * 0.5 + 0.5)); }});
-  else if (solid) burr(leaves, at, r, 1, 0, k.at(1, 0, 0), -0.45, dead);
+  else if (solid) burr(leaves, at, r, 1, 0, k.at(1, 0, 0), -0.45, 0, dead);
   else swords(leaves, at, UP, r, k.at(static_cast<int>(round(k.by(110, 60))), 26, 8), k.at(k.by(0.055, 0.085), 0.12, 0.24), -0.36, k.seed, 1, 0, dead);
   if (blooms) {
     Sink& flowers = k.part("flowers", {{.color = "#f0e9d0", .varies = "#e8dcc0", .turns = {}, .kind = "matte"}, {}});
@@ -480,7 +481,8 @@ Mesh joshuaMesh(const Species& s, int variant, const PlantOptions& of) {
     const Head& h = heads[i];
     const P3 at = add(h.at, h.up, h.r * 0.05);
     const double tone = lerp(0.85, 1.08, smooth(0.4, 1, h.at[1] / p.height));
-    if (!k.drawn && !lod) burr(leaves, at, h.r * 1.05, tone, sway(h.at[1]), 0, -0.8, dead), burr(leaves, at, h.r * 0.92, tone * 0.92, sway(h.at[1]), 0, 2);
+    // (the living ones twice, the lesser with their points in the gaps of the others)
+    if (!k.drawn && !lod) burr(leaves, at, h.r * 1.05, tone, sway(h.at[1]), 0, -0.8, 0, dead), burr(leaves, at, h.r * 0.92, tone * 0.92, sway(h.at[1]), 0, -0.2, 1.12);
     else swords(leaves, at, h.up, h.r, min(k.at(static_cast<int>(round(k.by(64, 38))), 14, 5), max(5, each)), k.at(k.by(0.085, 0.12), k.by(0.2, 0.42), 0.4), -0.92, k.seed + i, tone, sway(h.at[1]), dead);
   }
   return k.mesh(p);

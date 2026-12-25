@@ -97,6 +97,7 @@ function asked(lands: Prints['lands']): Case[] {
     put('plantOf', { species });
     for (const lod of [0, 1, 2]) put('plant', { species, variant: (i + lod) % env.VARIANTS, lod, look: 'natural' });
     for (const look of ['painted', 'toon', 'lowpoly']) put('plant', { species, variant: (i + 3) % env.VARIANTS, lod: 1, look });
+    for (const look of ['toon', 'lowpoly']) put('plant', { species, variant: (i + 4) % env.VARIANTS, lod: 0, look });
     if (i % 10 === 0) for (const look of ['real', 'ink']) put('plant', { species, variant: 1, lod: 0, look });
   });
   env.ROCKS.forEach(({ id: form, of }, i) => {

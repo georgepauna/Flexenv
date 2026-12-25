@@ -21,13 +21,13 @@ npm run native             # builds it and asks it for every fingerprint
 
 It is C++20 as one writes it by hand, in `native/src`: a file for each file of `src/` that knows no engine, with the same names in the same order. It asks for CMake and a compiler, and for no Node and no other library. A game takes `native/` into its own build with `add_subdirectory` and links `flexenv_core`, or `flexenv_vulkan` for the renderer too. What it calls is `flexenv.h`, which stands by itself: standard types, and none of the library's own headers.
 
-GCC 13 and MSVC 19.44 on Windows and Clang 14 on Linux build it, and all of them give the 2,260 fingerprints. Whatever the compiler, `-ffp-contract=off` (`/fp:precise`) belongs to it: `CMakeLists.txt` sets it for the library, and a build of one's own has to.
+GCC 13 and MSVC 19.44 on Windows and Clang 14 on Linux build it, and all of them give the 2,518 fingerprints. Whatever the compiler, `-ffp-contract=off` (`/fp:precise`) belongs to it: `CMakeLists.txt` sets it for the library, and a build of one's own has to.
 
 | In `native/` | |
 |---|---|
 | `include/flexenv.h` | what a game is given of the core, and what the renderer asks of it |
 | `src/` | the core. [`WRITING.md`](../native/src/WRITING.md) says how it is written, and what keeps the bits the same |
-| `src/test/` | the program that asks it for every case of `tests/prints.json` |
+| `src/test/` | the program that asks it for every case of `tests/prints.json`, and one whose threads hold places and end |
 | `port.py` | the same for whoever is writing: compiles single files, asks for one kind of case, and shows the first number that is other |
 | `vulkan/` | the renderer; in `flex/` what it has in common with Flexitect, where it is looked after: the card, the frame, the finish. Do not change that here alone |
 | `build/` | what is built; not kept in the repository |
