@@ -5,7 +5,7 @@
 | Command | Does |
 |---|---|
 | `npm run typecheck` | types of everything, tests and pages too |
-| `npm test` | all tests, some minutes; `npx vitest run tests/land.test.ts` for one file. With many cores it is soonest in three parts side by side, `npx vitest run --shard=1/3 --maxWorkers=7` and so on: 4 to 5 minutes with 32 threads |
+| `npm test` | all tests, two and a half minutes with 32 threads and nothing else running; `npx vitest run tests/land.test.ts` for one file. On Windows `tests/fullspeed.ts` keeps them off the slow cores |
 | `npm run sheet -- <name> [file.png] [--scale 2]` | a contact sheet into `sheets/`, by a browser without a graphics card: seconds to minutes. A JSON file of the same shape does as well as a name |
 | `npm run maps -- hills,fjord 1,2,3` | lands from above, by seed: quick, no browser |
 | `npm run measure -- [places] [looks] [sizes] [moments]` | what a frame costs on this machine's graphics card, against the budgets of [BUDGETS.md](BUDGETS.md): ten minutes for all but the last, with nothing else running. `--only jungle,high` for one |
