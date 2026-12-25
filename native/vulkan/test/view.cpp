@@ -2,6 +2,9 @@
 // on a phone. `view out.png [--place hills/3] [--world fantasy] [--wide 256] [--size 960x600] [--eye x,z] [--up 1.7] [--way 200] [--tilt -12] [--to x,z] [--fov 55]
 // [--day 196] [--hour 10] [--weather clear] [--heavens twins] [--look real] [--quality medium] [--shadow 0] [--plain] [--flat] [--still] [--check] [--frames 60] [--card 0] [--run] [--fly 40] [--bare] [--samples 4] [--counts] [--fine 60] [--own]`
 // `--own`: the view makes the land itself, and is asked how high it is wherever another land of the same place is asked.
+// `--works file.json`: with these works on it; `--later`: they are built once all is there, and the picture is taken when that is there too; `--undo`: and then they are taken away again; `--stir`: they come and go, and a tree with them, in every
+// second frame of a flight (`--fly`), and stand at its end. The picture is that of a place
+// that had them, or had them not, from the beginning.
 // `--wide`: metres along a side of the place; `--bare`: all but the ground, so that the time of a frame with it less that of one without is what it costs.
 // `--counts`: what the card's driver says of each pipeline it makes (instructions, registers), where it can.
 // `--flat`: no shade in corners; `--still`: an eye that does not get used to the light; `--run`: the waves go on; `--fly`: and the eye goes so many metres a second. The eye stands `up` metres over what is under it; it looks to a place, or a way in degrees from north, clockwise, and up.
@@ -9,6 +12,8 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <thread>
 #ifdef _WIN32
@@ -101,12 +106,12 @@ static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL ofInstance(VkInstance i, const c
 }  // namespace counted
 
 int main(int argc, char** argv) {
-  std::string out = argc > 1 ? argv[1] : "view.png", quality = "medium", place = "hills/3", look = "real", heavens, world;
+  std::string out = argc > 1 ? argv[1] : "view.png", quality = "medium", place = "hills/3", look = "real", heavens, world, works;
   uint32_t W = 960, H = 600, which = ~0u;
   int frames = 60, shadow = -1, samples = 0;
   double x = 0, z = 0, up = 1.7, bearing = 0, tilt = 0, tx = 0, tz = 0, fly = 0, wide = 0, fine = 0;
   float fov = 55;
-  bool validate = false, plain = false, hollows = true, still = false, to = false, tilted = false, run = false, bare = false, counts = false, own = false;
+  bool validate = false, plain = false, hollows = true, still = false, to = false, tilted = false, run = false, bare = false, counts = false, own = false, later = false, undo = false, stir = false;
   flexenv::Begins begins;
   begins.hour = 10, begins.weather = "clear";
   for (int i = 2; i < argc; i++) {
@@ -119,6 +124,9 @@ int main(int argc, char** argv) {
     if (k == "--bare") { bare = true; continue; }
     if (k == "--counts") { counts = true; continue; }
     if (k == "--own") { own = true; continue; }
+    if (k == "--later") { later = true; continue; }
+    if (k == "--stir") { stir = true; continue; }
+    if (k == "--undo") { later = undo = true; continue; }
     if (k == "--still") { still = true; continue; }
     i++;
     if (k == "--quality") quality = v;
@@ -134,6 +142,7 @@ int main(int argc, char** argv) {
     else if (k == "--place") place = v;
     else if (k == "--heavens") heavens = v;
     else if (k == "--world") world = v;
+    else if (k == "--works") { std::ifstream f(v); works.assign(std::istreambuf_iterator<char>(f), {}); }
     else if (k == "--wide") wide = std::atof(v);
     else if (k == "--fine") fine = std::atof(v);
     else if (k == "--samples") samples = std::atoi(v);
@@ -209,6 +218,7 @@ int main(int argc, char** argv) {
   if (!heavens.empty()) asked.heavens = heavens;
   if (!world.empty()) asked.world = world;
   if (wide > 0) asked.size = wide;
+  if (!works.empty() && !later && !stir) asked.works = works;
   const auto planned = flexenv::planned(asked);
   if (!planned) { std::fprintf(stderr, "%s\n", planned.why.c_str()); return 1; }
   std::printf("planned in %.0f ms\n", ms(t0));
@@ -316,7 +326,14 @@ int main(int argc, char** argv) {
     vkCreateQueryPool(host.device, &qp, nullptr, &times);
     int left = frames, all = 0;
     auto last = Clock::now();
-    double ready = 0, landed = 0;
+    double ready = 0, landed = 0, longest = 0;
+    // (what is still to be done to the land, and since when it is done)
+    std::vector<std::string> next;
+    if (later) next = undo ? std::vector<std::string>{"[]", works} : std::vector<std::string>{works};
+    Clock::time_point since;
+    bool building = false;
+    // (a flight ends some frames before the last, and waits there until all is seen)
+    const auto flies = [&] { return fly > 0 && left < frames && left > 8; };
     for (; left > 0; all++) {
       const uint32_t s = (uint32_t)all % 2;
       vkWaitForFences(host.device, 1, &fences[s], VK_TRUE, ~0ull), vkResetFences(host.device, 1, &fences[s]);
@@ -328,8 +345,14 @@ int main(int argc, char** argv) {
       vkBeginCommandBuffer(cmd, &bi), vkCmdResetQueryPool(cmd, times, s * 6, 6);
       const auto c0t = Clock::now();
       gpu.begin(s);
-      if (left < frames && run) now = *flexenv::later(land.place(), now, 1.0 / 60, {});
-      if (left < frames && fly > 0) { const V3 on = normal(V3{at.x - eye.x, 0, at.z - eye.z}) * (float)(fly / 60); eye = eye + on, at = at + on; }
+      if (fly > 0 ? flies() : left < frames && run) now = *flexenv::later(land.place(), now, 1.0 / 60, {});
+      if (stir && flies() && all % 2) {
+        const bool on = left < 12 || all % 4 == 1;
+        const auto a = land.setWorks(on ? works : "[]");
+        const auto b = land.setGone(on ? std::vector<flexenv::AskedGone>{} : std::vector<flexenv::AskedGone>{{"trees", {x, z}}});
+        if (!a || !b) { std::fprintf(stderr, "%s%s\n", a.why.c_str(), b.why.c_str()); std::_Exit(1); }
+      }
+      if (flies()) { const V3 on = normal(V3{at.x - eye.x, 0, at.z - eye.z}) * (float)(fly / 60); eye = eye + on, at = at + on; }
       f.slot = s, f.view = looking(eye, at);
       const auto stamp = [&](uint32_t k, VkPipelineStageFlagBits when = VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT) { vkCmdWriteTimestamp(cmd, when, times, s * 6 + k); };
       stamp(0, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT);
@@ -368,10 +391,22 @@ int main(int argc, char** argv) {
       VkSubmitInfo su{VK_STRUCTURE_TYPE_SUBMIT_INFO};
       su.commandBufferCount = 1, su.pCommandBuffers = &cmd;
       check(vkQueueSubmit(queue, 1, &su, fences[s]), "a frame");
+      if (building) longest = std::max(longest, ms(c0t));
       const flexenv::Drawing& d = land.drawing();
+      if (building && !d.coming && !d.painting) std::printf("  all of it seen after %.0f ms; the longest frame meanwhile took the processor %.2f ms\n", ms(since), longest), building = false;
+      if (!building && !next.empty() && !d.coming && !d.painting && land.ready()) {
+        since = Clock::now(), building = true, longest = 0;
+        const auto changed = land.setWorks(next.back());
+        if (!changed) { std::fprintf(stderr, "%s\n", changed.why.c_str()); std::_Exit(1); }
+        const double took = ms(since);
+        // (the land beside it that it is held to goes the same way)
+        (void)flexenv::setWorks(*held, next.back());
+        std::printf("%s in %.2f ms\n", next.back() == "[]" ? "taken away" : "built", took), next.pop_back();
+        continue;
+      }
       if (d.stopped) { std::fprintf(stderr, "%s\n", d.why.c_str()); std::_Exit(1); }
       // (one who flies on is always on the way to something)
-      if ((!d.coming && !d.painting) || (fly > 0 && left < frames)) { if (left == frames) ready = ms(t1); left--; }
+      if ((!d.coming && !d.painting) || flies()) { if (left == frames) ready = ms(t1); left--; }
       else if (ms(t1) > 120000) { std::fprintf(stderr, "it never got ready: %u tiles and %u pictures are still to come. %s\n", d.coming, d.painting, d.why.c_str()); std::_Exit(1); }
       else std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }

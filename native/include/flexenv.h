@@ -466,6 +466,8 @@ Answer<Facts> facts(double place);
 /** How high the ground is at a place, or the water that stands on it. */
 Answer<double> heightOver(double place, double x, double z);
 Answer<Pictures> pictures(double place);
+/** Of the pictures the shore's alone: the one that another is made of when something is built. */
+Answer<Field> shoreOf(double place);
 Answer<HillShade> hillShade(double place, const Vec3& to);
 /** The tiles that are seen from a place: ground at its finest to `near_` metres and woods painted from `far_` on, water by its own `wet`, where the sea is cut down to level `least`. */
 Answer<Chosen> chosen(double place, const State& state, const Vec3& eye, double near_, double far_, double wet, double least);

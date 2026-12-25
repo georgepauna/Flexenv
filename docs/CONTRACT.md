@@ -611,6 +611,7 @@ gone.pop_back(), flexenv::setGone(place, gone);                                 
 ```
 
 Both take **the whole list each time**, and what no longer is in it comes back. They change the place of the thread that calls: another thread, a server or another player's device does the same with its own, and has the same land for it.
+A `flexenv::View` has both calls too, for its place and its threads together. It draws no plants and no rocks yet, so what is felled or put there is gone or there in the land, and not to be seen in it.
 In a place that is already in use, one thing more that is gone takes 0.2 ms (1.5 ms with 10 000 gone before it), a stump 0.1 to 2 ms, a yard for a house 0.1 to 1.5 ms. What is near is asked first in some 10 ms
 without `grass`, which is most of what stands (some 100 to 300 ms with it), again in 0.3 ms, and in 6 ms where something was just taken.
 

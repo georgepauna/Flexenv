@@ -21,7 +21,7 @@
 //
 // A finish (`flex::Finish`) is there before the view that draws into it, and yet is told what the view's look asks of it: that is `View::finish(model)`.
 //
-// There is no shadow, no cloud in the sky, no sun, moon or star to be seen, and no fall, spray or wake yet; water hides its bed by its
+// There are no plants and no rocks yet, no walls of ground that was built on, no shadow, no cloud in the sky, no sun, moon or star to be seen, and no fall, spray or wake yet; water hides its bed by its
 // colour alone; looks other than real and natural, and seas of lava and tar, are refused.
 #pragma once
 #include "flex/flex_finish.h"
@@ -69,6 +69,12 @@ class View {
   bool ready() const;
   /** The land, for other threads to hold; nothing until it is `ready`. */
   const MadePtr& made() const;
+  /**
+   * Takes things away and brings them back, or builds, while frames are drawn: `setGone` and `setWorks` of `flexenv.h`, with the whole list each time, for this view's place and for its threads.
+   * At once `place()` and `made()` have the land as it is then. Only the ground and the water that this touches are made anew, and until they are there they are seen as they were. Not before it is `ready`.
+   */
+  Answer<Dirty> setGone(const std::vector<AskedGone>& gone);
+  Answer<Dirty> setWorks(const std::string& works);
   /** What the look asks of a finish; and the same before there is a view, by a model and a look's name (left out, the place's own). */
   flex::Look finish() const;
   static flex::Look finish(const std::string& model, const std::string& look = {});

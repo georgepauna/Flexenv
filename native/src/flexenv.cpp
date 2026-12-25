@@ -290,24 +290,30 @@ Answer<double> heightOver(double place, double x, double z) {
     return env::max(env::land::groundAt(land, x, z), water ? water->level : -1e9);
   });
 }
+namespace {
+template <class At> Field fieldOf(int wide, int high, double cell, At at) {
+  Field f{.wide = double(wide), .high = double(high), .data = std::vector<float>(static_cast<std::size_t>(wide) * high * 2), .by = {1 / (wide * cell), 1 / (high * cell), 0.5, 0.5}};
+  for (int k = 0; k < wide * high; k++) { const env::V2 v = at(k); f.data[k * 2] = static_cast<float>(v[0]), f.data[k * 2 + 1] = static_cast<float>(v[1]); }
+  return f;
+}
+Field shoreIn(const env::Land& land, const std::vector<double>& trees) {
+  env::Floats up(land.nx * land.nz);
+  env::paint::standing(land, {0, 0, land.nx, land.nz}, up);
+  const env::Floats far = env::paint::shoreFar(land, up);
+  return fieldOf(land.nx, land.nz, land.cell, [&](int k) { const std::size_t kind = land.kind[k]; return env::V2{far[k], up[k] + (far[k] < 0 && kind < trees.size() ? trees[kind] : 0)}; });
+}
+}  // namespace
+Answer<Field> shoreOf(double place) { return answered([&] { const env::Land& land = landOf(place); return shoreIn(land, env::paint::treesOf(*land.model)); }); }
 Answer<Pictures> pictures(double place) {
   return answered([&] {
     const env::Land& land = landOf(place);
     const env::Model& model = *land.model;
     const std::vector<double> trees = env::paint::treesOf(model);
-    const auto field = [](int wide, int high, double cell, auto at) {
-      Field f{.wide = double(wide), .high = double(high), .data = std::vector<float>(static_cast<std::size_t>(wide) * high * 2), .by = {1 / (wide * cell), 1 / (high * cell), 0.5, 0.5}};
-      for (int k = 0; k < wide * high; k++) { const env::V2 v = at(k); f.data[k * 2] = static_cast<float>(v[0]), f.data[k * 2 + 1] = static_cast<float>(v[1]); }
-      return f;
-    };
-    env::Floats up(land.nx * land.nz);
-    env::paint::standing(land, {0, 0, land.nx, land.nz}, up);
-    const env::Floats far = env::paint::shoreFar(land, up);
     env::paint::Noises n = env::paint::noises();
     Pictures p{.blots = std::move(n.blots), .crowns = std::move(n.crowns), .foam = env::paint::foamPicture(), .clouds = env::paint::cloudPicture().data};
     p.ripples = floats(env::paint::trainsOf(model, env::paint::RIPPLE, "ripples")), p.chop = floats(env::paint::trainsOf(model, env::paint::CHOP, "chop"));
-    p.shore = field(land.nx, land.nz, land.cell, [&](int k) { const std::size_t kind = land.kind[k]; return env::V2{far[k], up[k] + (far[k] < 0 && kind < trees.size() ? trees[kind] : 0)}; });
-    if (const auto& b = land.beyond) p.country = field(b->nx, b->nz, b->cell, [&](int k) { return env::V2{0, env::paint::countryHigh(land, trees, k)}; });
+    p.shore = shoreIn(land, trees);
+    if (const auto& b = land.beyond) p.country = fieldOf(b->nx, b->nz, b->cell, [&](int k) { return env::V2{0, env::paint::countryHigh(land, trees, k)}; });
     return p;
   });
 }

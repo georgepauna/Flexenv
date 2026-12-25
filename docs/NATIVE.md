@@ -57,7 +57,7 @@ Not in C++ is what only JavaScript has a use for: packing a land for a worker, t
 
 That is GCC at `-O3`, over the cases of `tests/prints.json`, the best of three rounds. A plan with something pinned to the map tries whole lands and takes 0.5 to 8 s here, about a quarter of what it takes in Node.
 
-A place is held by the thread that asked for it (`hold`), and no other knows of it: a land that three threads ask is made three times. Kinds of plants, rocks and surfaces are kept once for the whole program, and any thread may ask for them. **Not known yet**: how it is on a telephone.
+A place is held by the thread that asked for it (`hold`), and no other knows of it. Its land can be handed on (`made`): then it is in memory once, however many threads hold it. Kinds of plants, rocks and surfaces are kept once for the whole program, and any thread may ask for them.
 
 ## The renderer so far
 
@@ -68,6 +68,10 @@ npm run native -- view picture.png --place island/2 --eye -402,294 --up 1.7 --wa
 draws a place without a window and says what it cost; what else it can be told stands at the top of `vulkan/test/view.cpp`. `--check` has Vulkan's validation look on, `--bare` leaves the ground out, and `--counts` prints what the driver tells of each pipeline, where it can: instructions, registers, how busy the card can be with it. How a game draws a place in a frame of its own stands at the top of `vulkan/flexenv_view.h`.
 
 **What there is**: the ground with its surfaces, woods from afar, snow, wet and the shade of far hills and clouds on it; sea, lakes, rivers and brooks with their waves, from above and from below; the sky; two suns; and the finish. Ground and water are made by threads of their own, nearest first, and what is coarser stands in until they are there.
+
+**The land may change while it is drawn.** `View::setGone` and `View::setWorks` take the lists that `setGone` and `setWorks` take ([CONTRACT.md](CONTRACT.md#in-c-and-on-a-server)), for the view's place and for its threads. Only the ground and the water that a change touches are made anew, and
+until they are there one sees them as they were. Once all is there the picture is, point for point, that of a place that had those works from the beginning: tried in eight scenes, and after flights in which works came and went two hundred times. `--works`, `--later`, `--undo` and `--stir` of the test program do that again.
+The call takes 0.3 to 0.6 ms on the machine above and up to 2.3 ms on a handheld, and the new ground is seen some 30 to 200 ms later.
 
 **What there is not**, though the three.js view has it:
 

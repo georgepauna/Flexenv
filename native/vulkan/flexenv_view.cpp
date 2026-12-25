@@ -95,7 +95,7 @@ struct Pool {
 struct Grid { uint32_t wide = 0, high = 0; std::vector<uint16_t> data; std::array<double, 4> by{}; };
 /** What is made once. */
 struct Beginning { Facts facts; std::vector<uint8_t> blots, crowns, foam, clouds; Grid shore, country; std::vector<float> trains[2]; };
-enum class What : uint8_t { begin, choose, hills, woods, surface, ground, water };
+enum class What : uint8_t { begin, choose, hills, woods, shore, surface, ground, water };
 struct Job {
   What what = What::begin;
   uint64_t key = 0;
@@ -114,10 +114,14 @@ struct Job {
 };
 struct Done {
   Job job;
+  /** Which of the changes of the land it already knew. */
+  uint64_t version = 0;
   std::string why;
   std::unique_ptr<Beginning> begun;
   Chosen chosen;
   HillShade hills;
+  Grid shore;
+  Facts facts;
   std::vector<float> woods;
   std::vector<uint8_t> color, detail;
   double deep = 0;
@@ -126,7 +130,7 @@ struct Done {
   size_t bytes = 0;
 };
 
-constexpr uint64_t CHOOSE = 1, HILLS = 2, WOODS = 3, BEGIN = 4, SURFACE = 1ull << 60, WATER = 1ull << 61, COUNTRY = 1ull << 59;
+constexpr uint64_t CHOOSE = 1, HILLS = 2, WOODS = 3, BEGIN = 4, SHORE = 5, SURFACE = 1ull << 60, WATER = 1ull << 61, COUNTRY = 1ull << 59;
 /** A tile by one number: its level may be a few under nothing, and it may lie on either side of the middle. */
 uint64_t keyOf(int level, int i, int j, uint64_t of) { return of | 1ull << 58 | (uint64_t)(level + 8) << 48 | (uint64_t)(uint32_t)(i + (1 << 23)) << 24 | (uint64_t)(uint32_t)(j + (1 << 23)); }
 uint64_t keyOf(const Tile& t, uint64_t of) { return keyOf((int)t.level, (int)t.i, (int)t.j, of); }
@@ -163,12 +167,22 @@ struct View::Inside {
   /** The land: `land` as the makers have it, and `mine` once this thread has taken it over. */
   MadePtr land, mine;
   bool making = false;
+  /** What was built or taken away meanwhile. Each maker does the same with its own land before it makes anything more, so that it keeps all that it has worked out; what they have all followed is let go. */
+  struct Change { std::optional<std::vector<AskedGone>> gone; std::string works; };
+  std::deque<std::shared_ptr<const Change>> changes;
+  /** How many there have been, and how many of them each maker has followed: none, if it has no land yet. */
+  uint64_t version = 0;
+  std::vector<uint64_t> followed;
 
   // ---- what they gave
   std::unordered_set<uint64_t> asked, failed;
   std::deque<Done> arrived;
   Facts facts;
   bool begun = false;
+  /** Where the ground or the water may be other than it was, and since which change: for what is still on its way from before it. */
+  struct Dirt { uint64_t since; Dirty boxes; };
+  std::vector<Dirt> dirt;
+  bool shoreWanted = false;
   std::vector<float> trains[2];
   std::array<double, 4> shoreBy{}, countryBy{};
 
@@ -177,6 +191,8 @@ struct View::Inside {
     uint64_t key = 0;
     Seen seen;
     bool wood = false, usual = false, shown = false, rock = false;
+    /** The land under it is another by now: it is seen until it is made anew. */
+    bool stale = false;
     uint32_t first = NONE, corners = 0, index = 0, count = 0, place = NONE;
     shaders::Tile says{};
     V3 mid, half;
@@ -197,7 +213,7 @@ struct View::Inside {
 
   // ---- the water
   struct Lay { bool open = false; uint32_t first = NONE, corners = 0, index = 0; std::vector<uint32_t> order; std::vector<std::vector<uint32_t>> rims; int seams = 0; V3 mid; float radius = 0; };
-  struct Pond { std::vector<Lay> parts; uint64_t last = 0; bool shown = false; };
+  struct Pond { Tile tile; std::vector<Lay> parts; uint64_t last = 0; bool shown = false, stale = false; };
   std::unordered_map<uint64_t, Pond> ponds;
   std::vector<Wet> goal, next;
   std::vector<std::pair<float, const Lay*>> lays;
@@ -237,11 +253,13 @@ struct View::Inside {
     const auto p = land ? hold(land) : hold(model, false);
     if (!p) throw Refused(p.why);
     place = *p;
+    // (what the first question about a land takes is worked out here and not in a frame)
+    if (land) (void)groundAt(place, 0, 0), (void)waterAt(place, 0, 0);
     // (what cannot be drawn is said here, and not by a picture that is wrong)
     if (const auto f = finishing(place, options.look); !f) throw Refused(f.why);
     ask(job(What::begin, BEGIN, -2));
-    alive = std::max(1, options.makers);
-    for (int i = 0; i < alive; i++) threads.emplace_back([this] { run(); });
+    alive = std::max(1, options.makers), followed.assign((size_t)alive, ~0ull);
+    for (int i = 0; i < alive; i++) threads.emplace_back([this, i] { run((size_t)i); });
     // (pipelines take a second and more on a small card, and the land is made meanwhile)
     try { makeSets(), makePictures(), makePipes(); } catch (...) { stop(); throw; }
   }
@@ -282,15 +300,15 @@ struct View::Inside {
     setpriority(PRIO_PROCESS, 0, 5);
 #endif
   }
-  /** The land for one maker: whoever comes first makes it, and the others wait for that. */
-  Answer<double> held() {
+  /** The land for a maker: whoever comes first makes it, and the others wait for that. */
+  Answer<double> held(size_t maker) {
     std::unique_lock<std::mutex> l(lock);
     if (!land && !making) {
       making = true, l.unlock();
       const auto p = hold(model, true);
       const auto m = p ? flexenv::made(*p, true) : Answer<MadePtr>{{}, p.why};
       l.lock();
-      if (m) land = *m;
+      if (m) land = *m, followed[maker] = version;
       else wrong = m.why;
       making = !m, wakes.notify_all();
       return m ? p : Answer<double>{{}, m.why};
@@ -298,19 +316,34 @@ struct View::Inside {
     wakes.wait(l, [&] { return over || land || !wrong.empty(); });
     if (!land) return {{}, wrong};
     const MadePtr m = land;
+    followed[maker] = version;
     l.unlock();
     return hold(m);
   }
-  void run() {
+  static Answer<Dirty> follow(double place, const Change& c) { return c.gone ? flexenv::setGone(place, *c.gone) : flexenv::setWorks(place, c.works); }
+  void run(size_t maker) {
     behind();
-    const auto place = held();
+    const auto place = held(maker);
     for (;;) {
       Done d;
       {
         std::unique_lock<std::mutex> l(lock);
         if (!place) { alive--; break; }
-        wakes.wait(l, [&] { return over || !queue.empty(); });
+        uint64_t& at = followed[maker];
+        wakes.wait(l, [&] { return over || !queue.empty() || at < version; });
         if (over) break;
+        if (at < version) {
+          const auto next = changes[changes.size() - (version - at)];
+          l.unlock();
+          const bool same = (bool)follow(*place, *next);
+          l.lock();
+          // (what the view could do with its land a maker can do with the same one, or there is no memory left: then it begins anew with the land as it is now)
+          if (same) at++;
+          else bring(*place, land), at = version;
+          while (!changes.empty() && *std::min_element(followed.begin(), followed.end()) > version - changes.size()) changes.pop_front();
+          continue;
+        }
+        d.version = at;
         const auto j = std::min_element(queue.begin(), queue.end(), [](const Job& a, const Job& b) { return a.near < b.near; });
         d.job = std::move(*j), queue.erase(j);
       }
@@ -338,6 +371,7 @@ struct View::Inside {
       }
       case What::choose: if (auto a = flexenv::chosen(land, j.state, j.at, j.fine, j.reach, j.wet, j.least); had(a)) d.chosen = std::move(*a); break;
       case What::hills: if (auto a = hillShade(land, j.at); had(a)) d.hills = std::move(*a); break;
+      case What::shore: if (auto a = shoreOf(land); had(a)) if (const auto f = flexenv::facts(land); had(f)) d.facts = *f, d.shore = {(uint32_t)a->wide, (uint32_t)a->high, halves(a->data), a->by}; break;
       case What::woods: if (auto a = flexenv::woods(land, j.year, options.look); had(a)) d.woods = std::move(*a); break;
       case What::surface: if (auto a = surface(land, j.id, j.size, options.look); had(a)) d.deep = a->deep, d.color = shrunk(std::move(a->color), j.size, true), d.detail = shrunk(std::move(a->detail), j.size, false), d.bytes = d.color.size() * 2; break;
       case What::ground: if (auto a = flexenv::ground(land, j.seen); had(a) && *a) d.soil = soilOf(**a), d.bytes = d.soil->corners.size() * sizeof(Corner) + (d.soil->usual ? 0 : d.soil->index.size() * 2); break;
@@ -392,6 +426,38 @@ struct View::Inside {
     wakes.notify_one();
   }
   static Job job(What what, uint64_t key, double near) { Job j; j.what = what, j.key = key, j.near = near; return j; }
+
+  // ---- what was built and taken away --------------------------------------------------------------------------------------
+  bool touched(const Dirty& boxes, const Tile& t, double more) const {
+    const double s = facts.side * std::pow(2, t.level), by = facts.step * std::pow(2, t.level) * more, x0 = t.i * s - by, z0 = t.j * s - by, x1 = (t.i + 1) * s + by, z1 = (t.j + 1) * s + by;
+    return std::any_of(boxes.begin(), boxes.end(), [&](const std::array<double, 4>& b) { return b[0] <= x1 && b[2] >= x0 && b[1] <= z1 && b[3] >= z0; });
+  }
+  /** (a tile's edge faces by what lies just past it) */
+  bool touched(const Dirty& boxes, const Seen& s) const { return touched(boxes, s.tile, s.country ? 6 : 3); }
+  /** Whether something made when the land had had so many changes is out of date by now. */
+  template <class T> bool old(uint64_t version, const T& of) const { return std::any_of(dirt.begin(), dirt.end(), [&](const Dirt& d) { return d.since > version && touched(d.boxes, of); }); }
+  bool touched(const Dirty& boxes, const Tile& t) const { return touched(boxes, t, 0); }
+  Answer<Dirty> change(Change c) {
+    if (!mine) return {{}, "the land of this view is not made yet: it can be changed once the view is `ready`"};
+    const bool works = !c.gone;
+    Answer<Dirty> d = follow(place, c);
+    if (!d) return d;
+    const auto m = flexenv::made(place);
+    if (!m) return {{}, m.why};
+    {
+      std::lock_guard<std::mutex> l(lock);
+      mine = land = *m, version++, changes.push_back(std::make_shared<const Change>(std::move(c)));
+    }
+    wakes.notify_all();
+    // (neither ground nor water goes by what grows)
+    if (!works || d->empty()) return d;
+    dirt.push_back({version, *d});
+    for (auto& [k, p] : plots) if (touched(*d, p->seen)) p->stale = true;
+    for (auto& [k, p] : ponds) if (touched(*d, p.tile)) p.stale = true;
+    // (there may be water where none was, and none where some was; and an eye may be under it that was not)
+    failed.clear(), dirty = true, chosenAt = {1e30f, 0, 0}, shoreWanted = true, hillsWanted |= now.has_value();
+    return d;
+  }
 
   // ---- things of the card's ---------------------------------------------------------------------------------------------
   void makeSets() {
@@ -527,7 +593,7 @@ struct View::Inside {
   // ---- the ground -------------------------------------------------------------------------------------------------------
   void build(VkCommandBuffer cmd, Done& d) {
     auto p = std::make_unique<Plot>();
-    p->key = d.job.key, p->seen = d.job.seen, p->used = frame;
+    p->key = d.job.key, p->seen = d.job.seen, p->used = frame, p->stale = old(d.version, d.job.seen);
     if (d.soil) {
       const Soil& s = *d.soil;
       p->corners = (uint32_t)s.corners.size(), p->count = (uint32_t)s.index.size(), p->wood = s.wood, p->usual = s.usual, p->snow = s.snow;
@@ -597,7 +663,7 @@ struct View::Inside {
     left = 0;
     for (const auto& [k, s] : names) {
       const auto at = plots.find(k);
-      if ((at == plots.end() || (s.wood && at->second->first != NONE && !at->second->wood)) && !failed.count(k)) left++, seek(k, s);
+      if ((at == plots.end() || at->second->stale || (s.wood && at->second->first != NONE && !at->second->wood)) && !failed.count(k)) left++, seek(k, s);
     }
     const std::function<bool(bool, int, int, int, std::vector<Plot*>&)> cover = [&](bool country, int level, int i, int j, std::vector<Plot*>& out) {
       const uint64_t k = keyOf(level, i, j, of(country));
@@ -626,7 +692,7 @@ struct View::Inside {
       const double side = facts.side * std::pow(2, r.tile.level);
       r.wood = fineTo() * std::pow(2, r.tile.level) + side * 1.5 > stage.quality().reach * woodsAt[0];
       kept.insert(k);
-      if (!plots.count(k)) seek(k, r);
+      if (const auto at = plots.find(k); at == plots.end() || at->second->stale) seek(k, r);
     }
     for (auto& [k, p] : plots) p->shown = false;
     for (Plot* p : show) p->shown = true, p->used = frame;
@@ -662,7 +728,7 @@ struct View::Inside {
   // ---- the water --------------------------------------------------------------------------------------------------------
   void fill(VkCommandBuffer cmd, Done& d) {
     Pond p;
-    p.last = frame;
+    p.tile = d.job.tile, p.last = frame, p.stale = old(d.version, p.tile);
     // (sent as it will lie, if that is known: to stitch a whole sea at once is work that is seen)
     const auto is = std::find_if(goal.begin(), goal.end(), [&](const Wet& w) { return keyOf(w.tile, WATER) == d.job.key; });
     for (Pool& q : d.pools) {
@@ -674,7 +740,8 @@ struct View::Inside {
       l.index = waves.take(cmd, (uint32_t)l.order.size()), waves.put(cmd, l.index, l.order.data(), (uint32_t)l.order.size());
       p.parts.push_back(std::move(l));
     }
-    if (const auto at = ponds.find(d.job.key); at != ponds.end()) dry_(at->second);
+    // (one that is made anew is seen where the old one was)
+    if (const auto at = ponds.find(d.job.key); at != ponds.end()) p.shown = at->second.shown, dry_(at->second);
     ponds[d.job.key] = std::move(p), asked.erase(d.job.key), goalShown = false;
   }
   void dry_(const Pond& p) { for (const Lay& l : p.parts) drops.give(l.first, l.corners), waves.give(l.index, (uint32_t)l.order.size()); }
@@ -695,7 +762,7 @@ struct View::Inside {
     dry = 0;
     for (const Wet& w : goal) {
       const uint64_t k = keyOf(w.tile, WATER);
-      if (const auto at = ponds.find(k); at != ponds.end()) { at->second.last = frame; continue; }
+      if (const auto at = ponds.find(k); at != ponds.end()) { at->second.last = frame; if (!at->second.stale) continue; }
       if (failed.count(k)) continue;
       dry++;
       if (asked.count(k)) continue;
@@ -767,6 +834,7 @@ struct View::Inside {
         j.state = state, j.at = {eye.x, eye.y, eye.z}, j.fine = fineTo(), j.reach = q.reach, j.wet = wetTo(), j.least = q.reach < 1200 ? 0 : facts.step > 1 ? -2 : -1;
         chosenAt = eye, chosenTide = tide, chosenFlood = flood, ask(std::move(j));
       }
+      if (shoreWanted && !asked.count(SHORE)) shoreWanted = false, ask(job(What::shore, SHORE, 2));
       if (hillsWanted && !asked.count(HILLS)) { Job j = job(What::hills, HILLS, 1); j.at = hillsTo, hillsWanted = false, ask(std::move(j)); }
       if (std::fabs(now->light.year - year) >= 0.01 && !asked.count(WOODS)) {
         Job j = job(What::woods, WOODS, 30);
@@ -776,6 +844,7 @@ struct View::Inside {
       if (now->light.snow > 0) layer("snow", 10);
       if (dirty) settle();
       pour(cmd);
+      if (asked.empty() && arrived.empty()) dirt.clear();
     }
     if (woodsNew) send(cmd, woodMap, woods.data(), woods.size() * 4, 16, fresh ? NEW : READ), woodsNew = false;
     fresh = false;
@@ -818,6 +887,8 @@ struct View::Inside {
         send(cmd, hills, h.data(), h.size() * 2, 4, had ? READ : NEW), hillsAt[0] = hillsAt[1] = (float)d.hills.from, hillsSize = (float)d.hills.wide;
         break;
       }
+      // (what lies on the beds goes by what was dug, too)
+      case What::shore: facts = d.facts, gpu.dropLater(shore), shore = sent(cmd, d.shore), shoreBy = d.shore.by; break;
       case What::woods: woods = std::move(d.woods), woodsNew = true; break;
       case What::surface: {
         const uint32_t l = (uint32_t)(k & 0xff) - 1;
@@ -916,7 +987,7 @@ struct View::Inside {
     told.tiles = told.sheets = told.draws = told.triangles = 0, told.meshes = corners.used() + places.used() + triangles.used() + drops.used() + waves.used();
     told.surfaces = (uint64_t)colors.layers * stage.quality().texture * stage.quality().texture * 32 / 3;
     uint32_t paints_ = 0;
-    for (uint64_t k : asked) if (k == BEGIN || k == HILLS || k == WOODS || k & SURFACE) paints_++;
+    for (uint64_t k : asked) if (k == BEGIN || k == HILLS || k == WOODS || k == SHORE || k & SURFACE) paints_++;
     told.painting = paints_, told.coming = begun ? left + dry + (uint32_t)arrived.size() + (asked.count(CHOOSE) || want.empty() ? 1u : 0u) : 1u;
   }
   void set(VkCommandBuffer cmd, VkPipelineLayout layout, VkDescriptorSet mine) { const VkDescriptorSet sets[2] = {stage.set(), mine}; gpu.vk.CmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 2, sets, 0, nullptr); }
@@ -960,6 +1031,8 @@ void View::target(const Target& t) { in->dropPipes(), in->to = t, in->makePipes(
 double View::place() const { return in->place; }
 bool View::ready() const { return !!in->mine; }
 const MadePtr& View::made() const { return in->mine; }
+Answer<Dirty> View::setGone(const std::vector<AskedGone>& gone) { return in->change({gone, {}}); }
+Answer<Dirty> View::setWorks(const std::string& works) { return in->change({{}, works}); }
 namespace {
 Look finishOf(const Answer<Finishing>& f) {
   Look o;
