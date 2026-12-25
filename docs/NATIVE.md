@@ -44,15 +44,16 @@ Not in C++ is what only JavaScript has a use for: packing a land for a worker, t
 
 | | C++ | Node | |
 |---|---|---|---|
-| lands | 9.3 s | 28.8 s | 3.1 times |
-| ground and water | 0.6 | 3.5 | 5.6 |
-| what stands and lies, and where to put it | 0.8 | 4.9 | 6.5 |
-| plants and leaves | 1.1 | 9.6 | 8.5 |
-| rocks | 0.7 | 6.0 | 8.3 |
-| surfaces | 1.0 | 6.4 | 6.7 |
-| game data | 0.8 | 4.5 | 5.3 |
+| lands | 5.9 s | 21.6 s | 3.7 times |
+| ground and water | 0.4 | 2.0 | 5 |
+| what stands and lies, and where to put it | 0.5 | 2.2 | 4.7 |
+| plants and leaves | 0.9 | 5.6 | 6 |
+| rocks | 0.6 | 3.2 | 5 |
+| surfaces | 0.8 | 2.7 | 3.5 |
+| game data | 0.6 | 2.6 | 4.5 |
+| all of it | 10.1 | 42.4 | 4.2 |
 
-That is GCC at `-O3`, over the cases of `tests/prints.json`, one round of them. A plan with something pinned to the map tries whole lands and takes 0.5 to 8 s here, about a quarter of what it takes in Node.
+That is GCC at `-O3`, over the cases of `tests/prints.json`, the best of three rounds. A plan with something pinned to the map tries whole lands and takes 0.5 to 8 s here, about a quarter of what it takes in Node.
 
 A place is held by the thread that asked for it (`hold`), and no other knows of it: a land that three threads ask is made three times. Kinds of plants, rocks and surfaces are kept once for the whole program, and any thread may ask for them. **Not known yet**: how it is on a telephone.
 
