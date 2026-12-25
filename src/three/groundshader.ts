@@ -79,9 +79,10 @@ vec3 groundWay; mediump float groundShut = 1.0, groundRough = 0.9, groundGlint =
 void sheetAt(float layer, vec2 p, vec2 px, vec2 py, float metres, float loose, out mediump vec4 c, out mediump vec4 d) {
   const vec2 SHIFT = vec2(0.7548777, 0.5698403); vec2 uv = p / metres; px /= metres; py /= metres;
   float n = loose > 0.5 ? textureLod(uBlots, uv * 0.13, 0.0).a * 7.0 : 0.0, i = floor(n), t = loose > 0.5 ? smoothstep(0.36, 0.64, n - i) : 0.0;
-  uv += i * SHIFT; if (t > 0.995) { uv += SHIFT; t = 0.0; }
+  // (nearer than this to one of the two nothing of the other is seen, however high it stands)
+  uv += i * SHIFT; if (t > 0.9405) { uv += SHIFT; t = 0.0; }
   c = textureGrad(uColors, vec3(uv, layer), px, py); d = textureGrad(uDetails, vec3(uv, layer), px, py);
-  if (t >= 0.005) {
+  if (t > 0.0595) {
     // (where it goes over from one shift to the next, what stands higher of the two is seen, as if they lay among one another)
     uv += SHIFT; mediump vec4 c2 = textureGrad(uColors, vec3(uv, layer), px, py), d2 = textureGrad(uDetails, vec3(uv, layer), px, py);
     t = smoothstep(0.25, 0.75, t + (c2.a - c.a) * 1.6 * (1.0 - abs(t * 2.0 - 1.0))); c = mix(c, c2, t); d = mix(d, d2, t);
@@ -197,7 +198,9 @@ mediump vec3 w; if (MIXES > 2) { W.xyz -= W.w * 0.98; w = W.xyz / max(W.x + W.y 
   int many = w.x > 0.985 ? 1 : MIXES > 2 && w.z > 0.015 ? 3 : 2; deepest = kindOf(L.x, 0).y; if (many > 1) deepest = max(max(deepest, kindOf(L.y, 0).y), max(many > 2 ? kindOf(L.z, 0).y : 0.0, 0.012));
   for (int n = 0; n < many; n++) {
     // what stands higher shows, so far as there is enough of it; from afar, where neither can be told, simply so much of each
-    Found next = lying(n == 0 ? L.x : n == 1 ? L.y : L.z, at, face, blot, broad); mediump float much = n == 0 ? w.x : n == 1 ? w.y : w.z, s = much * (0.3 + next.high / max(deepest, 1e-3));
+    // (nor is one asked for that the largest hides wherever it lies)
+    mediump float much = n == 0 ? w.x : n == 1 ? w.y : w.z; if (n > 0 && much * 1.3 + soft < w.x * 0.3 && far * much < 0.004) continue;
+    Found next = lying(n == 0 ? L.x : n == 1 ? L.y : L.z, at, face, blot, broad); mediump float s = much * (0.3 + next.high / max(deepest, 1e-3));
     stood *= clamp(1.0 + (top - s) / soft, 0.0, 1.0); mediump float comes = clamp(1.0 + (s - top) / soft, 0.0, 1.0); stood += comes; lain += much; top = max(top, s); comes = mix(comes / stood, much / lain, far);
     found.color = mix(found.color, next.color, comes); found.high = mix(found.high, next.high, comes); found.rough = mix(found.rough, next.rough, comes); found.shut = mix(found.shut, next.shut, comes); found.way = mix(found.way, next.way, comes);
   }

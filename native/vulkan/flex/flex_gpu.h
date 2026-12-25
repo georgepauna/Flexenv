@@ -2,6 +2,11 @@
 // pictures, what is sent to the card, what is let go once the card is done with it, and pipelines. One `Gpu` serves all three
 // if the game makes it and hands it to each; a library that is given none makes its own.
 #pragma once
+#if defined(FLEX_GPU_H) && FLEX_GPU_H != 0xc305bcbf
+#error "Two libraries of this program carry different copies of the shared files in flex/. Give all of them the same copy."
+#endif
+#ifndef FLEX_GPU_H
+#define FLEX_GPU_H 0xc305bcbf
 #include "flex_host.h"
 #include <functional>
 #include <memory>
@@ -10,7 +15,7 @@
 #include <vector>
 
 namespace flex {
-inline namespace v1 {
+inline namespace v1_c305bcbf {
 
 #define FLEX_CALLS(X) \
   X(GetPhysicalDeviceProperties) X(GetPhysicalDeviceMemoryProperties) X(GetPhysicalDeviceFormatProperties)
@@ -352,6 +357,15 @@ struct Pipe {
   /** What is see-through, its colour already less by as much as it lets through. */
   static VkPipelineColorBlendAttachmentState over() { auto b = solid(); b.blendEnable = VK_TRUE, b.srcColorBlendFactor = b.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE, b.dstColorBlendFactor = b.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA; return b; }
 
+  /** Whether what is seen through leaves the second picture alone (`independentBlend`): then its shader need say nothing of ink. Else it blends nothing over it, which costs as much as if it were something. */
+  static bool spares(const Gpu& g) { return g.host.features.independentBlend; }
+  /** What is see-through, where there is a second picture and where there is none. */
+  static std::vector<VkPipelineColorBlendAttachmentState> through(const Gpu& g, bool ink) {
+    std::vector<VkPipelineColorBlendAttachmentState> b{over()};
+    if (ink) b.push_back(spares(g) ? solid(0) : over());
+    return b;
+  }
+
   VkPipeline make(Gpu& g) const {
     VkPipelineShaderStageCreateInfo s[2]{};
     s[0].sType = s[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, s[0].stage = VK_SHADER_STAGE_VERTEX_BIT, s[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT, s[0].module = vertex, s[1].module = fragment, s[0].pName = s[1].pName = "main", s[0].pSpecializationInfo = vertexSays, s[1].pSpecializationInfo = fragmentSays;
@@ -401,6 +415,8 @@ class Store {
     grow(cmd, size_ + std::max({n, size_, (1u << 20) / units_[0]}));
     return take(cmd, n);
   }
+  /** Makes room for so many things in all. Whoever knows how much there will be asks for it before there is anything: a store that grows takes twice the memory and has the card copy all it holds. */
+  void room(VkCommandBuffer cmd, uint32_t n) { if (n > size_) grow(cmd, n); }
   void put(VkCommandBuffer cmd, uint32_t at, const void* from, uint32_t n, size_t i = 0) { g_.put(cmd, all_[i].buffer, (VkDeviceSize)at * units_[i], from, (VkDeviceSize)n * units_[i]); }
   /** A stretch that is no longer drawn; it is given out again when the card is done with it. */
   void give(uint32_t at, uint32_t n) { if (n) g_.later([f = free_, at, n] { back(*f, at, n); }); }
@@ -442,5 +458,6 @@ class Store {
   }
 };
 
-}  // namespace v1
+}  // namespace v1_c305bcbf
 }  // namespace flex
+#endif  // FLEX_GPU_H

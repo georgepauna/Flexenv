@@ -3,6 +3,7 @@
 //
 //   flexenv::View land(gpu, stage, target, flexenv::planned({.place = "island", .seed = 2})->model);
 //   State now = *flexenv::stateAt(land.place(), {.hour = 10, .weather = "clear"});
+//   const flex::Look look = land.finish(); frame.look = &look;   // so that colours are the look's where no finish comes after, too
 //   each frame, `frame` with its slot, its picture and its camera:
 //     now = *flexenv::later(land.place(), now, dt, {});
 //     land.light(frame, now);                         // the sun, the sky, the air, what lies on things: for all that is drawn

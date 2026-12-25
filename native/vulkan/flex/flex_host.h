@@ -5,6 +5,11 @@
 // Vulkan 1.1 is the floor and no extension is asked for. The game owns the device, the window and the frame; a library makes its
 // own buffers and pictures and records into the game's command buffers. Nothing here submits anything.
 #pragma once
+#if defined(FLEX_HOST_H) && FLEX_HOST_H != 0xc305bcbf
+#error "Two libraries of this program carry different copies of the shared files in flex/. Give all of them the same copy."
+#endif
+#ifndef FLEX_HOST_H
+#define FLEX_HOST_H 0xc305bcbf
 #ifndef VK_NO_PROTOTYPES
 #define VK_NO_PROTOTYPES
 #endif
@@ -16,7 +21,7 @@
 #include <cstring>
 
 namespace flex {
-inline namespace v1 {
+inline namespace v1_c305bcbf {
 
 // ---- the qualities ----------------------------------------------------------------------------------------------------
 
@@ -222,6 +227,27 @@ struct Wind { float x = 0, z = 0, gusts = 0; double run = 0; };
 struct Under { float level = -1e6f, thick = 0; bool here = false; V3 color, fades; };
 /** What lies on things: how deep the snow is in metres and from what height on, and the seed of its ragged edge; how wet things are, and how much stands in pools, each 0 to 1. */
 struct Lying { float snow = 0, line = -1e6f; uint32_t seed = 0; float wet = 0, pools = 0; };
+/** What is done to the whole of a picture for a look: by the finish (flex_finish.h), and without one the colour alone, by the materials (`Frame::look`). How a thing is lit and hatched is its material's. */
+struct Look {
+  /** How wide a line is, in points of a screen that is 1080 high (0 for none); its colour; how much it has of the colour it goes round instead; and how much is drawn of folds within a thing. */
+  float line = 0;
+  V3 lineColor{0.0075f, 0.0065f, 0.0048f};
+  float lineOwn = 0, folds = 0.5f;
+  /** How many times as wide the line is that goes round a whole thing (a row of 64 and up), where it stands before the sky, the ground or what is well behind it. */
+  float outline = 1;
+  /** How much of the light from all round a corner loses, and how much light spills over what is brighter than the screen. */
+  float hollows = 0.6f, bloom = 0.35f;
+  /** How much darker the picture's corners are. */
+  float corners = 0.05f;
+  /** How wide the strokes of a brush are, 0 for none; and how strong colour is, 1 for as it is. */
+  float smear = 0, saturation = 1;
+  /** The colour of what little an eye sees by night, and how much of that there is. */
+  V3 shadow{0.0103f, 0.0144f, 0.0296f};
+  float night = 1;
+  /** How far an eye opens in the dark of a wood, in powers of two that are still ordinary (Flexenv has 0.35 where it draws and 0.9 where it paints); less than 0 for an eye that does not. */
+  float opens = 0.9f;
+};
+
 /** What a game says of a frame. Light is counted as three.js counts it: a white wall that the sun shines on squarely is `sun / pi` bright. */
 struct Frame {
   uint32_t slot = 0;
@@ -247,6 +273,11 @@ struct Frame {
   float thick = 0, thins = 0, ground = 0;
   float exposure = 1;
   Tone tone = Tone::film;
+  /**
+   * The look that the finish was made with. Without a finish the materials do by it what is colour alone, so that a picture has the same colours either way: `saturation`, `corners`, `shadow` and `night`. Lines, hollows, spilt light, the brush and
+   * the eye that opens need the whole picture, and are the finish's. Read in `Stage::begin`; none leaves colours as they are.
+   */
+  const Look* look = nullptr;
   Wind wind;
   Hills hills;
   Clouds clouds;
@@ -255,6 +286,20 @@ struct Frame {
   const Lamp* lamps = nullptr;
   uint32_t lampCount = 0;
 };
+
+inline float lightness(V3 c) { return 0.2126f * c.x + 0.7152f * c.y + 0.0722f * c.z; }
+/** How light a grey card lies that has the open sky over it. */
+inline float openLight(const Frame& f) {
+  const V3 up = f.sky[0] + f.sky[1] - f.sky[6] - f.sky[8];
+  return std::max(1e-5f, (lightness(up) + lightness(f.sun) * std::max(normal(f.sunTo).y, 0.12f) / 3.14159265f) * 0.2f);
+}
+/** What of a look is colour alone, as `flexVivid` and `flexDusk` in GLSL take it: how much stronger colour is, how much darker the picture's corners are, one over how light open country is; what colour the shade has, and how much of a night it is. */
+struct Colouring { float vivid = 0, corners = 0, open = 0, dim[3] = {0, 0, 0}, night = 0; };
+inline Colouring colouringOf(const Look& l, const Frame& f) {
+  const float light = openLight(f), deep = std::max(1e-3f, lightness(l.shadow));
+  // (what is mixed on a palette the materials have mixed so already: only what is stronger than that is left to do)
+  return {l.saturation > 1.1f ? l.saturation - 1 : 0, l.corners, 1 / light, {std::sqrt(l.shadow.x / deep), std::sqrt(l.shadow.y / deep), std::sqrt(l.shadow.z / deep)}, l.night * std::min(1.0f, std::max(0.0f, (std::log2(0.022f) - std::log2(light)) / 2.4f))};
+}
 
 /**
  * The light from all round as nine numbers a colour, from what the sky is in each direction: `of(way)` is how bright it is there.
@@ -278,5 +323,6 @@ template <class Of> std::array<V3, 9> skyOf(Of of) {
   return o;
 }
 
-}  // namespace v1
+}  // namespace v1_c305bcbf
 }  // namespace flex
+#endif  // FLEX_HOST_H

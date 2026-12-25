@@ -29,7 +29,7 @@ GCC 13 and MSVC 19.44 on Windows and Clang 14 on Linux build it, and all of them
 | `src/` | the core. [`WRITING.md`](../native/src/WRITING.md) says how it is written, and what keeps the bits the same |
 | `src/test/` | the program that asks it for every case of `tests/prints.json`, and one whose threads hold places and end |
 | `port.py` | the same for whoever is writing: compiles single files, asks for one kind of case, and shows the first number that is other |
-| `vulkan/` | the renderer; in `flex/` what it has in common with Flexitect, where it is looked after: the card, the frame, the finish. Do not change that here alone |
+| `vulkan/` | the renderer; in `flex/` what it has in common with Flexitect, where it is looked after: the card, the frame, the finish. Do not change that here alone: the folder is copied from there whole, its headers carry a stamp of what all of it adds up to, and a program with two different copies does not compile |
 | `build/` | what is built; not kept in the repository |
 
 **A rule that changes in `src/` changes in `native/src` in the same commit.** The way there:
@@ -78,6 +78,8 @@ draws a place without a window and says what it cost; what else it can be told s
 
 **Its shaders are those of the three.js view.** `npm run shaders` takes their text out of `src/three/` and `src/sky/`, puts Vulkan's head and end round it and compiles it into `flexenv_shaders.h`, which is kept in the repository: only who changes a shader needs `glslc` of the Vulkan SDK. **After a change to the text of a shader in `src/`, run it**, or the two views part; `tests/shaders.test.ts` says so when it was forgotten.
 
+**Colours without a finish.** At `phone` and `low` nothing comes after the materials, and they do themselves what a finish does to colour (`frame.look`): so these are 1 to 5 of 255 off `medium`, where they used to be 6 to 16.
+
 **How like it is.** Thirteen views were held beside the three.js view's, and every place of the catalogue was drawn once. On dry land the two are 0.5 to 5 of 255 apart: hills from the ground and from above, in both looks, sand, snow, dusk under two suns. Where water fills the picture they are 4 to 23 apart, and one sees why: no clouds in it, and a bed that is guessed. The validation had nothing to say in any of them, nor while flying.
 
 **What it costs**, 1920 × 1080 at 4 samples, on the card of [BUDGETS.md](BUDGETS.md); ms, the middle of 4,000 frames:
@@ -95,15 +97,18 @@ These are no budgets, and not to be held against the numbers there: most of what
 
 | | hills | badlands | cliffs | mountain range |
 |---|---|---|---|---|
-| `phone` | 6.0 | 5.1 | 11.0 | 30 |
-| `low` | 7.8 | 8.1 | 16.8 | 37 |
+| `phone` | 6.0 | 4.3 | 11.1 | 31 |
+| `low` | 7.4 | 7.3 | 16.9 | 38 |
 
 Before its shader was gone through with such a card in mind these were 20.7 and 23.0 on the hills, and 62.8 and 69.5 in the mountains. What it was that made it slow, and what the ground does now:
 
 - **Values kept in hand.** Three surfaces, each with up to three sides and three sizes, were all found first and mixed last. The registers ran over, and the card worked at a fifth of what it can. Now each is laid into the one before as soon as it is found, colours and shares are short numbers (`mediump`), and nothing is asked before it is wanted.
 - **What a tile has not is not asked for.** The ground has four pipelines, and four more where there are woods: with or without snow and puddles, with or without rock that is drawn from its sides. Each tile takes the least that will do. A tile with four surfaces or fewer passes over the other four.
 - **What is said of the surfaces** lies in a table among the numbers and in no picture; colours that are the same for a whole tile are reckoned on the processor.
+- **The air between is reckoned at the corners**: how much of a colour comes through it, and what it adds. It changes so slowly from one to the next that hardly a point of a picture is more than a step of 255 off, in fog and under water too.
 - **A quality chooses the shader too.** `phone` mixes two surfaces at a place and not three, so where three meet the edge between them is harder; `phone` and `low` have no grain of its own close by. The three.js view does the same. Unlike there, `phone` draws steep rock from its sides here, for only tiles with rock pay for that.
+
+**Long shaders cost by themselves.** Where the fragment shader for rock grew from 2,900 instructions to 3,000 the cliffs took 2.5 ms more at once, and lost them again when it shrank: past some length it no longer fits where that card keeps it. `low` is past it still, with its shadows. `--counts` tells how long each is.
 
 What is left: rock from its sides is half of what mountains cost. Of the 6 ms on the hills some 3 go to the edges of triangles, which 4 samples make the card work out twice: far tiles have triangles hardly larger than a point.
 

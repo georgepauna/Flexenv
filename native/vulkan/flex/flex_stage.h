@@ -13,10 +13,15 @@
 // What is the stage's of a shader, the same in all three: set 0 and the bindings of it that flex_frame.glsl names; and the
 // specialisation constants 0 to 9. A library's own sets begin at 1 and its own constants at 10.
 #pragma once
+#if defined(FLEX_STAGE_H) && FLEX_STAGE_H != 0xc305bcbf
+#error "Two libraries of this program carry different copies of the shared files in flex/. Give all of them the same copy."
+#endif
+#ifndef FLEX_STAGE_H
+#define FLEX_STAGE_H 0xc305bcbf
 #include "flex_gpu.h"
 
 namespace flex {
-inline namespace v1 {
+inline namespace v1_c305bcbf {
 
 /** One shadow map: what it sees, for whoever draws into it. */
 struct Shade {
@@ -102,6 +107,10 @@ class Stage {
     set(t.lying, f.lying.snow, f.lying.line, f.lying.wet, f.lying.pools);
     if (f.hills.view) set(t.hills, f.hills.from[0], f.hills.from[1], 1 / f.hills.size[0], 1 / f.hills.size[1]);
     if (f.clouds.view) set(t.clouds, f.clouds.drift[0], f.clouds.drift[1], f.clouds.from, f.clouds.takes);
+    if (f.look) {
+      const Colouring c = colouringOf(*f.look, f);
+      set(t.shown, c.vivid, c.corners, c.open, 0), set(t.dim, c.dim[0], c.dim[1], c.dim[2], c.night);
+    }
     near_.clear();
     for (uint32_t i = 0; i < f.lampCount; i++) if (seen.ball(f.lamps[i].at, f.lamps[i].reach)) near_.push_back(f.lamps[i]);
     // (more than there is room for: the ones that light most of what is seen)
@@ -150,7 +159,7 @@ class Stage {
 
  private:
   static constexpr uint32_t LAMPS = 64;
-  struct Told { float view[16], projection[16], clip[16], shade[4][16], shadeAt[4][4], eye[4], size[4], lens[4], count[4], sunTo[4], sun[4], secondTo[4], second[4], sky[9][4], fog[4], glow[4], hue[4], tone[4], wind[4], under[4], underColor[4], underFades[4], lying[4], hills[4], clouds[4]; };
+  struct Told { float view[16], projection[16], clip[16], shade[4][16], shadeAt[4][4], eye[4], size[4], lens[4], count[4], sunTo[4], sun[4], secondTo[4], second[4], sky[9][4], fog[4], glow[4], hue[4], tone[4], wind[4], under[4], underColor[4], underFades[4], lying[4], hills[4], clouds[4], shown[4], dim[4]; };
   struct LampTold { float at[4], light[4]; };
   static void set(float* o, float a, float b, float c, float d) { o[0] = a, o[1] = b, o[2] = c, o[3] = d; }
   static void set(float* o, V3 v, float w) { set(o, v.x, v.y, v.z, w); }
@@ -247,5 +256,6 @@ class Stage {
   }
 };
 
-}  // namespace v1
+}  // namespace v1_c305bcbf
 }  // namespace flex
+#endif  // FLEX_STAGE_H

@@ -704,8 +704,7 @@ struct View::Inside {
     f.time = s.time, f.sunTo = v3(l.sunTo), f.sun = v3(l.sun) * PI, f.secondTo = v3(l.secondTo), f.second = v3(l.second) * PI;
     f.sky = {}, f.sky[0] = (above + below) * 0.5f, f.sky[1] = (above - below) * 0.5f;
     f.fog = v3(l.fog), f.glow = v3(l.glow), f.hue = v3(l.hue), f.thick = (float)l.thick, f.thins = (float)l.thins, f.ground = (float)l.floor;
-    // (of the curves there are without a finish this is nearest to the film that a finish has)
-    f.exposure = (float)l.exposure * (l.film && to.straight ? 0.9f : 1.0f), f.tone = !l.film ? Tone::plain : to.straight ? Tone::aces : Tone::film;
+    f.exposure = (float)l.exposure, f.tone = l.film ? Tone::film : Tone::plain;
     f.wind = {(float)(l.wind[0] * l.speed), (float)(l.wind[1] * l.speed), (float)l.gusts, l.run};
     f.under = {(float)l.level, (float)l.murk, l.drowned, v3(l.underColor), v3(l.underFades)};
     f.lying = {(float)l.snow, (float)l.line, (uint32_t)l.seed, (float)l.wet, (float)l.pools};

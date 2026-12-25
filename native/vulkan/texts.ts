@@ -23,9 +23,9 @@ export const PUSHED = ['uvec4 layers'], PLACED = ['vec4 tile', 'vec4 facet', 'in
 /** Numbers that are no place and no length are told the ground's shader as short ones, or all that is reckoned with them would be long: a small card is twice as fast with short ones. */
 export const SHORT = ['uShade', 'uShadowTint', 'uMore', 'uPoster', 'uAbove', 'uBelow', 'uLine', 'uGrade', 'uGround', 'uSnowLayer', 'uNet'];
 /** What goes from the corners to the points of a triangle: the same place in every shader. */
-export const VARIES = ['vPlace', 'vCloudy', 'vFacing', 'vShareA', 'vShareB', 'vLies', 'vLands', 'vLayers', 'vWood', 'vHides', 'vViewPosition', 'vFlow', 'vOf', 'vHigh', 'vWay', 'vRay', 'vMist', 'vEven', 'vRay2', 'vMist2', 'vEven2', 'vUv'];
+export const VARIES = ['vPlace', 'vCloudy', 'vFacing', 'vShareA', 'vShareB', 'vLies', 'vLands', 'vAir', 'vWood', 'vHides', 'vViewPosition', 'vFlow', 'vOf', 'vHigh', 'vWay', 'vRay', 'vMist', 'vEven', 'vRay2', 'vMist2', 'vEven2', 'vUv'];
 /** (no pair of shaders uses all of them, and a card need not have more than fifteen places) */
-export const PLACE: Record<string, number> = { vViewPosition: 2, vFlow: 3, vOf: 4, vHigh: 5, vWay: 0, vRay: 1, vMist: 2, vEven: 3, vRay2: 4, vMist2: 5, vEven2: 6, vUv: 0 };
+export const PLACE: Record<string, number> = { vThrough: 10, vViewPosition: 2, vFlow: 3, vOf: 4, vHigh: 5, vWay: 0, vRay: 1, vMist: 2, vEven: 3, vRay2: 4, vMist2: 5, vEven2: 6, vUv: 0 };
 export const INPUTS: Record<string, number> = { position: 0, normal: 1, above: 2, morph: 3, shareA: 4, shareB: 5, overA: 6, overB: 7, lies: 8, lands: 9, wood: 10, tile: 11, facet: 12, first: 13, depth: 1, flow: 2, of: 3 };
 
 const instead = (text: string, ...by: (readonly [was: string, is: string])[]): string => by.reduce((t, [was, is]) => {
@@ -56,17 +56,19 @@ const COLOR = 'layout(location = 0) out vec4 color0;\n';
 const GROUND = `#define MIXES cMixes\n#define SIDES cSides\n#define CLOSE cClose\n#define FALLEN cFallen\n#define STRETCH cStretch\n`;
 /** (which surfaces a tile has goes with the call that draws it: nothing of that is carried from its corners) */
 const groundPassed = `${instead(GROUND_GLSL.passed, ['flat varying uvec4 vLayers;', ''])}\n#define vLayers layers\n`, groundRaised = instead(GROUND_GLSL.raised, ['vLayers = layers;', '']);
-const groundVertex = `${VERTEX}attribute vec3 position; attribute vec4 normal; attribute int first; varying vec3 vPlace, vFacing; varying float vCloudy;
+const groundVertex = `${VERTEX}attribute vec3 position; attribute vec4 normal; attribute int first; varying vec3 vPlace, vFacing; varying float vCloudy; varying mediump vec4 vAir; varying mediump vec3 vThrough;
 ${SHARED_CLOUDS}${groundPassed}${GROUND_GLSL.vertex}
 void main() {
   ${instead(GROUND_GLSL.facing, ['vec3(normal)', 'normal.xyz'])} vFacing = objectNormal;
   vec3 transformed = position; ${groundRaised}
   vPlace = transformed; vCloudy = flexClouds(transformed); gl_Position = flex.clip * vec4(transformed, 1.0);
+  // (the air between changes so slowly that its corners know it: so much of a color comes through it, and so much it adds)
+  vec3 none = flexAir(vec3(0.0), transformed); vThrough = flexAir(vec3(1.0), transformed) - none; vAir = vec4(none, flexHaze);
 }`;
 /** (what is said of the surfaces lies among the numbers here and in no picture, for every point of ground asks it ten times and more; the colour of a whole picture is one row more of it) */
 const groundFound = instead(GROUND_GLSL.fragment, ['uniform highp sampler2D uKinds;', 'uniform vec4 uKindOf[384];'], ['texelFetch(uKinds, ivec2(int(layer), row), 0)', 'uKindOf[(row) * 64 + int(layer)]'], ['(1.0 / max(textureLod(uColors, vec3(0.5, 0.5, layer), 16.0).rgb, 0.003))', 'kindOf(layer, 5).rgb'], ['(kindOf(layer, 3).rgb / max(kindOf(layer, 2).rgb, vec3(0.01)) * kindOf(layer, 4).rgb)', 'kindOf(layer, 3).rgb']);
 const groundFragment = `${COLOR}${INK('ink = flexInk(facetOf(vPlace), 0u)')}${FRAGMENT}${GROUND}${NOISE_GLSL}${SHARED_AIR}${SHARED_HILLS}${LOOK_GLSL}${RIPPLE_GLSL}
-varying vec3 vPlace, vFacing; varying float vCloudy; uniform vec4 uGrade; uniform float uNet;
+varying vec3 vPlace, vFacing; varying float vCloudy; varying mediump vec4 vAir; varying mediump vec3 vThrough; uniform vec4 uGrade; uniform float uNet;
 #define vNormal vFacing
 ${groundPassed}${groundFound}${NET_GLSL}
 /* a dull surface as three.js's standard one: GGX, with Smith's shade and Schlick's rise, and what is thrown to and fro between its little faces */
@@ -106,7 +108,7 @@ ${IN_SHADE}
   if (cDrawn) {
 ${RIM}
   }
-${instead(END_GLSL, ['if (uGrade.y != 1.0)', 'if (cDrawn && uGrade.y != 1.0)'])}
+${instead(END_GLSL, ['if (uGrade.y != 1.0)', 'if (cDrawn && uGrade.y != 1.0)'], ['outgoingLight = throughAir(outgoingLight, vPlace);', 'outgoingLight = outgoingLight * vThrough + vAir.rgb; flexHaze = vAir.w;'])}
   color0 = flexOut(outgoingLight, 1.0); TELL_INK;
 }`;
 

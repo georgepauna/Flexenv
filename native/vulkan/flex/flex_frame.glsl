@@ -29,6 +29,8 @@ layout(std140, set = 0, binding = 0) uniform FlexFrame {
   vec4 lying;           // snow in metres, and from what height on; how wet things are, and how much stands in pools
   vec4 hills;           // where the picture of their shade begins, and one over how wide and deep it is; 0 where there is none
   vec4 clouds;          // how far they have drifted; from how much on there is a cloud; how much of the sun one takes
+  vec4 shown;           // of the look, for where no finish comes after: how much stronger colour is in the air; how much darker the picture's corners are; one over how light open country is
+  vec4 dim;             // what colour the shade has by night; how much of a night it is
 } flex;
 layout(std430, set = 0, binding = 1) readonly buffer FlexLamps { FlexLamp lamp[]; } flexLamps;
 layout(set = 0, binding = 3) uniform highp sampler2D flexHillMap;
@@ -58,17 +60,50 @@ float flexGust(vec2 xz) {
   return 1.0 + flex.wind.z * 1.3 * (g * g * (3.0 - 2.0 * g) - 0.5);
 }
 
-#ifdef FLEX_FRAGMENT
-layout(set = 0, binding = 2) uniform highp sampler2DArrayShadow flexShade;
-layout(constant_id = 0) const bool FLEX_SHADOWS = true;
-layout(constant_id = 1) const bool FLEX_STRAIGHT = false;
-layout(constant_id = 2) const int FLEX_TAPS = 5;
-
 /** The light from all round on a wall that faces `n`. */
 vec3 flexSky(vec3 n) {
   return max(vec3(0.0), flex.sky[0].rgb + flex.sky[1].rgb * n.y + flex.sky[2].rgb * n.z + flex.sky[3].rgb * n.x + flex.sky[4].rgb * (n.x * n.y) + flex.sky[5].rgb * (n.y * n.z)
     + flex.sky[6].rgb * (3.0 * n.z * n.z - 1.0) + flex.sky[7].rgb * (n.x * n.z) + flex.sky[8].rgb * (n.x * n.x - n.y * n.y));
 }
+
+/** What a second sun does to a wall that faces `n`, as `flexSky` says it. */
+vec3 flexSecond(vec3 n) { return flex.secondTo.w > 0.0 ? flex.second.rgb * (max(dot(n, flex.secondTo.xyz), 0.0) / 3.14159265) : vec3(0.0); }
+
+/** How much of what is at a place the air between takes, 0 to 1; or the water, for an eye that is under it. */
+float flexGone(vec3 at) {
+  vec3 way = at - flex.eye.xyz;
+  float far = length(way);
+  if (flex.under.z > 0.5) return 1.0 - exp(-flex.under.y * far * (at.y > flex.under.x ? clamp((flex.under.x - flex.eye.y) / max(way.y, 1e-3), 0.0, 1.0) : 1.0));
+  if (flex.fog.w <= 0.0) return 0.0;
+  // (how much lies along the way, where it thins with height: from what there is at both its ends)
+  float thin = flex.glow.w, from = flex.hue.w, a = exp(-thin * max(flex.eye.y - from, -30.0)), t = thin * way.y, b = exp(-thin * max(at.y - from, -30.0)), mean = abs(t) < 1e-3 ? 0.5 * (a + b) : (a - b) / t;
+  return 1.0 - exp(-flex.fog.w * far * max(mean, 0.0));
+}
+/**
+ * How much of what is seen here is air, 0 to 1, and all of it where the sky is: `flexTone` makes colour stronger by it, as the finish does. `flexAir` says it, for a place that is farther than anything is drawn the sky's;
+ * what is given to `flexOut` or `flexTone` without it says it itself, or keeps its colour.
+ */
+float flexHaze = 0.0;
+/** What reaches the eye of a colour at a place, through the air between. */
+vec3 flexAir(vec3 color, vec3 at) {
+  float gone = flexGone(at);
+  flexHaze = distance(at, flex.eye.xyz) > flex.lens.y * 2.0 ? 1.0 : gone;
+  if (gone <= 0.0) return color;
+  if (flex.under.z > 0.5) {
+    // (light has come down through the water to the thing, and what is seen between is lit from above as well)
+    float down = max(flex.under.x - at.y, 0.0), here = max(flex.under.x - flex.eye.y, 0.0);
+    return color * exp(-flex.underFades.rgb * down) * (1.0 - gone) + flex.underColor.rgb * exp(-flex.underFades.rgb * mix(here, 0.5 * (here + min(down, here + 12.0)), gone)) * gone;
+  }
+  vec3 air = mix(flex.fog.rgb, flex.glow.rgb, pow(max(dot(normalize(at - flex.eye.xyz), flex.sunTo.xyz), 0.0), 6.0) * 0.7);
+  // (clean air takes the blue first: far hills are blue before they are pale)
+  return mix(air, color, pow(vec3(1.0 - gone), flex.hue.rgb));
+}
+
+#ifdef FLEX_FRAGMENT
+layout(set = 0, binding = 2) uniform highp sampler2DArrayShadow flexShade;
+layout(constant_id = 0) const bool FLEX_SHADOWS = true;
+layout(constant_id = 1) const bool FLEX_STRAIGHT = false;
+layout(constant_id = 2) const int FLEX_TAPS = 5;
 
 float flexLook(int k, vec3 at, vec2 off) {
   vec4 s = flex.shade[k] * vec4(at, 1.0);
@@ -104,33 +139,6 @@ float flexSunlit(vec3 at, vec3 n) {
   float lit = flexHills(at);
   return lit > 0.0 ? lit * flexMapped(at, n) : 0.0;
 }
-/** What a second sun does to a wall that faces `n`, as `flexSky` says it. */
-vec3 flexSecond(vec3 n) { return flex.secondTo.w > 0.0 ? flex.second.rgb * (max(dot(n, flex.secondTo.xyz), 0.0) / 3.14159265) : vec3(0.0); }
-
-/** How much of what is at a place the air between takes, 0 to 1; or the water, for an eye that is under it. */
-float flexGone(vec3 at) {
-  vec3 way = at - flex.eye.xyz;
-  float far = length(way);
-  if (flex.under.z > 0.5) return 1.0 - exp(-flex.under.y * far * (at.y > flex.under.x ? clamp((flex.under.x - flex.eye.y) / max(way.y, 1e-3), 0.0, 1.0) : 1.0));
-  if (flex.fog.w <= 0.0) return 0.0;
-  // (how much lies along the way, where it thins with height: from what there is at both its ends)
-  float thin = flex.glow.w, from = flex.hue.w, a = exp(-thin * max(flex.eye.y - from, -30.0)), t = thin * way.y, b = exp(-thin * max(at.y - from, -30.0)), mean = abs(t) < 1e-3 ? 0.5 * (a + b) : (a - b) / t;
-  return 1.0 - exp(-flex.fog.w * far * max(mean, 0.0));
-}
-/** What reaches the eye of a colour at a place, through the air between. */
-vec3 flexAir(vec3 color, vec3 at) {
-  float gone = flexGone(at);
-  if (gone <= 0.0) return color;
-  if (flex.under.z > 0.5) {
-    // (light has come down through the water to the thing, and what is seen between is lit from above as well)
-    float down = max(flex.under.x - at.y, 0.0), here = max(flex.under.x - flex.eye.y, 0.0);
-    return color * exp(-flex.underFades.rgb * down) * (1.0 - gone) + flex.underColor.rgb * exp(-flex.underFades.rgb * mix(here, 0.5 * (here + min(down, here + 12.0)), gone)) * gone;
-  }
-  vec3 air = mix(flex.fog.rgb, flex.glow.rgb, pow(max(dot(normalize(at - flex.eye.xyz), flex.sunTo.xyz), 0.0), 6.0) * 0.7);
-  // (clean air takes the blue first: far hills are blue before they are pale)
-  return mix(air, color, pow(vec3(1.0 - gone), flex.hue.rgb));
-}
-
 // Chance that stays where it is: numbers that a place in the world gives.
 uint flexHash(uint s, ivec2 p) { uint h = s ^ (uint(p.x) * 0x27d4eb2du) ^ (uint(p.y) * 0x165667b1u); h = (h ^ (h >> 15)) * 0x85ebca6bu; h = (h ^ (h >> 13)) * 0xc2b2ae35u; return h ^ (h >> 16); }
 float flexSlope(uint s, ivec2 p, vec2 d) { float a = float(flexHash(s, p) & 15u) * 0.392699082; return cos(a) * d.x + sin(a) * d.y; }
@@ -172,8 +180,41 @@ vec3 flexPlain(vec3 c) {
   float d = 0.24, high = 1.0 - d * d / (peak + d - 0.76), g = 1.0 - 1.0 / (0.15 * (peak - high) + 1.0);
   return mix(c * high / peak, vec3(high), g);
 }
-/** Light as the screen shows it, where no finish does that. (For the film of the finish the other curve stands in: on a sunny meadow the two are 5 of 255 apart.) */
-vec3 flexTone(vec3 c) { c *= flex.tone.x; return flex.tone.y < 0.5 ? flexFilm(c * 0.9) : flex.tone.y < 1.5 ? clamp(flexPlain(c), 0.0, 1.0) : flexFilm(c); }
+/**
+ * How a film and its print lay light out: what is as light as a grey card stays so, shade is let go deep, and white paper in the sun comes near white with something left over it. Each of the three colours by itself runs to white as film does and
+ * turns blue to violet on the way; by the strongest of them alone it keeps its colour and never pales: half of each.
+ */
+vec3 flexPrint(vec3 x) {
+  // (below a grey card it is 0.2 u^1.45, which goes over smoothly into the line above it, u being x / 0.2: here by the root of u, 0.15 of a screen's step off at the most, for a phone does this for every point that a material draws)
+  vec3 u = min(x * 5.0, 1.0), s = sqrt(u), low = u * (0.016140 + s * (0.111074 + s * (0.133204 + s * (0.113117 - s * 0.174042))));
+  return mix(low, mix(1.15 * x - 0.03, 1.0 - 0.52 * exp(-2.2115 * (x - 0.4435)), step(0.4435, x)), step(0.2, x));
+}
+vec3 flexPrinted(vec3 c) {
+  // (what is laid out lies in the same order as before, so the strongest of the three is the strongest of them still)
+  vec3 p = flexPrint(c);
+  float most = max(max(c.r, c.g), max(c.b, 1e-6)), top = max(p.r, max(p.g, p.b));
+  return clamp(mix(p, mix(c / most * top, vec3(top), 0.6 * clamp((most - 1.0) * 0.25, 0.0, 1.0)), 0.5), 0.0, 1.0);
+}
+/** Light as the screen shows it, exposure and all. */
+vec3 flexLaid(vec3 c) { c *= flex.tone.x; return flex.tone.y < 0.5 ? flexPrinted(c) : flex.tone.y < 1.5 ? clamp(flexPlain(c), 0.0, 1.0) : flexFilm(c); }
+/** Colour made stronger by `more`. (What is mixed on a palette the materials have mixed so; the sky and its haze are as strong as that.) */
+vec3 flexVivid(vec3 c, float more) { float l = dot(c, vec3(0.2126, 0.7152, 0.0722)); return max(vec3(0.0), l + (c - l) * (1.0 + more)); }
+/** The picture's corners somewhat darker, and what an eye sees by night: `open` is one over how light open country is, `dim` what colour the shade has and how much of a night it is. */
+vec3 flexDusk(vec3 c, vec2 uv, float corners, float open, vec4 dim) {
+  vec2 off = uv - 0.5;
+  c = min(max(c * (1.0 - corners * smoothstep(0.12, 0.62, dot(off, off) * 1.35)), vec3(0.0)), vec3(64.0));
+  if (dim.w > 0.0) {
+    // (by night an eye sees little colour, and what it sees is blue, as this look has its shade, but for what a lamp shines on: that is what is lighter than white is by the light of this night)
+    float l = dot(c, vec3(0.16, 0.66, 0.18)), k = dim.w * (1.0 - smoothstep(2.5, 10.0, l * open));
+    c = mix(c, l * dim.rgb, k * 0.72) * (1.0 + 0.6 * k);
+  }
+  return c;
+}
+/** What a material does with its light where no finish comes after: all that the finish does to colour alone, in the same order. (Its picture begins at 0, 0.) */
+vec3 flexTone(vec3 c) {
+  if (flex.shown.x > 0.0) c = flexVivid(c, flex.shown.x * flexHaze);
+  return flexLaid(flexDusk(c, gl_FragCoord.xy * flex.size.zw, flex.shown.y, flex.shown.z, flex.dim));
+}
 /** What a material gives for its colour: light as it is where a finish comes after, else the picture itself. The screen's own curve is the format's (sRGB). */
 vec4 flexOut(vec3 c, float opaque) { return FLEX_STRAIGHT ? vec4(flexTone(c) * opaque, opaque) : vec4(c * opaque, opaque); }
 

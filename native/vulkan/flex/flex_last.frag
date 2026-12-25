@@ -7,19 +7,20 @@
 layout(set = 1, binding = 3) uniform mediump sampler2D shutOf;
 layout(set = 1, binding = 4) uniform mediump sampler2D spillOf;
 layout(set = 1, binding = 5) uniform highp sampler2D eyeOf;
-/** How many rings round a point are looked at for a line; whether there are hollows, light that spills and an eye that opens, a brush, colour made stronger; and whether the picture's format leaves the screen's curve to the shader. */
+/** How many rings round a point are looked at for a line; whether there are hollows, light that spills and an eye that opens, a brush, colour made stronger; whether the picture's format leaves the screen's curve to the shader; and whether a whole thing is gone round with a broader pen. */
 layout(constant_id = 3) const int RINGS = 0;
 layout(constant_id = 4) const bool HOLLOWS = false;
 layout(constant_id = 5) const bool SPILLS = false;
 layout(constant_id = 6) const bool SMEARS = false;
 layout(constant_id = 7) const bool CLEANS = false;
 layout(constant_id = 8) const bool CURVES = false;
+layout(constant_id = 9) const bool OUTLINES = false;
 layout(push_constant) uniform Finish {
   vec4 pen;   // how wide in pixels; how dark; how much a line has of the colour it goes round; how many folds are drawn
   vec4 ink;   // its colour; how much of the light a corner loses
   vec4 last;  // how much light spills; how much darker the picture's corners are; how wide the brush, in pixels; how much stronger colour is
   vec4 dim;   // what colour the shade has, for a night; how much of a night it is
-  vec4 open;  // one over how light open country is
+  vec4 open;  // one over how light open country is; how wide the pen is that goes round a whole thing, in pixels
 } finish;
 layout(location = 0) in vec2 inUv;
 layout(location = 0) out vec4 outColor;
@@ -76,6 +77,17 @@ vec4 lineAt(vec2 uv, out vec3 place) {
     if (leafy > 0.4 * all && runs - first * was > 1.5) sum = 0.0;
     if (j == 0) sums = vec2(sum); else sums.y = sum;
   }
+  // (round a whole thing the pen is broader: where it stands before the sky, the ground or grass, or half a metre and more before whatever else there is)
+  float whole = 0.0;
+  if (OUTLINES) for (int k = 0; k < 8; k++) {
+    float a = (float(k) + 0.25) * 0.785398163;
+    vec2 way = vec2(cos(a), sin(a)), q = uv + way * finish.open.y * px, in_ = q + way * px;
+    float w = min(nearAt(q), nearAt(in_));
+    if (w <= c || kindOf(textureLod(inkOf, in_, 0.0).b).x < 2.5) continue;
+    float before = c <= 0.0 ? 1.0 : k0.x < 0.5 ? smoothstep(0.1, 0.24, (w - onward(uv, q, c, n0, lie)) / partOf(w)) : smoothstep(0.4, 0.6, flex.count.z > 0.0 ? (w - c) * flex.count.z : 1.0 / c - 1.0 / w);
+    whole += before;
+    if (before > 0.0 && w > front) front = w, frontAt = in_;
+  }
   // a hand is never the same twice, and lifts from what is far off: by a place on the thing, so that it stays where it is
   place = placeAt(uv, max(front, 1e-5));
   float off = farOf(max(front, 1e-5)), lifts = finish.pen.w * smoothstep(0.62, 0.3, flexPatch(place * exp2(-floor(log2(off))) * 14.0)) * (1.0 + 2.0 * smoothstep(15.0, 150.0, off));
@@ -87,6 +99,7 @@ vec4 lineAt(vec2 uv, out vec3 place) {
   vec2 e = smoothstep(0.8 + thin, 2.6 + thin, sums) * pale * vec2(0.4 + 0.6 * smoothstep(1.0 / 260.0, 1.0 / 40.0, 1.0 / off), smoothstep(1.0 / 120.0, 1.0 / 16.0, 1.0 / off));
   if (leaf) e *= 1.0 - smoothstep(vec2(4.6), vec2(6.0), sums);
   float edge = max(e.x, RINGS > 1 ? e.y : 0.0);
+  if (OUTLINES) edge = max(edge, smoothstep(0.8 + 1.2 * lifts, 2.6 + 1.2 * lifts, whole) * smoothstep(1.0 / 120.0, 1.0 / 16.0, 1.0 / off));
   // (and a leaf has one where it is whole, some points in and to both sides: along what is finer than that it would be a row of dots)
   if (leaf && edge > 0.0) {
     vec2 n = to_ / max(length(to_), 1e-3);
@@ -116,27 +129,15 @@ vec3 smeared(vec2 uv, vec2 px) {
   return best;
 }
 
-/**
- * How a film and its print lay light out: what is as light as a grey card stays so, shade is let go deep, and white paper in the sun comes near white with something left over it. Each of the three colours by itself runs to white as film does and
- * turns blue to violet on the way; by the strongest of them alone it keeps its colour and never pales: half of each.
- */
-vec3 laidOut(vec3 x) {
-  vec3 t = clamp(x / 0.2, 0.0, 1.0), low = 0.2 * pow(x / 0.2, vec3(1.45)), mid = 0.2 + 1.15 * (x - 0.2), high = 1.0 - 0.52 * exp(-2.2115 * (x - 0.4435));
-  t = t * t * (3.0 - 2.0 * t);
-  return mix(low, mix(mid, high, step(0.4435, x)), t);
-}
-vec3 filmed(vec3 c) {
-  float most = max(max(c.r, c.g), max(c.b, 1e-6)), top = laidOut(vec3(most)).x;
-  return clamp(mix(laidOut(c), mix(c / most * top, vec3(top), 0.6 * clamp((most - 1.0) * 0.25, 0.0, 1.0)), 0.5), 0.0, 1.0);
-}
 vec3 curved(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
 vec3 straightened(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }
 
 /** Whether anything happens as far round a point as a line looks: one half point of the smaller picture more than three points on every side, or than five. */
 bool busy(vec2 uv) {
   vec2 two = flex.size.zw * 2.0;
-  if (finish.pen.x <= 2.0) return any(greaterThan(textureGather(shutOf, uv - two, 1) + textureGather(shutOf, uv + two, 1) + textureGather(shutOf, uv + vec2(two.x, -two.y), 1) + textureGather(shutOf, uv + vec2(-two.x, two.y), 1), vec4(0.0)));
-  if (finish.pen.x > 4.0) return true;
+  float pen = OUTLINES ? finish.open.y : finish.pen.x;
+  if (pen <= 2.0) return any(greaterThan(textureGather(shutOf, uv - two, 1) + textureGather(shutOf, uv + two, 1) + textureGather(shutOf, uv + vec2(two.x, -two.y), 1) + textureGather(shutOf, uv + vec2(-two.x, two.y), 1), vec4(0.0)));
+  if (pen > 4.0) return true;
   vec4 sum = vec4(0.0);
   for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) sum += textureGather(shutOf, uv + vec2(i, j) * 2.0 * two, 1);
   return any(greaterThan(sum, vec4(0.0)));
@@ -168,21 +169,11 @@ void main() {
     float drawn = line.a * finish.pen.y;
     if (drawn > 0.0) c = mix(c, mix(finish.ink.rgb, line.rgb * 0.24, finish.pen.z), min(drawn, 1.0) * (1.0 - smoothstep(0.3, 0.85, flexGone(at))));
   }
-  if (CLEANS) {
-    // (what is mixed on a palette the materials have mixed so; the sky and its haze are as strong as that)
-    float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-    c = max(vec3(0.0), l + (c - l) * (1.0 + finish.last.w * gone));
-  }
+  if (CLEANS) c = flexVivid(c, finish.last.w * gone);
   if (SPILLS) c += textureLod(spillOf, uv, 0.0).rgb * 0.16 * finish.last.x;
-  vec2 off = uv - 0.5;
-  c = min(max(c * (1.0 - finish.last.y * smoothstep(0.12, 0.62, dot(off, off) * 1.35)), vec3(0.0)), vec3(64.0));
-  if (finish.dim.w > 0.0) {
-    // (by night an eye sees little colour, and what it sees is blue, as this look has its shade, but for what a lamp shines on: that is what is lighter than white is by the light of this night)
-    float l = dot(c, vec3(0.16, 0.66, 0.18)), dim = finish.dim.w * (1.0 - smoothstep(2.5, 10.0, l * finish.open.x));
-    c = mix(c, l * finish.dim.rgb, dim * 0.72) * (1.0 + 0.6 * dim);
-  }
+  c = flexDusk(c, uv, finish.last.y, finish.open.x, finish.dim);
   if (SPILLS) c *= exp2(textureLod(eyeOf, vec2(0.5), 0.0).r);
-  c = flex.tone.y < 0.5 ? filmed(c * flex.tone.x) : flexTone(c);
+  c = flexLaid(c);
   // (a grain finer than the screen's steps, or a clear sky would show them)
   c = curved(c) + (flexSpeck(gl_FragCoord.xy) - 0.5) / 255.0;
   outColor = vec4(CURVES ? c : straightened(max(c, vec3(0.0))), 1.0);

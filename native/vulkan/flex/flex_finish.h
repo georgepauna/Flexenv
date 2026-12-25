@@ -9,33 +9,19 @@
 //     finish.begin(cmd); houses.draw(cmd); people…; land…; houses.panes(cmd); finish.end(cmd);
 //     … the game's own pass begins …  finish.draw(cmd);  … and what lies over the picture (letters, maps) comes after it.
 //
-// A quality without a finish and a look without lines need none (`Finish::wanted`): then everything is drawn straight to the screen.
+// A quality without a finish and a look without lines need none (`Finish::wanted`): then everything is drawn straight to the screen, in the same colours if the frame is told of the look (`Frame::look`).
 // Taken over from Flexenv's finish for three.js, whose numbers it keeps.
 #pragma once
+#if defined(FLEX_FINISH_H) && FLEX_FINISH_H != 0xc305bcbf
+#error "Two libraries of this program carry different copies of the shared files in flex/. Give all of them the same copy."
+#endif
+#ifndef FLEX_FINISH_H
+#define FLEX_FINISH_H 0xc305bcbf
 #include "flex_finish_shaders.h"
 #include "flex_stage.h"
 
 namespace flex {
-inline namespace v1 {
-
-/** What the finish is to do for a look. How a thing is lit and hatched is its material's. */
-struct Look {
-  /** How wide a line is, in points of a screen that is 1080 high (0 for none); its colour; how much it has of the colour it goes round instead; and how much is drawn of folds within a thing. */
-  float line = 0;
-  V3 lineColor{0.0075f, 0.0065f, 0.0048f};
-  float lineOwn = 0, folds = 0.5f;
-  /** How much of the light from all round a corner loses, and how much light spills over what is brighter than the screen. */
-  float hollows = 0.6f, bloom = 0.35f;
-  /** How much darker the picture's corners are. */
-  float corners = 0.05f;
-  /** How wide the strokes of a brush are, 0 for none; and how strong colour is, 1 for as it is. */
-  float smear = 0, saturation = 1;
-  /** The colour of what little an eye sees by night, and how much of that there is. */
-  V3 shadow{0.0103f, 0.0144f, 0.0296f};
-  float night = 1;
-  /** How far an eye opens in the dark of a wood, in powers of two that are still ordinary (Flexenv has 0.35 where it draws and 0.9 where it paints); less than 0 for an eye that does not. */
-  float opens = 0.9f;
-};
+inline namespace v1_c305bcbf {
 
 class Finish {
  public:
@@ -93,7 +79,7 @@ class Finish {
     if (ink_) into(cmd, two8_, shutInto_, shut_.width, shut_.height), whole(cmd, small_, hollow_, sets_[0]), vk.CmdEndRenderPass(cmd);
     if (!spills_) return;
     // (how light open country is under this sky, which is what an eye is used to)
-    const float light = open();
+    const float light = openLight(f);
     for (int i = 0; i < SPILLS; i++) {
       const Image& from = i ? spill_[i - 1] : color_;
       const float p[4] = {1.0f / (float)from.width, 1.0f / (float)from.height, i ? 0 : 0.85f / f.exposure, i ? 0 : 0.12f * f.exposure};
@@ -113,13 +99,13 @@ class Finish {
   void draw(VkCommandBuffer cmd) {
     const Frame& f = stage.frame;
     // (on a small screen a line is thinner, but by less than the picture is; and it is never thinner than a point can show: it is paler instead)
-    const float high = std::pow((float)h_ / 1080.0f, 0.6f), line = look_.line * high, wide = std::max(line, 1.0f), deep = std::max(1e-3f, lightOf(look_.shadow)), light = open();
-    const auto in = [&](float v) { return std::sqrt(v / deep); };
+    const float high = std::pow((float)h_ / 1080.0f, 0.6f), line = look_.line * high, wide = std::max(line, 1.0f);
+    const Colouring c = colouringOf(look_, f);
     const float p[20] = {wide, std::min(1.0f, std::sqrt(line / wide)), look_.lineOwn, look_.folds,
                          look_.lineColor.x / f.exposure, look_.lineColor.y / f.exposure, look_.lineColor.z / f.exposure, look_.hollows,
-                         look_.bloom, look_.corners, look_.smear * 1.6f * high, look_.saturation - 1,
-                         in(look_.shadow.x), in(look_.shadow.y), in(look_.shadow.z), look_.night * std::min(1.0f, std::max(0.0f, (std::log2(0.022f) - std::log2(light)) / 2.4f)),
-                         1 / light, 0, 0, 0};
+                         look_.bloom, c.corners, look_.smear * 1.6f * high, c.vivid,
+                         c.dim[0], c.dim[1], c.dim[2], c.night,
+                         c.open, wide * std::max(look_.outline, 1.0f), 0, 0};
     whole(cmd, small_, last_, sets_[LAST + eye_], p, 80);
   }
 
@@ -153,13 +139,6 @@ class Finish {
   std::vector<VkDescriptorSet> sets_;
   static constexpr VkFormat LIGHT = VK_FORMAT_R16G16B16A16_SFLOAT, INK = VK_FORMAT_R8G8B8A8_UNORM, DEPTH = VK_FORMAT_D32_SFLOAT, NEAR = VK_FORMAT_R32_SFLOAT;
 
-  static float lightOf(V3 c) { return 0.2126f * c.x + 0.7152f * c.y + 0.0722f * c.z; }
-  /** How light a grey card lies that has the open sky over it. */
-  float open() const {
-    const Frame& f = stage.frame;
-    const V3 up = f.sky[0] + f.sky[1] - f.sky[6] - f.sky[8];
-    return std::max(1e-5f, (lightOf(up) + lightOf(f.sun) * std::max(normal(f.sunTo).y, 0.12f) / 3.14159265f) * 0.2f);
-  }
   void into(VkCommandBuffer cmd, VkRenderPass pass, VkFramebuffer to, uint32_t w, uint32_t h, const VkClearValue* clear = nullptr, uint32_t n = 0) {
     VkRenderPassBeginInfo b{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
     b.renderPass = pass, b.framebuffer = to, b.renderArea = {{0, 0}, {w, h}}, b.clearValueCount = n, b.pClearValues = clear;
@@ -251,10 +230,10 @@ class Finish {
       if (look_.opens >= 0) opens_ = make(eye, small_, one16_, 0, {Pipe::solid()});
       else still_ = make(eye, small_, one16_, 0, {Pipe::solid()}, VK_SAMPLE_COUNT_1_BIT, &says);
     }
-    struct { int32_t rings; VkBool32 hollows, spills, smears, cleans, curves; } says{rings_, hollows_, spills_, smears_, look_.saturation > 1.1f, curves_};
-    VkSpecializationMapEntry in[6];
-    for (uint32_t i = 0; i < 6; i++) in[i] = {3 + i, i * 4, 4};
-    const VkSpecializationInfo info{6, in, sizeof says, &says};
+    struct { int32_t rings; VkBool32 hollows, spills, smears, cleans, curves, outlines; } says{rings_, hollows_, spills_, smears_, look_.saturation > 1.1f, curves_, rings_ > 0 && look_.outline > 1};
+    VkSpecializationMapEntry in[7];
+    for (uint32_t i = 0; i < 7; i++) in[i] = {3 + i, i * 4, 4};
+    const VkSpecializationInfo info{7, in, sizeof says, &says};
     std::vector<VkPipelineColorBlendAttachmentState> blends(screen_.ink ? 2 : 1, Pipe::solid(0));
     blends[0] = Pipe::solid();
     last_ = make(shader(SPV(flex_last_frag)), small_, screen_.pass, screen_.subpass, blends, screen_.samples, &info);
@@ -338,5 +317,6 @@ class Finish {
   }
 };
 
-}  // namespace v1
+}  // namespace v1_c305bcbf
 }  // namespace flex
+#endif  // FLEX_FINISH_H

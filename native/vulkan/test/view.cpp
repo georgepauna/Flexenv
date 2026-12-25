@@ -297,7 +297,7 @@ int main(int argc, char** argv) {
     std::printf("pipelines %.0f ms\n", ms(t1));
     flexenv::State now = *flexenv::stateAt(land.place(), begins);
     Frame f;
-    f.width = (float)W, f.height = (float)H, f.near_ = 0.1f, f.far_ = 40000, f.projection = lens(fov * 3.14159265f / 180, (float)W / (float)H, f.near_, f.far_);
+    f.width = (float)W, f.height = (float)H, f.near_ = 0.1f, f.far_ = 40000, f.projection = lens(fov * 3.14159265f / 180, (float)W / (float)H, f.near_, f.far_), f.look = &finishing;
 
     // ---- frames, two on their way at once
     VkCommandPoolCreateInfo ci{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
