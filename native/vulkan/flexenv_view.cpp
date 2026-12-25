@@ -46,9 +46,11 @@ std::vector<uint16_t> halves(const std::vector<float>& v) {
 }
 
 uint32_t levelsOf(uint32_t side) { uint32_t n = 1; while (side >>= 1) n++; return n; }
+/** The light a byte of a picture's colour stands for. */
+float lightOf(uint8_t c) { const float s = (float)c / 255; return s <= 0.04045f ? s / 12.92f : std::pow((s + 0.055f) / 1.055f, 2.4f); }
 /** A square picture of four bytes a point with the smaller ones of itself after it, each half as wide. `screen`: its colour is told by the screen's curve, and mixed as the light it stands for. */
 std::vector<uint8_t> shrunk(std::vector<uint8_t> o, uint32_t side, bool screen) {
-  static const auto light = [] { std::array<float, 256> t{}; for (int i = 0; i < 256; i++) { const float s = (float)i / 255; t[(size_t)i] = s <= 0.04045f ? s / 12.92f : std::pow((s + 0.055f) / 1.055f, 2.4f); } return t; }();
+  static const auto light = [] { std::array<float, 256> t{}; for (int i = 0; i < 256; i++) t[(size_t)i] = lightOf((uint8_t)i); return t; }();
   o.reserve(o.size() + o.size() / 3 + 16);
   for (size_t from = 0; side > 1; from += (size_t)side * side * 4, side >>= 1) {
     const size_t n = side / 2, to = from + (size_t)side * side * 4;
@@ -78,6 +80,8 @@ struct Soil {
   std::vector<std::string> palette;
   std::array<double, 4> box{};
   float step = 1, side = 64, low = 0, high = 0;
+  /** How far it reaches up to the snow, whose line is thrown about: on what stays 45 m under the line none lies. */
+  float snow = -1e30f;
 };
 struct Pool {
   bool open = false;
@@ -127,8 +131,11 @@ constexpr uint64_t CHOOSE = 1, HILLS = 2, WOODS = 3, BEGIN = 4, SURFACE = 1ull <
 uint64_t keyOf(int level, int i, int j, uint64_t of) { return of | 1ull << 58 | (uint64_t)(level + 8) << 48 | (uint64_t)(uint32_t)(i + (1 << 23)) << 24 | (uint64_t)(uint32_t)(j + (1 << 23)); }
 uint64_t keyOf(const Tile& t, uint64_t of) { return keyOf((int)t.level, (int)t.i, (int)t.j, of); }
 
-constexpr uint32_t COLUMNS = 64, ROWS = 5, NONE = ~0u, DOME = 72 * 43 * 6;
+/** Of a surface: five rows as `kind` tells them, but with its other colour ready to be multiplied with; and what makes the colour of its whole picture white. */
+constexpr uint32_t COLUMNS = 64, ROWS = 5, OVER = 5, NONE = ~0u, DOME = 72 * 43 * 6;
 constexpr float PI = 3.14159265f;
+/** How far the snow's line is thrown up and down (`src/mesh/tile.ts`). */
+constexpr float RAGGED = 80;
 constexpr VkImageLayout READ = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, TAKES = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, GIVES = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, NEW = VK_IMAGE_LAYOUT_UNDEFINED;
 constexpr VkPipelineStageFlags LOOKS = VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, SENDS = VK_PIPELINE_STAGE_TRANSFER_BIT;
 
@@ -166,17 +173,18 @@ struct View::Inside {
   struct Plot {
     uint64_t key = 0;
     Seen seen;
-    bool wood = false, usual = false, shown = false;
-    uint32_t first = NONE, corners = 0, index = 0, count = 0;
+    bool wood = false, usual = false, shown = false, rock = false;
+    uint32_t first = NONE, corners = 0, index = 0, count = 0, place = NONE;
     shaders::Tile says{};
     V3 mid, half;
+    float snow = -1e30f;
     uint64_t used = 0;
   };
   std::unordered_map<uint64_t, std::unique_ptr<Plot>> plots;
   std::vector<Seen> want;
   std::vector<const Plot*> drawn;
   std::map<size_t, uint32_t> usualAt;
-  Store corners, triangles, drops, waves;
+  Store corners, places, triangles, drops, waves;
   V3 eye, way, chosenAt{1e30f, 0, 0};
   double chosenTide = 0, chosenFlood = 0;
   std::optional<Over> water;
@@ -195,10 +203,10 @@ struct View::Inside {
 
   // ---- pictures
   std::vector<std::string> layers;
-  std::vector<float> kinds = std::vector<float>(COLUMNS * ROWS * 4), woods = std::vector<float>(COLUMNS * 4);
-  bool kindsNew = true, woodsNew = true, fresh = true;
+  std::vector<float> kinds = std::vector<float>(COLUMNS * (ROWS + 1) * 4), woods = std::vector<float>(COLUMNS * 4);
+  bool woodsNew = true, fresh = true;
   double year = -1;
-  Image none, colors, details, kindMap, woodMap, blots, crowns, foam, clouds, shore, country, hills;
+  Image none, colors, details, woodMap, blots, crowns, foam, clouds, shore, country, hills;
   float hillsAt[2] = {0, 0}, hillsSize = 0;
   bool hillsWanted = false;
   std::array<double, 3> hillsTo{};
@@ -218,9 +226,11 @@ struct View::Inside {
   std::vector<VkDescriptorSet> groundSets, waterSets, trainSets;
   std::vector<Buffer> groundTold, waterTold, trainTold;
   std::vector<std::array<VkImageView, 8>> groundWas, waterWas;
-  VkPipeline soil = VK_NULL_HANDLE, wooded = VK_NULL_HANDLE, nearWater = VK_NULL_HANDLE, openWater = VK_NULL_HANDLE, air = VK_NULL_HANDLE, mirrorPipe = VK_NULL_HANDLE, ripplePipe = VK_NULL_HANDLE;
+  /** Each four times: 1 for ground with snow or puddles on it, 2 for ground with rock in it, which is drawn from its sides as well. What a tile has not is not asked for at every point. */
+  std::array<VkPipeline, 4> soil{}, wooded{};
+  VkPipeline nearWater = VK_NULL_HANDLE, openWater = VK_NULL_HANDLE, air = VK_NULL_HANDLE, mirrorPipe = VK_NULL_HANDLE, ripplePipe = VK_NULL_HANDLE;
 
-  Inside(Gpu& g, Stage& s, const Target& t, const std::string& m, const ViewOptions& o) : gpu(g), stage(s), to(t), options(o), model(m), corners(g, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, {sizeof(Corner)}), triangles(g, VK_BUFFER_USAGE_INDEX_BUFFER_BIT, {2}), drops(g, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, {sizeof(Drop)}), waves(g, VK_BUFFER_USAGE_INDEX_BUFFER_BIT, {4}) {
+  Inside(Gpu& g, Stage& s, const Target& t, const std::string& m, const ViewOptions& o) : gpu(g), stage(s), to(t), options(o), model(m), corners(g, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, {sizeof(Corner)}), places(g, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, {sizeof(shaders::Placed)}), triangles(g, VK_BUFFER_USAGE_INDEX_BUFFER_BIT, {2}), drops(g, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, {sizeof(Drop)}), waves(g, VK_BUFFER_USAGE_INDEX_BUFFER_BIT, {4}) {
     const auto p = hold(model, false);
     if (!p) throw Refused(p.why);
     place = *p;
@@ -237,7 +247,7 @@ struct View::Inside {
     for (auto& t : threads) t.join();
     letGo(place);
     dropPipes();
-    for (Image* i : {&none, &colors, &details, &kindMap, &woodMap, &blots, &crowns, &foam, &clouds, &shore, &country, &hills}) gpu.dropLater(*i);
+    for (Image* i : {&none, &colors, &details, &woodMap, &blots, &crowns, &foam, &clouds, &shore, &country, &hills}) gpu.dropLater(*i);
     for (Painted* p : {&ripples, &chop, &sky}) gpu.later([g = &gpu, v = p->top, f = p->into] { g->vk.DestroyFramebuffer(g->host.device, f, nullptr), g->vk.DestroyImageView(g->host.device, v, nullptr); }), gpu.dropLater(p->image);
     for (auto* v : {&groundTold, &waterTold, &trainTold}) for (Buffer& b : *v) gpu.dropLater(b);
     gpu.dropLater(dome);
@@ -322,6 +332,7 @@ struct View::Inside {
       std::memcpy(c.share, &g.share[i * 8], 8), std::memcpy(c.over, &g.over[i * 8], 8), std::memcpy(c.lies, &g.lies[i * 4], 4), std::memcpy(c.lands, &g.lands[i * 4], 4);
       if (!g.wood.empty()) std::memcpy(c.wood, &g.wood[i * 4], 4);
       else std::memset(c.wood, 0, 4);
+      s.snow = std::max(s.snow, std::max(c.at[1], c.morph) + ((float)c.lies[0] / 255 - 0.5f) * 2 * RAGGED + (float)c.wood[1] / 255 * 46);
     }
     s.index.assign(g.index.begin(), g.index.end());
     s.wood = !g.wood.empty(), s.palette = std::move(g.palette), s.box = g.box, s.step = (float)g.step, s.side = (float)g.side, s.low = (float)g.low, s.high = (float)g.high;
@@ -367,7 +378,7 @@ struct View::Inside {
     };
     made(told_(7), slots, sizeof(shaders::Ground), groundSet, groundSets, groundTold), made(told_(7), slots, sizeof(shaders::Water), waterSet, waterSets, waterTold), made(told_(0), slots * 2, sizeof(shaders::Trains), trainSet, trainSets, trainTold);
     groundWas.resize(slots), waterWas.resize(slots);
-    groundPipes = gpu.pipes({stage.layout, groundSet}, sizeof(shaders::Tile)), waterPipes = gpu.pipes({stage.layout, waterSet}), trainPipes = gpu.pipes({stage.layout, trainSet});
+    groundPipes = gpu.pipes({stage.layout, groundSet}, sizeof(shaders::Tile), VK_SHADER_STAGE_FRAGMENT_BIT), waterPipes = gpu.pipes({stage.layout, waterSet}), trainPipes = gpu.pipes({stage.layout, trainSet});
     const float aniso = (float)stage.quality().aniso;
     fine = gpu.sampler(VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_REPEAT, aniso), round = gpu.sampler(VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_REPEAT, std::min(aniso, 4.0f)), plain = gpu.sampler(VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_REPEAT);
     edge = gpu.sampler(VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE), points = gpu.sampler(VK_FILTER_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
@@ -380,7 +391,7 @@ struct View::Inside {
   }
   Image sheets(VkFormat format, uint32_t deep) { const uint32_t n = (uint32_t)stage.quality().texture; return picture(format, n, n, levelsOf(n), deep, VK_IMAGE_USAGE_TRANSFER_SRC_BIT); }
   void makePictures() {
-    none = picture(VK_FORMAT_R8G8B8A8_UNORM, 1, 1), kindMap = picture(VK_FORMAT_R32G32B32A32_SFLOAT, COLUMNS, ROWS), woodMap = picture(VK_FORMAT_R32G32B32A32_SFLOAT, COLUMNS, 1);
+    none = picture(VK_FORMAT_R8G8B8A8_UNORM, 1, 1), woodMap = picture(VK_FORMAT_R32G32B32A32_SFLOAT, COLUMNS, 1);
     colors = sheets(VK_FORMAT_R8G8B8A8_SRGB, 16), details = sheets(VK_FORMAT_R8G8B8A8_UNORM, 16);
     // the pictures that are painted here: the ripples under the eye, the sea from afar, and the sky as water mirrors it
     VkAttachmentDescription a{};
@@ -401,19 +412,25 @@ struct View::Inside {
     dome = gpu.buffer(DOME * 2, VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT);
   }
   void makePipes() {
-    const VkBool32 says[3] = {stage.maps() > 0, to.straight, (VkBool32)stage.quality().taps};
-    const VkSpecializationMapEntry in[3] = {{0, 0, 4}, {1, 4, 4}, {2, 8, 4}};
-    const VkSpecializationInfo info{3, in, sizeof says, says};
+    const Quality& q = stage.quality();
+    // (the ground of a small machine, as in src/three/ground.ts: two surfaces mixed at a place and not three, and no grain of its own close by. Steep rock it draws from its sides too, for here only the tiles with rock in them pay for that)
+    const auto f = finishing(place, options.look);
+    struct Says { VkBool32 maps, straight; int32_t taps; float stretch; int32_t mixes; VkBool32 sides, close, fallen, mixed, drawn; } says{stage.maps() > 0, to.straight, q.taps, (float)std::min(q.aniso, 8), q.closer > 0.5f ? 3 : 2, true, q.closer > 0.75f, true, !f || f->mixed, !f || f->drawn};
+    const VkSpecializationMapEntry in[10] = {{0, 0, 4}, {1, 4, 4}, {2, 8, 4}, {16, 12, 4}, {17, 16, 4}, {18, 20, 4}, {19, 24, 4}, {20, 28, 4}, {21, 32, 4}, {22, 36, 4}};
+    const VkSpecializationInfo info{10, in, sizeof says, &says};
     std::vector<VkShaderModule> made;
     const auto shader = [&](const uint32_t* code, size_t bytes) { return made.emplace_back(gpu.shader(code, bytes)); };
     Pipe p;
     p.pass = to.pass, p.subpass = to.subpass, p.samples = to.samples, p.vertexSays = p.fragmentSays = &info, p.blends.assign(to.ink ? 2 : 1, Pipe::solid());
-    p.layout = groundPipes, p.runs = {{0, sizeof(Corner), VK_VERTEX_INPUT_RATE_VERTEX}};
+    p.layout = groundPipes, p.runs = {{0, sizeof(Corner), VK_VERTEX_INPUT_RATE_VERTEX}, {1, sizeof(shaders::Placed), VK_VERTEX_INPUT_RATE_INSTANCE}};
     const auto small = VK_FORMAT_R8G8B8A8_UNORM;
-    p.inputs = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Corner, at)}, {1, 0, VK_FORMAT_R16G16B16A16_SNORM, offsetof(Corner, normal)}, {2, 0, VK_FORMAT_R16G16_SNORM, offsetof(Corner, above)}, {3, 0, VK_FORMAT_R32_SFLOAT, offsetof(Corner, morph)}, {4, 0, small, offsetof(Corner, share)}, {5, 0, small, offsetof(Corner, share) + 4}, {6, 0, small, offsetof(Corner, over)}, {7, 0, small, offsetof(Corner, over) + 4}, {8, 0, small, offsetof(Corner, lies)}, {9, 0, small, offsetof(Corner, lands)}};
-    p.vertex = shader(SPV(shaders::ground_vert)), p.fragment = to.ink ? shader(SPV(shaders::ground_ink_frag)) : shader(SPV(shaders::ground_frag)), soil = p.make(gpu);
-    p.inputs.push_back({10, 0, small, offsetof(Corner, wood)});
-    p.vertex = shader(SPV(shaders::wooded_vert)), p.fragment = to.ink ? shader(SPV(shaders::wooded_ink_frag)) : shader(SPV(shaders::wooded_frag)), wooded = p.make(gpu);
+    p.inputs = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Corner, at)}, {1, 0, VK_FORMAT_R16G16B16A16_SNORM, offsetof(Corner, normal)}, {2, 0, VK_FORMAT_R16G16_SNORM, offsetof(Corner, above)}, {3, 0, VK_FORMAT_R32_SFLOAT, offsetof(Corner, morph)}, {4, 0, small, offsetof(Corner, share)}, {5, 0, small, offsetof(Corner, share) + 4}, {6, 0, small, offsetof(Corner, over)}, {7, 0, small, offsetof(Corner, over) + 4}, {8, 0, small, offsetof(Corner, lies)}, {9, 0, small, offsetof(Corner, lands)}, {11, 1, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(shaders::Placed, tile)}};
+    p.vertex = shader(SPV(shaders::ground_vert)), p.fragment = to.ink ? shader(SPV(shaders::ground_ink_frag)) : shader(SPV(shaders::ground_frag));
+    const auto each = [&](std::array<VkPipeline, 4>& of) { for (uint32_t k = 0; k < 4; k++) says.fallen = k & 1, says.sides = k >> 1, of[k] = p.make(gpu); };
+    each(soil);
+    p.inputs.insert(p.inputs.end(), {{10, 0, small, offsetof(Corner, wood)}, {12, 1, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(shaders::Placed, facet)}, {13, 1, VK_FORMAT_R32_SINT, offsetof(shaders::Placed, first)}});
+    p.vertex = shader(SPV(shaders::wooded_vert)), p.fragment = to.ink ? shader(SPV(shaders::wooded_ink_frag)) : shader(SPV(shaders::wooded_frag));
+    each(wooded);
     p.layout = waterPipes, p.cull = VK_CULL_MODE_NONE, p.blends.assign(to.ink ? 2 : 1, Pipe::over());
     p.runs = {{0, sizeof(Drop), VK_VERTEX_INPUT_RATE_VERTEX}}, p.inputs = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Drop, at)}, {1, 0, VK_FORMAT_R32_SFLOAT, offsetof(Drop, depth)}, {2, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(Drop, flow)}, {3, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Drop, of)}};
     p.vertex = shader(SPV(shaders::water_vert)), p.fragment = to.ink ? shader(SPV(shaders::water_ink_frag)) : shader(SPV(shaders::water_frag)), nearWater = p.make(gpu);
@@ -427,7 +444,7 @@ struct View::Inside {
     for (auto m : made) gpu.vk.DestroyShaderModule(gpu.host.device, m, nullptr);
   }
   void dropPipes() {
-    gpu.later([g = &gpu, ps = std::vector{soil, wooded, nearWater, openWater, air, mirrorPipe, ripplePipe}] { for (auto p : ps) g->vk.DestroyPipeline(g->host.device, p, nullptr); });
+    gpu.later([g = &gpu, ps = std::vector{soil[0], soil[1], soil[2], soil[3], wooded[0], wooded[1], wooded[2], wooded[3], nearWater, openWater, air, mirrorPipe, ripplePipe}] { for (auto p : ps) g->vk.DestroyPipeline(g->host.device, p, nullptr); });
   }
 
   /** Sends a layer of a picture, all its levels one after the other. `was`: how it lies now; one that is read is waited for. */
@@ -477,7 +494,8 @@ struct View::Inside {
     const auto k = kind(place, layers[l], std::max(0.0, year));
     if (!k) { told.why = k.why; return; }
     for (uint32_t row = 0; row < ROWS; row++) for (uint32_t c = 0; c < 4; c++) kinds[(row * COLUMNS + l) * 4 + c] = row * 4 + c < k->size() ? (float)(*k)[row * 4 + c] : 0;
-    kinds[l * 4 + 1] = deep, kinds[l * 4 + 3] = there, kindsNew = true;
+    for (uint32_t c = 0; c < 3; c++) { const auto at = [&](uint32_t row) -> float& { return kinds[(row * COLUMNS + l) * 4 + c]; }; at(3) *= at(4) / std::max(at(2), 0.01f); }
+    kinds[l * 4 + 1] = deep, kinds[l * 4 + 3] = there;
   }
 
   // ---- the ground -------------------------------------------------------------------------------------------------------
@@ -486,7 +504,7 @@ struct View::Inside {
     p->key = d.job.key, p->seen = d.job.seen, p->used = frame;
     if (d.soil) {
       const Soil& s = *d.soil;
-      p->corners = (uint32_t)s.corners.size(), p->count = (uint32_t)s.index.size(), p->wood = s.wood, p->usual = s.usual;
+      p->corners = (uint32_t)s.corners.size(), p->count = (uint32_t)s.index.size(), p->wood = s.wood, p->usual = s.usual, p->snow = s.snow;
       p->first = corners.take(cmd, p->corners), corners.put(cmd, p->first, s.corners.data(), p->corners);
       const auto had = usualAt.find(s.index.size());
       if (s.usual && had != usualAt.end()) p->index = had->second;
@@ -496,12 +514,13 @@ struct View::Inside {
       }
       const float x0 = (float)s.box[0], z0 = (float)s.box[1], x1 = (float)s.box[2], z1 = (float)s.box[3];
       p->mid = {(x0 + x1) / 2, (s.low + s.high) / 2, (z0 + z1) / 2}, p->half = {(x1 - x0) / 2, (s.high - s.low) / 2, (z1 - z0) / 2};
+      if (s.palette.size() <= 4) p->says.layers[1] = ~0u;
       for (size_t q = 0; q < s.palette.size() && q < 8; q++) {
         const uint32_t l = layer(s.palette[q], 20 + p->half.x * 0.05), shift = (uint32_t)(q & 3) * 8;
-        p->says.layers[q >> 2] |= l << shift, p->says.layers[2 + (q >> 2)] |= numberOf(l) << shift;
+        p->says.layers[q >> 2] |= l << shift, p->says.layers[2 + (q >> 2)] |= numberOf(l) << shift, p->rock |= kinds[(COLUMNS + l) * 4] > 0;
       }
-      p->says.tile[0] = (float)std::pow(2, d.job.seen.tile.level), p->says.tile[1] = d.job.seen.country ? 2.0f : s.wood ? 1.0f : 0.0f, p->says.tile[2] = std::max(1.0f, std::min(s.side, std::round(4 / s.step))), p->says.tile[3] = s.side;
-      p->says.facet[0] = x0, p->says.facet[1] = z0, p->says.facet[2] = s.step, p->says.facet[3] = 0, p->says.first = (int32_t)p->first;
+      const shaders::Placed at{{(float)std::pow(2, d.job.seen.tile.level), d.job.seen.country ? 2.0f : s.wood ? 1.0f : 0.0f, std::max(1.0f, std::min(s.side, std::round(4 / s.step))), s.side}, {x0, z0, s.step, 0}, (int32_t)p->first};
+      p->place = places.take(cmd, 1), places.put(cmd, p->place, &at, 1);
     }
     auto& at = plots[p->key];
     if (at) drop(*at);
@@ -511,7 +530,7 @@ struct View::Inside {
   uint32_t numberOf(uint32_t l) const { return (uint32_t)kinds[(1 * COLUMNS + l) * 4 + 2]; }
   void drop(const Plot& p) {
     if (p.first == NONE) return;
-    corners.give(p.first, p.corners);
+    corners.give(p.first, p.corners), places.give(p.place, 1);
     if (!p.usual) triangles.give(p.index, p.count);
   }
   double nearOf(const Seen& s) const {
@@ -730,7 +749,6 @@ struct View::Inside {
       if (dirty) settle();
       pour(cmd);
     }
-    if (kindsNew) send(cmd, kindMap, kinds.data(), kinds.size() * 4, 16, fresh ? NEW : READ), kindsNew = false;
     if (woodsNew) send(cmd, woodMap, woods.data(), woods.size() * 4, 16, fresh ? NEW : READ), woodsNew = false;
     fresh = false;
     say(), bindAll(), paint(cmd);
@@ -777,6 +795,8 @@ struct View::Inside {
         const uint32_t l = (uint32_t)(k & 0xff) - 1;
         if (l >= colors.layers) deepen(cmd, std::min(COLUMNS, std::max(l + 1, colors.layers + 8)));
         send(cmd, colors, d.color.data(), d.color.size(), 4, READ, l), send(cmd, details, d.detail.data(), d.detail.size(), 4, READ, l), tell(l, (float)d.deep, 1);
+        // (the last and smallest of its pictures is one point)
+        for (size_t c = 0; c < 3; c++) kinds[(OVER * COLUMNS + l) * 4 + c] = 1 / std::max(lightOf(d.color[d.color.size() - 4 + c]), 0.003f);
         break;
       }
       case What::ground: build(cmd, d); return;
@@ -796,6 +816,8 @@ struct View::Inside {
     put(g.uFarWood, std::array{reach * woodsAt[0], reach * woodsAt[1]}), put(g.uPlace, facts.around), put(g.uShade, t.uShade), put(g.uShadowTint, t.uShadowTint), put(g.uMore, t.uMore), put(g.uAbove, t.uAbove), put(g.uBelow, t.uBelow), put(g.uLine, t.uLine), put(g.uGrade, t.uGrade), put(g.uGround, t.uGround), put(g.uShore, t.uShore);
     g.uPoster = (float)t.uPoster, g.uExpose = (float)t.uExpose, g.uNet = under;
     if (const auto at = std::find(layers.begin(), layers.end(), "snow"); at != layers.end()) g.uSnowLayer = (float)(at - layers.begin());
+    static_assert(sizeof g.uKindOf == COLUMNS * (ROWS + 1) * 16);
+    std::memcpy(g.uKindOf, kinds.data(), sizeof g.uKindOf);
     std::memcpy(groundTold[stage.slot()].memory.at, &g, sizeof g);
 
     shaders::Water w{};
@@ -819,7 +841,7 @@ struct View::Inside {
     using namespace shaders;
     const VkDescriptorSet g = groundSets[s], w = waterSets[s];
     auto &a = groundWas[s], &b = waterWas[s];
-    shown(g, a, ground_at::uWoods, points, woodMap), shown(g, a, ground_at::uBlots, round, blots), shown(g, a, ground_at::uRipple, round, ripples.image, ripples.there || begun), shown(g, a, ground_at::uColors, fine, colors), shown(g, a, ground_at::uDetails, fine, details), shown(g, a, ground_at::uKinds, points, kindMap), shown(g, a, ground_at::uCrowns, round, crowns);
+    shown(g, a, ground_at::uWoods, points, woodMap), shown(g, a, ground_at::uBlots, round, blots), shown(g, a, ground_at::uRipple, round, ripples.image, ripples.there || begun), shown(g, a, ground_at::uColors, fine, colors), shown(g, a, ground_at::uDetails, fine, details), shown(g, a, ground_at::uCrowns, round, crowns);
     shown(w, b, water_at::uShore, edge, shore), shown(w, b, water_at::uCountry, edge, country ? country : shore), shown(w, b, water_at::uFoamMap, round, foam), shown(w, b, water_at::uChop, round, chop.image, chop.there || begun), shown(w, b, water_at::uWake, round, foam), shown(w, b, water_at::uRipple, round, ripples.image, ripples.there || begun), shown(w, b, water_at::uSkySeen, plain, sky.image);
   }
   void paint(VkCommandBuffer cmd) {
@@ -863,7 +885,7 @@ struct View::Inside {
     std::sort(drawn.begin(), drawn.end(), [&](const Plot* a, const Plot* b) { return a->wood != b->wood ? b->wood : far(a) < far(b); });
     for (const auto& [k, p] : ponds) if (p.shown) for (const Lay& l : p.parts) if (stage.seen.ball(l.mid, l.radius)) lays.push_back({length(l.mid - eye), &l});
     std::sort(lays.begin(), lays.end(), [](const auto& a, const auto& b) { return a.second->open != b.second->open ? a.second->open : a.first > b.first; });
-    told.tiles = told.sheets = told.draws = told.triangles = 0, told.meshes = corners.used() + triangles.used() + drops.used() + waves.used();
+    told.tiles = told.sheets = told.draws = told.triangles = 0, told.meshes = corners.used() + places.used() + triangles.used() + drops.used() + waves.used();
     told.surfaces = (uint64_t)colors.layers * stage.quality().texture * stage.quality().texture * 32 / 3;
     uint32_t paints_ = 0;
     for (uint64_t k : asked) if (k == BEGIN || k == HILLS || k == WOODS || k & SURFACE) paints_++;
@@ -872,13 +894,16 @@ struct View::Inside {
   void set(VkCommandBuffer cmd, VkPipelineLayout layout, VkDescriptorSet mine) { const VkDescriptorSet sets[2] = {stage.set(), mine}; gpu.vk.CmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 2, sets, 0, nullptr); }
   void draw(VkCommandBuffer cmd) {
     if (drawn.empty()) return;
-    const VkBuffer from = corners.buffer();
-    const VkDeviceSize zero = 0;
-    set(cmd, groundPipes, groundSets[stage.slot()]), gpu.vk.CmdBindVertexBuffers(cmd, 0, 1, &from, &zero), gpu.vk.CmdBindIndexBuffer(cmd, triangles.buffer(), 0, VK_INDEX_TYPE_UINT16);
+    const VkBuffer from[2] = {corners.buffer(), places.buffer()};
+    const VkDeviceSize zero[2] = {0, 0};
+    set(cmd, groundPipes, groundSets[stage.slot()]), gpu.vk.CmdBindVertexBuffers(cmd, 0, 2, from, zero), gpu.vk.CmdBindIndexBuffer(cmd, triangles.buffer(), 0, VK_INDEX_TYPE_UINT16);
     VkPipeline by = VK_NULL_HANDLE;
+    // (a tile that stays below the snow's line does not ask for it)
+    const Light& l = now->light;
+    const float line = l.snow <= 0 ? 1e30f : l.line < -5e5 ? -1e30f : (float)l.line - 45;
     for (const Plot* p : drawn) {
-      if (const VkPipeline is = p->wood ? wooded : soil; is != by) by = is, gpu.vk.CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, by);
-      gpu.vk.CmdPushConstants(cmd, groundPipes, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof p->says, &p->says), gpu.vk.CmdDrawIndexed(cmd, p->count, 1, p->index, (int32_t)p->first, 0);
+      if (const VkPipeline is = (p->wood ? wooded : soil)[(l.pools > 0 || p->snow > line) + 2 * p->rock]; is != by) by = is, gpu.vk.CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, by);
+      gpu.vk.CmdPushConstants(cmd, groundPipes, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof p->says, &p->says), gpu.vk.CmdDrawIndexed(cmd, p->count, 1, p->index, (int32_t)p->first, p->place);
       told.tiles++, told.draws++, told.triangles += p->count / 3;
     }
   }

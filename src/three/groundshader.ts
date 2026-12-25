@@ -35,9 +35,9 @@ export interface GroundLook {
 export type GroundUniforms = Record<'uEye' | 'uFrom' | 'uFarWood' | 'uPlace' | 'uWoods' | 'uGround' | 'uShore' | 'uSnowLayer' | 'uBlots' | 'uCrowns' | 'uFacets', THREE.IUniform>;
 
 const PUT = /* glsl */ `
-varying vec4 vShareA, vShareB, vLies, vLands; flat varying uvec4 vLayers;
+varying mediump vec4 vShareA, vShareB, vLies, vLands; flat varying uvec4 vLayers;
 #ifdef WOODED
-varying vec4 vWood; varying float vHides;
+varying mediump vec4 vWood; varying mediump float vHides;
 #endif`;
 const VERTEX_HEAD = /* glsl */ `
 attribute vec2 above; attribute float morph; attribute vec4 shareA, shareB, overA, overB, lies, lands, wood; attribute uvec4 layers; attribute vec4 tile, facet;
@@ -72,92 +72,88 @@ uniform sampler2D uBlots, uCrowns; uniform vec4 uGround; uniform vec3 uShore; un
 #ifdef FACET
 uniform highp sampler2DArray uFacets; varying vec2 vGrid; flat varying vec4 vTile;
 #endif
-/* what is found out about a place before light falls on it */
-struct Found { vec3 color; float high; float rough; float shut; vec3 way; };
-vec3 groundWay; float groundShut = 1.0, groundRough = 0.9, groundGlint = 0.0, groundWood = 0.0; vec3 stepX, stepY; float foot;
-void sheetAt(float layer, vec2 p, vec2 px, vec2 py, float metres, float loose, out vec4 c, out vec4 d) {
-  vec2 uv = p / metres; px /= metres; py /= metres;
-  float n = loose > 0.5 ? textureLod(uBlots, uv * 0.13, 0.0).a * 7.0 : 0.0, i = floor(n), t = smoothstep(0.36, 0.64, n - i);
-  vec2 a = uv + i * vec2(0.7548777, 0.5698403), b = a + vec2(0.7548777, 0.5698403); if (loose < 0.5) t = 0.0;
-  if (t < 0.005) { c = textureGrad(uColors, vec3(a, layer), px, py); d = textureGrad(uDetails, vec3(a, layer), px, py); }
-  else if (t > 0.995) { c = textureGrad(uColors, vec3(b, layer), px, py); d = textureGrad(uDetails, vec3(b, layer), px, py); }
-  else {
+/* What is found out about a place before light falls on it.
+   (Colours and the like are short numbers, what is found is laid together with the next at once, and nothing is asked before it is wanted: the less each point of the screen has to keep in hand, the more of them a small card does at a time, and with all three surfaces and all three sides kept to the end it did an eighth of what it can) */
+struct Found { mediump vec3 color; mediump float high; mediump float rough; mediump float shut; mediump vec3 way; };
+vec3 groundWay; mediump float groundShut = 1.0, groundRough = 0.9, groundGlint = 0.0, groundWood = 0.0; mediump vec3 stepX, stepY; float foot;
+void sheetAt(float layer, vec2 p, vec2 px, vec2 py, float metres, float loose, out mediump vec4 c, out mediump vec4 d) {
+  const vec2 SHIFT = vec2(0.7548777, 0.5698403); vec2 uv = p / metres; px /= metres; py /= metres;
+  float n = loose > 0.5 ? textureLod(uBlots, uv * 0.13, 0.0).a * 7.0 : 0.0, i = floor(n), t = loose > 0.5 ? smoothstep(0.36, 0.64, n - i) : 0.0;
+  uv += i * SHIFT; if (t > 0.995) { uv += SHIFT; t = 0.0; }
+  c = textureGrad(uColors, vec3(uv, layer), px, py); d = textureGrad(uDetails, vec3(uv, layer), px, py);
+  if (t >= 0.005) {
     // (where it goes over from one shift to the next, what stands higher of the two is seen, as if they lay among one another)
-    vec4 c2 = textureGrad(uColors, vec3(b, layer), px, py), d2 = textureGrad(uDetails, vec3(b, layer), px, py); c = textureGrad(uColors, vec3(a, layer), px, py); d = textureGrad(uDetails, vec3(a, layer), px, py);
+    uv += SHIFT; mediump vec4 c2 = textureGrad(uColors, vec3(uv, layer), px, py), d2 = textureGrad(uDetails, vec3(uv, layer), px, py);
     t = smoothstep(0.25, 0.75, t + (c2.a - c.a) * 1.6 * (1.0 - abs(t * 2.0 - 1.0))); c = mix(c, c2, t); d = mix(d, d2, t);
   }
 }
 /* A surface's picture from above and, where it lies on what is steep, from the sides; of two sides that meet what stands higher is seen, for beds drawn through one another are no rock. */
-void pictured(vec4 k, vec4 q, vec3 at, vec3 w, float layer, float many, out vec4 c, out vec4 d, out vec3 way) {
-  float metres = k.x * many;
-#ifdef SIDES
-  if (q.x > 0.5) {
-    vec4 cx = vec4(0.0), cy = cx, cz = cx, dx = cx, dy = cx, dz = cx; vec3 h = vec3(-1.0);
-    if (w.y > 0.08) { sheetAt(layer, at.xz, stepX.xz, stepY.xz, metres, q.y, cy, dy); h.y = w.y + cy.a * 0.35; }
-    if (w.x > 0.08) { sheetAt(layer, at.zy, stepX.zy, stepY.zy, metres, q.y, cx, dx); h.x = w.x + cx.a * 0.35; }
-    if (w.z > 0.08) { sheetAt(layer, at.xy, stepX.xy, stepY.xy, metres, q.y, cz, dz); h.z = w.z + cz.a * 0.35; }
-    h = max(h - max(h.x, max(h.y, h.z)) + 0.12, 0.0); h /= h.x + h.y + h.z; c = cx * h.x + cy * h.y + cz * h.z; d = dx * h.x + dy * h.y + dz * h.z;
-    vec2 a = (dx.xy * 2.0 - 1.004) * h.x, b = (dy.xy * 2.0 - 1.004) * h.y, e = (dz.xy * 2.0 - 1.004) * h.z; way = vec3(b.x + e.x, a.y + e.y, a.x + b.y); return;
+void pictured(float metres, mediump vec2 q, vec3 at, mediump vec3 w, float layer, out mediump vec4 c, out mediump vec4 d, out mediump vec3 way) {
+  if (SIDES && q.x > 0.5) {
+    mediump float top = -9.0, sum = 0.0; c = d = vec4(0.0); way = vec3(0.0);
+    for (int side = 0; side < 3; side++) {
+      mediump float much = side == 0 ? w.y : side == 1 ? w.x : w.z; if (much <= 0.08) continue;
+      mediump vec4 c1, d1; sheetAt(layer, side == 0 ? at.xz : side == 1 ? at.zy : at.xy, side == 0 ? stepX.xz : side == 1 ? stepX.zy : stepX.xy, side == 0 ? stepY.xz : side == 1 ? stepY.zy : stepY.xy, metres, q.y, c1, d1);
+      much += c1.a * 0.35; mediump float keeps = clamp(1.0 + (top - much) / 0.12, 0.0, 1.0), comes = clamp(1.0 + (much - top) / 0.12, 0.0, 1.0); mediump vec2 n = (d1.xy * 2.0 - 1.004) * comes;
+      c = c * keeps + c1 * comes; d = d * keeps + d1 * comes; way = way * keeps + (side == 0 ? vec3(n.x, 0.0, n.y) : side == 1 ? vec3(0.0, n.y, n.x) : vec3(n, 0.0)); sum = sum * keeps + comes; top = max(top, much);
+    }
+    c /= sum; d /= sum; way /= sum; return;
   }
-#endif
-  sheetAt(layer, at.xz, stepX.xz, stepY.xz, metres, q.y, c, d); vec2 n = d.xy * 2.0 - 1.004; way = vec3(n.x, 0.0, n.y);
+  sheetAt(layer, at.xz, stepX.xz, stepY.xz, metres, q.y, c, d); mediump vec2 n = d.xy * 2.0 - 1.004; way = vec3(n.x, 0.0, n.y);
 }
 /* how much of a picture is still seen: none of it once a point of the screen covers a third of it */
-float seenOf(float metres) { return 1.0 - smoothstep(0.14, 0.36, foot / metres); }
-Found lying(float layer, vec3 at, vec3 face, vec4 blot, float broad) {
-  vec4 k = kindOf(layer, 0), q = kindOf(layer, 1), m = kindOf(layer, 2), v = kindOf(layer, 3); vec3 turned = kindOf(layer, 4).rgb; Found f;
-  f.color = m.rgb; f.high = 0.5 * k.y; f.rough = k.z; f.shut = 1.0; f.way = vec3(0.0);
-  float near = seenOf(k.x), show = k.w * uGround.x * near; int own = int(q.z); vec3 w = abs(face), mean = m.rgb;
+mediump float seenOf(float metres) { return 1.0 - smoothstep(0.14, 0.36, foot / metres); }
+Found lying(float layer, vec3 at, mediump vec3 face, mediump vec4 blot, mediump float broad) {
+  vec4 k_ = kindOf(layer, 0); float metres = k_.x; mediump vec3 k = k_.yzw, q = kindOf(layer, 1).xyz; mediump vec4 m = kindOf(layer, 2); Found f;
+  f.color = m.rgb; f.high = 0.5 * k.x; f.rough = k.y; f.shut = 1.0; f.way = vec3(0.0);
+  vec3 w = abs(face); mediump vec3 over = vec3(1.0);
   // (from above only what is hardly steep: a rock's beds lie level, and from above they would run down its slopes)
   w *= w; float up = w.y * w.y * w.y * 0.12, side = w.x + w.z; side *= side * side; w.xz *= w.xz; w.xz *= w.xz; w.xz *= side / ((side + up) * max(w.x + w.z, 1e-9)); w.y = up / (side + up);
-  if (k.w > 0.0 && max(m.a, q.x) > 0.5) mean = max(textureLod(uColors, vec3(0.5, 0.5, layer), 16.0).rgb, 0.003);
-  if (show > 0.0) {
-    vec4 c, d; vec3 way; pictured(k, q, at, w, layer, 1.0, c, d, way); if (m.a > 0.5) c.rgb *= m.rgb / mean;
-    f.color = mix(m.rgb, c.rgb, show); f.high = mix(f.high, c.a * k.y, k.w); f.rough = mix(k.z, d.z, show); f.shut = mix(1.0, d.w, show); f.way = way * show;
-  }
-#ifdef SIDES
+  if (m.a > 0.5 || SIDES && q.x > 0.5) over = overOf(layer);
   // rock has its cracks and beds at every size: from farther off the same is seen again, larger, and from the far side of a valley once more, as walls and buttresses
-  for (float many = 6.7; many < 50.0; many *= 6.7) {
-    float size = k.x * many, again = q.x * k.w * mix(uGround.x, 1.0, 0.5) * uGround.z * smoothstep(0.012, 0.06, foot * 6.7 / size) * seenOf(size);
-    if (again <= 0.0) continue;
-    vec4 c, d; vec3 way; pictured(k, q, at + many * 2.5, w, layer, many, c, d, way);
-    f.color *= mix(vec3(1.0), c.rgb / mean, again * 0.8); f.shut *= mix(1.0, d.w, again); f.way += way * again * 1.1; f.high = mix(f.high, c.a * k.y, again * 0.6);
+  for (int n = 0; n < (SIDES && q.x > 0.0 ? 3 : 1); n++) {
+    float many = n == 0 ? 1.0 : n == 1 ? 6.7 : 44.89, size = metres * many; mediump float much = k.z * seenOf(size) * (n == 0 ? uGround.x : q.x * mix(uGround.x, 1.0, 0.5) * uGround.z * smoothstep(0.012, 0.06, foot * 6.7 / size));
+    if (much <= 0.0) continue;
+    mediump vec4 c, d; mediump vec3 way; pictured(size, q.xy, n == 0 ? at : at + many * 2.5, w, layer, c, d, way);
+    if (n == 0) { if (m.a > 0.5) c.rgb *= m.rgb * over; f.color = mix(m.rgb, c.rgb, much); f.high = mix(f.high, c.a * k.x, k.z); f.rough = mix(f.rough, d.z, much); f.shut = mix(1.0, d.w, much); f.way = way * much; }
+    else { f.color *= mix(vec3(1.0), c.rgb * over, much * 0.8); f.shut *= mix(1.0, d.w, much); f.way += way * much * 1.1; f.high = mix(f.high, c.a * k.x, much * 0.6); }
   }
-#endif
   // from place to place it goes over towards its other colour, and is lighter and darker
-  float n = blot[own & 1] * 0.45 + broad * 0.55; f.color *= mix(vec3(1.0), v.rgb / max(m.rgb, vec3(0.01)), smoothstep(mix(0.53, 0.36, uGround.z), mix(0.58, 0.74, uGround.z), n) * 0.85) * (1.0 + (0.24 * blot[(own & 1) + 1] - 0.12) * uGround.z) * turned;
+  int own = int(q.z) & 1; mediump float n = blot[own] * 0.45 + broad * 0.55; f.color *= mix(turnedOf(layer), otherOf(layer), smoothstep(mix(0.53, 0.36, uGround.z), mix(0.58, 0.74, uGround.z), n) * 0.85) * (1.0 + (0.24 * blot[own + 1] - 0.12) * uGround.z);
   return f;
 }
-void most(inout vec4 W, inout vec4 L, float w, float l) {
-  if (w > W.x) { W = vec4(w, W.xyz); L = vec4(l, L.xyz); } else if (w > W.y) { W.yzw = vec3(w, W.yz); L.yzw = vec3(l, L.yz); } else if (w > W.z) { W.zw = vec2(w, W.z); L.zw = vec2(l, L.z); } else W.w = max(W.w, w);
+/* the three largest, each with whose it is, and how much the largest of the rest has. (Chosen and never jumped over: jumps are what a small card is slowest at) */
+void most(inout mediump vec4 W, inout mediump vec4 L, mediump float w, mediump float l) {
+  bvec3 over = greaterThan(vec3(w), W.xyz); mediump vec3 was = W.xyz, whose = L.xyz; W.w = max(W.w, over.z ? was.z : w);
+  W.xyz = vec3(over.x ? w : was.x, over.x ? was.x : over.y ? w : was.y, over.y ? was.y : over.z ? w : was.z); L.xyz = vec3(over.x ? l : whose.x, over.x ? whose.x : over.y ? l : whose.y, over.y ? whose.y : over.z ? l : whose.z);
 }
 /* stars in fresh snow: grains as large as a point of the screen, one in many of which stands just so */
 float glints(vec3 at, vec3 half_) {
   float size = exp2(ceil(log2(max(foot, 0.0012) * 1.2))); ivec2 c = ivec2(floor(at.xz / size)); uint h = placeHash(77u, c);
   vec3 n = normalize(vec3(float(h & 1023u) / 511.5 - 1.0, 1.1, float((h >> 10) & 1023u) / 511.5 - 1.0)); return smoothstep(0.9965, 0.9995, dot(n, half_)) * step(0.75, float(h >> 24) / 255.0);
 }
-vec4 four(uint v) { return vec4(float(v & 255u), float((v >> 8) & 255u), float((v >> 16) & 255u), float(v >> 24)); }
+mediump vec4 four(uint v) { return vec4(uvec4(v, v >> 8, v >> 16, v >> 24) & 255u); }
 /* how far the border of each surface is pushed about here: by its own number, so that two tiles agree */
-vec4 wander(vec4 n, vec3 b) { b -= 0.5; return max(1.0 + 1.5 * (cos(n * 2.399) * b.x + sin(n * 2.399) * b.y + cos(n * 1.71 + 1.0) * b.z) * uGround.z, 0.1); }
+mediump vec4 wander(vec4 n, vec3 b) { b -= 0.5; return max(1.0 + 1.5 * (cos(n * 2.399) * b.x + sin(n * 2.399) * b.y + cos(n * 1.71 + 1.0) * b.z) * uGround.z, 0.1); }
 `;
 
 /** Snow, wet and puddles of the moment over what was found, and the woods past where trees are drawn. Wants `at`, `face` and `found`. */
 const MOMENT = /* glsl */ `
 // (at the rim of a triangle seen from its edge a point of the screen may lie outside it, and what goes across it runs away there)
-vec4 lands = clamp(vLands, 0.0, 1.0), lies = clamp(vLies, 0.0, 1.0);
-float up = face.y, roof = step(0.001, lies.y), clear = 1.0 - uGround.w;
+mediump vec4 lands = clamp(vLands, 0.0, 1.0), lies = clamp(vLies, 0.0, 1.0);
+mediump float up = face.y, roof = step(0.001, lies.y), clear = 1.0 - uGround.w;
 { // the light that the country round lets come there
-  float o = mix(0.42, 1.0, lands.x); found.shut *= o; found.color *= mix(0.86, 1.0, lands.x); }
+  mediump float o = mix(0.42, 1.0, lands.x); found.shut *= o; found.color *= mix(0.86, 1.0, lands.x); }
 // wet: by rain, by damp ground, and where water washes it
-float washed = lands.y * smoothstep(uShore.x, uShore.x - uShore.y * 0.7, at.y + (blot.r - 0.5) * 0.25 * uShore.y) * step(at.y, 6.0);
-float green = kindOf(L.x, 1).w, wet = clamp(max(max(uWet.x * roof, lies.w), max(washed, smoothstep(0.35, 0.95, lands.z + (blot.g - 0.5) * 0.3))), 0.0, 1.0), dull = smoothstep(0.25, 0.9, found.rough);
+mediump float washed = lands.y * smoothstep(uShore.x, uShore.x - uShore.y * 0.7, at.y + (blot.r - 0.5) * 0.25 * uShore.y) * step(at.y, 6.0);
+mediump float green = kindOf(L.x, 1).w, wet = clamp(max(max(uWet.x * roof, lies.w), max(washed, smoothstep(0.35, 0.95, lands.z + (blot.g - 0.5) * 0.3))), 0.0, 1.0), dull = smoothstep(0.25, 0.9, found.rough);
 found.color *= mix(vec3(1.0), mix(vec3(0.52, 0.53, 0.56), vec3(0.8, 0.83, 0.8), green), wet * dull * 0.92); found.rough = mix(found.rough, min(found.rough, 0.34), wet * 0.8 * dull);
-if (uWet.y > 0.0) {
+if (FALLEN && uWet.y > 0.0) {
   float pool = smoothstep(${LEVEL[0]}, ${LEVEL[1]}, up) * smoothstep(0.0, 0.14, lies.z - 0.82 + 0.55 * uWet.y) * roof, hold = found.high / max(deepest, 0.02), over = smoothstep(0.0, 0.16, pool * 1.25 - hold * 0.8 - 0.12 - 0.5 * green);
   // (water stands level whatever is under it, and shows the sky)
   found.color = mix(found.color, found.color * vec3(0.42, 0.44, 0.47), over); found.rough = mix(found.rough, 0.07, over); found.way *= 1.0 - over; face = normalize(mix(face, vec3(0.0, 1.0, 0.0), over)); found.shut = mix(found.shut, 1.0, over * 0.6);
 }
-if (uSnow.x > 0.0 && up > 0.55) {
+if (FALLEN && uSnow.x > 0.0 && up > 0.55) {
   // (on a rock it lies along the ledges and not in its walls, whatever the whole face does)
   float on = uSnow.y < -5e5 ? 1.0 : smoothstep(-45.0, 110.0, at.y - uSnow.y + (lies.x - 0.5) * ${(2 * RAGGED).toFixed(1)}), lie = smoothstep(0.6, 0.8, mix(up, normalize(face + found.way * uGround.y).y, 0.7));
   // so deep, and what stands higher than that looks out of it; thin snow lies in patches; from afar what counts is how much of the ground it hides
@@ -189,36 +185,29 @@ const FIND = /* glsl */ `
 {
 vec3 at = vPlace; vec3 face = normalize((vec4(vNormal, 0.0) * viewMatrix).xyz); stepX = clamp(dFdx(at), -99.0, 99.0); stepY = clamp(dFdy(at), -99.0, 99.0); { float a = length(stepX), b = length(stepY); foot = max(min(a, b), max(a, b) / STRETCH); }
 // (three sizes of spots, askew to one another so that none is seen to come again; from afar the finest goes)
-vec4 blot = mix(texture2D(uBlots, at.xz / 41.0 + vec2(0.13, 0.41)), texture2D(uBlots, mat2(0.8, 0.6, -0.6, 0.8) * at.xz / 233.0), 0.45 + 0.4 * smoothstep(0.03, 0.4, foot)); blot = clamp((blot - 0.5) * 1.25 + 0.5, 0.0, 1.0); float broad = texture2D(uBlots, at.zx / 610.0).r, dapple = texture2D(uBlots, at.zx / 11.3).g - 0.5, deepest = 0.0; Found found;
-vec4 sA = clamp(vShareA, 0.0, 1.0), W = vec4(0.0), L = vec4(0.0), A = four(vLayers.x);
+mediump vec4 blot = mix(texture2D(uBlots, at.xz / 41.0 + vec2(0.13, 0.41)), texture2D(uBlots, mat2(0.8, 0.6, -0.6, 0.8) * at.xz / 233.0), 0.45 + 0.4 * smoothstep(0.03, 0.4, foot)); blot = clamp((blot - 0.5) * 1.25 + 0.5, 0.0, 1.0); mediump float broad = texture2D(uBlots, at.zx / 610.0).r, deepest = 0.0; Found found = Found(vec3(0.0), 0.0, 0.0, 0.0, vec3(0.0));
 // (borders wander by more than the lattice they are told on)
-sA *= wander(four(vLayers.z), blot.rgb); most(W, L, sA.x, A.x); most(W, L, sA.y, A.y); most(W, L, sA.z, A.z); most(W, L, sA.w, A.w);
-{ vec4 sB = clamp(vShareB, 0.0, 1.0) * wander(four(vLayers.w), blot.rgb), B = four(vLayers.y); most(W, L, sB.x, B.x); most(W, L, sB.y, B.y); most(W, L, sB.z, B.z); most(W, L, sB.w, B.w); }
+mediump vec4 W = vec4(0.0), L = vec4(0.0), sA = clamp(vShareA, 0.0, 1.0) * wander(four(vLayers.z), blot.rgb), A = four(vLayers.x);
+most(W, L, sA.x, A.x); most(W, L, sA.y, A.y); most(W, L, sA.z, A.z); most(W, L, sA.w, A.w);
+if (vLayers.y != 0xffffffffu) { mediump vec4 sB = clamp(vShareB, 0.0, 1.0) * wander(four(vLayers.w), blot.rgb), B = four(vLayers.y); most(W, L, sB.x, B.x); most(W, L, sB.y, B.y); most(W, L, sB.z, B.z); most(W, L, sB.w, B.w); }
 // (what is left out is taken from the rest, so that nothing jumps where it changes places with one of them; not all of it, or where all are alike nothing would be left)
-#if MIXES > 2
-W.xyz -= W.w * 0.98; vec3 w = W.xyz / max(W.x + W.y + W.z, 1e-4);
-#else
-W.xy -= W.z * 0.98; vec3 w = vec3(W.xy, 0.0) / max(W.x + W.y, 1e-4);
-#endif
-float edge = 1.5 * fwidth(w.x); Found one = lying(L.x, at, face, blot, broad); deepest = kindOf(L.x, 0).y;
-if (w.x > 0.985) found = one;
-else {
-  Found two = lying(L.y, at, face, blot, broad), three = one; if (w.z > 0.015) three = lying(L.z, at, face, blot, broad);
-  float d2 = kindOf(L.y, 0).y, d3 = w.z > 0.015 ? kindOf(L.z, 0).y : 0.0; deepest = max(max(deepest, max(d2, d3)), 0.012);
-  // what stands higher shows, so far as there is enough of it; from afar, where neither can be told, simply so much of each
-  float far = smoothstep(0.015, 0.22, foot), soft = max(mix(0.04, 0.12, uGround.z), edge); vec3 s = w * (0.3 + vec3(one.high, two.high, three.high) / deepest); float m = max(s.x, max(s.y, s.z));
-  s = max(s - m + soft, 0.0); s /= s.x + s.y + s.z; s = mix(s, w, far * min(1.0, uGround.z * 1.5));
-  found.color = one.color * s.x + two.color * s.y + three.color * s.z; found.high = one.high * s.x + two.high * s.y + three.high * s.z; found.rough = one.rough * s.x + two.rough * s.y + three.rough * s.z;
-  found.shut = one.shut * s.x + two.shut * s.y + three.shut * s.z; found.way = one.way * s.x + two.way * s.y + three.way * s.z;
+mediump vec3 w; if (MIXES > 2) { W.xyz -= W.w * 0.98; w = W.xyz / max(W.x + W.y + W.z, 1e-4); } else { W.xy -= W.z * 0.98; w = vec3(W.xy, 0.0) / max(W.x + W.y, 1e-4); }
+{
+  mediump float soft = max(mix(0.04, 0.12, uGround.z), 1.5 * fwidth(w.x)), far = smoothstep(0.015, 0.22, foot) * min(1.0, uGround.z * 1.5), top = -9.0, stood = 0.0, lain = 0.0, dapple = texture2D(uBlots, at.zx / 11.3).g - 0.5;
+  int many = w.x > 0.985 ? 1 : MIXES > 2 && w.z > 0.015 ? 3 : 2; deepest = kindOf(L.x, 0).y; if (many > 1) deepest = max(max(deepest, kindOf(L.y, 0).y), max(many > 2 ? kindOf(L.z, 0).y : 0.0, 0.012));
+  for (int n = 0; n < many; n++) {
+    // what stands higher shows, so far as there is enough of it; from afar, where neither can be told, simply so much of each
+    Found next = lying(n == 0 ? L.x : n == 1 ? L.y : L.z, at, face, blot, broad); mediump float much = n == 0 ? w.x : n == 1 ? w.y : w.z, s = much * (0.3 + next.high / max(deepest, 1e-3));
+    stood *= clamp(1.0 + (top - s) / soft, 0.0, 1.0); mediump float comes = clamp(1.0 + (s - top) / soft, 0.0, 1.0); stood += comes; lain += much; top = max(top, s); comes = mix(comes / stood, much / lain, far);
+    found.color = mix(found.color, next.color, comes); found.high = mix(found.high, next.high, comes); found.rough = mix(found.rough, next.rough, comes); found.shut = mix(found.shut, next.shut, comes); found.way = mix(found.way, next.way, comes);
+  }
+  found.color *= 1.0 + dapple * 0.34 * uGround.x * uGround.z;
 }
-found.color *= 1.0 + dapple * 0.34 * uGround.x * uGround.z;
-#ifdef CLOSE
-if (foot < 0.012 && uGround.x > 0.0) {
+if (CLOSE && foot < 0.012 && uGround.x > 0.0) {
   // closer than the picture has anything to show: grain of its own
   vec3 a = abs(face); vec2 p = a.y > 0.6 ? at.xz : a.x > a.z ? at.zy : at.xy; float k = (1.0 - smoothstep(0.004, 0.012, foot)) * uGround.x; vec4 g = textureGrad(uBlots, p * 1.9, stepX.xz * 1.9 + stepX.yy, stepY.xz * 1.9 + stepY.yy);
   found.color *= 1.0 + (g.r - 0.5) * 0.55 * k; found.way += vec3(g.g - 0.5, 0.0, g.b - 0.5) * 0.35 * k * uGround.y;
 }
-#endif
 ${MOMENT}
 diffuseColor.rgb = found.color; groundRough = found.rough; groundShut = found.shut; groundWay = normalize(face + found.way * uGround.y);
 }`;
@@ -254,13 +243,13 @@ vShareA = mix(shareA, overA, slid); vShareB = mix(shareB, overB, slid); vLies = 
 const SHUT = /* glsl */ `reflectedLight.indirectDiffuse *= groundShut; reflectedLight.indirectSpecular *= groundShut; reflectedLight.directDiffuse *= mix(1.0, groundShut, 0.35 * uGround.z);
 // (leaves that face every way have no shine together, and seen along its tops a wood would else be grey with sky)
 reflectedLight.directSpecular *= 1.0 - groundWood; reflectedLight.indirectSpecular *= 1.0 - groundWood;
-if (groundGlint > 0.0 && uShade.x < 0.5) reflectedLight.directSpecular += uSun * glints(vPlace, normalize(toEye(vPlace) + uSunTo)) * groundGlint * litAll * 6.0 * (1.0 - smoothstep(12.0, 60.0, distance(STANDS, vPlace)));`;
+if (FALLEN && groundGlint > 0.0 && uShade.x < 0.5) reflectedLight.directSpecular += uSun * glints(vPlace, normalize(toEye(vPlace) + uSunTo)) * groundGlint * litAll * 6.0 * (1.0 - smoothstep(12.0, 60.0, distance(STANDS, vPlace)));`;
 /** The same for another renderer, which has its own way with light: what its two shaders share, what each says at its head, and the steps of their `main`. */
 export const GROUND_GLSL = { passed: PUT, vertex: VERTEX_HEAD, facing: FACING, raised: RAISED, fragment: FRAGMENT_HEAD, found: FIND, shut: SHUT };
 
 /** Makes the shader of a standard material the ground's: for `dress`, as its `more`. */
 export function groundMore(look: GroundLook, uniforms: Record<string, THREE.IUniform>, wooded: boolean): Pick<Dress, 'more' | 'key' | 'wet' | 'snow'> {
-  const defines = `#define MIXES ${look.mixes}\n#define STRETCH ${look.stretch.toFixed(1)}\n${look.sides ? '#define SIDES\n' : ''}${look.close ? '#define CLOSE\n' : ''}${look.facet ? '#define FACET\n' : ''}${wooded ? '#define WOODED\n' : ''}`;
+  const defines = `#define MIXES ${look.mixes}\n#define STRETCH ${look.stretch.toFixed(1)}\n#define SIDES ${look.sides}\n#define CLOSE ${look.close}\n#define FALLEN true\n${look.facet ? '#define FACET\n' : ''}${wooded ? '#define WOODED\n' : ''}`;
   return {
     wet: false, snow: 0, key: `ground/${look.mixes}${look.sides ? 's' : ''}${look.close ? 'c' : ''}${look.facet ? 'f' : ''}${wooded ? 'w' : ''}`,
     more(s) {

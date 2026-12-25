@@ -63,7 +63,7 @@ A place is held by the thread that asked for it (`hold`), and no other knows of 
 npm run native -- view picture.png --place island/2 --eye -402,294 --up 1.7 --way 262 --check
 ```
 
-draws a place without a window and says what it cost; what else it can be told stands at the top of `vulkan/test/view.cpp`. `--check` has Vulkan's validation look on. How a game draws a place in a frame of its own stands at the top of `vulkan/flexenv_view.h`.
+draws a place without a window and says what it cost; what else it can be told stands at the top of `vulkan/test/view.cpp`. `--check` has Vulkan's validation look on, `--bare` leaves the ground out, and `--counts` prints what the driver tells of each pipeline, where it can: instructions, registers, how busy the card can be with it. How a game draws a place in a frame of its own stands at the top of `vulkan/flexenv_view.h`.
 
 **What there is**: the ground with its surfaces, woods from afar, snow, wet and the shade of far hills and clouds on it; sea, lakes, rivers and brooks with their waves, from above and from below; the sky; two suns; and the finish. Ground and water are made by threads of their own, nearest first, and what is coarser stands in until they are there.
 
@@ -74,8 +74,7 @@ draws a place without a window and says what it cost; what else it can be told s
 - falls, spray, wakes, rain, falling snow, and shafts of light under water;
 - looks other than `real` and `natural`, and seas of lava and tar. Both are refused, with a reason;
 - walls of ground that was built on;
-- water that sees through to its bed at `medium`. It guesses the bed by its depth at every quality, as the three.js view does at `phone`; seeing through is meant for `high` and `ultra`;
-- finer shaders at the higher qualities: a quality changes how far and how finely ground is drawn and how large its surfaces are, and nothing else yet.
+- water that sees through to its bed at `medium`. It guesses the bed by its depth at every quality, as the three.js view does at `phone`; seeing through is meant for `high` and `ultra`.
 
 **Its shaders are those of the three.js view.** `npm run shaders` takes their text out of `src/three/` and `src/sky/`, puts Vulkan's head and end round it and compiles it into `flexenv_shaders.h`, which is kept in the repository: only who changes a shader needs `glslc` of the Vulkan SDK. **After a change to the text of a shader in `src/`, run it**, or the two views part; `tests/shaders.test.ts` says so when it was forgotten.
 
@@ -85,16 +84,34 @@ draws a place without a window and says what it cost; what else it can be told s
 
 | | hills, from 60 m: card | processor | all there after | shore of an island: card | processor | all there after |
 |---|---|---|---|---|---|---|
-| `low` | 1.7 | 0.18 | 5 s | 1.1 | 0.19 | 6 s |
-| `medium` | 2.2 | 0.30 | 8 s | 1.5 | 0.23 | 7 s |
-| `high` | 2.0 | 0.30 | 14 s | 1.5 | 0.29 | 9 s |
-| `ultra` | 2.4 | 0.28 | 14 s | 1.9 | | 30 s |
+| `low` | 1.0 | 0.12 | 2 s | 1.1 | 0.14 | 2 s |
+| `medium` | 1.5 | 0.22 | 2 s | 1.7 | 0.27 | 3 s |
+| `high` | 1.5 | 0.25 | 3 s | 1.8 | 0.30 | 4 s |
+| `ultra` | 2.2 | 0.22 | 4 s | 2.3 | 0.29 | 7 s |
 
 These are no budgets, and not to be held against the numbers there: most of what a frame costs is not drawn yet. The card had so little to do that it went down to a fraction of its clock, so it could be faster than this.
 
+**On a handheld.** A card for the hand draws a picture in tiles and is some thirty times weaker than that one. The ground alone, 1920 × 1080 at 4 samples, 4 m over it: ms of the card, a frame with it less a frame without it (`--bare`):
+
+| | hills | badlands | cliffs | mountain range |
+|---|---|---|---|---|
+| `phone` | 6.0 | 5.1 | 11.0 | 30 |
+| `low` | 7.8 | 8.1 | 16.8 | 37 |
+
+Before its shader was gone through with such a card in mind these were 20.7 and 23.0 on the hills, and 62.8 and 69.5 in the mountains. What it was that made it slow, and what the ground does now:
+
+- **Values kept in hand.** Three surfaces, each with up to three sides and three sizes, were all found first and mixed last. The registers ran over, and the card worked at a fifth of what it can. Now each is laid into the one before as soon as it is found, colours and shares are short numbers (`mediump`), and nothing is asked before it is wanted.
+- **What a tile has not is not asked for.** The ground has four pipelines, and four more where there are woods: with or without snow and puddles, with or without rock that is drawn from its sides. Each tile takes the least that will do. A tile with four surfaces or fewer passes over the other four.
+- **What is said of the surfaces** lies in a table among the numbers and in no picture; colours that are the same for a whole tile are reckoned on the processor.
+- **A quality chooses the shader too.** `phone` mixes two surfaces at a place and not three, so where three meet the edge between them is harder; `phone` and `low` have no grain of its own close by. The three.js view does the same. Unlike there, `phone` draws steep rock from its sides here, for only tiles with rock pay for that.
+
+What is left: rock from its sides is half of what mountains cost. Of the 6 ms on the hills some 3 go to the edges of triangles, which 4 samples make the card work out twice: far tiles have triangles hardly larger than a point.
+
+**A trap.** Where the shader of the corners and that of the points both read what is pushed with a draw, the driver of that card reckoned the corners wrongly in one pipeline of many, and woods vanished from far hills. Nothing complains of it, and no other card shows it. So the points alone are pushed anything, and what corners need to know of their tile is a row that goes with the draw (`Placed`). After a change here, look at pictures from such a card too and not at its times alone.
+
 **Known to be weak**
 
-- At `ultra` it takes up to half a minute until all is there: surfaces of 1024 points a side are slow to make.
+- At `ultra` it takes up to seven seconds until all is there: surfaces of 1024 points a side are slow to make.
 - On the processor a frame now and then takes far more than the 0.2 ms of the others: 3 to 6 ms while flying, every some seconds, much of it where the light of the moment is worked out; and up to 20 ms where new meshes are taken in, mostly in the first seconds, probably when their store is full and is copied into one twice as large.
 - Every thread that makes ground holds the whole land for itself.
 

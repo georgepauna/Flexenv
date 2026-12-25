@@ -18,13 +18,15 @@ export const FRAME: Record<string, string> = {
   uSunTo: 'flex.sunTo.xyz', uSun: '(flex.sun.rgb * 0.31830988618)', uFogColor: 'flex.fog.rgb', uFogGlow: 'flex.glow.rgb', uFogHue: 'flex.hue.rgb', uFog: 'vec2(flex.fog.w, flex.glow.w)', uFogFloor: 'flex.hue.w', uUnder: 'flex.under.yxz', uUnderColor: 'flex.underColor.rgb', uUnderFades: 'flex.underFades.rgb',
   uSnow: 'flex.lying.xy', uWet: 'flex.lying.zw', uSeed: 'floatBitsToUint(flex.count.w)', uTime: 'flex.eye.w', uStands: 'flex.eye.xyz',
 };
-/** Numbers of a tile, sent with the call that draws it, in this order. */
-export const PUSHED = ['uvec4 layers', 'vec4 tile', 'vec4 facet', 'int first'];
+/** Numbers of a tile that its points ask for, sent with the call that draws it; and those its corners ask for, a row to a tile. (Not all of them with the call: where both shaders ask for what comes with it, the driver of a card for the hand has been seen to lose what the corners reckon.) */
+export const PUSHED = ['uvec4 layers'], PLACED = ['vec4 tile', 'vec4 facet', 'int first'];
+/** Numbers that are no place and no length are told the ground's shader as short ones, or all that is reckoned with them would be long: a small card is twice as fast with short ones. */
+export const SHORT = ['uShade', 'uShadowTint', 'uMore', 'uPoster', 'uAbove', 'uBelow', 'uLine', 'uGrade', 'uGround', 'uSnowLayer', 'uNet'];
 /** What goes from the corners to the points of a triangle: the same place in every shader. */
 export const VARIES = ['vPlace', 'vCloudy', 'vFacing', 'vShareA', 'vShareB', 'vLies', 'vLands', 'vLayers', 'vWood', 'vHides', 'vViewPosition', 'vFlow', 'vOf', 'vHigh', 'vWay', 'vRay', 'vMist', 'vEven', 'vRay2', 'vMist2', 'vEven2', 'vUv'];
 /** (no pair of shaders uses all of them, and a card need not have more than fifteen places) */
 export const PLACE: Record<string, number> = { vViewPosition: 2, vFlow: 3, vOf: 4, vHigh: 5, vWay: 0, vRay: 1, vMist: 2, vEven: 3, vRay2: 4, vMist2: 5, vEven2: 6, vUv: 0 };
-export const INPUTS: Record<string, number> = { position: 0, normal: 1, above: 2, morph: 3, shareA: 4, shareB: 5, overA: 6, overB: 7, lies: 8, lands: 9, wood: 10, depth: 1, flow: 2, of: 3 };
+export const INPUTS: Record<string, number> = { position: 0, normal: 1, above: 2, morph: 3, shareA: 4, shareB: 5, overA: 6, overB: 7, lies: 8, lands: 9, wood: 10, tile: 11, facet: 12, first: 13, depth: 1, flow: 2, of: 3 };
 
 const instead = (text: string, ...by: (readonly [was: string, is: string])[]): string => by.reduce((t, [was, is]) => {
   if (!t.includes(was)) throw new Error(`a shader has no "${was.trim().slice(0, 80)}" to put anything in place of`);
@@ -40,7 +42,7 @@ const COMMON = /* glsl */ `
 #define cameraPosition flex.eye.xyz
 #define STANDS flex.eye.xyz
 struct IncidentLight { vec3 color; vec3 direction; };
-struct ReflectedLight { vec3 directDiffuse; vec3 directSpecular; vec3 indirectDiffuse; vec3 indirectSpecular; };
+struct ReflectedLight { mediump vec3 directDiffuse; mediump vec3 directSpecular; mediump vec3 indirectDiffuse; mediump vec3 indirectSpecular; };
 vec3 toEye(vec3 place) { return isOrthographic ? vec3(flex.view[0][2], flex.view[1][2], flex.view[2][2]) : normalize(flex.eye.xyz - place); }
 `;
 /** The air, the hills and the clouds are asked of the shared frame, so that a house and the ground under it stand in one light. */
@@ -51,23 +53,27 @@ const VERTEX = `${COMMON}#define viewMatrix flex.view\n#define projectionMatrix 
 const INK = (told: string): string => `\n#ifdef INK\nlayout(location = 1) out vec4 ink;\n/* the way a triangle itself faces, to the eye: with one that is made soft over its corners flat ground would seem to have hollows */\nvec3 facetOf(vec3 at) { vec3 n = cross(dFdx(at), dFdy(at)), eye = flex.eye.xyz - at; return dot(n, n) > 0.0 ? n * (dot(n, eye) < 0.0 ? -1.0 : 1.0) : eye; }\n#define TELL_INK ${told}\n#else\n#define TELL_INK\n#endif\n`;
 const COLOR = 'layout(location = 0) out vec4 color0;\n';
 
-const GROUND = `#define MIXES 3\n#define SIDES\n#define CLOSE\n#define STRETCH cStretch\n`;
-const groundVertex = `${VERTEX}attribute vec3 position; attribute vec4 normal; varying vec3 vPlace, vFacing; varying float vCloudy;
-${SHARED_CLOUDS}${GROUND_GLSL.passed}${GROUND_GLSL.vertex}
+const GROUND = `#define MIXES cMixes\n#define SIDES cSides\n#define CLOSE cClose\n#define FALLEN cFallen\n#define STRETCH cStretch\n`;
+/** (which surfaces a tile has goes with the call that draws it: nothing of that is carried from its corners) */
+const groundPassed = `${instead(GROUND_GLSL.passed, ['flat varying uvec4 vLayers;', ''])}\n#define vLayers layers\n`, groundRaised = instead(GROUND_GLSL.raised, ['vLayers = layers;', '']);
+const groundVertex = `${VERTEX}attribute vec3 position; attribute vec4 normal; attribute int first; varying vec3 vPlace, vFacing; varying float vCloudy;
+${SHARED_CLOUDS}${groundPassed}${GROUND_GLSL.vertex}
 void main() {
   ${instead(GROUND_GLSL.facing, ['vec3(normal)', 'normal.xyz'])} vFacing = objectNormal;
-  vec3 transformed = position; ${GROUND_GLSL.raised}
+  vec3 transformed = position; ${groundRaised}
   vPlace = transformed; vCloudy = flexClouds(transformed); gl_Position = flex.clip * vec4(transformed, 1.0);
 }`;
+/** (what is said of the surfaces lies among the numbers here and in no picture, for every point of ground asks it ten times and more; the colour of a whole picture is one row more of it) */
+const groundFound = instead(GROUND_GLSL.fragment, ['uniform highp sampler2D uKinds;', 'uniform vec4 uKindOf[384];'], ['texelFetch(uKinds, ivec2(int(layer), row), 0)', 'uKindOf[(row) * 64 + int(layer)]'], ['(1.0 / max(textureLod(uColors, vec3(0.5, 0.5, layer), 16.0).rgb, 0.003))', 'kindOf(layer, 5).rgb'], ['(kindOf(layer, 3).rgb / max(kindOf(layer, 2).rgb, vec3(0.01)) * kindOf(layer, 4).rgb)', 'kindOf(layer, 3).rgb']);
 const groundFragment = `${COLOR}${INK('ink = flexInk(facetOf(vPlace), 0u)')}${FRAGMENT}${GROUND}${NOISE_GLSL}${SHARED_AIR}${SHARED_HILLS}${LOOK_GLSL}${RIPPLE_GLSL}
 varying vec3 vPlace, vFacing; varying float vCloudy; uniform vec4 uGrade; uniform float uNet;
 #define vNormal vFacing
-${GROUND_GLSL.passed}${GROUND_GLSL.fragment}${NET_GLSL}
+${groundPassed}${groundFound}${NET_GLSL}
 /* a dull surface as three.js's standard one: GGX, with Smith's shade and Schlick's rise, and what is thrown to and fro between its little faces */
-struct Dull { vec3 color; float rough; vec2 fab; };
+struct Dull { mediump vec3 color; mediump float rough; mediump vec2 fab; };
 /* (three.js has a table for this. Laid through it, for what is no smoother than wet earth: 0.002 from its gloss on average, 0.017 at most) */
-vec2 fabOf(float rough, float s) {
-  float r = max(rough, 0.3), k = 1.0 - s; k *= k;
+mediump vec2 fabOf(mediump float rough, mediump float s) {
+  mediump float r = max(rough, 0.3), k = 1.0 - s; k *= k;
   return vec2(-0.0414 + s * (1.8585 - s * (0.4951 + 0.3459 * s)) + r * (2.568 - s * (3.5351 - 1.73 * s) + r * (0.2092 * s - 2.5573 + 0.9297 * r)), max(k * k * (0.9342 + s * (0.5802 + 0.1552 * s) + r * (1.2114 * r - 2.0718 - 0.7082 * s)), 0.0));
 }
 void shone(vec3 light, vec3 to, vec3 n, vec3 eye, Dull m, inout ReflectedLight sum) {
@@ -77,12 +83,12 @@ void shone(vec3 light, vec3 to, vec3 n, vec3 eye, Dull m, inout ReflectedLight s
   sum.directSpecular += light * l * f * shade * RECIPROCAL_PI * a2 / (k * k) * (1.0 + 0.04 * (1.0 / max(m.fab.x + m.fab.y, 1e-4) - 1.0));
   sum.directDiffuse += light * l * RECIPROCAL_PI * m.color * (1.0 - f);
 }
-float litAll = 0.0;
+mediump float litAll = 0.0;
 void main() {
-  vec4 diffuseColor = vec4(1.0); vec3 totalEmissiveRadiance = vec3(0.0), vViewPosition = flex.eye.xyz - vPlace; vec3 vSpot = vPlace; const vec4 uOwn = vec4(0.0, 0.0, 1.0, 0.0); vec4 vSeen = vec4(flex.lens.w, vCloudy, 0.0, 0.0);
+  mediump vec4 diffuseColor = vec4(1.0); vec3 totalEmissiveRadiance = vec3(0.0), vViewPosition = flex.eye.xyz - vPlace; vec3 vSpot = vPlace; const vec4 uOwn = vec4(0.0, 0.0, 1.0, 0.0); vec4 vSeen = vec4(flex.lens.w, vCloudy, 0.0, 0.0);
 ${GROUND_GLSL.found}
   vec3 plainFace = normalize(vFacing), normal = groundWay, eye = toEye(vPlace), upView = vec3(0.0, 1.0, 0.0), seenFace = mat3(flex.view) * plainFace, uneven = max(abs(dFdx(seenFace)), abs(dFdy(seenFace)));
-  diffuseColor.rgb = pigmentOf(diffuseColor.rgb);
+  if (cMixed) diffuseColor.rgb = pigmentOf(diffuseColor.rgb);
   Dull m; m.color = diffuseColor.rgb; m.rough = min(max(groundRough, 0.0525) + max(uneven.x, max(uneven.y, uneven.z)), 1.0); m.fab = fabOf(m.rough, saturate(dot(normal, eye)));
   ReflectedLight reflectedLight = ReflectedLight(vec3(0.0), vec3(0.0), vec3(0.0), vec3(0.0));
   float near = flexMapped(vPlace, plainFace), far = vCloudy * hillsLit(vPlace) * netted(vPlace); litAll = saturate(dot(normal, uSunTo)) * near;
@@ -93,10 +99,14 @@ ${GROUND_GLSL.found}
   reflectedLight.indirectDiffuse = irradiance * RECIPROCAL_PI * m.color * (1.0 - one - twice);
   reflectedLight.indirectSpecular = one * mix(mix(uBelow, uFogColor, smoothstep(-0.25 - r, 0.02, b)), uAbove, smoothstep(0.0, 0.7 + r * 0.6, b)) + twice * irradiance * RECIPROCAL_PI;
 ${GROUND_GLSL.shut}
+  if (cMixed) {
 ${IN_SHADE}
+  }
   vec3 outgoingLight = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + reflectedLight.directSpecular + reflectedLight.indirectSpecular;
+  if (cDrawn) {
 ${RIM}
-${END_GLSL}
+  }
+${instead(END_GLSL, ['if (uGrade.y != 1.0)', 'if (cDrawn && uGrade.y != 1.0)'])}
   color0 = flexOut(outgoingLight, 1.0); TELL_INK;
 }`;
 
@@ -146,6 +156,6 @@ export const LIST: Shader[] = [
   { name: 'whole_vert', stage: 'vert', text: wholeVertex, group: 'trains', bare: true }, { name: 'mirror_frag', stage: 'frag', text: panorama, group: 'water', frame: { ...FRAME, uUnder: 'vec3(0.0)' } }, { name: 'ripples_frag', stage: 'frag', text: ripples, group: 'trains', bare: true },
 ];
 /** What a game's quality changes without another shader: the shared constants end at 9. */
-export const CONSTANTS = 'layout(constant_id = 10) const int cFew = 14;\nlayout(constant_id = 11) const float cNigh = 50.0;\nlayout(constant_id = 12) const float cSharp = 4.0;\nlayout(constant_id = 13) const int cSkies = 2;\nlayout(constant_id = 14) const int cReaches = 7;\nlayout(constant_id = 15) const float cReach = 2.815;\nlayout(constant_id = 16) const float cStretch = 8.0;\n';
+export const CONSTANTS = 'layout(constant_id = 10) const int cFew = 14;\nlayout(constant_id = 11) const float cNigh = 50.0;\nlayout(constant_id = 12) const float cSharp = 4.0;\nlayout(constant_id = 13) const int cSkies = 2;\nlayout(constant_id = 14) const int cReaches = 7;\nlayout(constant_id = 15) const float cReach = 2.815;\nlayout(constant_id = 16) const float cStretch = 8.0;\nlayout(constant_id = 17) const int cMixes = 3;\nlayout(constant_id = 18) const bool cSides = true;\nlayout(constant_id = 19) const bool cClose = true;\nlayout(constant_id = 20) const bool cFallen = true;\nlayout(constant_id = 21) const bool cMixed = true;\nlayout(constant_id = 22) const bool cDrawn = true;\n';
 /** By what the compiled shaders are known to be made of this text (`tests/shaders.test.ts`): it is written into their header. */
-export const textOf = (): string => hash(0, JSON.stringify([LIST, CONSTANTS, PUSHED, VARIES, PLACE, INPUTS, readFileSync(new URL('./flex/flex_frame.glsl', import.meta.url), 'utf8')]).replaceAll('\\r\\n', '\\n')).toString(16);
+export const textOf = (): string => hash(0, JSON.stringify([LIST, CONSTANTS, PUSHED, PLACED, VARIES, PLACE, INPUTS, readFileSync(new URL('./flex/flex_frame.glsl', import.meta.url), 'utf8')]).replaceAll('\\r\\n', '\\n')).toString(16);

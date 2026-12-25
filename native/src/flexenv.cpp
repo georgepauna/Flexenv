@@ -66,7 +66,7 @@ FIELDS(Eye, at, over)
 FIELDS(Light, sunTo, sun, secondTo, second, above, below, fog, glow, hue, thick, thins, floor, exposure, film, wind, speed, gusts, run, drowned, level, murk, underColor, underFades, snow, line, wet, pools, seed, year, drift, cloudFrom, cloudTakes)
 FIELDS(Told, uShade, uShadowTint, uMore, uGrade, uPoster, uExpose, uAbove, uBelow, uLine, uGround, uShore, uWaves, uWaveAgo, uWaveTime, uFoam, uSurf, uSteep, uIceAt, uTint, uShadeOf, uTakes, uDrops, uWeed, uWind, uRun, uTide, uFlood, uTo, uLight, uSkyRay, uSkyMie, uSkyLost, uSkyNight, uSkyEdge, uSkyMore, uSkyMost, uOwnDay, uOwnEdge, uOwnDusk, uZenith, uHorizon, uGlow)
 FIELDS(Moment, light, told, turned, changed)
-FIELDS(Finishing, line, lineColor, lineOwn, folds, hollows, corners, opens, bloom, smear, saturation, shadow)
+FIELDS(Finishing, line, lineColor, lineOwn, folds, hollows, corners, opens, bloom, smear, saturation, shadow, mixed, drawn)
 
 // (found by env::toJson and env::fromJson for what is of this namespace)
 template <class T> void write(std::string& out, const Named<T>& x) {
@@ -380,7 +380,8 @@ Answer<Finishing> finishing(double place, const std::string& look) {
   return answered([&] {
     const env::Look l = looked(of(place), look);
     const bool film = l.tone == "film";
-    return Finishing{.line = l.line, .lineColor = env::sky::lightOf(l.lineColor), .lineOwn = l.lineOwn, .folds = 0.5, .hollows = 0.85, .corners = film ? 0.16 : 0.05, .opens = film ? 0.9 : 0.35, .bloom = l.bloom, .smear = l.smear, .saturation = l.saturation, .shadow = env::sky::lightOf(l.shadow)};
+    return Finishing{.line = l.line, .lineColor = env::sky::lightOf(l.lineColor), .lineOwn = l.lineOwn, .folds = 0.5, .hollows = 0.85, .corners = film ? 0.16 : 0.05, .opens = film ? 0.9 : 0.35, .bloom = l.bloom, .smear = l.smear, .saturation = l.saturation, .shadow = env::sky::lightOf(l.shadow),
+                     .mixed = l.poster != 0 || l.saturation != 1 || l.warm != 0 || l.shadowed != 0 || l.fill != 0, .drawn = l.rim != 0 || l.hatch != 0 || l.contrast != 1};
   });
 }
 Answer<Vec2> woodsFrom() { return {env::paint::WOODS, {}}; }

@@ -1,6 +1,8 @@
 // Draws a place without a window, writes the picture and says how long it took: what the renderer is looked at with, on a desk and
-// on a phone. `view out.png [--place hills/3] [--size 960x600] [--eye x,z] [--up 1.7] [--way 200] [--tilt -12] [--to x,z] [--fov 55]
-// [--day 196] [--hour 10] [--weather clear] [--heavens twins] [--look real] [--quality medium] [--shadow 0] [--plain] [--flat] [--still] [--check] [--frames 60] [--card 0] [--run] [--fly 40]`
+// on a phone. `view out.png [--place hills/3] [--world fantasy] [--wide 256] [--size 960x600] [--eye x,z] [--up 1.7] [--way 200] [--tilt -12] [--to x,z] [--fov 55]
+// [--day 196] [--hour 10] [--weather clear] [--heavens twins] [--look real] [--quality medium] [--shadow 0] [--plain] [--flat] [--still] [--check] [--frames 60] [--card 0] [--run] [--fly 40] [--bare] [--samples 4] [--counts] [--fine 60]`
+// `--wide`: metres along a side of the place; `--bare`: all but the ground, so that the time of a frame with it less that of one without is what it costs.
+// `--counts`: what the card's driver says of each pipeline it makes (instructions, registers), where it can.
 // `--flat`: no shade in corners; `--still`: an eye that does not get used to the light; `--run`: the waves go on; `--fly`: and the eye goes so many metres a second. The eye stands `up` metres over what is under it; it looks to a place, or a way in degrees from north, clockwise, and up.
 #include "../flexenv_view.h"
 #include <chrono>
@@ -55,13 +57,55 @@ static VKAPI_ATTR VkBool32 VKAPI_CALL says(VkDebugUtilsMessageSeverityFlagBitsEX
   return VK_FALSE;
 }
 
+/** Stands between the renderer and the driver where pipelines are made, and prints what the driver tells of them. */
+namespace counted {
+static PFN_vkGetInstanceProcAddr get;
+static PFN_vkGetDeviceProcAddr from;
+static PFN_vkCreateGraphicsPipelines make;
+static VKAPI_ATTR VkResult VKAPI_CALL made(VkDevice d, VkPipelineCache c, uint32_t n, const VkGraphicsPipelineCreateInfo* i, const VkAllocationCallbacks* a, VkPipeline* o) {
+  std::vector<VkGraphicsPipelineCreateInfo> l(i, i + n);
+  for (auto& one : l) one.flags |= VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR;
+  const auto t = Clock::now();
+  const VkResult r = make(d, c, n, l.data(), a, o);
+  static int number = 0;
+  for (uint32_t k = 0; r == VK_SUCCESS && k < n; k++) {
+    std::printf("pipeline %d, made in %.0f ms\n", number++, ms(t));
+    const auto parts = (PFN_vkGetPipelineExecutablePropertiesKHR)from(d, "vkGetPipelineExecutablePropertiesKHR");
+    const auto numbers = (PFN_vkGetPipelineExecutableStatisticsKHR)from(d, "vkGetPipelineExecutableStatisticsKHR");
+    VkPipelineInfoKHR pi{VK_STRUCTURE_TYPE_PIPELINE_INFO_KHR, nullptr, o[k]};
+    uint32_t many = 0;
+    parts(d, &pi, &many, nullptr);
+    std::vector<VkPipelineExecutablePropertiesKHR> p(many, {VK_STRUCTURE_TYPE_PIPELINE_EXECUTABLE_PROPERTIES_KHR});
+    parts(d, &pi, &many, p.data());
+    for (uint32_t e = 0; e < many; e++) {
+      VkPipelineExecutableInfoKHR ei{VK_STRUCTURE_TYPE_PIPELINE_EXECUTABLE_INFO_KHR, nullptr, o[k], e};
+      uint32_t m = 0;
+      numbers(d, &ei, &m, nullptr);
+      std::vector<VkPipelineExecutableStatisticKHR> s(m, {VK_STRUCTURE_TYPE_PIPELINE_EXECUTABLE_STATISTIC_KHR});
+      numbers(d, &ei, &m, s.data()), std::printf("  %s:", p[e].name);
+      for (const auto& v : s) std::printf(" %s %.0f,", v.name, v.format == VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_FLOAT64_KHR ? v.value.f64 : (double)v.value.u64);
+      std::printf("\n");
+    }
+  }
+  return r;
+}
+static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL ofDevice(VkDevice d, const char* name) {
+  const auto f = from(d, name);
+  return std::string(name) == "vkCreateGraphicsPipelines" ? make = (PFN_vkCreateGraphicsPipelines)f, (PFN_vkVoidFunction)made : f;
+}
+static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL ofInstance(VkInstance i, const char* name) {
+  const auto f = get(i, name);
+  return std::string(name) == "vkGetDeviceProcAddr" ? from = (PFN_vkGetDeviceProcAddr)f, (PFN_vkVoidFunction)ofDevice : f;
+}
+}  // namespace counted
+
 int main(int argc, char** argv) {
-  std::string out = argc > 1 ? argv[1] : "view.png", quality = "medium", place = "hills/3", look = "real", heavens;
+  std::string out = argc > 1 ? argv[1] : "view.png", quality = "medium", place = "hills/3", look = "real", heavens, world;
   uint32_t W = 960, H = 600, which = ~0u;
-  int frames = 60, shadow = -1;
-  double x = 0, z = 0, up = 1.7, bearing = 0, tilt = 0, tx = 0, tz = 0, fly = 0;
+  int frames = 60, shadow = -1, samples = 0;
+  double x = 0, z = 0, up = 1.7, bearing = 0, tilt = 0, tx = 0, tz = 0, fly = 0, wide = 0, fine = 0;
   float fov = 55;
-  bool validate = false, plain = false, hollows = true, still = false, to = false, tilted = false, run = false;
+  bool validate = false, plain = false, hollows = true, still = false, to = false, tilted = false, run = false, bare = false, counts = false;
   flexenv::Begins begins;
   begins.hour = 10, begins.weather = "clear";
   for (int i = 2; i < argc; i++) {
@@ -71,6 +115,8 @@ int main(int argc, char** argv) {
     if (k == "--plain") { plain = true; continue; }
     if (k == "--run") { run = true; continue; }
     if (k == "--flat") { hollows = false; continue; }
+    if (k == "--bare") { bare = true; continue; }
+    if (k == "--counts") { counts = true; continue; }
     if (k == "--still") { still = true; continue; }
     i++;
     if (k == "--quality") quality = v;
@@ -85,6 +131,10 @@ int main(int argc, char** argv) {
     else if (k == "--card") which = (uint32_t)std::atoi(v);
     else if (k == "--place") place = v;
     else if (k == "--heavens") heavens = v;
+    else if (k == "--world") world = v;
+    else if (k == "--wide") wide = std::atof(v);
+    else if (k == "--fine") fine = std::atof(v);
+    else if (k == "--samples") samples = std::atoi(v);
     else if (k == "--eye") std::sscanf(v, "%lf,%lf", &x, &z);
     else if (k == "--up") up = std::atof(v);
     else if (k == "--way") bearing = std::atof(v) * 3.14159265358979 / 180;
@@ -135,9 +185,13 @@ int main(int argc, char** argv) {
   qi.queueCount = 1, qi.pQueuePriorities = &one;
   VkDeviceCreateInfo di{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
   di.queueCreateInfoCount = 1, di.pQueueCreateInfos = &qi, di.pEnabledFeatures = &use;
+  VkPhysicalDevicePipelineExecutablePropertiesFeaturesKHR tells{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PIPELINE_EXECUTABLE_PROPERTIES_FEATURES_KHR, nullptr, VK_TRUE};
+  const char* extra = VK_KHR_PIPELINE_EXECUTABLE_PROPERTIES_EXTENSION_NAME;
+  if (counts) di.pNext = &tells, di.enabledExtensionCount = 1, di.ppEnabledExtensionNames = &extra;
   Host host;
   check(vkCreateDevice(cards[best], &di, nullptr, &host.device), "a device");
   host.instance = instance, host.card = cards[best], host.get = get, host.features = use;
+  if (counts) counted::get = get, host.get = counted::ofInstance;
 #define D(n) const auto n = (PFN_##n)vkGetDeviceProcAddr(host.device, #n)
   D(vkGetDeviceQueue); D(vkCreateCommandPool); D(vkAllocateCommandBuffers); D(vkBeginCommandBuffer); D(vkEndCommandBuffer); D(vkQueueSubmit); D(vkCreateFence); D(vkWaitForFences); D(vkResetFences); D(vkDeviceWaitIdle); D(vkCreateQueryPool); D(vkCmdResetQueryPool); D(vkCmdWriteTimestamp); D(vkGetQueryPoolResults); D(vkCmdCopyImageToBuffer);
   VkQueue queue;
@@ -146,10 +200,13 @@ int main(int argc, char** argv) {
   Quality q = qualityOf(levelOf(quality.c_str()));
   if (plain) q.finish = false;
   if (shadow >= 0) q.shadow = shadow;
+  if (samples > 0) q.samples = samples;
   const auto t0 = Clock::now();
   flexenv::Asked asked;
   asked.place = place.substr(0, place.find('/')), asked.seed = std::atof(place.c_str() + place.find('/') + 1);
   if (!heavens.empty()) asked.heavens = heavens;
+  if (!world.empty()) asked.world = world;
+  if (wide > 0) asked.size = wide;
   const auto planned = flexenv::planned(asked);
   if (!planned) { std::fprintf(stderr, "%s\n", planned.why.c_str()); return 1; }
   std::printf("planned in %.0f ms\n", ms(t0));
@@ -170,7 +227,7 @@ int main(int argc, char** argv) {
   Gpu gpu(host);
   Stage stage(gpu, q);
   flexenv::ViewOptions options;
-  options.look = look;
+  options.look = look, options.fine = (float)fine;
   // (a look asks the finish for its own numbers, and the view that knows them is made for the finish's picture: so its place is asked first)
   Look finishing;
   {
@@ -233,7 +290,7 @@ int main(int argc, char** argv) {
   }
   const Target target = finished ? finish->target() : Target{pass, 0, S};
 
-  std::vector<double> cpu[2], card, parts[3];
+  std::vector<double> cpu[2], card, parts[3], whole;
   {
     const auto t1 = Clock::now();
     flexenv::View land(gpu, stage, target, planned->model, options);
@@ -260,10 +317,13 @@ int main(int argc, char** argv) {
     VkQueryPool times;
     vkCreateQueryPool(host.device, &qp, nullptr, &times);
     int left = frames, all = 0;
+    auto last = Clock::now();
     double ready = 0;
     for (; left > 0; all++) {
       const uint32_t s = (uint32_t)all % 2;
       vkWaitForFences(host.device, 1, &fences[s], VK_TRUE, ~0ull), vkResetFences(host.device, 1, &fences[s]);
+      if (left < frames - 4) whole.push_back(ms(last));
+      last = Clock::now();
       if (left < frames - 2) { uint64_t v[6]; if (vkGetQueryPoolResults(host.device, times, s * 6, 6, sizeof v, v, 8, VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) { const double t = gpu.card.limits.timestampPeriod / 1e6; card.push_back((double)(v[5] - v[0]) * t); for (int k = 0; k < 3; k++) parts[k].push_back((double)(v[k + 2] - v[k + 1]) * t); } }
       VkCommandBuffer cmd = cmds[s];
       VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
@@ -289,7 +349,8 @@ int main(int argc, char** argv) {
       const VkViewport vp{0, 0, (float)W, (float)H, 0, 1};
       const VkRect2D sc{{0, 0}, {W, H}};
       gpu.vk.CmdSetViewport(cmd, 0, 1, &vp), gpu.vk.CmdSetScissor(cmd, 0, 1, &sc);
-      land.draw(cmd), stamp(2), land.waters(cmd), stamp(3);
+      if (!bare) land.draw(cmd);
+      stamp(2), land.waters(cmd), stamp(3);
       if (finished) {
         finish->end(cmd);
         rb.renderPass = shown, rb.framebuffer = shownInto, rb.clearValueCount = 0;
@@ -319,6 +380,7 @@ int main(int argc, char** argv) {
     const auto mid = [](std::vector<double> v) { if (v.empty()) return 0.0; std::sort(v.begin(), v.end()); return v[v.size() / 2]; };
     std::printf("%s, %s, %ux%u: all there after %.0f ms and %d frames\n", gpu.card.deviceName, quality.c_str(), W, H, ready, all - frames);
     const flexenv::Drawing& d = land.drawing();
+    std::printf("a frame takes %.2f ms by the clock\n", mid(whole));
     std::printf("card %.3f ms (ground %.3f, sky and water %.3f, finish %.3f), processor %.3f ms to look round (at most %.3f) and %.3f to record\n", mid(card), mid(parts[0]), mid(parts[1]), mid(parts[2]), mid(cpu[0]), cpu[0].empty() ? 0 : *std::max_element(cpu[0].begin(), cpu[0].end()), mid(cpu[1]));
     std::printf("%u tiles and %u sheets of water; %u draws of %u triangles; meshes %.1f MB, surfaces %.1f MB, all of it %.1f MB%s%s\n", d.tiles, d.sheets, d.draws, d.triangles, d.meshes / 1e6, d.surfaces / 1e6, gpu.taken() / 1e6, d.why.empty() ? "" : "; could not be made: ", d.why.c_str());
     png(out.c_str(), back.memory.at, W, H);

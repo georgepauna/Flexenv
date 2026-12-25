@@ -367,7 +367,7 @@ describe('the shader of the ground', () => {
     for (const facet of [false, true]) for (const wooded of [false, true]) {
       const m = dress(new MeshStandardMaterial(), makeAir(), groundMore({ facet, mixes: 3, sides: true, close: true, stretch: 8 }, {}, wooded)), s = { ...ShaderLib.standard, uniforms: {} } as unknown as WebGLProgramParametersWithUniforms;
       m.onBeforeCompile(s, null as never);
-      for (const said of ['vCloudy * hillsLit(vPlace)', 'float roughnessFactor = groundRough', 'normal = normalize((viewMatrix * vec4(groundWay', '*= groundShut', facet ? 'texelFetch(uFacets' : 'lying(L.x, at', 'texture2D(uCrowns']) expect(s.fragmentShader).toContain(said);
+      for (const said of ['vCloudy * hillsLit(vPlace)', 'float roughnessFactor = groundRough', 'normal = normalize((viewMatrix * vec4(groundWay', '*= groundShut', facet ? 'texelFetch(uFacets' : 'Found next = lying(', 'texture2D(uCrowns']) expect(s.fragmentShader).toContain(said);
       for (const said of ['slid = slidBy()', 'transformed.y = mix(position.y, morph, slid)', 'float slidBy()']) expect(s.vertexShader).toContain(said);
       for (const gone of ['#include <map_fragment>', '#include <roughnessmap_fragment>', '#include <normal_fragment_maps>', '#include <shadowmap_pars_fragment>']) expect(s.fragmentShader).not.toContain(gone);
       expect(s.vertexShader.includes('uWoods, ivec2')).toBe(true), expect(s.vertexShader.includes('#define WOODED')).toBe(wooded);

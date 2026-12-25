@@ -46,6 +46,10 @@ export interface Surfaces {
 export const SURFACES_GLSL = /* glsl */ `
 uniform highp sampler2DArray uColors; uniform highp sampler2DArray uDetails; uniform highp sampler2D uKinds;
 #define kindOf(layer, row) texelFetch(uKinds, ivec2(int(layer), row), 0)
+/* what makes the colour of its whole picture white; what the year does to it; and what it takes to go over to its other colour, with that of the year in it. (Another renderer may have them ready) */
+#define overOf(layer) (1.0 / max(textureLod(uColors, vec3(0.5, 0.5, layer), 16.0).rgb, 0.003))
+#define turnedOf(layer) kindOf(layer, 4).rgb
+#define otherOf(layer) (kindOf(layer, 3).rgb / max(kindOf(layer, 2).rgb, vec3(0.01)) * kindOf(layer, 4).rgb)
 `;
 
 export { turnOf } from '../paint/ground';

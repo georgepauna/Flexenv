@@ -372,6 +372,8 @@ struct Finishing {
   Vec3 lineColor{};
   double lineOwn = 0, folds = 0, hollows = 0, corners = 0, opens = 0, bloom = 0, smear = 0, saturation = 0;
   Vec3 shadow{};
+  /** Whether the look mixes pigments and the light of the shade in its own way; and whether it has a pen, light round the edge of things, or a contrast of its own. A shader may leave out what a look has not. */
+  bool mixed = false, drawn = false;
 };
 
 // ---- the questions ---------------------------------------------------------------------------------------
