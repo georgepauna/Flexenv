@@ -1,8 +1,7 @@
-// The core as C++: made from the TypeScript, built, and held to every fingerprint of tests/prints.json. `npm run native`; needs a
-// compiler with C++20 and CMake, and once `npm ci --prefix native`. Which compiler is CMake's to choose, or by CMAKE_GENERATOR and CXX.
+// The core in C++ (native/src): built, and held to every fingerprint of tests/prints.json. `npm run native`; needs a compiler with
+// C++20 and CMake. Which compiler is CMake's to choose, or by CMAKE_GENERATOR and CXX.
 // `npm run native -- view picture.png --place island/2 …` builds the Vulkan renderer instead and draws a place (native/vulkan/test/view.cpp).
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
 import { availableParallelism, freemem } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
@@ -20,11 +19,10 @@ const step = async (name: string, what: string, args: string[]): Promise<string>
   return said;
 };
 
-if (!existsSync(at('native/node_modules/typescript'))) console.error('first: npm ci --prefix native'), process.exit(1);
 // (a compiler may take a gigabyte for one of the long files)
 const many = Math.max(1, Math.min(availableParallelism() >> 1, Math.floor(freemem() / 2 ** 30)));
 const [what = 'prints', ...more] = process.argv.slice(2), program = `${build}/bin/${what}${process.platform === 'win32' ? '.exe' : ''}`;
-for (const line of (await step('made into C++ and set up', 'cmake', ['-S', at('native'), '-B', build])).split('\n')) if (/functions:|structs|left out/.test(line)) console.log(line.replace(/^-- /, ''));
+for (const line of (await step('set up', 'cmake', ['-S', at('native'), '-B', build])).split('\n')) if (/left out/.test(line)) console.log(line.replace(/^-- /, ''));
 await step('built', 'cmake', ['--build', build, '--config', 'Release', '--target', what, '--parallel', String(many)]);
 if (what !== 'prints') {
   const { code, said } = await run(program, more);

@@ -1,7 +1,8 @@
 #include "flexenv_view.h"
 #include "flexenv_shaders.h"
-#include "rt.h"
+#include <algorithm>
 #include <condition_variable>
+#include <cstring>
 #include <deque>
 #include <map>
 #include <mutex>
@@ -23,12 +24,6 @@
 namespace flexenv {
 using namespace flex;
 namespace {
-
-/**
- * Asks the core for something that takes several texts or objects. Its garbage collector looks for what is in use from where the core was entered
- * on, and a compiler may lay what is asked above that: the first of it was then thrown away while the last was made. So it is entered here already.
- */
-template <class Do> auto kept(Do ask) { const js::flexenv::Enter in; return ask(); }
 
 V3 v3(const std::array<double, 3>& a) { return {(float)a[0], (float)a[1], (float)a[2]}; }
 template <size_t N, class T> void put(float (&o)[N], const T& v) { for (size_t i = 0; i < N && i < v.size(); i++) o[i] = (float)v[i]; }
@@ -283,7 +278,7 @@ struct View::Inside {
         const auto j = std::min_element(queue.begin(), queue.end(), [](const Job& a, const Job& b) { return a.near < b.near; });
         d.job = std::move(*j), queue.erase(j);
       }
-      try { kept([&] { make(*mine, d); }); } catch (const std::exception& e) { d.why = e.what(); }
+      try { make(*mine, d); } catch (const std::exception& e) { d.why = e.what(); }
       std::lock_guard<std::mutex> l(lock);
       done.push_back(std::move(d));
     }
@@ -682,7 +677,7 @@ struct View::Inside {
   void light(Frame& f, const State& s) {
     const M4 back = undone(f.view);
     eye = back.at({0, 0, 0}), way = back.along({0, 0, -1});
-    auto m = kept([&] { return flexenv::moment(place, s, options.look, begun ? facts.low : 0, {{eye.x, eye.y, eye.z}, water}, 14); });
+    auto m = flexenv::moment(place, s, options.look, begun ? facts.low : 0, {{eye.x, eye.y, eye.z}, water}, 14);
     if (!m) throw Refused(m.why);
     const Light& l = m->light;
     const V3 above = v3(l.above), below = v3(l.below);

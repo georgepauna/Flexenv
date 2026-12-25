@@ -6,11 +6,11 @@ It is C++ as somebody would write it who knows the language: structs with typed 
 
 ## Names
 
-Everybody writes against headers somebody else is writing at the same time, so a name follows from the TypeScript alone:
+A name follows from the TypeScript alone, so that nobody has to look for it:
 
 - **Namespaces** by folder: `src/*.ts`, `src/look` and whatever a `types.h` declares are `env` itself (`env::Land`, `env::Mesh`, `env::Species`, `env::lerp`). Everything else is in its folder's: `env::land::heightAt`, `sky`, `surface`, `rocks`, `flora`, `scatter`, `mesh`, `game`, `fields`, `catalogue` (its `places/` too), `planning`, `paint`. Under `flora` there are `flora::ground`, `flora::low` and `flora::trees`. What a file does not export is in an unnamed namespace. An `index.h` includes what `index.ts` exports from other files.
 - **Functions, fields, constants, types**: the same name, letter for letter. Where C++ has the word for itself, `_` is put behind it: `long_`, `short_`, `int_`, `default_`, `new_`. (`FIELDS` leaves it off again.)
-- **The types several folders share are written**: `model.h`, `request.h`, `geom.h`, `land/types.h`, `sky/types.h`, `scatter/types.h`, `fields/types.h`, `game/types.h`, `flora/types.h`, `flora/registry.h`, `rocks/types.h`, `surface/types.h`, `mesh/types.h`, `mesh/build.h` (`Sink`, `ball`, `cross`, `unit`), `look/index.h`, `own.h`. Read them first. Other types are declared in the header of the file that has them.
+- **The types several folders share** are in `model.h`, `request.h`, `geom.h`, `land/types.h`, `sky/types.h`, `scatter/types.h`, `fields/types.h`, `game/types.h`, `flora/types.h`, `flora/registry.h`, `rocks/types.h`, `surface/types.h`, `mesh/types.h`, `mesh/build.h` (`Sink`, `ball`, `cross`, `unit`), `look/index.h`, `own.h`. Other types are declared in the header of the file that has them.
 - **An interface** is a struct with the fields in the same order, so that it can be written `{.at = p, .radius = 3}`. A field that may be missing is `Opt<T>`; one that is there and may be null is `OrNull<T>`. Whatever ends up in a fingerprint (everything public that is given back) has `FIELDS(Name, a, b, …)` right below it in the same namespace.
 - **A union by `kind`** is a `OneOf` of structs: `if (const auto* r = f.as<form::Range>())`, `forms.push_back(form::Hollow{.at = at, …})`, `w.as<work::Way>()`.
 - **A union of words** is a `Str`. In a loop over many, compare once before it and keep a `bool` or an `int`.
@@ -46,7 +46,7 @@ python native/port.py check plant plantOf --match oak     # builds what these ki
 python native/port.py dump plant --match '"oak","variant":0'   # and says which number is the first that differs, and where
 ```
 
-- `MAKES` in `tests/support/prints.ts` says what each kind of ask gives. Its C++ is `test/makes/<kind>.cpp`, a few lines each (look at `noise.cpp` and `table_LOOKS.cpp`): whoever writes the part writes them.
-- Write the headers of all your files first, with everything they export. Then the bodies, each compiled as soon as it is written, in the background while you write the next.
-- Touch only your own files. A fault in somebody else's: tell whoever gave you the work what it is and what it should be, and go on with the rest.
+- `MAKES` in `tests/support/prints.ts` says what each kind of ask gives. Its C++ is `test/makes/<kind>.cpp`, a few lines each (look at `noise.cpp` and `table_LOOKS.cpp`): whoever adds a kind there adds it here.
+- A change begins in the TypeScript, for that is what makes the prints: change it, look at what it makes, `npm run prints`, then the file of the same name here, in the same commit.
+- The prints are a choice of all there is to ask. After a change to something large, ask both for a few hundred things more: other seeds, sizes, works, levels.
 - What differs: `dump` first, then think. The first number that differs says which piece and where on it. To see inside a function, print the same number on both sides.

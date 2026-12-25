@@ -165,7 +165,11 @@ Sheet told(const env::mesh::Sheet& s) { return {floats(s.position), floats(s.dep
 Answer<Plan> planned(const Asked& request) {
   return answered([&] {
     env::Json ask = env::parseJson(json(request));
-    if (env::Json* works = ask.names.find("works")) *works = env::parseJson(*request.works);
+    if (request.works) {
+      // (as JSON of their own, and what is wrong with them said last)
+      std::erase_if(ask.names, [](const auto& e) { return e.first == "works"; });
+      ask.names.push_back({"works", env::parseJson(*request.works)});
+    }
     const env::Planned p = env::plan(ask);
     return Plan{env::toJson(*p.model), env::fromJson<Report>(env::toJson(p.report))};
   });

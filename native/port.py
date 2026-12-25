@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); SRC = os.path.join(ROOT, 'native', 'src'); OUT = os.path.join(ROOT, 'native', 'build-port')
 CXX = os.environ.get('CXX') or shutil.which('g++') or sys.exit('no g++ here: name a compiler in CXX')
-FLAGS = ['-std=c++20', '-O1', '-ffp-contract=off', '-Wall', '-Wextra', '-Wno-unused-parameter', '-Wno-unused-function', '-Wno-missing-field-initializers', '-Wno-parentheses', '-Wno-sign-compare', *(['-Wa,-mbig-obj'] if os.name == 'nt' else [])]
+FLAGS = ['-std=c++20', '-O1', '-ffp-contract=off', '-DFLEX_CLIP=flexenv_clip', '-Wall', '-Wextra', '-Wno-unused-parameter', '-Wno-unused-function', '-Wno-missing-field-initializers', '-Wno-parentheses', '-Wno-sign-compare', *(['-Wa,-mbig-obj'] if os.name == 'nt' else [])]
 if os.name == 'nt': os.environ['PATH'] = os.path.dirname(CXX) + os.pathsep + os.environ['PATH']
 NOWIN = 0x08000000 | 0x00000080 if os.name == 'nt' else 0  # no window, high priority: windowless programs are kept on the slow cores otherwise
 SLOTS = 6  # compilers at once, however many use this tool
