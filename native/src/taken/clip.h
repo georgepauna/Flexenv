@@ -1,6 +1,7 @@
 // The polygon clipping the library uses, on plain points: polygon-clipping 0.15.7 (over splaytree 3.2.4 and the exact
 // orientation test of robust-predicates 3.0.3), with the same comparisons in the same order and so the same numbers to the last
-// bit. It stands on nothing but the standard library, so another project can take clip.h and clip.cpp as they are.
+// bit. It stands on the standard library and on `Kept` (kept.h), which clip.cpp uses twice for what a thread
+// keeps; another project that takes clip.h and clip.cpp takes that too, or a plain `thread_local` where it is not built with MinGW.
 #pragma once
 #include <array>
 #include <vector>

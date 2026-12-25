@@ -1,5 +1,5 @@
 // Outlines laid over one another (polygon-clipping, which src/fields and src/game ask). `taken/clip.h` and `taken/clip.cpp` are Flexitect's,
-// unchanged: they stand on nothing but the standard library, and what is changed in them is changed there.
+// unchanged: they stand on the standard library and on `kept.h`, which is Flexitect's as well, and what is changed in them is changed there.
 #pragma once
 #include "geom.h"
 #include "taken/clip.h"

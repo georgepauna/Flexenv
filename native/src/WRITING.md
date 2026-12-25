@@ -25,6 +25,7 @@ A name follows from the TypeScript alone, so that nobody has to look for it:
 - **A `WeakMap`** by a land, a raster, a `Laid` or a model is a type of your own kept beside that thing: `land.side.keep<Index>([&] { return makeIndex(land); })`, `land.height.side().keep<Going>(…)`, `model.side…`. What is kept may point to the thing it is kept beside. A copy of a land begins with nothing beside it, so put things there when it is a `LandPtr` already. One type has one place: two caches need two types.
 - **What is kept beside a thing must not own that thing**, or neither is ever freed. Beside a raster (`land.height.side()`, for all lands that differ in works alone) it often needs the land: keep a copy of the land whose raster does not count, `Land own = land; own.height = land.height.unowned();`, never a `LandPtr` and never a pointer to the land that happened to ask first (that one may go while another lives on). Beside a `Laid` keep a `const Laid*`.
 - **A `Map` for the whole program** (plants, rocks, balls) is `static Once<Key, T> kept; return kept.of(key, [&] { … });`: any thread may ask. No other state outlives a call. Scratch arrays at the head of a file are locals.
+- **What a thread keeps for itself** is a `Kept<T>` (`kept.h`), never a plain `thread_local` with a destructor: built by MinGW's GCC such a one breaks the heap when the thread ends. `test/ends.cpp` holds it to that.
 
 ## The same bits
 

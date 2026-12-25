@@ -23,11 +23,13 @@ const step = async (name: string, what: string, args: string[]): Promise<string>
 const many = Math.max(1, Math.min(availableParallelism() >> 1, Math.floor(freemem() / 2 ** 30)));
 const [what = 'prints', ...more] = process.argv.slice(2), program = `${build}/bin/${what}${process.platform === 'win32' ? '.exe' : ''}`;
 for (const line of (await step('set up', 'cmake', ['-S', at('native'), '-B', build])).split('\n')) if (/left out/.test(line)) console.log(line.replace(/^-- /, ''));
-await step('built', 'cmake', ['--build', build, '--config', 'Release', '--target', what, '--parallel', String(many)]);
+await step('built', 'cmake', ['--build', build, '--config', 'Release', '--target', ...(what === 'prints' ? ['prints', 'ends'] : [what]), '--parallel', String(many)]);
 if (what !== 'prints') {
   const { code, said } = await run(program, more);
   console.log(said.trim()), process.exit(code);
 }
+const ends = await run(program.replace(/prints(?=[^/]*$)/, 'ends'), []);
+console.log(ends.said.trim() || `threads that end: broke off with ${ends.code}`);
 const parts = Math.min(many, 10), from = performance.now();
 const said = await Promise.all(Array.from({ length: parts }, (_, k) => run(program, [at('tests/prints.json'), String(k), String(parts)])));
 let all = 0, other = 0, ms = 0;
@@ -38,4 +40,4 @@ for (const { said: s } of said) for (const line of s.split(/\r?\n/)) {
 }
 const broke = said.filter((s) => s.code > 1).length;
 console.log(`${all} cases in ${((performance.now() - from) / 1000).toFixed(1)} s (${(ms / 1000).toFixed(1)} s of work in ${parts} parts): ${other} other${broke ? `, and ${broke} parts broke off` : ''}`);
-process.exitCode = other || broke || !all ? 1 : 0;
+process.exitCode = other || broke || !all || ends.code ? 1 : 0;

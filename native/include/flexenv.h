@@ -418,7 +418,7 @@ FLEXENV_JSON(Told) FLEXENV_JSON(Moment) FLEXENV_JSON(Finishing)
 
 /** Makes the library ready, which the first call does otherwise: some hundredths of a second. */
 void start();
-/** Lets go of every place that is held on this thread. A thread that ends does it by itself. What was handed out stays. */
+/** Lets go of every place that is held on this thread. A thread that ends does it by itself, but not where MinGW's GCC built it: there it has to ask for this, or its places stay in memory. What was handed out stays. */
 void leave();
 
 }  // namespace flexenv

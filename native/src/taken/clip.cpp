@@ -25,6 +25,7 @@
 // robust-predicates 3.0.3, by Vladimir Agafonkin: given to the public domain (the Unlicense), after the public domain
 // code of Jonathan Richard Shewchuk.
 #include "clip.h"
+#include "../kept.h"
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -51,7 +52,7 @@ struct Arena {
   }
 };
 /** What a thread clips with. */
-Arena& arena() { static thread_local Arena a; return a; }
+Arena& arena() { static thread_local flexitect::in::Kept<Arena> a; return a(); }
 template <class T> T* make() { return new (arena().take(sizeof(T))) T(); }
 template <class T> struct List {
   T* d = nullptr;
@@ -282,7 +283,7 @@ struct Run {
   int multis;
   double ids;
 };
-Run& now() { static thread_local Run r; return r; }
+Run& now() { static thread_local flexitect::in::Kept<Run> r; return r(); }
 [[noreturn]] void broken(const char* why) { throw std::runtime_error(why); }
 /** Rings that lie round one another go round in circles in the package, until JavaScript's stack is full and it throws: here they are counted. */
 struct Deep {

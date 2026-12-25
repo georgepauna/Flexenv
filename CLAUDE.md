@@ -37,7 +37,7 @@ npm run dev                    # http://localhost:5200/sheet.html
 - Coordinates: metres, +Y up, sea at y = 0, north is -Z, east +X. Plan points are `[x, z]`. A turn is about +Y as three.js's `rotation.y`.
 - **Look at what you make**: a sheet, opened, for anything drawn.
 - Registering is a side effect of importing: a module that registers is imported from `src/core.ts` and matched by `sideEffects`.
-- **`native/src` is the same core in C++, by hand, file for file** (`docs/NATIVE.md`): a change to a rule in `src/` is made in both, in one commit, and `npm run native` is run. Read `native/src/WRITING.md` before writing there. `native/vulkan/flex` and `native/src/taken` are shared with Flexitect: never change them here alone.
+- **`native/src` is the same core in C++, by hand, file for file** (`docs/NATIVE.md`): a change to a rule in `src/` is made in both, in one commit, and `npm run native` is run. Read `native/src/WRITING.md` before writing there. `native/vulkan/flex`, `native/src/taken` and `native/src/kept.h` are shared with Flexitect: never change them here alone.
 - **GLSL in `src/three` and `src/sky` is drawn by WebGL and by Vulkan**: `npm run shaders` after a change, and look at both. Numbers a shader is told, which know no engine, are worked out in `src/paint`.
 - The words of worlds (`src/catalogue/worlds.ts`) are shared with the two siblings: never rename one here alone. `tests/words.json` is the shared list; change it in all three or not at all.
 - Code style: compact, a comment where the *why* is not obvious, no banners.

@@ -2,6 +2,7 @@
 #include "catalogue/places.h"
 #include "flora/index.h"
 #include "json.h"
+#include "kept.h"
 #include "land/index.h"
 #include "look/index.h"
 #include "mesh/country.h"
@@ -119,10 +120,10 @@ struct Held {
   env::P3 sun{9, 9, 9};
   std::vector<double> mood;
 };
-thread_local std::map<int, Held> held;
+std::map<int, Held>& held() { static thread_local flexitect::in::Kept<std::map<int, Held>> mine; return mine(); }
 thread_local int last = 0;
 Held& of(double place) {
-  if (const auto h = held.find(static_cast<int>(place)); h != held.end()) return h->second;
+  if (const auto h = held().find(static_cast<int>(place)); h != held().end()) return h->second;
   throw env::Refused("no place " + env::text(place) + " on this thread");
 }
 const env::Land& landOf(double place) {
@@ -178,11 +179,11 @@ Answer<double> hold(const std::string& model, bool land) {
   return answered([&] {
     Held h{.model = std::make_shared<const env::Model>(env::fromJson<env::Model>(model))};
     if (land) h.land = env::land::shape(h.model);
-    held.emplace(++last, std::move(h));
+    held().emplace(++last, std::move(h));
     return double(last);
   });
 }
-Answer<bool> letGo(double place) { held.erase(static_cast<int>(place)); return {true, {}}; }
+Answer<bool> letGo(double place) { held().erase(static_cast<int>(place)); return {true, {}}; }
 
 Answer<Facts> facts(double place) {
   return answered([&] {
@@ -385,6 +386,6 @@ Answer<Finishing> finishing(double place, const std::string& look) {
 Answer<Vec2> woodsFrom() { return {env::paint::WOODS, {}}; }
 
 void start() { env::SPECIES(), env::growerOf("boughs"), env::rocks::ROCKS(), env::surface::SURFACE_INFO(), env::LOOKS(), env::catalogue::PLACES(); }
-void leave() { held.clear(); }
+void leave() { held().clear(); }
 
 }  // namespace flexenv
