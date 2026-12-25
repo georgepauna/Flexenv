@@ -89,7 +89,7 @@ const job = (kind: JobKind) => (q: Ask, land?: Land): unknown => doJob(land!, ki
 export const TABLES = { BIOMES: env.BIOMES, WORLDS: env.WORLDS, HEAVENS: env.HEAVENS, WEATHERS: env.WEATHERS, SPECIES: env.SPECIES, ROCKS: env.ROCKS, SURFACE_INFO: env.SURFACE_INFO, LOOKS: env.LOOKS };
 
 /** What answers each kind of ask, from the bottom up: where several differ, the first is the one to look at. Of those `apart`, each field has a print of its own. */
-const MAKES: Record<string, { does: (q: Ask, land?: Land) => unknown; apart?: true }> = {
+export const MAKES: Record<string, { does: (q: Ask, land?: Land) => unknown; apart?: true }> = {
   maths: { does: (q) => Float64Array.from((q.at as number[][]) ?? drawn(q as Draws), (n) => MATHS[q.fn](...(n as unknown as number[]))) },
   rng: { does: (q) => ((r) => Float64Array.from({ length: q.count }, () => r()))(rng(q.seed)) },
   hash: { does: (q) => (q.names as string[]).map((n) => hash(q.seed, n)) },
