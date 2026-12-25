@@ -150,7 +150,7 @@ env::Weather weatherOf(const Weather& w) { return {.cloud = w.cloud, .dark = w.d
 Weather told(const env::Weather& w) { return {.cloud = w.cloud, .dark = w.dark, .falls = w.falls, .hard = w.hard, .sight = w.sight, .lies = w.lies, .haze = w.haze, .tints = w.tints, .wind = w.wind, .gusts = w.gusts, .thunder = w.thunder}; }
 env::State stateOf(const State& s) {
   env::State o{.time = s.time, .day = s.day, .hour = s.hour, .weather = weatherOf(s.weather), .run = s.run, .tide = s.tide, .flood = s.flood, .snow = s.snow, .wet = s.wet, .ice = s.ice};
-  if (s.wind) o.wind = env::State::Blow{s.wind->to, s.wind->speed};
+  if (s.wind) o.wind = env::Blows{s.wind->to, s.wind->speed};
   return o;
 }
 State told(const env::State& s) {

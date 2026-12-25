@@ -6,62 +6,55 @@
 
 Two libraries in C++20, for a game that has no JavaScript in it:
 
-- **The core**: plan, land, scatter, plants, rocks, surfaces, meshes, game data. No graphics and no dependency. It is made from the TypeScript by a program ([below](#the-core)).
+- **The core**: plan, land, scatter, plants, rocks, surfaces, meshes, game data. No graphics and no dependency. It is written by hand, file for file with the TypeScript ([below](#the-core)).
 - **The renderer**: takes what the core makes and records it into the game's command buffers. It opens no window, owns no device and shows no picture.
 
-The TypeScript stays the reference, and the view for three.js stays. A rule is changed there and nowhere else. `tests/prints.json` has a fingerprint of everything the core makes, with what was asked for; the C++ is right when it gives the same ones ([DEVELOPMENT.md](DEVELOPMENT.md#fingerprints)). Pictures are not compared so: two shader compilers do not agree on the last bit.
+The TypeScript stays the reference, and the view for three.js stays. A rule is changed there first, and then in the C++. `tests/prints.json` has a fingerprint of everything the core makes, with what was asked for; the C++ is right when it gives the same ones ([DEVELOPMENT.md](DEVELOPMENT.md#fingerprints)). Pictures are not compared so: two shader compilers do not agree on the last bit.
 
 It is no export: there is no file between the two, and none for another engine.
 
 ## The core
 
 ```bash
-npm ci --prefix native     # once: the TypeScript 5 that the translator asks for types
-npm run native             # makes the C++, builds it and asks it for every fingerprint
+npm run native             # builds it and asks it for every fingerprint
 ```
 
-CMake makes the C++ itself, whenever a file in `src/` is newer than what was made of it, so a game takes `native/` into its own build with `add_subdirectory` and links `flexenv_core`, or `flexenv_vulkan` for the renderer too. With `FLEXENV_GEN` set to a folder that has the C++ already, neither Node nor TypeScript is asked for.
+It is C++20 as one writes it by hand, in `native/src`: a file for each file of `src/` that knows no engine, with the same names in the same order. It asks for CMake and a compiler, and for no Node and no other library. A game takes `native/` into its own build with `add_subdirectory` and links `flexenv_core`, or `flexenv_vulkan` for the renderer too. What it calls is `flexenv.h`, which stands by itself: standard types, and none of the library's own headers.
 
-It needs CMake and a compiler with C++20. GCC 13 and MSVC 14.44 on Windows and Clang 14 on Linux each give all 2,260 fingerprints. CMake takes MSVC on Windows by itself, which is the slowest at building it: three to four minutes, and GCC one. `CMAKE_GENERATOR="MinGW Makefiles" CXX=g++` asks for GCC, and `NATIVE_BUILD` names another folder to build in.
+GCC 13 and MSVC 19.44 on Windows and Clang 14 on Linux build it, and all of them give the 2,260 fingerprints. Whatever the compiler, `-ffp-contract=off` (`/fp:precise`) belongs to it: `CMakeLists.txt` sets it for the library, and a build of one's own has to.
 
 | In `native/` | |
 |---|---|
-| `translate/` | makes C++ from TypeScript, by the types TypeScript's own compiler finds. What it cannot say it names, with file and line, and ends with 1 |
-| `flexenv.ts` | what a game in C++ is given of the core, and what the renderer asks of it: `flexenv.h` is made from it |
-| `js/` | what of JavaScript the made code stands on: numbers, text, objects, lists, memory, and a twin of `polygon-clipping`. A program with two libraries that do so gives each a name for it (`JS_ABI`, here `flexenv`) |
-| `prints/` | a program that asks the C++ for every case of `tests/prints.json` |
-| `vulkan/` | the renderer; in `flex/` what it has in common with Flexitect: the card, the frame, the finish |
-| `build/` | what is made, the C++ in its `gen/`; not kept in the repository |
+| `include/flexenv.h` | what a game is given of the core, and what the renderer asks of it |
+| `src/` | the core. [`WRITING.md`](../native/src/WRITING.md) says how it is written, and what keeps the bits the same |
+| `src/test/` | the program that asks it for every case of `tests/prints.json` |
+| `port.py` | the same for whoever is writing: compiles single files, asks for one kind of case, and shows the first number that is other |
+| `vulkan/` | the renderer; in `flex/` what it has in common with Flexitect, where it is looked after: the card, the frame, the finish. Do not change that here alone |
+| `build/` | what is built; not kept in the repository |
 
-`translate/`, `js/` and `vulkan/flex/` are the same files in Flexitect, where they are looked after: do not change them here alone.
+**A rule that changes in `src/` changes in `native/src` in the same commit.** The way there:
 
-`src/core.ts` is what is made into C++: all of the library but what only JavaScript has a use for, which `src/index.ts` adds (packing a land for a worker, and the queue with its promises). So in what `src/core.ts` reaches:
+1. Change the TypeScript, look at what it makes, and write the prints anew (`npm run prints`).
+2. Change the file of the same name in `native/src`.
+3. `python native/port.py check plantOf plant` asks for the kinds that are other; `dump` in place of `check` says which number is the first. Then `npm run native`, all of it.
 
-- no `async`, no promises, no workers, no `TextEncoder`;
-- no class that is gone through with `for ... of`: the translator has no word for its iterator, and says where it met one. A `Cover` is gone through by its `ids` and `shares`;
-- a list of numbers that is read at every point names its kind (`Float32Array`, not `ArrayLike<number>`) and stands under a `const` name: then C++ asks once what it is, and else at every read;
-- a function that is kept must not change the counter of the loop it was made in;
-- a module is no object to look a name up in.
+Not in C++ is what only JavaScript has a use for: packing a land for a worker, the queue with its promises, and `src/three/`. What is made in pieces there (a `function*`, behind `prepare`) is made in one go here: in a game that belongs on a thread of its own. Two things are other than there, and neither makes a place other: the `variant` of a plant or rock asked for with a fraction loses it, and a name in a refusal that is cut short may be cut within a letter outside ASCII.
 
-What is made in pieces in JavaScript (a `function*`, behind `prepare`) is made in one go in C++: the first pieces of a land then come as one long one, which in a game belongs on a thread of its own.
+**How fast it is**, against Node, both on one thread and at the same moment:
 
-**It is faster than Node, at every kind of thing that takes long enough to be timed.** A fifth of the fingerprints on one thread, GCC 13 beside Node 24, both at the same moment and each on a fast core of its own, the better of two runs:
+| | C++ | Node | |
+|---|---|---|---|
+| lands | 9.3 s | 28.8 s | 3.1 times |
+| ground and water | 0.6 | 3.5 | 5.6 |
+| what stands and lies, and where to put it | 0.8 | 4.9 | 6.5 |
+| plants and leaves | 1.1 | 9.6 | 8.5 |
+| rocks | 0.7 | 6.0 | 8.3 |
+| surfaces | 1.0 | 6.4 | 6.7 |
+| game data | 0.8 | 4.5 | 5.3 |
 
-| | C++ | Node |
-|---|---|---|
-| all of it | 4.2 s | 6.7 s |
-| 10 lands | 1.9 s | 2.6 s |
-| 160 plants | 0.58 s | 0.84 s |
-| 60 surfaces | 0.38 s | 0.53 s |
-| 33 rocks | 0.29 s | 0.56 s |
-| 14 tiles of ground | 0.20 s | 0.41 s |
-| 56 leaves | 0.14 s | 0.30 s |
+That is GCC at `-O3`, over the cases of `tests/prints.json`, one round of them. A plan with something pinned to the map tries whole lands and takes 0.5 to 8 s here, about a quarter of what it takes in Node.
 
-All 48 lands take 9.6 s, and 11.0 s in Node: at a land the two are closest.
-
-Measure the two at the same moment and on the same kind of core: Windows puts a program without a window on the slow ones.
-
-Every thread has a library of its own (`FLEX_THREADS`), and nothing is shared between two: a land that three threads ask is made three times. **Not known yet**: how it is on a telephone.
+A place is held by the thread that asked for it (`hold`), and no other knows of it: a land that three threads ask is made three times. Kinds of plants, rocks and surfaces are kept once for the whole program, and any thread may ask for them. **Not known yet**: how it is on a telephone.
 
 ## The renderer so far
 
@@ -102,9 +95,7 @@ These are no budgets, and not to be held against the numbers there: most of what
 
 - At `ultra` it takes up to half a minute until all is there: surfaces of 1024 points a side are slow to make.
 - On the processor a frame now and then takes far more than the 0.2 ms of the others: 3 to 6 ms while flying, every some seconds, much of it where the light of the moment is worked out; and up to 20 ms where new meshes are taken in, mostly in the first seconds, probably when their store is full and is copied into one twice as large.
-- **A call of the core that is given several texts or objects may lose one of them**: `moment`, `chosen` and `surface`. The garbage collector does not see them until the call has begun, and where it runs just then the call is refused (`no look "undefined"`) or could reckon with something else. Built by GCC, and with the collector running far more often than it does by itself, 63 of 1,000,000 calls were refused so. The renderer guards itself. A game that calls the core on its own does it as well, until this is mended in the shared files: `{ const js::flexenv::Enter in; … }`, from `rt.h`, round what calls, and not round `leave()`.
 - Every thread that makes ground holds the whole land for itself.
-- A thread of a program built by GCC for Windows that ends after it has cut outlines gives back memory by a list that is gone already. Nothing was seen of it here; it is mended in Flexitect's newer `js/`, which is not taken over yet.
 
 ## Who owns what
 
@@ -270,7 +261,6 @@ Each step ends with a place one can stand in, and with its time.
 
 ## Open
 
-- Whether the made C++ is kept in the repository besides. Now whoever builds makes it, and needs Node for it.
 - Whether Flexoid takes the frame, the ink picture and the finish that Flexenv and Flexitect have in common (`vulkan/flex/`).
 - Whether the three share more words of quality than they do.
 - Whether a third shadow map is worth its draws, and choosing on the card its second way.

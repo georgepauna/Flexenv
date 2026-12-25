@@ -2,7 +2,7 @@
 // `State`; `now` settles it once a frame into a `Now`, and every question that depends on the moment (how deep the snow lies, whether a
 // lake bears, how high a wave stands) takes that, in the core and in the shaders alike.
 #pragma once
-#include "../geom.h"
+#include "../model.h"
 
 namespace env {
 
@@ -23,7 +23,6 @@ struct Weather {
 FIELDS(Weather, cloud, dark, falls, hard, sight, lies, haze, tints, wind, gusts, thunder)
 /** What a game keeps and sends: plain JSON. Two machines with the same model and state see the same waves. */
 struct State {
-  struct Blow { V2 to{}; double speed = 0; };
   /** Seconds on the game's own clock, the same on every machine of it. Waves go by it. */
   double time = 0;
   /** Day of the year, 0 to 365, 0 the first of January. It may run on past the end of the year: the seasons go round by it, and the moon and the weather simply go on. */
@@ -32,7 +31,7 @@ struct State {
   double hour = 0;
   Weather weather;
   /** The wind, where it is not the place's own: the way it blows to, a unit vector, and m/s. */
-  Opt<Blow> wind;
+  Opt<Blows> wind;
   /** Metres of air gone by since the clock began: gusts, clouds and rain go by it, never by time times speed, which would jump when the wind changes. Left out, as if this wind had blown all along. */
   Opt<double> run;
   /** Metres the sea stands over its mean, and rivers and their lakes over theirs. */
@@ -42,7 +41,6 @@ struct State {
   /** How wet everything is, 0 to 1, and how thick ice lies on still water, metres. Left out, what weather and season make them. */
   Opt<double> wet, ice;
 };
-FIELDS(State::Blow, to, speed)
 FIELDS(State, time, day, hour, weather, wind, run, tide, flood, snow, wet, ice)
 /** What a clear sky is made of just now: all that `skyAt` and the shader beside it need to colour any part of it. */
 struct Sky {

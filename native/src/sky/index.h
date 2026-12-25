@@ -17,7 +17,7 @@ namespace env::sky {
 struct StateLike {
   Opt<double> time, day, hour;
   Opt<std::variant<Str, Weather>> weather;
-  Opt<State::Blow> wind;
+  Opt<Blows> wind;
   Opt<double> run, tide, flood, snow, wet, ice;
 };
 FIELDS(StateLike, time, day, hour, weather, wind, run, tide, flood, snow, wet, ice)

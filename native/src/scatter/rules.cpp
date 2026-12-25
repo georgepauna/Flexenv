@@ -452,7 +452,7 @@ const Sown& listsOf(const Country& c) {
   const Stand& s = c.kind.stand;
   const auto loose = [](const Shares& list) {
     List<Loose> out;
-    for (const auto& [id, share] : list) if (some(ROCKS(), [&](const RockForm& r) { return r.id == id; })) {
+    for (const auto& [id, share] : list) if (some(ROCKS(), [&id = id](const RockForm& r) { return r.id == id; })) {
       const Str of = orElse(rockForm(id).of, "");
       out.push_back({id, share, &bedOf(id), of == "snow" || of == "glacier" || of == "ice"});
     }

@@ -7,7 +7,6 @@ namespace {
 struct Key { double y; List<P3> edges; };
 
 class Shape {
-  const Bones& b;
   const List<Part>& parts;
   const std::size_t n;
   const double low, melt, cell;
@@ -36,7 +35,7 @@ class Shape {
   std::optional<Joints> j;
   double slack;
 
-  Shape(const Bones& b, const Nature& k, const Hand& h, uint32_t seed, double cell) : b(b), parts(b.parts), n(b.parts.size()), low(b.low), melt(b.melt), cell(cell) {
+  Shape(const Bones& b, const Nature& k, const Hand& h, uint32_t seed, double cell) : parts(b.parts), n(b.parts.size()), low(b.low), melt(b.melt), cell(cell) {
     const double unit = b.unit * h.bold, bite = b.bite * k.bite;
     rounds = map(parts, [&](const Part& p) { return ((b.round + b.wear * k.wear * 0.5) * h.wear + h.soft) * p.thick; });
     if (bite > 0 && k.breaks != "none" && !(b.loose && k.breaks == "columns")) j = jointsOf(k, unit, b.turn, seed, bite, (0.12 * k.wear * h.wear + 0.6 * h.soft) * min(unit * min(k.apart[0], k.apart[1]), cell * 8), cell, b.open);

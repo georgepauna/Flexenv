@@ -1,5 +1,6 @@
 #include "sites.h"
 #include "../land/sample.h"
+#include "../rng.h"
 #include "../scatter/index.h"
 #include "going.h"
 #include "reach.h"

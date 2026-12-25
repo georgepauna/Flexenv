@@ -52,6 +52,7 @@ template <class F> struct Numbers {
   template <class T> void operator()(std::string_view, T& x) { go(x); }
   template <class T> void operator()(Flat, T& x) { go(x); }
 };
+template <class F> Numbers(F) -> Numbers<F>;  // (Clang before 17 does not work it out)
 /** What a drawing draws needs no more digits than a millimetre, and a kept model is read by people. */
 template <class... T> void round3(T&... x) {
   Numbers n{[](double& v) { v = either(round(v * 1000) / 1000, 0); }};
