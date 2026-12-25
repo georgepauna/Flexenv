@@ -1,5 +1,6 @@
 #include "growers.h"
-// TEMPORARY: `low` and `ground` are being written; each comes in here when it is done (without them their plants are balls)
+#include "ground/index.h"
+#include "low/index.h"
 #include "trees/index.h"
 
 namespace env {
@@ -11,7 +12,7 @@ void add(Named<Grower>& all, const Str& form, const Grower& g) {
 Named<Grower>& kept() {
   static Named<Grower> all = [] {
     Named<Grower> of;
-    for (const Named<Grower>* folder : {&flora::trees::GROWERS()}) for (const auto& [form, g] : *folder) add(of, form, g);
+    for (const Named<Grower>* folder : {&flora::trees::GROWERS(), &flora::low::GROWERS(), &flora::ground::GROWERS()}) for (const auto& [form, g] : *folder) add(of, form, g);
     return of;
   }();
   return all;

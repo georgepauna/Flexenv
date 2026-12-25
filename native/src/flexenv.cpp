@@ -89,8 +89,14 @@ struct Asker {
 };
 template <class T> requires ASKED<T> void write(std::string& out, const T& x) { out += '{', eachField(Asker{{out}}, x), out += '}'; }
 
+template <class T> std::string toldOf(const T& o) {
+  std::string out;
+  if constexpr (ASKED<T>) write(out, o);
+  else out = env::toJson(o);
+  return out;
+}
 #define FLEXENV_JSON(T) \
-  std::string json(const T& o) { return env::toJson(o); } \
+  std::string json(const T& o) { return toldOf(o); } \
   bool read(const std::string& text, T& o) { try { o = env::fromJson<T>(text); return true; } catch (const std::exception&) { return false; } }
 FLEXENV_JSON(CountryStandRocks) FLEXENV_JSON(CountryStandStones) FLEXENV_JSON(CountryStand) FLEXENV_JSON(Country) FLEXENV_JSON(AskedLook) FLEXENV_JSON(Constraint)
 FLEXENV_JSON(AskedWatersSaid) FLEXENV_JSON(AskedWatersHeld) FLEXENV_JSON(AskedWaters) FLEXENV_JSON(AskedHeavensBodies) FLEXENV_JSON(AskedHeavens) FLEXENV_JSON(Region)
