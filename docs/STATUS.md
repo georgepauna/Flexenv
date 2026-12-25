@@ -8,13 +8,13 @@ qualities, weather, seasons, snow and ice, water, game data, the view for three.
 Five scenes were made with [Flexoid](https://github.com/georgepauna/Flexoid) and Flexitect as `CONTRACT.md` says (medieval, norse, a caravan's oasis, the south seas, another planet: houses with their yards on sites the land offered, ways between
 them, people before the door): yards, floors, ways, colliders and light fit, and no library knows of another.
 
-The core is there a second time in C++, written by hand ([NATIVE.md](NATIVE.md)). It gives every one of the 2,518 fingerprints, built by GCC and by MSVC on Windows and by Clang on Linux, and is faster than the TypeScript: four times over all, lands a little less and plants a little more. A renderer for Vulkan has its first step: ground, water and sky of a place, as the three.js view draws them, without shadows, plants or clouds ([what it lacks](NATIVE.md#the-renderer-so-far)).
+The core is there a second time in C++, written by hand ([NATIVE.md](NATIVE.md)). It gives every one of the 2,518 fingerprints, built by GCC and by MSVC on Windows, by Clang on Linux and by Clang for an ARM processor, and is faster than the TypeScript: four times over all, lands a little less and plants a little more. A renderer for Vulkan has its first step: ground, water and sky of a place, as the three.js view draws them, without shadows, plants or clouds ([what it lacks](NATIVE.md#the-renderer-so-far)).
 
 ## What has not been tried
 
 - **Any graphics card but one.** What a frame costs was measured on a laptop's strong one ([BUDGETS.md](BUDGETS.md)): 6 ms at `medium` and 10 at `high` in the dearest place. A weak card, one built into a processor and a Mac's are unknown. The sheets are still drawn by a software renderer.
 - Firefox, Safari, a real phone, a headset.
-- The C++ core and the Vulkan renderer in a game, on an ARM processor, or on another card than the one above.
+- The Vulkan renderer on other cards than the one above and one of a handheld ([NATIVE.md](NATIVE.md#the-renderer-so-far)).
 - Long play: hours of it were run without a picture (walking, flying, turning, changing look and works, a lost context), and pictures were looked at still, not moving.
 
 ## What is known to be weak

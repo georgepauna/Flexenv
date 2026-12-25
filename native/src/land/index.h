@@ -20,5 +20,7 @@ struct ShapeOptions {
   bool anyway = false;
 };
 LandPtr shape(std::shared_ptr<const Model> model, const ShapeOptions& o = {});
+/** The same land for another thread: its rasters, rivers and lakes are the very same, and what each thread works out from them it keeps for itself. It may be asked for while the land is in use elsewhere. */
+LandPtr apart(const Land& land);
 
 }  // namespace env::land

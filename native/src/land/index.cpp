@@ -205,4 +205,16 @@ LandPtr shape(std::shared_ptr<const Model> of, const ShapeOptions& o) {
   return std::make_shared<const Land>(std::move(done));
 }
 
+LandPtr apart(const Land& land) {
+  // (a copy of what has a `Side` begins with nothing in it)
+  Land l = land;
+  const auto own = [](auto&... lists) { ((lists = lists.apart()), ...); };
+  l.model = std::make_shared<const Model>(*land.model);
+  own(l.height, l.ice, l.body, l.drain, l.soil, l.damp, l.open, l.kind, l.rivers, l.lakes, l.laid);
+  if (l.beyond) own(l.beyond->height, l.beyond->body, l.beyond->kind);
+  if (l.beyond && l.beyond->ice) own(*l.beyond->ice);
+  if (!land.laid.empty()) l.laid = map(land.laid, [](const auto& w) { return std::make_shared<const Laid>(*w); });
+  return std::make_shared<const Land>(std::move(l));
+}
+
 }  // namespace env::land

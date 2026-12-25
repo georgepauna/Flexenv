@@ -160,6 +160,9 @@ struct View::Inside {
   bool over = false;
   int alive = 0;
   std::string wrong;
+  /** The land: `land` as the makers have it, and `mine` once this thread has taken it over. */
+  MadePtr land, mine;
+  bool making = false;
 
   // ---- what they gave
   std::unordered_set<uint64_t> asked, failed;
@@ -230,22 +233,26 @@ struct View::Inside {
   std::array<VkPipeline, 4> soil{}, wooded{};
   VkPipeline nearWater = VK_NULL_HANDLE, openWater = VK_NULL_HANDLE, air = VK_NULL_HANDLE, mirrorPipe = VK_NULL_HANDLE, ripplePipe = VK_NULL_HANDLE;
 
-  Inside(Gpu& g, Stage& s, const Target& t, const std::string& m, const ViewOptions& o) : gpu(g), stage(s), to(t), options(o), model(m), corners(g, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, {sizeof(Corner)}), places(g, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, {sizeof(shaders::Placed)}), triangles(g, VK_BUFFER_USAGE_INDEX_BUFFER_BIT, {2}), drops(g, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, {sizeof(Drop)}), waves(g, VK_BUFFER_USAGE_INDEX_BUFFER_BIT, {4}) {
-    const auto p = hold(model, false);
+  Inside(Gpu& g, Stage& s, const Target& t, const std::string& m, const MadePtr& has, const ViewOptions& o) : gpu(g), stage(s), to(t), options(o), model(m), land(has), mine(has), corners(g, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, {sizeof(Corner)}), places(g, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, {sizeof(shaders::Placed)}), triangles(g, VK_BUFFER_USAGE_INDEX_BUFFER_BIT, {2}), drops(g, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, {sizeof(Drop)}), waves(g, VK_BUFFER_USAGE_INDEX_BUFFER_BIT, {4}) {
+    const auto p = land ? hold(land) : hold(model, false);
     if (!p) throw Refused(p.why);
     place = *p;
     // (what cannot be drawn is said here, and not by a picture that is wrong)
     if (const auto f = finishing(place, options.look); !f) throw Refused(f.why);
-    makeSets(), makePictures(), makePipes();
     ask(job(What::begin, BEGIN, -2));
     alive = std::max(1, options.makers);
     for (int i = 0; i < alive; i++) threads.emplace_back([this] { run(); });
+    // (pipelines take a second and more on a small card, and the land is made meanwhile)
+    try { makeSets(), makePictures(), makePipes(); } catch (...) { stop(); throw; }
   }
-  ~Inside() {
+  void stop() {
     { std::lock_guard<std::mutex> l(lock); over = true, queue.clear(); }
     wakes.notify_all();
     for (auto& t : threads) t.join();
     letGo(place);
+  }
+  ~Inside() {
+    stop();
     dropPipes();
     for (Image* i : {&none, &colors, &details, &woodMap, &blots, &crowns, &foam, &clouds, &shore, &country, &hills}) gpu.dropLater(*i);
     for (Painted* p : {&ripples, &chop, &sky}) gpu.later([g = &gpu, v = p->top, f = p->into] { g->vk.DestroyFramebuffer(g->host.device, f, nullptr), g->vk.DestroyImageView(g->host.device, v, nullptr); }), gpu.dropLater(p->image);
@@ -275,20 +282,39 @@ struct View::Inside {
     setpriority(PRIO_PROCESS, 0, 5);
 #endif
   }
+  /** The land for one maker: whoever comes first makes it, and the others wait for that. */
+  Answer<double> held() {
+    std::unique_lock<std::mutex> l(lock);
+    if (!land && !making) {
+      making = true, l.unlock();
+      const auto p = hold(model, true);
+      const auto m = p ? flexenv::made(*p, true) : Answer<MadePtr>{{}, p.why};
+      l.lock();
+      if (m) land = *m;
+      else wrong = m.why;
+      making = !m, wakes.notify_all();
+      return m ? p : Answer<double>{{}, m.why};
+    }
+    wakes.wait(l, [&] { return over || land || !wrong.empty(); });
+    if (!land) return {{}, wrong};
+    const MadePtr m = land;
+    l.unlock();
+    return hold(m);
+  }
   void run() {
     behind();
-    const auto mine = hold(model, true);
+    const auto place = held();
     for (;;) {
       Done d;
       {
         std::unique_lock<std::mutex> l(lock);
-        if (!mine) { wrong = mine.why, alive--; break; }
+        if (!place) { alive--; break; }
         wakes.wait(l, [&] { return over || !queue.empty(); });
         if (over) break;
         const auto j = std::min_element(queue.begin(), queue.end(), [](const Job& a, const Job& b) { return a.near < b.near; });
         d.job = std::move(*j), queue.erase(j);
       }
-      try { make(*mine, d); } catch (const std::exception& e) { d.why = e.what(); }
+      try { make(*place, d); } catch (const std::exception& e) { d.why = e.what(); }
       std::lock_guard<std::mutex> l(lock);
       done.push_back(std::move(d));
     }
@@ -722,12 +748,15 @@ struct View::Inside {
     if (!now) throw Refused("a place was not told what moment it is: `light` comes before `stage.begin`");
     frame++;
     const Quality& q = stage.quality();
+    const bool had = !!mine;
     {
       std::lock_guard<std::mutex> l(lock);
+      mine = land;
       for (Done& d : done) arrived.push_back(std::move(d));
       done.clear();
       if (!alive) told.why = wrong, told.stopped = true;
     }
+    if (mine && !had) bring(place, mine);
     if (fresh) begin(cmd);
     size_t bytes = 0;
     for (size_t i = 0; i < arrived.size() && (!bytes || bytes + arrived[0].bytes <= options.sent);) { bytes += arrived[0].bytes, take(cmd, arrived[0]), arrived.pop_front(); }
@@ -924,16 +953,29 @@ struct View::Inside {
   }
 };
 
-View::View(Gpu& gpu, Stage& stage, const Target& target, const std::string& model, const ViewOptions& options) : in(std::make_unique<Inside>(gpu, stage, target, model, options)) {}
+View::View(Gpu& gpu, Stage& stage, const Target& target, const std::string& model, const ViewOptions& options) : in(std::make_unique<Inside>(gpu, stage, target, model, nullptr, options)) {}
+View::View(Gpu& gpu, Stage& stage, const Target& target, const MadePtr& made, const ViewOptions& options) : in(std::make_unique<Inside>(gpu, stage, target, "", made, options)) {}
 View::~View() = default;
 void View::target(const Target& t) { in->dropPipes(), in->to = t, in->makePipes(); }
 double View::place() const { return in->place; }
-Look View::finish() const {
+bool View::ready() const { return !!in->mine; }
+const MadePtr& View::made() const { return in->mine; }
+namespace {
+Look finishOf(const Answer<Finishing>& f) {
   Look o;
-  const auto f = finishing(in->place, in->options.look);
   if (!f) return o;
   o.line = (float)f->line, o.lineColor = v3(f->lineColor), o.lineOwn = (float)f->lineOwn, o.folds = (float)f->folds, o.hollows = (float)f->hollows, o.bloom = (float)f->bloom, o.corners = (float)f->corners, o.smear = (float)f->smear, o.saturation = (float)f->saturation, o.shadow = v3(f->shadow), o.opens = (float)f->opens;
   return o;
+}
+}  // namespace
+Look View::finish() const { return finishOf(finishing(in->place, in->options.look)); }
+Look View::finish(const std::string& model, const std::string& look) {
+  const auto p = hold(model, false);
+  if (!p) throw Refused(p.why);
+  const auto f = finishing(*p, look);
+  letGo(*p);
+  if (!f) throw Refused(f.why);
+  return finishOf(f);
 }
 void View::light(Frame& f, const State& s) { in->light(f, s); }
 void View::prepare(VkCommandBuffer cmd) { in->prepare(cmd); }

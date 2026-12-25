@@ -13,8 +13,13 @@
 //     land.draw(cmd); houses.draw(cmd); people…;      // all that is solid
 //     land.waters(cmd); houses.panes(cmd);            // the sky behind it, and what is seen through
 //
-// Threads of its own make the ground, as many places at once as there are threads: each holds the land for itself.
+// Threads of its own make the ground, as many places at once as there are threads. The land is there once for all of them and for the game:
+// the view makes it, and from then on (`ready`) `heightOver(land.place(), x, z)` and its like answer; or the game has it already and gives it:
+//   const double held = *flexenv::hold(model, true); flexenv::View land(gpu, stage, target, *flexenv::made(held));
+// The thread that holds `held` may go on asking while the view's threads use that land, and may let go of it before the view does.
 // Everything here is called from the thread that records the frame.
+//
+// A finish (`flex::Finish`) is there before the view that draws into it, and yet is told what the view's look asks of it: that is `View::finish(model)`.
 //
 // There is no shadow, no cloud in the sky, no sun, moon or star to be seen, and no fall, spray or wake yet; water hides its bed by its
 // colour alone; looks other than real and natural, and seas of lava and tar, are refused.
@@ -51,15 +56,22 @@ struct ViewOptions {
 class View {
  public:
   View(flex::Gpu& gpu, flex::Stage& stage, const flex::Target& target, const std::string& model, const ViewOptions& options = {});
+  /** The same of a land that is there already: `made` of a place that some thread holds with its land. */
+  View(flex::Gpu& gpu, flex::Stage& stage, const flex::Target& target, const MadePtr& made, const ViewOptions& options = {});
   ~View();
   View(const View&) = delete;
   View& operator=(const View&) = delete;
   /** Another quality or another picture to draw into (the stage has been told its quality). */
   void target(const flex::Target& target);
-  /** The number of the place on the thread that made this view, for the functions of `flexenv.h` that ask for no land. */
+  /** The number of the place on the thread that made this view, for the functions of `flexenv.h`: those that ask for the land answer once it is `ready`. */
   double place() const;
-  /** What the look asks of a finish. */
+  /** Whether the land is made. It is looked for in `prepare`; until then there is nothing to be seen of it either. */
+  bool ready() const;
+  /** The land, for other threads to hold; nothing until it is `ready`. */
+  const MadePtr& made() const;
+  /** What the look asks of a finish; and the same before there is a view, by a model and a look's name (left out, the place's own). */
   flex::Look finish() const;
+  static flex::Look finish(const std::string& model, const std::string& look = {});
 
   /** Tells a frame of the light, the air and the wind of a moment, before `stage.begin`. The frame has its camera and its lens already. */
   void light(flex::Frame& frame, const State& state);

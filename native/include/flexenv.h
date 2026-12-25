@@ -1,9 +1,10 @@
 // What a game in C++ calls. It stands by itself: of the library's own headers nobody who includes this needs any.
 // It holds no rules of its own: how a land lies and what is seen of it the core decides. A place is held by the thread that asked
-// for it and no other knows it: a game has threads that make things, each with the same place, and one that draws and holds only its model.
+// for it, and its number means nothing on another. Its land is made once and handed on (`made`): every thread that holds it reads the same.
 #pragma once
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -382,6 +383,18 @@ Answer<Plan> planned(const Asked& request);
 /** Holds a place on this thread and gives the number to ask for it by. `land`: with its land, which takes from a tenth of a second to some seconds; what only wants to know the moment needs none. */
 Answer<double> hold(const std::string& model, bool land);
 Answer<bool> letGo(double place);
+/**
+ * A land that was made, with its model. Nothing changes it, and any number of threads may hold it and ask at the same time, each by its own number.
+ * It stays as long as anybody holds it: whoever made it may let go of it first, and may end.
+ */
+struct Made;
+using MadePtr = std::shared_ptr<const Made>;
+/** The land that this thread holds, to be handed to others. `quick`: with what the first question takes worked out for one who will `bring` it, some hundredths of a second that a thread that draws should not lose. */
+Answer<MadePtr> made(double place, bool quick = false);
+/** Holds a land that was made on whichever thread, which takes next to no time. What a land is made of (its heights, its rivers, what country is where) is in memory once however many hold it; what a thread works out from that to answer fast is its own. */
+Answer<double> hold(const MadePtr& made);
+/** Gives a place that is held without its land the land that another thread has made meanwhile. Its number stays. */
+Answer<bool> bring(double place, const MadePtr& made);
 Answer<Facts> facts(double place);
 /** How high the ground is at a place, or the water that stands on it. */
 Answer<double> heightOver(double place, double x, double z);

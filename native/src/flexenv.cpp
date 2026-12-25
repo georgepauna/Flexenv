@@ -107,6 +107,14 @@ FLEXENV_JSON(Weather) FLEXENV_JSON(StateWind) FLEXENV_JSON(State) FLEXENV_JSON(B
 FLEXENV_JSON(Over) FLEXENV_JSON(Chosen) FLEXENV_JSON(Ground) FLEXENV_JSON(Sheet) FLEXENV_JSON(Sheets) FLEXENV_JSON(Surface) FLEXENV_JSON(Eye) FLEXENV_JSON(Light)
 FLEXENV_JSON(Told) FLEXENV_JSON(Moment) FLEXENV_JSON(Finishing)
 
+struct Made {
+  /** (nobody asks this one itself: each who holds it takes one apart from it) */
+  env::LandPtr land;
+  /** One that was asked already, for whoever is first to bring it. */
+  mutable std::mutex shut;
+  mutable env::LandPtr quick;
+};
+
 namespace {
 // ---- what a thread holds ---------------------------------------------------------------------------------
 struct Held {
@@ -184,6 +192,36 @@ Answer<double> hold(const std::string& model, bool land) {
   });
 }
 Answer<bool> letGo(double place) { held().erase(static_cast<int>(place)); return {true, {}}; }
+Answer<MadePtr> made(double place, bool quick) {
+  return answered([&]() -> MadePtr {
+    const auto m = std::make_shared<Made>();
+    m->land = env::land::apart(landOf(place));
+    if (quick) m->quick = env::land::apart(*m->land), env::land::groundAt(*m->quick, 0, 0), env::land::waterAt(*m->quick, 0, 0);
+    return m;
+  });
+}
+Answer<double> hold(const MadePtr& made) {
+  return answered([&] {
+    if (!made) throw env::Refused("no land was handed over");
+    Held h{.land = env::land::apart(*made->land)};
+    h.model = h.land->model;
+    held().emplace(++last, std::move(h));
+    return double(last);
+  });
+}
+Answer<bool> bring(double place, const MadePtr& made) {
+  return answered([&] {
+    if (!made) throw env::Refused("no land was handed over");
+    Held& h = of(place);
+    {
+      const std::lock_guard in(made->shut);
+      h.land = std::exchange(made->quick, nullptr);
+    }
+    if (!h.land) h.land = env::land::apart(*made->land);
+    h.model = h.land->model, h.hills.reset(), h.leaves.clear();
+    return true;
+  });
+}
 
 Answer<Facts> facts(double place) {
   return answered([&] {

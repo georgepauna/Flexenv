@@ -249,30 +249,35 @@ class Side {
   /** What there is of the kind `T`, made now if there is none. */
   template <class T, class F> T& keep(F&& make) const { if (T* t = find<T>()) return *t; return put<T>(make()); }
 };
-/** A list that is finished: several things share it and none changes it, as a land and the same land with other works have one raster of heights. */
+/**
+ * A list that is finished: several things share it and none changes it, as a land and the same land with other works have one raster of heights.
+ * Any thread may read it. What is kept beside it belongs to one thread, so another takes the list `apart`.
+ */
 template <class T> class Shared {
-  struct Held { std::vector<T> list; Side side; };
-  std::shared_ptr<const Held> p;
+  std::shared_ptr<const std::vector<T>> p;
+  std::shared_ptr<const Side> beside;
   static const std::vector<T>& none() { static const std::vector<T> l; return l; }
  public:
   Shared() = default;
-  Shared(std::vector<T> l) : p(std::make_shared<const Held>(Held{std::move(l), {}})) {}
-  const std::vector<T>& list() const { return p ? p->list : none(); }
+  Shared(std::vector<T> l) : p(std::make_shared<const std::vector<T>>(std::move(l))), beside(std::make_shared<const Side>()) {}
+  const std::vector<T>& list() const { return p ? *p : none(); }
   operator const std::vector<T>&() const { return list(); }
-  decltype(auto) operator[](std::size_t i) const { return p->list[i]; }
-  std::size_t size() const { return p ? p->list.size() : 0; }
+  decltype(auto) operator[](std::size_t i) const { return (*p)[i]; }
+  std::size_t size() const { return p ? p->size() : 0; }
   bool empty() const { return size() == 0; }
-  const T* data() const { return p ? p->list.data() : nullptr; }
+  const T* data() const { return p ? p->data() : nullptr; }
   auto begin() const { return list().begin(); }
   auto end() const { return list().end(); }
-  const T& back() const { return p->list.back(); }
-  const T& front() const { return p->list.front(); }
+  const T& back() const { return p->back(); }
+  const T& front() const { return p->front(); }
   /** What is kept beside it. Only of one that was made. */
-  const Side& side() const { return p->side; }
+  const Side& side() const { return *beside; }
   /** Whether it is the same list, not only one like it. */
   bool same(const Shared& o) const { return p == o.p; }
   /** The same list, without keeping it: for what is kept beside the list and holds it too, or neither would ever go. */
-  Shared unowned() const { Shared s; s.p = std::shared_ptr<const Held>(std::shared_ptr<const Held>(), p.get()); return s; }
+  Shared unowned() const { Shared s; s.p = {std::shared_ptr<const void>(), p.get()}, s.beside = {std::shared_ptr<const void>(), beside.get()}; return s; }
+  /** The same list with nothing beside it yet: for another thread. */
+  Shared apart() const { Shared s; s.p = p; if (p) s.beside = std::make_shared<const Side>(); return s; }
 };
 /** What is worked out once for the whole program, by a key, and never changed: any thread may ask. What it gives stays where it is. */
 template <class K, class V> class Once {

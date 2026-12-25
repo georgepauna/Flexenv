@@ -1,6 +1,7 @@
 // Draws a place without a window, writes the picture and says how long it took: what the renderer is looked at with, on a desk and
 // on a phone. `view out.png [--place hills/3] [--world fantasy] [--wide 256] [--size 960x600] [--eye x,z] [--up 1.7] [--way 200] [--tilt -12] [--to x,z] [--fov 55]
-// [--day 196] [--hour 10] [--weather clear] [--heavens twins] [--look real] [--quality medium] [--shadow 0] [--plain] [--flat] [--still] [--check] [--frames 60] [--card 0] [--run] [--fly 40] [--bare] [--samples 4] [--counts] [--fine 60]`
+// [--day 196] [--hour 10] [--weather clear] [--heavens twins] [--look real] [--quality medium] [--shadow 0] [--plain] [--flat] [--still] [--check] [--frames 60] [--card 0] [--run] [--fly 40] [--bare] [--samples 4] [--counts] [--fine 60] [--own]`
+// `--own`: the view makes the land itself, and is asked how high it is wherever another land of the same place is asked.
 // `--wide`: metres along a side of the place; `--bare`: all but the ground, so that the time of a frame with it less that of one without is what it costs.
 // `--counts`: what the card's driver says of each pipeline it makes (instructions, registers), where it can.
 // `--flat`: no shade in corners; `--still`: an eye that does not get used to the light; `--run`: the waves go on; `--fly`: and the eye goes so many metres a second. The eye stands `up` metres over what is under it; it looks to a place, or a way in degrees from north, clockwise, and up.
@@ -105,7 +106,7 @@ int main(int argc, char** argv) {
   int frames = 60, shadow = -1, samples = 0;
   double x = 0, z = 0, up = 1.7, bearing = 0, tilt = 0, tx = 0, tz = 0, fly = 0, wide = 0, fine = 0;
   float fov = 55;
-  bool validate = false, plain = false, hollows = true, still = false, to = false, tilted = false, run = false, bare = false, counts = false;
+  bool validate = false, plain = false, hollows = true, still = false, to = false, tilted = false, run = false, bare = false, counts = false, own = false;
   flexenv::Begins begins;
   begins.hour = 10, begins.weather = "clear";
   for (int i = 2; i < argc; i++) {
@@ -117,6 +118,7 @@ int main(int argc, char** argv) {
     if (k == "--flat") { hollows = false; continue; }
     if (k == "--bare") { bare = true; continue; }
     if (k == "--counts") { counts = true; continue; }
+    if (k == "--own") { own = true; continue; }
     if (k == "--still") { still = true; continue; }
     i++;
     if (k == "--quality") quality = v;
@@ -163,7 +165,7 @@ int main(int argc, char** argv) {
   check(((PFN_vkCreateInstance)get(nullptr, "vkCreateInstance"))(&ii, nullptr, &instance), "an instance");
 #define I(n) const auto n = (PFN_##n)get(instance, #n)
   I(vkEnumeratePhysicalDevices); I(vkGetPhysicalDeviceProperties); I(vkGetPhysicalDeviceFeatures); I(vkCreateDevice); I(vkGetDeviceProcAddr);
-  int wrong = 0;
+  int wrong = 0, unlike = 0;
   if (validate) {
     VkDebugUtilsMessengerCreateInfoEXT m{VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT};
     m.messageSeverity = VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT, m.messageType = VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT, m.pfnUserCallback = says, m.pUserData = &wrong;
@@ -211,32 +213,27 @@ int main(int argc, char** argv) {
   if (!planned) { std::fprintf(stderr, "%s\n", planned.why.c_str()); return 1; }
   std::printf("planned in %.0f ms\n", ms(t0));
   V3 eye, at;
-  // (how high the ground is only a thread with the land itself knows)
-  std::thread([&] {
-    const auto t = Clock::now();
-    const auto land = flexenv::hold(planned->model, true);
-    std::printf("land made in %.0f ms\n", ms(t));
-    if (!land) return;
-    const double y = *flexenv::heightOver(*land, x, z) + up;
+  // (one who asks how high the ground is makes the land, and the view takes it over; with --own the view makes one for itself)
+  const auto began = Clock::now();
+  const auto held = flexenv::hold(planned->model, true);
+  if (!held) { std::fprintf(stderr, "%s\n", held.why.c_str()); return 1; }
+  std::printf("land made in %.0f ms\n", ms(began));
+  {
+    const double y = *flexenv::heightOver(*held, x, z) + up;
     eye = {(float)x, (float)y, (float)z};
-    if (to) at = {(float)tx, (float)(tilted ? y + std::tan(tilt) * std::hypot(tx - x, tz - z) : *flexenv::heightOver(*land, tx, tz)), (float)tz};
+    if (to) at = {(float)tx, (float)(tilted ? y + std::tan(tilt) * std::hypot(tx - x, tz - z) : *flexenv::heightOver(*held, tx, tz)), (float)tz};
     else at = {(float)(x + std::sin(bearing)), (float)(y + std::tan(tilt)), (float)(z - std::cos(bearing))};
-    flexenv::leave();
-  }).join();
+  }
   {
   Gpu gpu(host);
   Stage stage(gpu, q);
   flexenv::ViewOptions options;
   options.look = look, options.fine = (float)fine;
-  // (a look asks the finish for its own numbers, and the view that knows them is made for the finish's picture: so its place is asked first)
+  // (the finish is there before the view that is drawn into it)
   Look finishing;
-  {
-    const auto p = flexenv::hold(planned->model, false);
-    const auto f = flexenv::finishing(*p, look);
-    if (!f) { std::fprintf(stderr, "%s\n", f.why.c_str()); return 1; }
-    finishing.line = (float)f->line, finishing.hollows = hollows ? (float)f->hollows : 0, finishing.bloom = (float)f->bloom, finishing.corners = (float)f->corners, finishing.saturation = (float)f->saturation, finishing.opens = still ? -1 : (float)f->opens, finishing.shadow = {(float)f->shadow[0], (float)f->shadow[1], (float)f->shadow[2]};
-    flexenv::letGo(*p);
-  }
+  try { finishing = flexenv::View::finish(planned->model, look); } catch (const std::exception& e) { std::fprintf(stderr, "%s\n", e.what()); return 1; }
+  if (!hollows) finishing.hollows = 0;
+  if (still) finishing.opens = -1;
   // ---- the picture: four samples a pixel, brought together into one that is read back
   VkAttachmentDescription a[3]{};
   const VkFormat COLOR = VK_FORMAT_R8G8B8A8_SRGB, DEPTH = VK_FORMAT_D32_SFLOAT;
@@ -293,7 +290,8 @@ int main(int argc, char** argv) {
   std::vector<double> cpu[2], card, parts[3], whole;
   {
     const auto t1 = Clock::now();
-    flexenv::View land(gpu, stage, target, planned->model, options);
+    const std::unique_ptr<flexenv::View> view = own ? std::make_unique<flexenv::View>(gpu, stage, target, planned->model, options) : std::make_unique<flexenv::View>(gpu, stage, target, *flexenv::made(*held), options);
+    flexenv::View& land = *view;
     std::printf("pipelines %.0f ms\n", ms(t1));
     flexenv::State now = *flexenv::stateAt(land.place(), begins);
     Frame f;
@@ -318,7 +316,7 @@ int main(int argc, char** argv) {
     vkCreateQueryPool(host.device, &qp, nullptr, &times);
     int left = frames, all = 0;
     auto last = Clock::now();
-    double ready = 0;
+    double ready = 0, landed = 0;
     for (; left > 0; all++) {
       const uint32_t s = (uint32_t)all % 2;
       vkWaitForFences(host.device, 1, &fences[s], VK_TRUE, ~0ull), vkResetFences(host.device, 1, &fences[s]);
@@ -339,6 +337,7 @@ int main(int argc, char** argv) {
       // (the finish has an eye that gets used to the light in its own time, and until all was there it looked into the dark)
       if (left > frames - 16) f.time += 0.5 * (frames - left);
       stage.begin(cmd, f), land.prepare(cmd);
+      if (!landed && land.ready()) landed = ms(t1);
       const auto c1t = Clock::now();
       stamp(1);
       VkClearValue clear[3]{};
@@ -381,11 +380,21 @@ int main(int argc, char** argv) {
     std::printf("%s, %s, %ux%u: all there after %.0f ms and %d frames\n", gpu.card.deviceName, quality.c_str(), W, H, ready, all - frames);
     const flexenv::Drawing& d = land.drawing();
     std::printf("a frame takes %.2f ms by the clock\n", mid(whole));
+    if (own) {
+      const auto t = Clock::now();
+      (void)flexenv::heightOver(land.place(), x, z);
+      const double first = ms(t);
+      const flexenv::Facts is = *flexenv::facts(*held);
+      int other = 0;
+      for (int k = 0; k < 10000; k++) { const double px = (k * 0.7548777 - std::floor(k * 0.7548777) - 0.5) * is.size[0], pz = (k * 0.5698403 - std::floor(k * 0.5698403) - 0.5) * is.size[1]; const auto a = flexenv::heightOver(land.place(), px, pz), b = flexenv::heightOver(*held, px, pz); other += !a || *a != *b; }
+      std::printf("the view's land was there after %.0f ms; the first height asked of it took %.1f ms; of 10000 %d are other than those of a land of its own\n", landed, first, other);
+      unlike = other;
+    }
     std::printf("card %.3f ms (ground %.3f, sky and water %.3f, finish %.3f), processor %.3f ms to look round (at most %.3f) and %.3f to record\n", mid(card), mid(parts[0]), mid(parts[1]), mid(parts[2]), mid(cpu[0]), cpu[0].empty() ? 0 : *std::max_element(cpu[0].begin(), cpu[0].end()), mid(cpu[1]));
     std::printf("%u tiles and %u sheets of water; %u draws of %u triangles; meshes %.1f MB, surfaces %.1f MB, all of it %.1f MB%s%s\n", d.tiles, d.sheets, d.draws, d.triangles, d.meshes / 1e6, d.surfaces / 1e6, gpu.taken() / 1e6, d.why.empty() ? "" : "; could not be made: ", d.why.c_str());
     png(out.c_str(), back.memory.at, W, H);
   }
   }
   if (validate) std::printf("%d complaints of the validation layer\n", wrong);
-  return wrong ? 3 : 0;
+  return wrong ? 3 : unlike ? 4 : 0;
 }

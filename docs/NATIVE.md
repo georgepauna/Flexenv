@@ -21,7 +21,9 @@ npm run native             # builds it and asks it for every fingerprint
 
 It is C++20 as one writes it by hand, in `native/src`: a file for each file of `src/` that knows no engine, with the same names in the same order. It asks for CMake and a compiler, and for no Node and no other library. A game takes `native/` into its own build with `add_subdirectory` and links `flexenv_core`, or `flexenv_vulkan` for the renderer too. What it calls is `flexenv.h`, which stands by itself: standard types, and none of the library's own headers.
 
-GCC 13 and MSVC 19.44 on Windows and Clang 14 on Linux build it, and all of them give the 2,518 fingerprints. Whatever the compiler, `-ffp-contract=off` (`/fp:precise`) belongs to it: `CMakeLists.txt` sets it for the library, and a build of one's own has to.
+**One land for all who ask.** A land is made once, by whichever thread has the time (`hold(model, true)`), and handed on: `made(place)` gives it, `hold(made)` holds it on another thread, `bring(place, made)` puts it under a place that was held without one, and the view takes it instead of a model. All of them read the same heights and rivers and may do so at the same time; it stays until the last lets go of it. Without a view and without a graphics card it is the same land. A view that was given a model makes the land itself: `ready()` says when, and from then on `heightOver(view.place(), x, z)` answers.
+
+GCC 13 and MSVC 19.44 on Windows, Clang 14 on Linux and the Clang of Android's NDK 29 for a 64-bit ARM build it, and all of them give the 2,518 fingerprints, each on its processor. Whatever the compiler, `-ffp-contract=off` (`/fp:precise`) belongs to it: `CMakeLists.txt` sets it for the library, and a build of one's own has to.
 
 | In `native/` | |
 |---|---|
@@ -118,7 +120,7 @@ What is left: rock from its sides is half of what mountains cost. Of the 6 ms on
 
 - At `ultra` it takes up to seven seconds until all is there: surfaces of 1024 points a side are slow to make.
 - On the processor a frame now and then takes far more than the 0.2 ms of the others: 3 to 6 ms while flying, every some seconds, much of it where the light of the moment is worked out; and up to 20 ms where new meshes are taken in, mostly in the first seconds, probably when their store is full and is copied into one twice as large.
-- Every thread that makes ground holds the whole land for itself.
+- What a thread works out from the land to answer fast (which rivers are near, the tiles it was asked for) each thread that makes ground has for itself.
 
 ## Who owns what
 
