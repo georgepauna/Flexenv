@@ -36,7 +36,8 @@ A name follows from the TypeScript alone, so that nobody has to look for it:
 - `list.sort((a, b) => …)` is `sort(list, [](const auto& a, const auto& b) { return …; })`, with the same difference; never `std::sort`. A `Map`, a `Set` or an object is gone through in the order things were put in: `Named`, or a list beside an `unordered_map`.
 - **C++ does not say in which order the arguments of a call are worked out.** Two calls that draw from one `Rng` go into two lines, or into braces (`P3{r(), r(), r()}` goes from left to right). An `Rng` goes by `Rng&`.
 - A lambda that is kept takes what it needs by value (`[=]`); one that is only called may take it by reference (`[&]`).
-- **For Clang 14**: no structured binding (`auto [x, z]`) that a lambda captures; write `const double x = p[0], z = p[1];`. No `emplace_back(a, b)` of a struct without a constructor: `push_back({a, b})`.
+- **For Clang 14**: no structured binding (`auto [x, z]`) that a lambda captures; write `const double x = p[0], z = p[1];`. No `emplace_back(a, b)` of a struct without a constructor: `push_back({a, b})`. A struct declared within another, with values its members begin with, cannot be an `Opt` of that other: declare it before. A template that is told its type by braces (`Numbers n{f}`) needs a line that says how.
+- **Every file includes what it uses.** All of `all.h` is there anyway in the usual builds, so only one without it says what is missing: `-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON`.
 
 ## Working
 

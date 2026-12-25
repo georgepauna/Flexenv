@@ -1,8 +1,7 @@
 // The prints that are stored, and what of them is other now.
 import { readFileSync } from 'node:fs';
-import { givenBy, KINDS, refusing, type Prints } from './prints';
+import { givenBy, KINDS, type Prints } from './prints';
 
-refusing((v) => Object.getPrototypeOf(v) === Object.prototype);
 export const stored = JSON.parse(readFileSync(new URL('../prints.json', import.meta.url), 'utf8')) as Prints;
 export const of = (kind: string): Prints['cases'] => stored.cases.filter((c) => c.of === kind);
 /** Every case of these kinds (and of this land) that gives something else than it did, and which of its fields; the first few of each kind, and how many more. From the bottom up: the first is the one to look at. */

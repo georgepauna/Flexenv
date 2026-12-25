@@ -3,9 +3,8 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import * as env from '../src';
 import { doJob, type Land, type Request, type V2 } from '../src';
-import { givenBy, KINDS, landOf, NOTHING, refusing, TABLES, type Case, type LandAsk, type Prints } from '../tests/support/prints';
+import { givenBy, KINDS, landOf, NOTHING, TABLES, type Case, type LandAsk, type Prints } from '../tests/support/prints';
 
-refusing((v) => Object.getPrototypeOf(v) === Object.prototype);
 const line = (v: unknown): string => JSON.stringify(v), key = (c: Case): string => line([c.of, c.land, c.ask]);
 
 /** A hill, and the same with works of every kind and without some of what stands there. */

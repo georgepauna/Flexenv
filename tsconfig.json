@@ -13,5 +13,5 @@
     "noEmit": true,
     "types": ["node"]
   },
-  "include": ["src", "demo", "scripts", "tests", "native/prints", "native/*.ts", "native/vulkan/*.ts"]
+  "include": ["src", "demo", "scripts", "tests", "native/src/test", "native/vulkan/*.ts"]
 }

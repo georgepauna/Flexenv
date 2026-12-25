@@ -1,16 +1,14 @@
 // Fingerprints of what the core makes: sixteen digits that are the same only where every number is, to the last bit. They hold
 // the library to itself from one change to the next, and one written in another language to this one. `tests/prints.json` has
-// them, each with what is asked for; docs/DEVELOPMENT.md says how they are reckoned and what the asks mean. This file is made into
-// C++ with the core (native/prints), so it keeps to what the translator knows.
+// them, each with what is asked for; docs/DEVELOPMENT.md says how they are reckoned and what the asks mean. The same in
+// C++ is in native/src/test: a kind of ask that comes in here comes in there.
 import * as env from '../../src/core';
 import { doJob, type JobKind, type Land, type Model, type Request, type State, type V2 } from '../../src/core';
 import * as maths from '../../src/maths';
 import * as noise from '../../src/noise';
 import { hash, hash2, rng, roll2 } from '../../src/rng';
 
-let plain = (_: object): boolean => true;
-/** Has whatever is no plain object refused by what `is` says: only JavaScript can tell one from the other. */
-export const refusing = (is: (v: object) => boolean): void => void (plain = is);
+const plain = (v: object): boolean => Object.getPrototypeOf(v) === Object.prototype;
 /** A number of 64 bits is eaten low half first; 0 and -0 are one, and so is whatever is no number. What has no length of its own is told by it; the fields of an object go by the codes of their names, and one that is undefined is not there. */
 export function print(v: unknown): string {
   let a = 0x811c9dc5, b = 0x9e3779b9;
@@ -67,7 +65,6 @@ const drawn = ({ seed, count, within }: Draws): number[][] => {
 };
 type Numbers = (...n: number[]) => number;
 type Ask = Record<string, any>;
-// (by name, for in C++ a module is no object to look a name up in)
 const MATHS = { acos: maths.acos, asin: maths.asin, atan: maths.atan, atan2: maths.atan2, cos: maths.cos, exp: maths.exp, len: maths.len, log: maths.log, pow: maths.pow, sin: maths.sin, smax: maths.smax, smin: maths.smin, smooth: maths.smooth, smoother: maths.smoother, tan: maths.tan } as unknown as Record<string, Numbers>;
 const NOISE = { cells2: noise.cells2, fbm2: noise.fbm2, fbm3: noise.fbm3, noise2: noise.noise2, noise3: noise.noise3, ridged2: noise.ridged2 } as unknown as Record<string, (seed: number, o?: unknown) => (...n: number[]) => unknown>;
 const modelOf = (request: Request): Model => env.plan(request).model;
