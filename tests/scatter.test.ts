@@ -288,6 +288,9 @@ describe('what was done to the land', () => {
       expect(near.length).toBe(all(wood, layer).filter((t) => (t.x - 5) ** 2 + (t.z - 5) ** 2 <= 3600).length);
     }
     expect(thingOf(wood, 'trees.0.0.99999')).toBeNull(), expect(thingOf(wood, 'no such thing')).toBeNull();
+    // one thing has one id: a plot so far out that its number runs over into another's has nothing in it
+    const [tree] = thingsNear(wood, 'trees', 0, 0, 200), [, px, pz, k] = tree.id.split('.');
+    expect(thingOf(wood, `trees.${+px - 1}.${+pz + 65536}.${k}`)).toBeNull(), expect(thingOf(wood, `trees.${+px + 1}.${+pz - 65536}.${k}`)).toBeNull();
   });
   it('strews what was put there by its own name, in the plot it stands in', () => {
     const put = withWorks(meadow, [{ id: 'mine', kind: 'put', things: [{ id: 'the oak', kind: 'oak', at: [-70, -40], turn: 1, scale: 1.2 }, { id: 'the stone', kind: 'boulder', variant: 2, at: [70.5, -30] }, { id: 'the berg', kind: 'iceberg', at: [40, 230] }] }]).land;

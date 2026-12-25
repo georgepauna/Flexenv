@@ -317,6 +317,13 @@ A thing's id is `idOf(strewn, i)`: `trees.3.-2.17`, or the name it was put there
 | `EDGES` | 200 000 | hedges, walls and trees round fields |
 | `PUT` | 0xf0000000 | what a work of kind `put` put there |
 
+**How long an id holds.** In one place by one set of rules it is the same thing on every machine, whatever was built, felled or brought back meanwhile, and it is never given to another. When the rules change (`RULES`) it may come to mean another
+thing, or none: a number is that of a try of the rule's in its plot, and other rules try elsewhere. The name of a thing that was put there is the game's own and stays. So what is to outlast a new version is stored as **layer, kind and place**
+(`at`), with the id beside it for as long as the rules are the same. In a place that is planned anew:
+
+- `gone` goes by the place and not by the id: each entry takes the one thing of its layer that stands nearest, within half a metre, whatever its kind; where nothing stands there now it takes nothing and does no harm.
+- Which thing is there now is what `thingsNear` says for half a metre: the first of the same `kind` is the one that was meant, and if there is none it is gone with the old rules.
+
 ## Edges to climb: `ledgesIn`
 
 `ledgesIn(land, rect): Ledge[]`: the edges of rocks' level tops and of field walls, of walls of works and out of pits, that stand 0.4 to 3.4 m over what is before them. `a` and `b` are its ends along the top, `inward` the level unit
@@ -588,12 +595,30 @@ const std::vector<flexenv::Collider> solid = *flexenv::collidersIn(place, game.b
 | `floorAt(place, x, z, from, state, own)` | what a body stands on that comes from height `from`, with floors of the game's own |
 | `collidersIn`, `ledgesIn` | what stops a body in a rectangle, and what it can get up onto. A `Collider` has the fields of every shape, and those of its own are filled |
 | `derive` | bounds, marks with the `spawn`, parcels with their gates, rivers, lakes, crossings |
+| `thingsNear(place, x, z, radius, layers)`, `thingOf(place, id)` | [what stands and grows](#what-stands-and-grows) there, the nearest first, of the layers that are named or of all; one thing by its id |
+| `setGone(place, gone)`, `setWorks(place, works)` | makes the place the one from which all of this is gone, or on which all of this is built (`withGone`, `withWorks`), and gives the boxes in which it may now be other |
+| `modelOf(place)` | the model as it is now, to be stored |
+
+To fell a tree, leave a stump, and let the tree come back some day:
+
+```cpp
+std::vector<flexenv::AskedGone> gone;                                                 // what was taken: the game's own list, with whatever else it knows of each
+const auto near = *flexenv::thingsNear(place, x, z, 3, {"trees"});                    // the nearest first; none, if none stands there
+gone.push_back({near[0].layer, {near[0].at[0], near[0].at[2]}});
+flexenv::setGone(place, gone);                                                        // the tree is gone, and its collider with it
+flexenv::setWorks(place, R"([{"id":"felled","kind":"put","things":[{"id":"felled/1","kind":"stump","at":[12.5,-40]}]}])");
+gone.pop_back(), flexenv::setGone(place, gone);                                       // and now it stands there again, by the same id
+```
+
+Both take **the whole list each time**, and what no longer is in it comes back. They change the place of the thread that calls: another thread, a server or another player's device does the same with its own, and has the same land for it.
+In a place that is already in use, one thing more that is gone takes 0.2 ms (1.5 ms with 10 000 gone before it), a stump 0.1 to 2 ms, a yard for a house 0.1 to 1.5 ms. What is near is asked first in some 10 ms
+without `grass`, which is most of what stands (some 100 to 300 ms with it), again in 0.3 ms, and in 6 ms where something was just taken.
 
 With a `state` (`stateAt`, `later`) tide, flood and ice are in the answer; without one the water lies at its mean and nothing is frozen.
 A grid of 263 000 points takes 0.1 s, all colliders of 512 m 0.1 to 0.2 s, `floorAt` half a microsecond.
 
 **Every number is the same `double`, to the last bit, wherever the library runs.** It was tried with MSVC 19.44 and GCC 13 on Windows, Clang 14 on Linux, all on x86-64, and the Clang of Android's NDK 29 on a 64-bit ARM: each gives every fingerprint
-that Node gives, and `native/src/test/served.cpp`, which writes down all of the above for four places, writes the same file on Windows, Linux and the ARM. So a server and a player's device may each ask for themselves, and **where two of them differ it is a fault**: a build
+that Node gives, and `native/src/test/served.cpp`, which writes down all of the above for six places and fells a tree in each, writes the same file on Windows, Linux and the ARM. So a server and a player's device may each ask for themselves, and **where two of them differ it is a fault**: a build
 with other flags (`-ffp-contract=off` or `/fp:precise` belongs to it, `-ffast-math` breaks it), another version of the library, or a mistake of ours. Processors of 32 bits and other compilers have not been tried.
 It holds for one version of the library: a model says by which rules it was made, and other rules are refused.
 

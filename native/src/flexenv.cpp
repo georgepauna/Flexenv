@@ -12,8 +12,10 @@
 #include "mesh/tile.h"
 #include "paint/index.h"
 #include "plan.h"
+#include "planning/check.h"
 #include "rng.h"
 #include "rocks/index.h"
+#include "scatter/index.h"
 #include "sky/index.h"
 #include "sky/tint.h"
 #include "surface/index.h"
@@ -81,6 +83,7 @@ FIELDS(MapRiver, id, from, line, width, into)
 FIELDS(MapLake, id, middle, level, deep, area)
 FIELDS(Crossing, id, way, of, at, turn, span, wide, reach, level, deep)
 FIELDS(GameData, bounds, marks, parcels, rivers, lakes, crossings)
+FIELDS(Standing, id, layer, kind, variant, at, turn, scale, lean, tint, stone)
 
 // (found by env::toJson and env::fromJson for what is of this namespace)
 template <class T> void write(std::string& out, const Named<T>& x) {
@@ -121,6 +124,7 @@ FLEXENV_JSON(Weather) FLEXENV_JSON(StateWind) FLEXENV_JSON(State) FLEXENV_JSON(B
 FLEXENV_JSON(Over) FLEXENV_JSON(Chosen) FLEXENV_JSON(Ground) FLEXENV_JSON(Sheet) FLEXENV_JSON(Sheets) FLEXENV_JSON(Surface) FLEXENV_JSON(Eye) FLEXENV_JSON(Light)
 FLEXENV_JSON(Told) FLEXENV_JSON(Moment) FLEXENV_JSON(Finishing) FLEXENV_JSON(Water) FLEXENV_JSON(GroundGrid) FLEXENV_JSON(Floor) FLEXENV_JSON(Collider) FLEXENV_JSON(Ledge)
 FLEXENV_JSON(Bounds) FLEXENV_JSON(Mark) FLEXENV_JSON(Gate) FLEXENV_JSON(Parcel) FLEXENV_JSON(MapRiver) FLEXENV_JSON(MapLake) FLEXENV_JSON(Crossing) FLEXENV_JSON(GameData)
+FLEXENV_JSON(Standing)
 
 struct Made {
   /** (nobody asks this one itself: each who holds it takes one apart from it) */
@@ -200,6 +204,17 @@ Collider told(const env::Collider& c) {
   if (const auto* p = c.solid.as<env::PrismSolid>()) o.shape = p->shape, o.outline = p->outline, o.y = p->y, o.thick = p->thick;
   if (c.tops) o.tops = *c.tops;
   return o;
+}
+Standing told(const env::Standing& s) { return {.id = s.id, .layer = s.layer, .kind = s.kind, .variant = double(s.variant), .at = s.at, .turn = s.turn, .scale = s.scale, .lean = s.lean, .tint = s.tint, .stone = s.stone}; }
+/** A layer that there is. */
+const std::string& layerOf(const std::string& layer) {
+  if (!env::includes(env::scatter::LAYERS(), layer)) throw env::Refused("there is no layer \"" + layer + "\": there are " + env::join(env::scatter::LAYERS(), ", "));
+  return layer;
+}
+/** Puts the land as it is now under the place's number. */
+Dirty changed(Held& h, env::Changed&& to) {
+  h.land = std::move(to.land), h.model = h.land->model;
+  return {to.dirty.begin(), to.dirty.end()};
 }
 /** As many points as a grid has, if it is one that can be asked for. */
 std::size_t pointsOf(const GroundGrid& g) {
@@ -513,6 +528,56 @@ Answer<std::vector<Ledge>> ledgesIn(double place, const std::array<double, 4>& r
   });
 }
 Answer<GameData> derive(double place) { return answered([&] { return env::fromJson<GameData>(env::toJson(env::game::derive(landOf(place)))); }); }
+
+// ---- what stands on it, and what was built and taken away --------------------------------------------------
+Answer<std::vector<Standing>> thingsNear(double place, double x, double z, double radius, const std::vector<std::string>& layers) {
+  return answered([&] {
+    const env::Land& land = landOf(place);
+    if (!(radius >= 0 && radius <= 1000) || !(env::abs(x) <= 1e6) || !(env::abs(z) <= 1e6)) throw env::Refused("things are asked for within 0 to 1000 metres of a place, not " + env::text(radius) + " of " + env::text(x) + ", " + env::text(z));
+    struct Near { double far; Standing thing; };
+    std::vector<Near> all;
+    for (const std::string& layer : layers) layerOf(layer);
+    for (const std::string& layer : env::scatter::LAYERS()) if (layers.empty() || std::find(layers.begin(), layers.end(), layer) != layers.end())
+      for (const env::Standing& s : env::scatter::thingsNear(land, layer, x, z, radius)) all.push_back({(s.at[0] - x) * (s.at[0] - x) + (s.at[2] - z) * (s.at[2] - z), told(s)});
+    std::stable_sort(all.begin(), all.end(), [](const Near& a, const Near& b) { return a.far < b.far; });
+    std::vector<Standing> out;
+    for (Near& n : all) out.push_back(std::move(n.thing));
+    return out;
+  });
+}
+Answer<std::optional<Standing>> thingOf(double place, const std::string& id) {
+  return answered([&]() -> std::optional<Standing> {
+    const auto s = env::scatter::thingOf(landOf(place), id);
+    return s ? std::optional(told(*s)) : std::nullopt;
+  });
+}
+Answer<Dirty> setGone(double place, const std::vector<AskedGone>& gone) {
+  return answered([&] {
+    const env::Land& land = landOf(place);
+    env::List<env::Gone> all;
+    for (const AskedGone& g : gone) {
+      if (!std::isfinite(g.at[0]) || !std::isfinite(g.at[1])) throw env::Refused("what is gone from " + env::text(g.at[0]) + ", " + env::text(g.at[1]) + " is nowhere");
+      all.push_back({layerOf(g.layer), g.at});
+    }
+    return changed(of(place), env::land::withGone(land, all));
+  });
+}
+Answer<Dirty> setWorks(double place, const std::string& works) {
+  return answered([&] {
+    const env::Land& land = landOf(place);
+    const env::Json said = env::parseJson(works);
+    if (auto wrong = env::planning::wrongWorks(said, land.model->size); !wrong.empty()) throw env::PlanError(std::move(wrong), "These works cannot be laid");
+    auto all = env::fromJson<env::List<env::Work>>(said);
+    // (what the place came with, a landmark arch or an iceberg, is no work of the game's: it stays, as it is there whatever a request says)
+    const auto own = [](const env::Work& w) { return w.id == "place"; };
+    if (!env::some(all, own)) for (const env::Work& w : env::filter(land.model->works, own)) all.insert(all.begin(), w);
+    Held& h = of(place);
+    Dirty dirty = changed(h, env::land::withWorks(land, all));
+    h.hills.reset();
+    return dirty;
+  });
+}
+Answer<std::string> modelOf(double place) { return answered([&] { return env::toJson(*of(place).model); }); }
 
 Answer<Vec2> woodsFrom() { return {env::paint::WOODS, {}}; }
 

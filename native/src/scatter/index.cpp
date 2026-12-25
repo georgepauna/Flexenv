@@ -517,7 +517,10 @@ Opt<Standing> thingOf(const Land& land, const Str& id) {
   const auto digits = [](std::string_view s) { return !s.empty() && s.size() < 16 && every(s, [](char c) { return c >= '0' && c <= '9'; }); };
   const auto whole = [&](std::string_view s) { return digits(startsWith(s, "-") ? s.substr(1) : s); };
   if (m.size() != 4 || !includes(LAYERS(), m[0]) || !whole(m[1]) || !whole(m[2]) || !digits(m[3])) return {};
-  const StrewnPtr s = strew(land, m[0], std::stoi(m[1]), std::stoi(m[2]));
+  // (no land is so wide that it has plots farther out: such a number would stand for a plot that has another)
+  const long long px = std::stoll(m[1]), pz = std::stoll(m[2]);
+  if (max(std::abs(px), std::abs(pz)) >= 32768) return {};
+  const StrewnPtr s = strew(land, m[0], static_cast<int>(px), static_cast<int>(pz));
   const long long number = std::stoll(m[3]);
   for (int i = 0; i < s->count; i++) if (s->number[i] == number && !(s->names && s->names->count(i))) return taken(*s, i);
   return {};

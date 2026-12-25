@@ -434,7 +434,8 @@ export function thingsNear(land: Land, layer: Layer, x: number, z: number, r: nu
 /** The thing of an id as `idOf` gives it, or null if it does not stand there now. */
 export function thingOf(land: Land, id: string): Standing | null {
   const put = putBy(land, id), m = put ? null : /^(\w+)\.(-?\d+)\.(-?\d+)\.(\d+)$/.exec(id);
-  if (!put && (!m || !LAYERS.includes(m[1] as Layer))) return null;
+  // (no land is so wide that it has plots farther out: such a number would stand for a plot that has another)
+  if (!put && (!m || !LAYERS.includes(m[1] as Layer) || Math.max(Math.abs(+m[2]), Math.abs(+m[3])) >= 32768)) return null;
   const s = put ? strew(land, put.layer, Math.floor(put.thing.at[0] / PLOT), Math.floor(put.thing.at[1] / PLOT)) : strew(land, m![1] as Layer, Number(m![2]), Number(m![3]));
   for (let i = 0; i < s.count; i++) if (put ? s.names?.[i] === id : s.number[i] === Number(m![4]) && !s.names?.[i]) return taken(s, i);
   return null;

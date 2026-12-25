@@ -427,6 +427,13 @@ struct MapRiver { std::string id, from; std::vector<Vec3> line; std::vector<doub
 struct MapLake { std::string id; Vec2 middle{}; double level = 0, deep = 0, area = 0; };
 /** Where a way comes to water and leaves a gap for a bridge. */
 struct Crossing { std::string id, way, of; Vec3 at{}; double turn = 0, span = 0, wide = 0; Vec2 reach{}; double level = 0, deep = 0; };
+/**
+ * One thing that stands or lies on the land. `id`: `trees.3.-2.17`, or the name it was put there by; `kind`: a species, or a form of rock; `at`: where its foot is; `turn` about its upright, then leaned
+ * along (`lean[0]`, 1, `lean[1]`); `tint`, 0 to 1: how old or dry it looks. `stone`: of a rock, the surface it is of.
+ */
+struct Standing { std::string id, layer, kind; double variant = 0; Vec3 at{}; double turn = 0, scale = 0; Vec2 lean{}; double tint = 0; std::optional<std::string> stone; };
+/** Rectangles in plan (least x and z, greatest x and z) in which the land may now be other than it was. */
+using Dirty = std::vector<std::array<double, 4>>;
 /** What a game is given once of a place, field by field in docs/CONTRACT.md. */
 struct GameData {
   Bounds bounds;
@@ -496,6 +503,22 @@ Answer<double> floorAt(double place, double x, double z, double from = std::nume
 /** What stops a body, and what one can get up onto, in a rectangle (least x and z, greatest x and z): all that comes into it, each once. */
 Answer<std::vector<Collider>> collidersIn(double place, const std::array<double, 4>& rect);
 Answer<std::vector<Ledge>> ledgesIn(double place, const std::array<double, 4>& rect);
+/** What stands and lies within `radius` metres of a place (1000 at the most), the nearest first. `layers`: which of `trees`, `under`, `rocks`, `stones`, `small`, `grass`; left out, all of them. */
+Answer<std::vector<Standing>> thingsNear(double place, double x, double z, double radius, const std::vector<std::string>& layers = {});
+/** The thing of an id, as `Collider.of` and `thingsNear` have it, or nothing if it does not stand there now. */
+Answer<std::optional<Standing>> thingOf(double place, const std::string& id);
+/**
+ * Takes away what is in the list and brings back what no longer is: always the whole list, each entry with the thing's layer and its `at` in plan as it was told. An entry takes the one thing of its
+ * layer that is nearest, within half a metre. The place keeps its number, and is changed for this thread alone: others do the same with theirs, or take what `made` hands on after this.
+ */
+Answer<Dirty> setGone(double place, const std::vector<AskedGone>& gone);
+/**
+ * The same for what a game builds or puts there: its whole list of works as JSON, as `Asked.works` has it, and with the same land for it. What the place came with (the work named `place`: an arch, an iceberg)
+ * stays, unless the list has one of that name. If a work cannot be laid it says why, and nothing is changed.
+ */
+Answer<Dirty> setWorks(double place, const std::string& works);
+/** The model of a place as it is now, with what was built and what is gone, to be stored: `hold` makes the same land of it again. */
+Answer<std::string> modelOf(double place);
 /** What a game is given once: bounds, marks with the place one begins at, fields and their gates, rivers and lakes for a map. The first time takes some tenths of a second. */
 Answer<GameData> derive(double place);
 
@@ -509,6 +532,7 @@ FLEXENV_JSON(Weather) FLEXENV_JSON(StateWind) FLEXENV_JSON(State) FLEXENV_JSON(B
 FLEXENV_JSON(Over) FLEXENV_JSON(Chosen) FLEXENV_JSON(Ground) FLEXENV_JSON(Sheet) FLEXENV_JSON(Sheets) FLEXENV_JSON(Surface) FLEXENV_JSON(Eye) FLEXENV_JSON(Light)
 FLEXENV_JSON(Told) FLEXENV_JSON(Moment) FLEXENV_JSON(Finishing) FLEXENV_JSON(Water) FLEXENV_JSON(GroundGrid) FLEXENV_JSON(Floor) FLEXENV_JSON(Collider) FLEXENV_JSON(Ledge)
 FLEXENV_JSON(Bounds) FLEXENV_JSON(Mark) FLEXENV_JSON(Gate) FLEXENV_JSON(Parcel) FLEXENV_JSON(MapRiver) FLEXENV_JSON(MapLake) FLEXENV_JSON(Crossing) FLEXENV_JSON(GameData)
+FLEXENV_JSON(Standing)
 #undef FLEXENV_JSON
 
 /** Makes the library ready, which the first call does otherwise: some hundredths of a second. */
