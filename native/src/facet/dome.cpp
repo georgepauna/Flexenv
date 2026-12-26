@@ -1,27 +1,12 @@
 #include "dome.h"
 #include "../rng.h"
-#include "ground.h"
+#include "net.h"
 
 namespace env::facet {
 namespace {
 /** Squares along the side of the sheet that is folded over the sky. */
 constexpr int FOLDS = 36;
 }  // namespace
-
-Owned ownCorners(int points, const List<int>& index) {
-  Owned o;
-  for (int i = 0; i < points; i++) o.from.push_back(i);
-  Bytes taken(static_cast<std::size_t>(points));
-  for (std::size_t t = 0; t < index.size(); t += 3) {
-    int e = 0;
-    while (e < 3 && taken[index[t + e]]) e++;
-    int first;
-    if (e < 3) first = index[t + e], taken[first] = 1;
-    else e = 0, first = static_cast<int>(o.from.size()), o.from.push_back(index[t]);
-    append(o.index, std::array{first, index[t + (e + 1) % 3], index[t + (e + 2) % 3]});
-  }
-  return o;
-}
 
 SkyFacets skyFacets(uint32_t seed) {
   const uint32_t loose = hash(seed, "facet sky"), tones = hash(seed, "facet sky tones");

@@ -11,6 +11,7 @@ export * from './sky';
 export * from './look';
 export * from './surface';
 export * from './mesh';
+export * from './facet';
 export * from './paint';
 export { bringOwn, type OwnArt } from './own';
 export * from './game';

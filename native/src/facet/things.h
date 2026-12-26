@@ -6,7 +6,7 @@
 
 namespace env::facet {
 
-/** The least of a thing there is: level 3 is of fifteen triangles, whatever it is. */
+/** The least of a thing there is: level 3 is of some twenty triangles, whatever it is. */
 inline constexpr int LEAST = 3;
 struct ThingFacets {
   /** Three a vertex, metres from its foot; and the way from there to the middle of the triangle whose first corner it is. What follows but for `sway` is of that triangle too. */
@@ -23,6 +23,8 @@ struct ThingFacets {
   /** How far it reaches from its upright, and how high it stands. */
   double wide = 0, high = 0;
 };
+FIELDS(ThingFacets, at, mid, sway, normal, tint, index, paints, wide, high)
+/** Metres that 255 stands for in how far a bough is moved. */
 inline constexpr double SWAYS = 2;
 ThingFacets thingFacets(const Mesh& mesh);
 /** The same thing from so far that it is all of one lump: its outline, as wide at two heights as it is there, and what it is of for the most part. */

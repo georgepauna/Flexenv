@@ -43,7 +43,7 @@ export function foliage(t: Tree, leaf: Sink, o: { look: Look; lod: 0 | 1 | 2; pi
       // (a dim heart, that no sky shows through)
       const heart = lod === 2 ? masses(t, weeps ? 1 : 2) : bulks;
       heart.forEach((l, i) => lump(t, to, l, 0, { rough: 0.2, under: 0.66, grow: 0.84, tint: (w, at) => tint((at[1] - t.clear) / (t.height - t.clear), w[1] - 0.5, 0.8), seed: hash(t.seed, `heart${i}`) }));
-      shards(t, to, bulks, { most: [1000, 260, 30][lod], size: [0.62, 1.15, 2][lod], fill: [1.5, 1.45, 1.6][lod], reach: [1.14, 1.06, 1][lod], tint: (w, at, i, tone) => tint((at[1] - t.clear) / (t.height - t.clear), w[1], (0.8 + 0.4 * tone) * (1 - 0.35 * shut(bulks[i], at))) });
+      shards(t, to, bulks, { most: [1430, 300, 30][lod], size: [0.5, 1.05, 2][lod], fill: [1.5, 1.45, 1.6][lod], reach: [1.4, 1.08, 1][lod], tint: (w, at, i, tone) => tint((at[1] - t.clear) / (t.height - t.clear), w[1], (0.8 + 0.4 * tone) * (1 - 0.35 * shut(bulks[i], at))) });
     } else if (tiers && sharp) skirts(t, to, { sides: [14, 10, 6][lod], grow, wave: 0, star: [0.2, 0.2, 0][lod], many: [7, 5, 3][lod], droop: 0.12 + p.hangs * 0.14, plain: lod === 2, tint: (h, i) => tint(h, [-1.2, -0.5, 0.4, 1][i]) });
     else if (tiers) skirts(t, to, { sides: (flat ? [8, 6, 5] : [22, 12, 6])[lod], grow, wave: flat ? 0.12 : 0.06, many: lod === 2 ? 4 : 5, droop: 0.12 + p.hangs * 0.14, plain: lod === 2, tint: (h, i) => tint(h, [-1.2, -0.5, 0.4, 1][i]) });
     else if (column) flame(t, to, { sides: (flat ? [8, 6, 5] : [18, 10, 5])[lod], rings: (flat ? [6, 5, 4] : [14, 8, 4])[lod], grow, rough: flat ? 0.2 : 0.18, tint: (h, out) => tint(h, out[1]) });

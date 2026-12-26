@@ -11,10 +11,8 @@ struct SkyFacets {
   Bytes tone;
   List<uint16_t> index;
 };
+FIELDS(SkyFacets, at, mid, tone, index)
 /** The same sky every time. */
 SkyFacets skyFacets(uint32_t seed);
-/** Gives every triangle a first corner that is no other's: the corners of a mesh and three a triangle in, the points it stands for (some twice) and the triangles in their new numbers out. The first of a triangle's new three is its own. */
-struct Owned { List<int> from, index; };
-Owned ownCorners(int points, const List<int>& index);
 
 }  // namespace env::facet

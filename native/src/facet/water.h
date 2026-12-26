@@ -22,6 +22,7 @@ struct WaterFacets {
   List<int> blocks;
   double low = 0, high = 0;
 };
+FIELDS(WaterFacets, at, to, grid, mid, over, depth, flow, kind, around, trees, index, blocks, low, high)
 /** Nothing in it where there is no water. */
 WaterFacets waterFacets(const Land& land, const Tile& tile);
 

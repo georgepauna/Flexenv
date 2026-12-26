@@ -2,10 +2,20 @@
 // other, so that four triangles of a level are one of the next.
 #pragma once
 #include "../land/types.h"
-#include "ground.h"
 
 namespace env::facet {
 
+/** Squares along the side of a tile, whatever its level; and along that of a block, the least of it that is drawn or left out by itself. */
+inline constexpr int SIDE = 16, BLOCK = 4;
+/** How far a point lies from where a regular net has it, along x and along z, in squares: with a little more a triangle could turn over. */
+inline constexpr double LOOSE = 0.24;
+/** No level is higher than this: which way a square is cut goes by those over it. */
+inline constexpr int HIGHEST = 18;
+
+/** Metres along a square of a level. Below level 0 squares are finer than those that are walked. */
+double facetStep(const Land& land, int level);
+/** The level whose squares are about half a metre, or the first above it that the land has something to say to. */
+int finestOf(const Land& land);
 /** The seed of a level's chances. */
 uint32_t netSeed(const Land& land, std::string_view of, int level);
 /** A stretch of a net, `n` squares a side: its points, row by row, and how each square is cut. */
@@ -26,5 +36,8 @@ struct Net {
   std::array<int, 2> between(const Net& up, int i, int j) const;
 };
 Net netOf(const Land& land, int level, int i0, int j0, int n);
+/** Gives every triangle a first corner that is no other's: the corners of a mesh and three a triangle in, the points it stands for (some twice) and the triangles in their new numbers out. The first of a triangle's new three is its own. */
+struct Owned { List<int> from, index; };
+Owned ownCorners(int points, const List<int>& index);
 
 }  // namespace env::facet

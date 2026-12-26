@@ -444,8 +444,11 @@ void drawTwigs(const Kit& k, const Bush& b, const List<Tip>& tips, Sink& leaves,
 void tub(const Kit& k, Sink& out, const Bush& b, const Clump& c, double v, int i) {
   const double x = c.at[0], y = c.at[1], z = c.at[2], h = c.size[1], a = i * 0.9;
   constexpr double up[] = {-0.8, 0.3, 1}, wide[] = {0.82, 1, 0}, lit[] = {0.84, 0.98, 1.05};
+  const bool cut = k.look.leaves == "shards";
+   // (of shards no two are alike, or a heath is a yard full of boxes)
+  const auto off = [&](int j, int e) { return cut ? 0.84 + 0.28 * roll2(k.seed, i * 16 + j * 4 + e % 4, 49) : 1.0; };
   List<List<P3>> rows;
-  for (int j = 0; j < 3; j++) rows.push_back(map(hoop({x, max(-0.03, y + h * up[j]), z}, 4, [&] { return c.size[0] * wide[j] * 1.15; }), [&](const P3& p) { const P3 d = add(p, c.at, -1); return P3{x + d[0] * cos(a) - d[2] * sin(a), p[1], z + d[0] * sin(a) + d[2] * cos(a)}; }));
+  for (int j = 0; j < 3; j++) rows.push_back(map(hoop({x, max(-0.03, y + h * up[j]), z}, 4, [&](int e, double) { return c.size[0] * wide[j] * 1.15 * off(j, e); }), [&](const P3& p) { const P3 d = add(p, c.at, -1); return P3{x + d[0] * cos(a) - d[2] * sin(a), p[1], z + d[0] * sin(a) + d[2] * cos(a)}; }));
   skin(out, rows, {.round = true, .tint = [&](int j) { return grey(v * lerp(0.74, 1.14, smooth(-0.1, 0.9, (y + h * up[j]) / b.plant.height)) * lit[j]); }, .moves = [&](int j) { return P3{swayAt(b, max(0, y + h * (j - 1))), 0.01, roll2(k.seed, i, 48)}; }});
 }
 using Clumps = List<const Clump*>;

@@ -75,10 +75,14 @@ void main() {
   // wet earth is dark; and where water stands a triangle is as bright as the sky it looks up to
   float wet = clamp(max(flex.lying.z * roof, l.w), 0.0, 1.0); color *= 1.0 - 0.4 * wet * (1.0 - 0.5 * blades);
   // snow lies on what is level, one triangle at a time
+  float white = smoothstep(0.45, 0.7, min(color.r, min(color.g, color.b)));
   if (flex.lying.x > 0.0) {
     float on = flex.lying.y < -5e5 ? 1.0 : smoothstep(-45.0, 110.0, m.y - flex.lying.y + (l.x - 0.5) * ${n(2 * RAGGED)}), deep = flex.lying.x * on * smoothstep(0.6, 0.8, way.y) * l.y * ${n(FOLD)};
-    color = mix(color, toned(vec3(0.80, 0.86, 0.94), tone, 0.14), smoothstep(0.012, 0.05, deep + (tone.x - 0.5) * 0.05 * min(1.0, deep * 20.0)));
+    float lie = smoothstep(0.012, 0.05, deep + (tone.x - 0.5) * 0.05 * min(1.0, deep * 20.0));
+    color = mix(color, toned(vec3(0.80, 0.86, 0.94), tone, 0.14), lie), white = max(white, lie);
   }
+  // (what is white has no colours to tell one triangle from the next: they lean each its own way instead, and are not so white that all are the same)
+  color *= 1.0 - 0.22 * white; way = normalize(way + vec3(tone.x - 0.5, 0.0, tone.y - 0.5) * (0.1 + 0.32 * white));
   shine(color, m, way, mix(0.35, 1.0, o.x), 0.0, 1.0);
 }`;
 /** What stands on the ground: a mesh, and where it stands. */
@@ -133,7 +137,7 @@ void main() {
   if (about.y > 0.0) color = mix(color, vec3(0.09, 0.115, 0.027) * (0.7 + 0.6 * one), smoothstep(0.45, 0.6, way.y * 0.6 + about.y * 0.45 + (one - 0.5) * 0.3) * min(1.0, about.y * 1.6));
   float wet = flex.lying.z; color *= 1.0 - (leaf ? 0.12 : 0.35) * wet;
   if (flex.lying.x > 0.0) {
-    float on = flex.lying.y < -5e5 ? 1.0 : smoothstep(-45.0, 110.0, m.y - flex.lying.y), deep = flex.lying.x * on * smoothstep(0.35, 0.75, way.y) * 3.0;
+    float on = flex.lying.y < -5e5 ? 1.0 : smoothstep(-45.0, 110.0, m.y - flex.lying.y), deep = flex.lying.x * on * smoothstep(leaf ? 0.25 : 0.35, leaf ? 0.7 : 0.75, way.y) * 3.0;
     color = mix(color, vec3(0.80, 0.86, 0.94) * (0.93 + 0.12 * one), smoothstep(0.012, 0.07, deep + (one - 0.5) * 0.06 * min(1.0, deep * 20.0)));
   }
   float high = clamp((p.y - foot.y) * 0.12, 0.0, 1.0);
@@ -189,7 +193,7 @@ void main() {
   vec3 w = normalize(vec3(mid.x, max(mid.y, 0.0), mid.z) + vec3(0.0, 1e-5, 0.0)), color = skyAlong(w);
   // (a shut sky is a ceiling of cloud: what one sees between its heaps is more of it)
   color = mix(color, mix(own.cloudDim.rgb, own.cloudLit.rgb, 0.25 + 0.3 * tone.x), smoothstep(0.1, 0.75, own.cloudDim.w));
-  vec2 t = tone - 0.5; float much = 0.26 * smoothstep(-0.02, 0.25, mid.y) + 0.05;
+  vec2 t = tone - 0.5; float much = 0.38 * smoothstep(-0.02, 0.25, mid.y) + 0.05;
   color *= (1.0 + t.x * much) * (1.0 + vec3(0.5, 0.05, -0.35) * t.y * much);
   vShade = max(flexAir(color, flex.eye.xyz + w * 1e6), vec3(0.0));
 }`;
@@ -239,7 +243,7 @@ void main() {
   vec3 body = mix(own.tint.rgb * 0.34, bed, left) * light * 0.9 * (1.0 + (tone.x - 0.5) * 0.24), color = mix(body, seen, mirror);
   // white: where a shore is run up on, where it runs hard, and what a gale tears off
   float beat = 0.5 + 0.5 * sin(flex.eye.w * 0.8 + tone.x * 5.0), white = of < 0.5 ? smoothstep(0.5, 0.1, deep) * step(0.35, tone.y + 0.35 * beat) * clamp(own.waves.x * 6.0, 0.25, 1.0) : 0.0;
-  white = max(white, smoothstep(1.1, 2.6, runs) * step(0.45, fract(tone.x + flex.eye.w * 0.35 * (0.6 + tone.y))));
+  white = max(white, 0.75 * smoothstep(1.2, 2.2, runs) * step(1.0 - 0.42 * smoothstep(1.2, 5.0, runs), fract(tone.x * 3.0 + flex.eye.w * 0.35 * (0.6 + tone.y))));
   white = max(white, of < 1.5 ? step(1.0 - own.waves.z, fract(tone.x * 7.0 + flex.eye.w * 0.09)) * 0.8 * smoothstep(0.5, 2.0, deep) : 0.0);
   color = mix(color, light * 0.8 * (0.86 + 0.2 * tone.y), white * step(ice, 0.0));
   // a few of them flash

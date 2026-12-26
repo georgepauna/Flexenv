@@ -2,7 +2,7 @@
 #include "../rng.h"
 
 namespace env::facet {
-double stepOf(const Land& land, int level) {
+double facetStep(const Land& land, int level) {
   double s = land.step;
   for (int l = level; l > 0; l--) s *= 2;
   for (int l = level; l < 0; l++) s /= 2;
@@ -10,7 +10,7 @@ double stepOf(const Land& land, int level) {
 }
 int finestOf(const Land& land) {
   int l = 0;
-  while (stepOf(land, l) > 0.71) l--;
+  while (facetStep(land, l) > 0.71) l--;
   return l;
 }
 uint32_t netSeed(const Land& land, std::string_view of, int level) { return hash(hash(land.model->seed, of), std::to_string(level)); }
@@ -40,7 +40,7 @@ Bytes cutsOf(const Land& land, int level, int i0, int j0, int ni, int nj) {
 }  // namespace
 
 Net netOf(const Land& land, int level, int i0, int j0, int n) {
-  Net o{.level = level, .i0 = i0, .j0 = j0, .n = n, .s = stepOf(land, level)};
+  Net o{.level = level, .i0 = i0, .j0 = j0, .n = n, .s = facetStep(land, level)};
   const uint32_t seed = netSeed(land, "facet points", level);
   o.x = Doubles((n + 1) * (n + 1)), o.z = Doubles((n + 1) * (n + 1)), o.cut = cutsOf(land, level, i0, j0, n, n);
   for (int j = 0, k = 0; j <= n; j++) for (int i = 0; i <= n; i++, k++) { const V2 p = looseBy(seed, i0 + i, j0 + j); o.x[k] = p[0] * o.s, o.z[k] = p[1] * o.s; }
@@ -57,6 +57,20 @@ std::array<int, 2> Net::between(const Net& up, int i, int j) const {
   const int gi = i0 + i, gj = j0 + j, u = (gi >> 1) - up.i0, v = (gj >> 1) - up.j0, m = up.n + 1, a = v * m + u;
   if (gi & 1) return gj & 1 ? (up.cut[v * up.n + u] ? std::array{a, a + m + 1} : std::array{a + 1, a + m}) : std::array{a, a + 1};
   return gj & 1 ? std::array{a, a + m} : std::array{a, a};
+}
+Owned ownCorners(int points, const List<int>& index) {
+  Owned o;
+  for (int i = 0; i < points; i++) o.from.push_back(i);
+  Bytes taken(static_cast<std::size_t>(points));
+  for (std::size_t t = 0; t < index.size(); t += 3) {
+    int e = 0;
+    while (e < 3 && taken[index[t + e]]) e++;
+    int first;
+    if (e < 3) first = index[t + e], taken[first] = 1;
+    else e = 0, first = static_cast<int>(o.from.size()), o.from.push_back(index[t]);
+    append(o.index, std::array{first, index[t + (e + 1) % 3], index[t + (e + 2) % 3]});
+  }
+  return o;
 }
 
 }  // namespace env::facet

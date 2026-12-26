@@ -15,6 +15,7 @@ The core is there a second time in C++, written by hand ([NATIVE.md](NATIVE.md))
 - **Any graphics card but one.** What a frame costs was measured on a laptop's strong one ([BUDGETS.md](BUDGETS.md)): 6 ms at `medium` and 10 at `high` in the dearest place. A weak card, one built into a processor and a Mac's are unknown. The sheets are still drawn by a software renderer.
 - Firefox, Safari, a real phone, a headset.
 - The Vulkan renderer on other cards than the one above and one of a handheld ([NATIVE.md](NATIVE.md#the-renderer-so-far)).
+- The look `faceted` was drawn with Vulkan in software only, on no graphics card and no handheld, and not in motion. In three.js it has its own plants and rocks, but the ground, water and sky of the other looks. [Its report](looks/faceted/REPORT.md) says part by part what was seen.
 - Long play: hours of it were run without a picture (walking, flying, turning, changing look and works, a lost context), and pictures were looked at still, not moving.
 
 ## What is known to be weak

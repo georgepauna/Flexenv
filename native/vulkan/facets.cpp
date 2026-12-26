@@ -230,6 +230,26 @@ struct Facets::Inside {
     gpu.turn(cmd, i.image, TAKES, READ, SENDS, VK_ACCESS_TRANSFER_WRITE_BIT, LOOKS, VK_ACCESS_SHADER_READ_BIT);
   }
 
+  // ---- what was built and taken away --------------------------------------------------------------------------------------
+  /** Whether a tile of ground or a plot of what stands there, by its key, lies where something is other than it was. */
+  bool touched(const Dirty& boxes, uint64_t key) const {
+    double x, z, side, by;
+    if (key >> 61 == GROUND >> 61) {
+      const double s = facts.step * std::pow(2.0, (int)(key >> 48 & 0xff) - 8);
+      x = (double)(int)((key >> 24 & 0xffffff) - (1 << 23)), z = (double)(int)((key & 0xffffff) - (1 << 23)), side = 16 * s, by = 3 * s;
+    } else x = (double)(int)((key >> 28 & 0xffffff) - (1 << 23)), z = (double)(int)((key & 0xffffff) - (1 << 23)), side = WIDE, by = 8;
+    return std::any_of(boxes.begin(), boxes.end(), [&](const std::array<double, 4>& b) { return b[0] <= (x + 1) * side + by && b[2] >= x * side - by && b[1] <= (z + 1) * side + by && b[3] >= z * side - by; });
+  }
+  /** Whether something made when the land had had so many changes is out of date by now. */
+  bool old(uint64_t version, uint64_t key) const { return std::any_of(dirt.begin(), dirt.end(), [&](const Dirt& d) { return d.since > version && touched(d.boxes, key); }); }
+  void changed(const Dirty& boxes) {
+    if (boxes.empty()) return;
+    dirt.push_back({makers.version(), boxes});
+    for (auto& [k, p] : plots) if (touched(boxes, k)) p.stale = true;
+    for (auto& [k, b] : beds) if (touched(boxes, k)) b->stale = true;
+    left = std::max(left, 1u), stage.touch();
+  }
+
   // ---- what the makers do -------------------------------------------------------------------------------------------------
   Makers::Made begins(double land) {
     const auto f = flexenv::facts(land);
@@ -370,13 +390,16 @@ struct Facets::Inside {
           const int of = b.sort[t];
           Sort& s = *sorts[(size_t)of];
           // (the ground has shards of its own: of what grows on it a part is enough)
-          if (layer == 5 && s.kind != "wheat" && s.kind != "barley" && s.kind != "maize" && s.kind != "rice" && (t * 40503u >> 4) % 100 >= 30) continue;
+          const bool crop = s.kind == "wheat" || s.kind == "barley" || s.kind == "maize" || s.kind == "rice";
+          if (layer == 5 && (t * 40503u >> 4) % 100 >= (crop ? 60u : 30u)) continue;
           if (!s.known) { wish(of, 3, away), left++; continue; }
           const Stood& o = b.stood[t];
           const float x = o.foot[0] - eye.x, y = o.foot[1] - eye.y, z = o.foot[2] - eye.z, size = s.high * o.how[0], tall = std::max(size, s.wide * o.how[0] * 0.8f) * sharp, d = std::sqrt(x * x + y * y + z * z);
           if (d > tall * l.last || !stage.seen.ball({o.foot[0], o.foot[1] + size * 0.5f, o.foot[2]}, std::max(size * 0.6f, s.wide * o.how[0]) * 1.15f)) continue;
+          // (corn is stalks as fine as straw: near by too it is told by the shapes that others have a little farther off)
+          const float fine = layer == 5 && crop ? 0.22f : 1;
           int lod = 0;
-          while (lod < 3 && d > tall * l.near[lod]) lod++;
+          while (lod < 3 && d > tall * l.near[lod] * fine) lod++;
           const auto put = [&](int want, float grown) {
             if (!s.shapes[want].there) wish(of, want, d), left++;
             const int has = nearest(s, want);
@@ -385,7 +408,7 @@ struct Facets::Inside {
             p.about[2] = grown, p.about[3] = (float)s.shapes[has].paints;
           };
           // before a level gives way to the next that one grows within it, and then it goes back into that
-          const float end = lod < 3 ? tall * l.near[lod] : tall * l.last, t1 = std::clamp((d / end - 0.86f) / 0.14f, 0.0f, 1.0f);
+          const float end = lod < 3 ? tall * l.near[lod] * fine : tall * l.last, t1 = std::clamp((d / end - 0.86f) / 0.14f, 0.0f, 1.0f);
           if (lod == 3) { put(3, 1 - t1 * t1); continue; }
           put(lod, t1 > 0.5f ? 1 - (t1 - 0.5f) * 0.7f : 1);
           if (t1 > 0) put(lod + 1, t1 < 0.5f ? 0.65f + t1 * 0.7f : 1);
@@ -545,9 +568,15 @@ struct Facets::Inside {
       bytes += d.made.bytes;
       if (!d.made.why.empty()) out.told.why = d.made.why;
       if (d.made.put && makers.asked.count(d.key)) d.made.put(cmd);
+      // (one that was begun before the last change serves until there is a newer one)
+      if (d.key >= PLOT && !dirt.empty() && old(d.version, d.key)) {
+        if (const auto p = plots.find(d.key); p != plots.end()) p->second.stale = true;
+        if (const auto b = beds.find(d.key); b != beds.end()) b->second->stale = true;
+      }
       if (d.made.why.empty()) makers.asked.erase(d.key);
       arrived.pop_front();
     }
+    if (makers.asked.empty() && arrived.empty()) dirt.clear();
     if (begun && out.mine) {
       if (hillsWanted && !makers.asked.count(HILLS)) {
         hillsWanted = false;
@@ -747,8 +776,8 @@ struct Facets::Inside {
         color = face * ((lit + 0.012f) * (dice(i, k, 7) < 0.3f ? 0.62f + 0.2f * dice(i, k, 8) : 0.88f + 0.24f * dice(i, k, 8))), hides = std::min(1.0f, lit * 1.4f) * shown;
       };
       ring(to, x, y, wide, 91 + i, 0, 1, 0.42f, 7, ball), ring(to, x, y, wide, 91 + i, 0.42f, 7, 0.76f, 11, ball), ring(to, x, y, wide, 91 + i, 0.76f, 11, 1, 15, ball);
-      if (now->light.exposure < 1.5) continue;
-      const auto halo = [&](float px, float py, uint32_t k, V3& color, float& hides) { const float r = std::sqrt(px * px + py * py), a = 0.42f / (r * r) * (0.15f + 0.85f * dice(i, k, 5)) * (float)b.full; color = face * (a * 0.8f), hides = a * 0.25f; };
+      if (v.stars < 0.25) continue;
+      const auto halo = [&](float px, float py, uint32_t k, V3& color, float& hides) { const float r = std::sqrt(px * px + py * py), a = 0.75f / (r * r) * (0.2f + 0.8f * dice(i, k, 5)) * (float)b.full; color = face * (a * 0.8f), hides = a * 0.25f; };
       ring(to, x, y, wide, 91 + i, 1, 15, 1.6f, 13, halo), ring(to, x, y, wide, 91 + i, 1.6f, 13, 2.5f, 15, halo), ring(to, x, y, wide, 91 + i, 2.5f, 15, 3.8f, 17, halo);
     }
   }
@@ -801,7 +830,7 @@ Answer<Dirty> Facets::change(Makers::Change c) {
   if (!d) return d;
   const auto m = flexenv::made(place);
   if (!m) return {{}, m.why};
-  mine = *m, in->makers.change(*m, std::move(c));
+  mine = *m, in->makers.change(*m, std::move(c)), in->changed(*d);
   if (works) in->hillsWanted |= in->now.has_value();
   return d;
 }

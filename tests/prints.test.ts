@@ -26,6 +26,6 @@ describe('a print', () => {
 });
 describe('what is made is what was made', () => {
   for (const [what, kinds] of Object.entries({
-    'functions, chance and noise': ['maths', 'rng', 'hash', 'hash2', 'noise'], 'what there is': ['table'], plans: ['plan'], 'weather and light': ['weather', 'now'], plants: ['plantOf', 'plant'], rocks: ['rockOf', 'rock'], surfaces: ['surface'], leaves: ['leaf'],
+    'functions, chance and noise': ['maths', 'rng', 'hash', 'hash2', 'noise'], 'what there is': ['table'], plans: ['plan'], 'weather and light': ['weather', 'now'], plants: ['plantOf', 'plant'], rocks: ['rockOf', 'rock'], 'what is drawn as big triangles': ['facets'], surfaces: ['surface'], leaves: ['leaf'],
   })) it(what, () => expect(differences(kinds)).toEqual([]));
 });

@@ -4,7 +4,7 @@
 #include "../mesh/build.h"
 #include "../rng.h"
 #include "../scatter/index.h"
-#include "dome.h"
+#include "net.h"
 
 namespace env::facet {
 namespace {
@@ -24,7 +24,10 @@ void paintInto(Doubles& to, const Paint& p) {
     append(to, flora::trees::linearOf(c)), to.push_back(there ? 1 : 0);
   }
   const P3 own = flora::trees::linearOf(p.color), other = p.varies ? flora::trees::linearOf(*p.varies) : own;
-  for (int e = 0; e < 3; e++) to.push_back(other[e] / max(own[e], 1e-3));
+  // (how much lighter another one is goes for every season; how much greener only so far, or heather, that is told by its flowers, would be green in spring as nothing is)
+  const auto light = [](const P3& c) { return max(c[0] * 0.3 + c[1] * 0.6 + c[2] * 0.1, 1e-3); };
+  const double by = light(other) / light(own);
+  for (int e = 0; e < 3; e++) to.push_back(clamp(other[e] / max(own[e], 1e-3), by * 0.78, by * 1.28));
   to.push_back(p.kind == "leaf" ? 1 : p.kind == "glow" ? 2 : p.kind == "ice" || p.kind == "glass" ? 3 : 0);
 }
 /** Triangles as they come, before each has a corner of its own. */

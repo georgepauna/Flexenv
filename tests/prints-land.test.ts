@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { differences, stored } from './support/differences';
 import { KINDS } from './support/prints';
 
-const WHAT = { 'its form': ['land'], 'what is asked at a place': ['points', 'moment'], 'ground and water as they are drawn': ['ground', 'country', 'rim', 'water', 'sheets', 'heightfield'], 'what stands there': ['strew'], 'what a game is told': ['derive', 'solids', 'ways'] };
+const WHAT = { 'its form': ['land'], 'what is asked at a place': ['points', 'moment'], 'ground and water as they are drawn': ['ground', 'country', 'rim', 'water', 'sheets', 'facetland', 'heightfield'], 'what stands there': ['strew'], 'what a game is told': ['derive', 'solids', 'ways'] };
 for (const land of Object.keys(stored.lands).filter((k) => !stored.lands[k].cell)) describe(`${land} is what it was`, () => {
   for (const [what, kinds] of Object.entries(WHAT)) it(what, () => expect(differences(kinds, land)).toEqual([]));
 });

@@ -40,6 +40,7 @@ Nothing above the last line knows an engine, reads a clock or uses inexact arith
 | `src/look/` | the seven looks as sliders | `index.ts` |
 | `src/sky/` | hour, day, weather, waves, snow and puddles, as numbers | `types.ts` |
 | `src/mesh/` | ground, water and the country past the edge as buffers | `types.ts` |
+| `src/facet/` | the same, the sky, clouds, plants and rocks as triangles big enough to be seen, each told of by itself: for the look `faceted` | `ground.ts` |
 | `src/game/` | colliders, footing, rays, marks, sites, ways, reach, paths | `types.ts` |
 | `src/three/` | the view | `index.ts`, `types.ts` |
 | `demo/` | the preview page (`preview/`) and the contact sheets (`sheet.ts`) | |

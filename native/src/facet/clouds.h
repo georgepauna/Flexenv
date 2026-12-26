@@ -13,6 +13,7 @@ struct CloudFacets {
   Bytes tone;
   List<uint16_t> index;
 };
+FIELDS(CloudFacets, at, mid, way, tone, index)
 /** `cuts` 2 for one near by, 1 for one far off. */
 CloudFacets cloudFacets(int which, int cuts);
 

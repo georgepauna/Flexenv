@@ -4,6 +4,7 @@
 // C++ is in native/src/test: a kind of ask that comes in here comes in there.
 import * as env from '../../src/core';
 import { doJob, type JobKind, type Land, type Model, type Request, type State, type V2 } from '../../src/core';
+import { strewAround } from '../../src/mesh/around';
 import * as maths from '../../src/maths';
 import * as noise from '../../src/noise';
 import { hash, hash2, rng, roll2 } from '../../src/rng';
@@ -102,6 +103,7 @@ export const MAKES: Record<string, { does: (q: Ask, land?: Land) => unknown; apa
     return { height: each(env.heightAt), ground: each(env.groundAt), bed: each(env.bedAt), ice: each(env.iceAt), body: each(env.bodyAt), normal: each(env.normalAt), open: each(env.openAt), water: each(env.waterAt), cover: at.map(([x, z]) => coverOf(l!, x, z)), country: each(env.countryAt) };
   } },
   ground: { does: job('ground'), apart: true }, country: { does: job('country'), apart: true }, rim: { does: job('rim') }, water: { does: job('water') }, sheets: { does: job('sheets'), apart: true },
+  facetland: { apart: true, does: (q, l) => ({ ground: env.groundFacets(l!, q.tile), water: env.waterFacets(l!, q.tile), ...Object.fromEntries((['trees', 'rocks'] as const).map((layer) => [`about ${layer}`, env.aboutOf(l!, strewAround(l!, layer, q.tile.i, q.tile.j))])) }) },
   strew: { does: job('strew') },
   moment: { apart: true, does: (q, l) => {
     const m = l!.model, n = env.now(m, env.stateOf(m, q.state as Partial<State>)), at = spots(l!, q as never), each = (f: (land: Land, x: number, z: number, n: env.Now) => unknown): unknown[] => at.map(([x, z]) => f(l!, x, z, n));
@@ -116,6 +118,12 @@ export const MAKES: Record<string, { does: (q: Ask, land?: Land) => unknown; apa
   } },
   plantOf: { does: (q) => Array.from({ length: env.VARIANTS }, (_, i) => env.plantOf(q.species, i)) }, plant: { does: job('plant') },
   rockOf: { does: (q) => Array.from({ length: env.ROCK_VARIANTS }, (_, i) => env.rockOf(q.form, i)) }, rock: { does: job('rock') },
+  facets: { apart: true, does: (q) => {
+    if (q.of === 'sky') return env.skyFacets(q.seed);
+    if (q.of === 'cloud') return env.cloudFacets(q.which, q.cuts);
+    const o = { look: env.lookOf(q.look), lod: Math.min(q.lod, 2) }, m = q.of === 'rock' ? env.rockMesh(q.id, q.variant, q.stone, o as never) : env.plantMesh(q.id, q.variant, o as never);
+    return q.lod > 2 ? env.farFacets(m, hash(q.variant, q.id)) : env.thingFacets(m);
+  } },
   surface: { does: job('surface') }, leaf: { does: job('leaf') },
 };
 export const KINDS = Object.keys(MAKES);

@@ -2,21 +2,10 @@
 // them is straight. A net twice as wide goes with every doubling of the distance, and every triangle knows the one it becomes a part of there:
 // its points slide to their places on that and its colour to that one's, so that a change of level is a slow one and leaves no crack.
 #pragma once
-#include "../land/types.h"
+#include "net.h"
 
 namespace env::facet {
 
-/** Squares along the side of a tile, whatever its level; and along that of a block, the least of it that is drawn or left out by itself. */
-inline constexpr int SIDE = 16, BLOCK = 4;
-/** How far a point lies from where a regular net has it, along x and along z, in squares: with a little more a triangle could turn over. */
-inline constexpr double LOOSE = 0.24;
-/** No level is higher than this: which way a square is cut goes by those over it. */
-inline constexpr int HIGHEST = 18;
-
-/** Metres along a square of a level. Below level 0 squares are finer than those that are walked. */
-double stepOf(const Land& land, int level);
-/** The level whose squares are about half a metre, or the first above it that the land has something to say to. */
-int finestOf(const Land& land);
 /** What is told of a triangle, by its number: which way it faces, its middle, and small numbers. */
 struct GroundFacets {
   /** Three a vertex: metres from the tile's corner along x and z, and over the sea; and where that is on the net of the next level. */
@@ -39,6 +28,7 @@ struct GroundFacets {
   List<int> blocks;
   double low = 0, high = 0;
 };
+FIELDS(GroundFacets, at, to, grid, mid, over, normal, kind, lies, place, index, blocks, low, high)
 GroundFacets groundFacets(const Land& land, const Tile& tile);
 
 }  // namespace env::facet

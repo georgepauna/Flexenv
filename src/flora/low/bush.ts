@@ -296,8 +296,10 @@ function drawTwigs(k: Kit, b: Bush, leaves: Sink, many: number, o: { open: numbe
 }
 /** A mass far off: a tub of a few faces with a lid to it, a dozen triangles. */
 function tub(k: Kit, out: Sink, b: Bush, c: Clump, v: number, i: number): void {
-  const [x, y, z] = c.at, h = c.size[1];
-  skin(out, [[-0.8, 0.82], [0.3, 1], [1, 0]].map(([q, r]) => hoop([x, Math.max(-0.03, y + h * q), z], 4, () => c.size[0] * r * 1.15).map((p): P3 => { const a = i * 0.9, d = add(p, c.at, -1); return [x + d[0] * cos(a) - d[2] * sin(a), p[1], z + d[0] * sin(a) + d[2] * cos(a)]; })), { round: true, tint: (j) => grey(v * lerp(0.74, 1.14, smooth(-0.1, 0.9, (y + h * [-0.8, 0.3, 1][j]) / b.plant.height)) * [0.84, 0.98, 1.05][j]), moves: (j) => [swayAt(b, Math.max(0, y + h * (j - 1))), 0.01, roll2(k.seed, i, 48)] });
+  const [x, y, z] = c.at, h = c.size[1], cut = k.look.leaves === 'shards';
+  // (of shards no two are alike, or a heath is a yard full of boxes)
+  const off = (j: number, e: number): number => (cut ? 0.84 + 0.28 * roll2(k.seed, i * 16 + j * 4 + (e % 4), 49) : 1);
+  skin(out, [[-0.8, 0.82], [0.3, 1], [1, 0]].map(([q, r], j) => hoop([x, Math.max(-0.03, y + h * q), z], 4, (e) => c.size[0] * r * 1.15 * off(j, e)).map((p): P3 => { const a = i * 0.9, d = add(p, c.at, -1); return [x + d[0] * cos(a) - d[2] * sin(a), p[1], z + d[0] * sin(a) + d[2] * cos(a)]; })), { round: true, tint: (j) => grey(v * lerp(0.74, 1.14, smooth(-0.1, 0.9, (y + h * [-0.8, 0.3, 1][j]) / b.plant.height)) * [0.84, 0.98, 1.05][j]), moves: (j) => [swayAt(b, Math.max(0, y + h * (j - 1))), 0.01, roll2(k.seed, i, 48)] });
 }
 /** The same bush as round masses: what of one lies within another is left out. */
 /** A mass in loose shards: leaves of one flat piece each round a dim heart, so that its outline is ragged and one sees into it. */

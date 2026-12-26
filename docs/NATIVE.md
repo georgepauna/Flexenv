@@ -126,6 +126,10 @@ What is left: rock from its sides is half of what mountains cost. Of the 6 ms on
 - On the processor a frame now and then takes far more than the 0.2 ms of the others: 3 to 6 ms while flying, every some seconds, much of it where the light of the moment is worked out; and up to 20 ms where new meshes are taken in, mostly in the first seconds, probably when their store is full and is copied into one twice as large.
 - What a thread works out from the land to answer fast (which rivers are near, the tiles it was asked for) each thread that makes ground has for itself.
 
+## The look `faceted`
+
+It has a renderer of its own beside the others (`native/vulkan/facets.cpp`), which the view makes when that look is asked for: ground, water, plants, rocks, sky, clouds and what falls, all as flat triangles. The core cuts them (`native/src/facet/`), and each triangle has a corner of its own that says what it is, so its colour is worked out once, in the vertex shader. A pixel looks up its shadow and nothing else. Its shaders are texts in `facet_texts.ts` and not taken from `src/three`; `npm run shaders` makes them too. What is done and what it costs: [its report](looks/faceted/REPORT.md).
+
 ## Who owns what
 
 | The game | The renderer |

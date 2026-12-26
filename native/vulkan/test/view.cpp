@@ -2,11 +2,12 @@
 // on a phone. `view out.png [--place hills/3] [--world fantasy] [--wide 256] [--size 960x600] [--eye x,z] [--up 1.7] [--way 200] [--tilt -12] [--to x,z] [--fov 55]
 // [--day 196] [--hour 10] [--weather clear] [--heavens twins] [--look real] [--quality medium] [--shadow 0] [--plain] [--flat] [--still] [--check] [--frames 60] [--card 0] [--run] [--fly 40] [--bare] [--samples 4] [--counts] [--fine 60] [--own]`
 // `--own`: the view makes the land itself, and is asked how high it is wherever another land of the same place is asked.
-// `--works file.json`: with these works on it; `--later`: they are built once all is there, and the picture is taken when that is there too; `--undo`: and then they are taken away again; `--stir`: they come and go, and a tree with them, in every
+// `--works file.json`: with these works on it; `--later`: they are built once all is there, and the picture is taken when that is there too; `--undo`: and then they are taken away again; `--fell metres`: once all is there, the trees so near the eye are felled; `--stir`: they come and go, and a tree with them, in every
 // second frame of a flight (`--fly`), and stand at its end. The picture is that of a place
 // that had them, or had them not, from the beginning.
 // `--wide`: metres along a side of the place; `--bare`: all but the ground, so that the time of a frame with it less that of one without is what it costs.
 // `--counts`: what the card's driver says of each pipeline it makes (instructions, registers), where it can.
+// `--land`: ground, water and sky without what stands on it, in a look that has its plants; `--face moon`: the eye looks where that stands; `--lamp 1,5,1`: a fire so many metres to the right, ahead and up.
 // `--flat`: no shade in corners; `--still`: an eye that does not get used to the light; `--run`: the waves go on; `--fly`: and the eye goes so many metres a second. The eye stands `up` metres over what is under it; it looks to a place, or a way in degrees from north, clockwise, and up.
 #include "../flexenv_view.h"
 #include <chrono>
@@ -109,9 +110,11 @@ int main(int argc, char** argv) {
   std::string out = argc > 1 ? argv[1] : "view.png", quality = "medium", place = "hills/3", look = "real", heavens, world, works;
   uint32_t W = 960, H = 600, which = ~0u;
   int frames = 60, shadow = -1, samples = 0;
-  double x = 0, z = 0, up = 1.7, bearing = 0, tilt = 0, tx = 0, tz = 0, fly = 0, wide = 0, fine = 0;
+  double x = 0, z = 0, up = 1.7, bearing = 0, tilt = 0, tx = 0, tz = 0, fly = 0, wide = 0, fine = 0, fell = 0;
   float fov = 55;
-  bool validate = false, plain = false, hollows = true, still = false, land_ = false, to = false, tilted = false, run = false, bare = false, counts = false, own = false, later = false, undo = false, stir = false;
+  bool validate = false, plain = false, hollows = true, still = false, land_ = false, to = false, tilted = false, run = false, bare = false, counts = false, own = false, later = false, undo = false, stir = false, lit = false;
+  std::string face;
+  V3 lamp{0, 4, 1};
   flexenv::Begins begins;
   begins.hour = 10, begins.weather = "clear";
   for (int i = 2; i < argc; i++) {
@@ -144,11 +147,14 @@ int main(int argc, char** argv) {
     else if (k == "--heavens") heavens = v;
     else if (k == "--world") world = v;
     else if (k == "--works") { std::ifstream f(v); works.assign(std::istreambuf_iterator<char>(f), {}); }
+    else if (k == "--fell") fell = std::atof(v), later = true;
     else if (k == "--wide") wide = std::atof(v);
     else if (k == "--fine") fine = std::atof(v);
     else if (k == "--samples") samples = std::atoi(v);
     else if (k == "--eye") std::sscanf(v, "%lf,%lf", &x, &z);
     else if (k == "--up") up = std::atof(v);
+    else if (k == "--face") face = v;
+    else if (k == "--lamp") std::sscanf(v, "%f,%f,%f", &lamp.x, &lamp.y, &lamp.z), lit = true;
     else if (k == "--way") bearing = std::atof(v) * 3.14159265358979 / 180;
     else if (k == "--tilt") tilt = std::atof(v) * 3.14159265358979 / 180, tilted = true;
     else if (k == "--to") std::sscanf(v, "%lf,%lf", &tx, &tz), to = true;
@@ -306,6 +312,19 @@ int main(int argc, char** argv) {
     std::printf("pipelines %.0f ms\n", ms(t1));
     flexenv::State now = *flexenv::stateAt(land.place(), begins);
     Frame f;
+    if (!face.empty()) {
+      const auto up_ = flexenv::moment(land.place(), now, look, 0, flexenv::Eye{{eye.x, eye.y, eye.z}, {}}, 14);
+      for (const auto& b : up_->overhead.bodies) if (b.kind == face) {
+        std::printf("the %s stands %.0f degrees high, %.0f percent full\n", b.kind.c_str(), std::asin(b.to[1]) * 57.2958, b.full * 100);
+        // (from the eye level with it, unless it is told how far up to look)
+        const double flat = std::hypot(b.to[0], b.to[2]);
+        bearing = std::atan2(b.to[0], -b.to[2]), at = {(float)(eye.x + std::sin(bearing)), (float)(eye.y + (tilted ? std::tan(tilt) : std::min(b.to[1] / flat, 1.2))), (float)(eye.z - std::cos(bearing))};
+        break;
+      }
+    }
+    // (a fire so many metres to the right and ahead, and so high over what the eye stands on)
+    Lamp fire;
+    if (lit) fire.at = V3{(float)(eye.x + std::cos(bearing) * lamp.x + std::sin(bearing) * lamp.y), 0, (float)(eye.z + std::sin(bearing) * lamp.x - std::cos(bearing) * lamp.y)}, fire.at.y = (float)*flexenv::heightOver(*held, fire.at.x, fire.at.z) + lamp.z, fire.reach = 16, fire.color = V3{9, 3.6f, 0.9f}, fire.flicker = 0.3f, f.lamps = &fire, f.lampCount = 1;
     f.width = (float)W, f.height = (float)H, f.near_ = 0.1f, f.far_ = 40000, f.projection = lens(fov * 3.14159265f / 180, (float)W / (float)H, f.near_, f.far_), f.look = &finishing;
 
     // ---- frames, two on their way at once
@@ -331,6 +350,7 @@ int main(int argc, char** argv) {
     // (what is still to be done to the land, and since when it is done)
     std::vector<std::string> next;
     if (later) next = undo ? std::vector<std::string>{"[]", works} : std::vector<std::string>{works};
+    if (fell > 0) next = {"fell"};
     Clock::time_point since;
     bool building = false;
     // (a flight ends some frames before the last, and waits there until all is seen)
@@ -398,12 +418,15 @@ int main(int argc, char** argv) {
       if (building && !d.coming && !d.painting) std::printf("  all of it seen after %.0f ms; the longest frame meanwhile took the processor %.2f ms\n", ms(since), longest), building = false;
       if (!building && !next.empty() && !d.coming && !d.painting && land.ready()) {
         since = Clock::now(), building = true, longest = 0;
-        const auto changed = land.setWorks(next.back());
+        std::vector<flexenv::AskedGone> gone;
+        if (fell > 0) for (const auto& t : *flexenv::thingsNear(*held, x, z, fell, {"trees"})) gone.push_back({t.layer, {t.at[0], t.at[2]}});
+        const auto changed = fell > 0 ? land.setGone(gone) : land.setWorks(next.back());
         if (!changed) { std::fprintf(stderr, "%s\n", changed.why.c_str()); std::_Exit(1); }
         const double took = ms(since);
         // (the land beside it that it is held to goes the same way)
-        (void)flexenv::setWorks(*held, next.back());
-        std::printf("%s in %.2f ms\n", next.back() == "[]" ? "taken away" : "built", took), next.pop_back();
+        if (fell > 0) (void)flexenv::setGone(*held, gone), std::printf("%zu trees ", gone.size());
+        else (void)flexenv::setWorks(*held, next.back());
+        std::printf("%s in %.2f ms\n", fell > 0 ? "felled" : next.back() == "[]" ? "taken away" : "built", took), next.pop_back();
         continue;
       }
       if (d.stopped) { std::fprintf(stderr, "%s\n", d.why.c_str()); std::_Exit(1); }
