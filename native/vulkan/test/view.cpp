@@ -6,7 +6,7 @@
 // second frame of a flight (`--fly`), and stand at its end. The picture is that of a place
 // that had them, or had them not, from the beginning.
 // `--wide`: metres along a side of the place; `--bare`: all but the ground, so that the time of a frame with it less that of one without is what it costs.
-// `--lamp x,z,up,reach,strength,flicker`: a lamp of the frame, so high over ground or water; `--slab x,z,half as wide,r,g,b`: a slab of the buildings' material on the ground, to hold the light there to. Either as often as wanted.
+// `--lamp x,z,up,reach,strength,flicker`: a lamp of the frame, so high over ground or water; `--slab x,z,half as wide,r,g,b`: a slab of the buildings' material on the ground, to hold the light there to; `--person x,z`: somebody of three boxes who stands there and treads the grass. Either as often as wanted.
 // `--counts`: what the card's driver says of each pipeline it makes (instructions, registers), where it can.
 // `--flat`: no shade in corners; `--still`: an eye that does not get used to the light; `--run`: the waves go on; `--fly`: and the eye goes so many metres a second. The eye stands `up` metres over what is under it; it looks to a place, or a way in degrees from north, clockwise, and up.
 #include "../flexenv_view.h"
@@ -128,6 +128,7 @@ int main(int argc, char** argv) {
   /** Slabs of what buildings are drawn with: the middle of the top and half as wide, and the colour. */
   struct Slab { float at[4], color[4]; };
   std::vector<Slab> slabs;
+  std::vector<std::array<float, 4>> trodden;
   flexenv::Begins begins;
   begins.hour = 10, begins.weather = "clear";
   for (int i = 2; i < argc; i++) {
@@ -173,6 +174,13 @@ int main(int argc, char** argv) {
       Stands l{0, 0, 1.2, {}};
       float bright = 6;
       l.lamp.reach = 12, std::sscanf(v, "%lf,%lf,%lf,%f,%f,%f", &l.x, &l.z, &l.up, &l.lamp.reach, &bright, &l.lamp.flicker), l.lamp.color = V3{1, 0.62f, 0.3f} * bright, stands.push_back(l);
+    }
+    else if (k == "--person") {
+      // (two legs and what is over them, a metre of each)
+      float px = 0, pz = 0;
+      std::sscanf(v, "%f,%f", &px, &pz), trodden.push_back({px, pz, 0.6f, 0.3f});
+      for (const float s : {-0.11f, 0.11f}) slabs.push_back({{px + s, 0.85f, pz, 0.075f}, {0.03f, 0.035f, 0.06f, 1}});
+      slabs.push_back({{px, 1.6f, pz, 0.2f}, {0.35f, 0.1f, 0.06f, 1}});
     }
     else if (k == "--slab") {
       Slab l{{0, 0, 0, 2}, {0.2f, 0.2f, 0.2f, 1}};
@@ -264,7 +272,7 @@ int main(int argc, char** argv) {
     const auto top = [&](double px, double pz) { const auto w = flexenv::waterAt(*held, px, pz); return std::max(*flexenv::heightOver(*held, px, pz), w && *w ? (*w)->level : -1e9); };
     for (Stands& l : stands) l.lamp.at = {(float)l.x, (float)(top(l.x, l.z) + l.up), (float)l.z};
     // (a slab lies on the highest of what is under it)
-    for (Slab& l : slabs) { double y = -1e9; for (int k = 0; k < 441; k++) y = std::max(y, top(l.at[0] + (k % 21 * 0.1 - 1) * l.at[3], l.at[2] + (k / 21 * 0.1 - 1) * l.at[3])); l.at[1] = (float)y + 0.03f; }
+    for (Slab& l : slabs) { double y = -1e9; for (int k = 0; k < 441; k++) y = std::max(y, top(l.at[0] + (k % 21 * 0.1 - 1) * l.at[3], l.at[2] + (k / 21 * 0.1 - 1) * l.at[3])); l.at[1] += (float)y + 0.03f; }
   }
   {
   Gpu gpu(host);
@@ -409,7 +417,7 @@ int main(int argc, char** argv) {
       land.light(f, now);
       // (the finish has an eye that gets used to the light in its own time, and until all was there it looked into the dark)
       if (left > frames - 16) f.time += 0.5 * (frames - left);
-      stage.begin(cmd, f), land.prepare(cmd);
+      stage.begin(cmd, f), land.tread(trodden), land.prepare(cmd);
       if (!landed && land.ready()) landed = ms(t1);
       const auto c1t = Clock::now();
       stamp(1);

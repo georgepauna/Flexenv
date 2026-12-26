@@ -610,7 +610,11 @@ void ThingsView::things() {
     std::sort(near_.begin(), near_.end(), [](const Bed* a, const Bed* b) { return std::array{a->layer, a->px, a->pz} < std::array{b->layer, b->px, b->pz}; });
   }
   for (auto& b : batches_) if (b->made && !b->there) (void)whole(*b);
-  if (!turn(stirred_ || fading_)) return;
+  // (what is sorted holds good for some steps of the eye; where it stands still it is sorted for just that place, or a picture would tell which way one had come)
+  const bool rests = !std::memcmp(stood_, stage.frame.view.m, 64), exact = rests && !exact_;
+  std::memcpy(stood_, stage.frame.view.m, 64);
+  if (!turn(stirred_ || fading_ || exact)) return;
+  exact_ = rests;
   stirred_ = fading_ = false;
   for (auto& b : batches_) for (auto& l : b->lists) l.clear();
   for (Bed* b : near_) if (off(b->px, b->pz, PLOT, e) <= b->last && stage.eye.y - b->top <= b->last) place(*b);

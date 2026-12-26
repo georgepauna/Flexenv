@@ -474,7 +474,7 @@ struct View::Inside {
     p.inputs = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Corner, at)}, {1, 0, VK_FORMAT_R16G16B16A16_SNORM, offsetof(Corner, normal)}, {2, 0, VK_FORMAT_R16G16_SNORM, offsetof(Corner, above)}, {3, 0, VK_FORMAT_R32_SFLOAT, offsetof(Corner, morph)}, {4, 0, small, offsetof(Corner, share)}, {5, 0, small, offsetof(Corner, share) + 4}, {6, 0, small, offsetof(Corner, over)}, {7, 0, small, offsetof(Corner, over) + 4}, {8, 0, small, offsetof(Corner, lies)}, {9, 0, small, offsetof(Corner, lands)}, {11, 1, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(shaders::Placed, tile)}};
     if (stage.maps()) {
       Pipe s = p;
-      s.layout = shadePipes, s.pass = stage.shadePass, s.subpass = 0, s.samples = VK_SAMPLE_COUNT_1_BIT, s.blends.clear(), s.biased = s.clamps = true, s.vertex = shader(SPV(shaders::ground_shade_vert)), wishes(s, says, shadePipe);
+      s.layout = shadePipes, s.pass = stage.shadePass, s.subpass = 0, s.samples = VK_SAMPLE_COUNT_1_BIT, s.blends.clear(), s.biased = s.clamps = true, s.vertex = shader(SPV(shaders::ground_shade_vert)), std::erase_if(s.inputs, [](const auto& a) { return a.location == 1 || a.location == 2; }), wishes(s, says, shadePipe);
     }
     p.vertex = shader(SPV(shaders::ground_vert)), p.fragment = to.ink ? shader(SPV(shaders::ground_ink_frag)) : shader(SPV(shaders::ground_frag));
     const auto wish = [&](VkPipeline& into) { wishes(p, says, into); };

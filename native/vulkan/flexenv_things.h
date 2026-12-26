@@ -147,6 +147,9 @@ class ThingsView {
   kit::Sets sets_;
   /** Which of them is drawn by, and what they show of the ground's. */
   uint32_t set_ = 0;
+  /** The camera of the frame before, and whether things are sorted for just that one. */
+  float stood_[16]{};
+  bool exact_ = false;
   VkImageView ripple_ = VK_NULL_HANDLE, colors_ = VK_NULL_HANDLE, details_ = VK_NULL_HANDLE;
   std::vector<Slot> slots_;
   std::vector<Laid> lists_;
