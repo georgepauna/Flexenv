@@ -23,7 +23,7 @@ It is C++20 as one writes it by hand, in `native/src`: a file for each file of `
 
 **One land for all who ask.** A land is made once, by whichever thread has the time (`hold(model, true)`), and handed on: `made(place)` gives it, `hold(made)` holds it on another thread, `bring(place, made)` puts it under a place that was held without one, and the view takes it instead of a model. All of them read the same heights and rivers and may do so at the same time; it stays until the last lets go of it. Without a view and without a graphics card it is the same land. A view that was given a model makes the land itself: `ready()` says when, and from then on `heightOver(view.place(), x, z)` answers.
 
-GCC 13 and MSVC 19.44 on Windows, Clang 14 on Linux and the Clang of Android's NDK 29 for a 64-bit ARM build it, and all of them give the 2,518 fingerprints, each on its processor. Whatever the compiler, `-ffp-contract=off` (`/fp:precise`) belongs to it: `CMakeLists.txt` sets it for the library, and a build of one's own has to.
+GCC 13 and MSVC 19.44 on Windows, Clang 14 on Linux and the Clang of Android's NDK 29 for a 64-bit ARM build it, and all of them give the 2,518 fingerprints, each on its processor. On Windows `npm run native` builds with Ninja, where Visual Studio's tools have brought it along: with nothing changed that is known in a fifth of a second, and a changed file is compiled in four. Whatever the compiler, `-ffp-contract=off` (`/fp:precise`) belongs to it: `CMakeLists.txt` sets it for the library, and a build of one's own has to.
 
 | In `native/` | |
 |---|---|

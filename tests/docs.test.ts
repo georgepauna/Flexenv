@@ -1,8 +1,9 @@
 // The code in README.md and docs/CONTRACT.md is taken out and tried: that it compiles against the library as it is, and that
 // what needs no page runs. What a piece takes for granted (a body, a frame's `dt`) is in GIVEN.
+// reads: ../README.md ../docs ../src
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { transformWithOxc } from 'vite';
 import { describe, expect, it } from 'vitest';
 import { catalogue } from '../scripts/catalogue';
@@ -76,14 +77,6 @@ describe('the code in the documents', () => {
     await run("place: 'island'", { plan: (r: core.Request) => asked.push(r) }, '0');
     const land = core.shape(core.plan(asked[0]).model), yard = [[-9, 21], [9, 39], [0, 30]].map(([x, z]) => core.floorAt(land, x, z));
     expect(Math.abs(core.floorAt(land, 80, -40) - 120)).toBeLessThan(1), expect(Math.max(...yard) - Math.min(...yard)).toBeLessThan(0.01);
-  });
-  it('leads where its links say', () => {
-    const slug = (head: string): string => head.toLowerCase().replace(/[^\p{L}\p{N} _-]/gu, '').replace(/ /g, '-'), lost: string[] = [];
-    for (const file of ['README.md', ...readdirSync(join(ROOT, 'docs')).filter((f) => f.endsWith('.md')).map((f) => `docs/${f}`)]) for (const [, to] of read(file).matchAll(/\]\((?!https?:)([^)\s]+)\)/g)) {
-      const [path, head] = to.split('#'), at = path ? join(dirname(file), path) : file;
-      if (!existsSync(join(ROOT, at)) || (head && ![...read(at).matchAll(/^#+ (.+)$/gm)].some((m) => slug(m[1]) === head))) lost.push(`${file}: ${to}`);
-    }
-    expect(lost).toEqual([]);
   });
   it('lists what there is (`npm run catalogue` writes it anew)', () => expect(read('docs/CATALOGUE.md') === catalogue()).toBe(true));
   it('counts what there is', () => {

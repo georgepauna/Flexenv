@@ -11,6 +11,7 @@
     "erasableSyntaxOnly": true,
     "skipLibCheck": true,
     "noEmit": true,
+    "allowImportingTsExtensions": true,
     "types": ["node"]
   },
   "include": ["src", "demo", "scripts", "tests", "native/src/test", "native/vulkan/*.ts"]

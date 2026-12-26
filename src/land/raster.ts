@@ -34,19 +34,19 @@ export function linear8(f: Uint8Array, nx: number, nz: number, u: number, v: num
 }
 /** Each point the mean of those within `r` points, both ways, `times` over: three is near enough a bell. */
 export function blur(f: Float32Array, nx: number, nz: number, r: number, times = 2): Float32Array {
-  const a = Float32Array.from(f), b = new Float32Array(f.length);
-  const run = (from: Float32Array, to: Float32Array, n: number, step: number, rows: number, next: number): void => {
-    for (let q = 0; q < rows; q++) {
-      const o = q * next;
+  const a = Float32Array.from(f), b = new Float32Array(f.length), sum = new Float64Array(nx), many = 2 * r + 1;
+  // (what lies in reach is summed up as one goes along: a row for itself, the columns all at once, as they lie side by side)
+  for (let t = 0; t < times; t++) {
+    for (let j = 0, o = 0; j < nz; j++, o += nx) {
+      const last = o + nx - 1;
       let s = 0;
-      for (let k = -r; k <= r; k++) s += from[o + clamp(k, 0, n - 1) * step];
-      for (let k = 0; k < n; k++) {
-        to[o + k * step] = s / (2 * r + 1);
-        s += from[o + clamp(k + r + 1, 0, n - 1) * step] - from[o + clamp(k - r, 0, n - 1) * step];
-      }
+      for (let k = -r; k <= r; k++) s += a[o + clamp(k, 0, nx - 1)];
+      for (let k = o, come = o + r + 1, go = o - r; k <= last; k++, come++, go++) (b[k] = s / many), (s += a[come < last ? come : last] - a[go > o ? go : o]);
     }
-  };
-  for (let t = 0; t < times; t++) run(a, b, nx, 1, nz, nx), run(b, a, nz, nx, nx, 1);
+    sum.fill(0);
+    for (let k = -r; k <= r; k++) for (let i = 0, o = clamp(k, 0, nz - 1) * nx; i < nx; i++) sum[i] += b[o + i];
+    for (let j = 0; j < nz; j++) for (let i = 0, o = j * nx, come = clamp(j + r + 1, 0, nz - 1) * nx, go = clamp(j - r, 0, nz - 1) * nx; i < nx; i++) (a[o + i] = sum[i] / many), (sum[i] += b[come + i] - b[go + i]);
+  }
   return a;
 }
 const WAYS: number[] = [];
