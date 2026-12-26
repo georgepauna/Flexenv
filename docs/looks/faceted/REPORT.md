@@ -18,13 +18,13 @@ native/build/bin/view road.png --place hills/1 --world medieval --look faceted -
 
 | # | Part | State |
 |---|---|---|
-| 1 | One place like picture 1 | Seen. Against the painting: the boughs of the oak are hidden, the tones are lighter and greener, and there is one valley where the painting has ridge behind ridge, so the blue of far hills hardly comes in |
+| 1 | One place like picture 1 | Seen. Against the painting: the boughs of the oak are hidden, the greens are fresher, and there is one valley where the painting has ridge behind ridge, so the blue of far hills hardly comes in |
 | 2 | Ground | Seen: grass, road, field, earth, sand, heath, snow, bare rock, flat shards of grass. Where an edge falls more than 1.3 times its width it is folded: both triangles beside it get a point more, a little off the line, so that a cliff is broken rock and no streaks. A very steep slope seen along its face still shows some (`volcano`). Bare ground in the rain mirrors the sky, some triangles more than others. Not looked at: pebbles |
-| 3 | Trees and plants | Seen: broadleaves, conifers near and far, bushes, heather, reeds, bananas, bamboo, flowers, wheat. A crown has a side to the light and one away from it. Not every species was looked at. That each is whole and within its triangles is tested. No willow with hanging points was seen yet |
+| 3 | Trees and plants | Seen: broadleaves, conifers near and far, bushes, heather, reeds, bananas, bamboo, flowers, wheat. A crown has a side to the light and one away from it. A tree that sheds its leaves stands in winter with its boughs, up to sixty of them near by, each on the one that bears it. Not every species was looked at. That each is whole and within its triangles is tested. No willow with hanging points was seen yet |
 | 4 | Rocks and cliffs | Seen: loose stones, a dry-stone wall, cliffs, spires, an arch. Not drawn: a forest path between boulders as in picture 2 |
 | 5 | Water | Seen: lake, river, sea with beach, frozen lake, foam, falls with what splashes at their foot, streaks where a river runs fast. The triangles of a fall stand still, and light and dark run down them as fast as water falls. Each triangle takes the colour of what it mirrors: sky, cloud, or land and trees, whose height in eight directions it is told. The running was looked at in pictures of three moments. Written, not looked at: a fall hung with ice. **Not made:** rings of rain, the view from under water. Not looked at: a shore of pebbles |
 | 6 | Sky | Seen: dome by day, dusk and night, clouds, stars, sun low, moon with a halo, northern lights. A shut sky is a ceiling in rolls, dark where it is thick, and a low sun burns in under it. Written, not looked at: other heavens |
-| 7 | Weather and seasons | Seen: rain, falling snow, snow on ground and trees, bare trees, haze, mist, fog, curtains of rain far off, the light of a fire on ground, plants and water ([picture](results/fire.jpg)). Lamps light by the formula of the buildings' material that `main` has now for ground and water: held to a slab of that material under a lamp, at 1, 4 and 7 metres. Written, not looked at: hail, dust, ash, spores, embers. **Not made:** mist that lies in hollows, lightning; and rain also falls under roofs |
+| 7 | Weather and seasons | Seen: rain, falling snow, snow on ground and trees, bare trees, haze, mist, fog, curtains of rain far off, the light of a fire on ground, plants and water. Lamps light by the formula of the buildings' material that `main` has now for ground and water: held to a slab of that material under a lamp, at 1, 4 and 7 metres. Written, not looked at: hail, dust, ash, spores, embers. Mist is thicker low down than on a hill, but lies in no banks. **Not made:** lightning (no renderer on Vulkan has it); and rain also falls under roofs |
 | 8 | Every kind of place | Each of the 40 was drawn once, with one seed. In `savanna`, `marsh`, `delta` and `jungle` the eye stood in or under a plant and little was seen |
 | 9 | Near and far | Seen walking: 24 pictures 0.4 m apart in `hills/1` and 15 pictures 1.5 m apart in `meadow/2`, each compared with the one before by a program, and what differed most by eye. The ground changes over without a step. Two jumps of plants were found so and mended: a tree's next shape grew from its foot, as a small crown under the large one, and what is wide and low had a far shape with a pointed foot. Not looked at: flying, driving, and other places |
 | | What changes while a game runs | Seen: a road and a wall built and taken away again, and 74 trees felled (`view --later`, `--undo`, `--fell 60`). Until the new ground is made, the old stays |
@@ -41,11 +41,14 @@ Each right half is a place of the library as its rules made it, not one that was
 ![5](results/5-mountains-in-snow.jpg)
 ![6](results/6-storm-over-fields.jpg)
 
-The paintings are still darker and have more dark blue in the shade, and their triangles are smaller in the crowns and in the grass.
+What only the sky lights loses its warmth: in all six paintings the darkest tone has two to four times as much blue as red, and so it has here since (it was a black green). What the sun or a fire lights keeps its own colour. The paintings are still darker as a whole, and their triangles are smaller in the crowns and in the grass.
+
+The places were chosen for their subjects: `hills/1` with a road, `highlands/7`, `falls/2`, `moor/4` on 13 November, `range/5` on 10 January, `plains/2` in a storm. None has a path between boulders (2), willows (3), gravestones or a bare tree on the hill (4), or a peak as steep as that of 5.
 
 ### Weather and hour
 
-![Storm with curtains of rain, mist, snow, northern lights, sunset, rain (drawn before the falls, the folds and the new far shapes)](results/weather.jpg)
+![Storm with curtains of rain, a morning in mist, falling snow, northern lights, a wood in winter, rain](results/weather.jpg)
+![Firelight: in a meadow, on water, at the edge of a wood, on a moor in mist](results/fire.jpg)
 ![Water: a fall 62 m wide and 20 m high from its pool and from above, a beach, a lake between spires](results/water.jpg)
 
 ### Steep ground
@@ -76,20 +79,20 @@ Ground, water and sky of the same place, eye and hour, drawn by the same rendere
 | | `natural` | 420,710 | 68 | 327.4 | 357.4 |
 | | **`faceted`** | **24,301** | **5** | **29.5** | **51.4** |
 
-All were measured one after another in one go, `faceted` twice (its mean is given): this machine is slower at some hours than at others, so only numbers of one table can be compared. The ground has a tenth of the triangles or fewer, and its pass takes a seventh (`gorge/1`, below) to a fifteenth of the time. Of what is left, 19 to 22 ms is the finish, which is shared code ([SHARED.md](SHARED.md)).
+All were measured one after another in one go, `faceted` twice (its mean is given): this machine is slower at some hours than at others, so only numbers of one table can be compared. The ground has about a tenth of the triangles or fewer, and its pass takes an eighth (`gorge/1`, below) to a seventeenth (`highlands/2`, below) of the time. Of what is left, 14 to 22 ms is the finish, which is shared code ([SHARED.md](SHARED.md)).
 
-After the folds and the falls were made, once more in one go (one run each):
+With the folds, the falls and the light as they are now, once more in one go (one run each, 26 December):
 
 | Place | Look | Triangles | Draw calls | Ground pass, ms | Whole frame, ms |
 |---|---|---|---|---|---|
-| `hills/3` | `real` | 197,836 | 42 | 264.4 | 294.7 |
-|  | **`faceted`** | **17,996** | **5** | **22.1** | **43.9** |
-| `highlands/2` | `real` | 251,458 | 38 | 340.2 | 369.9 |
-|  | **`faceted`** | **17,500** | **5** | **25.0** | **46.3** |
-| `coast/2` | `real` | 420,710 | 68 | 331.6 | 361.2 |
-|  | **`faceted`** | **24,301** | **5** | **28.2** | **50.8** |
-| `gorge/1` | `real` | 194,374 | 39 | 187.0 | 220.5 |
-|  | **`faceted`** | **19,513** | **5** | **25.3** | **47.1** |
+| `hills/3` | `real` | 197,836 | 42 | 199.9 | 222.2 |
+|  | **`faceted`** | **17,996** | **5** | **17.3** | **34.5** |
+| `highlands/2` | `real` | 251,458 | 38 | 298.7 | 321.7 |
+|  | **`faceted`** | **17,500** | **5** | **17.9** | **33.7** |
+| `coast/2` | `real` | 420,710 | 68 | 276.0 | 299.6 |
+|  | **`faceted`** | **24,301** | **5** | **20.1** | **35.9** |
+| `gorge/1` | `real` | 194,374 | 39 | 147.3 | 171.8 |
+|  | **`faceted`** | **19,513** | **5** | **17.6** | **33.6** |
 
 Folds add 0.2 % to the triangles of the highlands and nothing to the hills.
 
@@ -106,5 +109,5 @@ With plants, rocks and shadows the first picture has 317,000 triangles in 14 cal
 - In three.js `faceted` is still drawn by the parts of the other looks: its plants and rocks are its own, its ground, water and sky are not.
 - Seen from under water nothing is different.
 - Falls are cut once, when a place is begun: works that are dug under one while a game runs do not change it.
-- In winter a broadleaf near by has few boughs and no twigs, more like a mast; from its third shape on it is a haze of twigs, half of it air, and its trunk.
+- In winter a broadleaf near by has boughs and no twigs; from its third shape on it is a haze of twigs, half of it air, and its trunk.
 - The validation layers of Vulkan (`view --check`; rain, snow by night, a storm, with trees felled meanwhile) find one thing, in every look and also in `real`: it is in the shared part ([SHARED.md](SHARED.md)). What they had found in this look, rain drawn with what was bound for another layout, is mended.

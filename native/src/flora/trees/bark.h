@@ -38,6 +38,8 @@ struct Wood {
   double least = 0, spare = 0;
   /** How much of the bark's roughness is in the shape. */
   double rough = 0;
+  /** A limb begins on the line of its own as that is drawn, and not where it would run with nothing spared. */
+  bool seated = false;
 };
 void drawWood(const Tree& t, Sink& to, const Look& look, const Wood& o);
 /** Fruit and berries through the crown. */

@@ -125,7 +125,7 @@ Buffers cut(const Buffers& b, uint32_t seed) {
 
 /** The most triangles a tree may have, by level: with every leaf, and in the looks of few shapes. */
 const std::array<int, 3>& MOST(std::string_view leaves) {
-  static const Named<std::array<int, 3>> all{{"cards", {22000, 3900, 186}}, {"clumps", {8400, 1900, 186}}, {"blobs", {3200, 900, 118}}, {"facets", {2200, 700, 118}}, {"shards", {2200, 460, 100}}};
+  static const Named<std::array<int, 3>> all{{"cards", {22000, 3900, 186}}, {"clumps", {8400, 1900, 186}}, {"blobs", {3200, 900, 118}}, {"facets", {2200, 700, 118}}, {"shards", {2200, 460, 118}}};
   return all.at(leaves);
 }
 bool bareSome(const Species& s) { return some(s.leaves, [](const Opt<Str>& c) { return !c; }); }
@@ -134,15 +134,15 @@ Wood woodOf(const Tree& t, const PlantOptions& o, const List<Lobe>* within) {
   const int lod = o.lod;
   const double chunk = look.chunk;
   const Crown is = crownOf(t);
-  const bool cards = look.leaves == "cards", blobs = look.leaves == "blobs", bare = t.sites.empty();
+  const bool cards = look.leaves == "cards", blobs = look.leaves == "blobs", cut = look.leaves == "shards", bare = t.sites.empty();
   // (what a close crown hides is not made, but if it is bare for a season there must be something to see then)
   const bool falls = bareSome(t.s) && (blobs || look.leaves == "facets" || look.leaves == "shards") && lod < 2, closed = (is.tiers && !cards) || (is.column && (lod > 0 || !cards));
-  const int few = falls ? (blobs ? 34 : 22) - 10 * lod : 1;
-  Wood w{.most = MOST(look.leaves)[lod] * (bare ? 0.9 : 0.36), .within = within, .falls = falls, .reach = falls && closed ? (is.tiers ? 0.5 : 0.7) : 1};
+  const int few = falls ? (blobs ? 34 : cut ? 60 : 22) - (cut ? 24 : 10) * lod : 1;
+  Wood w{.most = MOST(look.leaves)[lod] * (bare ? 0.9 : 0.36), .within = within, .falls = falls, .reach = falls && closed ? (is.tiers ? 0.5 : 0.7) : 1, .seated = cut && lod < 2};
   if (lod == 0) {
     w.limbs = (within ? falls : closed) ? few : is.column ? 40 : static_cast<int>(bare ? round(lerp(1000, 60, min(1, chunk * 1.15))) : chunk < 0.5 ? 1000 : round(lerp(90, 14, clamp((chunk - 0.5) / 0.35))));
-    w.sides = static_cast<int>(round(lerp(24, 9, chunk) * (t.trunk > 1.2 ? 1.6 : 1))), w.least = falls ? 0 : within ? t.trunk * 0.17 : chunk * 0.055 * min(1, t.trunk * 3), w.spare = lerp(2.2, 3.4, chunk), w.rough = look.rough;
-  } else if (lod == 1) w.limbs = falls ? few : closed && !within ? 1 : cards || bare ? 34 : 9, w.sides = cards ? 8 : 7, w.least = falls ? 0 : within ? t.trunk * 0.17 : 0.012, w.spare = 3, w.rough = 0;
+    w.sides = static_cast<int>(round((cut ? 7 : lerp(24, 9, chunk)) * (t.trunk > 1.2 ? 1.6 : 1))), w.least = falls ? 0 : within ? t.trunk * 0.17 : chunk * 0.055 * min(1, t.trunk * 3), w.spare = lerp(2.2, 3.4, chunk), w.rough = look.rough;
+  } else if (lod == 1) w.limbs = falls ? few : closed && !within ? 1 : cards || bare ? 34 : 9, w.sides = cards ? 8 : cut && !bare ? 5 : 7, w.least = falls ? 0 : within ? t.trunk * 0.17 : 0.012, w.spare = 3, w.rough = 0;
   else w.limbs = bare ? 24 : static_cast<int>(min(3, t.p.arms)), w.sides = 3, w.least = 0, w.spare = bare ? 5 : 14, w.rough = -1;
   return w;
 }

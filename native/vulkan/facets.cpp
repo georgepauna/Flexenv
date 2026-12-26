@@ -814,6 +814,8 @@ struct Facets::Inside {
         const float z = std::sqrt(std::max(0.0f, 1 - px * px - py * py)), day = dot(x * px + y * py - to * z, lamp), t = std::clamp((day + 0.04f) / 0.26f, 0.0f, 1.0f), lit = t * t * (3 - 2 * t) * (0.62f + 0.38f * std::clamp(day, 0.0f, 1.0f));
         // (its seas are a few dark pieces, always the same)
         color = face * ((lit + 0.012f) * (dice(i, k, 7) < 0.3f ? 0.62f + 0.2f * dice(i, k, 8) : 0.88f + 0.24f * dice(i, k, 8))), hides = std::min(1.0f, lit * 1.4f) * shown;
+        // (its halo lies before its dark side as well, or that would be a hole in it)
+        if (const float a = v.stars < 0.08 ? 0 : 0.5f * (float)b.full * (1 - lit); a > 0) color = color + V3{face.x * 0.75f, face.y * 0.9f, face.z * 1.1f} * (a * 0.8f), hides = std::max(hides, a * 0.25f);
       };
       ring(to, x, y, wide, 91 + i, 0, 1, 0.42f, 7, ball), ring(to, x, y, wide, 91 + i, 0.42f, 7, 0.76f, 11, ball), ring(to, x, y, wide, 91 + i, 0.76f, 11, 1, 15, ball);
       if (v.stars < 0.08) continue;

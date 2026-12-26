@@ -91,14 +91,14 @@ function cut(b: Buffers, seed: number): Buffers {
 
 type Level = 0 | 1 | 2;
 /** The most triangles a tree may have, by level: with every leaf, and in the looks of few shapes. */
-const MOST = { cards: [22000, 3900, 186], clumps: [8400, 1900, 186], blobs: [3200, 900, 118], facets: [2200, 700, 118], shards: [2200, 460, 100] } as const;
+const MOST = { cards: [22000, 3900, 186], clumps: [8400, 1900, 186], blobs: [3200, 900, 118], facets: [2200, 700, 118], shards: [2200, 460, 118] } as const;
 function woodOf(t: Tree, o: Required<PlantOptions>, lod: Level, within?: Lobe[]): Wood {
   const { chunk, rough, leaves } = o.look, cards = leaves === 'cards', bare = !t.sites.length, { tiers, column } = crownOf(t), solid = leaves === 'blobs' || leaves === 'facets' || leaves === 'shards';
   // (what a close crown hides is not made, but if it is bare for a season there must be something to see then)
   const falls = t.s.leaves.includes(null) && solid && lod < 2, closed = (tiers && !cards) || (column && (lod > 0 || !cards)), hidden = within || closed;
-  const base = { most: MOST[leaves][lod] * (bare ? 0.9 : 0.36), within, falls, reach: falls && closed ? (tiers ? 0.5 : 0.7) : 1 }, few = falls ? (leaves === 'blobs' ? 34 : 22) - 10 * lod : 1;
-  if (lod === 0) return { ...base, limbs: hidden && !within ? few : within && falls ? few : column ? 40 : bare ? Math.round(lerp(1000, 60, Math.min(1, chunk * 1.15))) : chunk < 0.5 ? 1000 : Math.round(lerp(90, 14, clamp((chunk - 0.5) / 0.35))), sides: Math.round(lerp(24, 9, chunk) * (t.trunk > 1.2 ? 1.6 : 1)), least: falls ? 0 : within ? t.trunk * 0.17 : chunk * 0.055 * Math.min(1, t.trunk * 3), spare: lerp(2.2, 3.4, chunk), rough };
-  if (lod === 1) return { ...base, limbs: falls ? few : hidden && !within ? 1 : cards || bare ? 34 : 9, sides: cards ? 8 : 7, least: falls ? 0 : within ? t.trunk * 0.17 : 0.012, spare: 3, rough: 0 };
+  const base = { most: MOST[leaves][lod] * (bare ? 0.9 : 0.36), within, falls, reach: falls && closed ? (tiers ? 0.5 : 0.7) : 1, seated: leaves === 'shards' && lod < 2 }, few = falls ? (leaves === 'blobs' ? 34 : leaves === 'shards' ? 60 : 22) - (leaves === 'shards' ? 24 : 10) * lod : 1;
+  if (lod === 0) return { ...base, limbs: hidden && !within ? few : within && falls ? few : column ? 40 : bare ? Math.round(lerp(1000, 60, Math.min(1, chunk * 1.15))) : chunk < 0.5 ? 1000 : Math.round(lerp(90, 14, clamp((chunk - 0.5) / 0.35))), sides: Math.round((leaves === 'shards' ? 7 : lerp(24, 9, chunk)) * (t.trunk > 1.2 ? 1.6 : 1)), least: falls ? 0 : within ? t.trunk * 0.17 : chunk * 0.055 * Math.min(1, t.trunk * 3), spare: lerp(2.2, 3.4, chunk), rough };
+  if (lod === 1) return { ...base, limbs: falls ? few : hidden && !within ? 1 : cards || bare ? 34 : 9, sides: cards ? 8 : leaves === 'shards' && !bare ? 5 : 7, least: falls ? 0 : within ? t.trunk * 0.17 : 0.012, spare: 3, rough: 0 };
   return { ...base, limbs: bare ? 24 : Math.min(3, t.p.arms), sides: 3, least: 0, spare: bare ? 5 : 14, rough: -1 };
 }
 /** The colour that a tree of a kind may lean to beside its fellows: lighter and a little warmer, and never that of another season. */

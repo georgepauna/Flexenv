@@ -52,9 +52,12 @@ void shine(vec3 color, vec3 at, vec3 way, float open, float through, float sun) 
   // (what a low sun lights under a shut sky it lights from the side)
   sky *= mix(vec3(1.0), vec3(0.66, 0.84, 1.02), day);
   sky += own.burns.rgb * (0.12 + 0.88 * max(dot(way.xz, normalize(flex.sunTo.xz + 1e-5)), 0.0)) * open;
-  vec3 shade = color * (sky + flexSecond(way) * open + lamps(at, way)), light = color * flex.sun.rgb * mix(vec3(1.0), vec3(1.06, 0.97, 0.74), day) / PI * (lit * sun * flexClouds(at) * flexHills(at));
+  // (what only the sky lights has lost its warmth: the dark of the paintings is blue. Where the sun comes to it, it has its own colour again)
+  vec3 cool = mix(color, dot(color, vec3(0.25, 0.6, 0.15)) * vec3(0.42, 1.0, 1.6), 0.45), all = sky + flexSecond(way) * open, near = color * lamps(at, way), shade = cool * all + near;
+  float gets = lit * sun * flexClouds(at) * flexHills(at);
+  vec3 light = near + mix(cool, color, smoothstep(0.0, 0.35, gets)) * all + color * flex.sun.rgb * mix(vec3(1.0), vec3(1.06, 0.97, 0.74), day) / PI * gets;
   vec3 dark = flexAir(shade, at);
-  vShade = dark; vSun = flexAir(shade + light, at) - dark; vMid = at; vWay = l >= 0.0 ? way : -way;
+  vShade = dark; vSun = flexAir(light, at) - dark; vMid = at; vWay = l >= 0.0 ? way : -way;
 }
 vec3 toned(vec3 c, vec2 tone, float much) { tone -= 0.5; return max(c * (1.0 + tone.x * much) * (1.0 + vec3(0.55, 0.05, -0.6) * tone.y * much), vec3(0.0)); }
 `;
@@ -195,7 +198,7 @@ void main() {
     color *= vec3(0.74, 0.82, 0.92);
     // (a crown is a body: it has a side to the light and one away from it, whichever way a piece of it lies)
     float tall = fract(about.w) * 128.0, body = smoothstep(1.5, 5.0, tall * how.x) * 0.9; vec3 q = at + mid.xyz, out_ = normalize(turned(vec3(q.x, (q.y - 0.6 * tall) * 1.4, q.z)) + vec3(0.0, 1e-3, 0.0));
-    sun = mix(1.0, smoothstep(-0.45, 0.55, dot(out_, flex.sunTo.xyz)), body), open *= mix(1.0, 0.5 + 0.55 * smoothstep(-0.7, 0.7, out_.y), body);
+    sun = mix(1.0, smoothstep(-0.45, 0.55, dot(out_, flex.sunTo.xyz)), body), open *= mix(1.0, 0.72 + 0.38 * smoothstep(-0.7, 0.7, out_.y), body);
   }
   shine(color, m, way, open, leaf ? 0.3 : 0.0, sun);
   if (what.a == 2.0) vShade += flexAir(color * 1.7, m) - flexAir(vec3(0.0), m);
