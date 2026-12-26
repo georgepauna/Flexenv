@@ -392,6 +392,8 @@ struct Finishing {
   Vec3 shadow{};
   /** Whether the look mixes pigments and the light of the shade in its own way; and whether it has a pen, light round the edge of things, or a contrast of its own. A shader may leave out what a look has not. */
   bool mixed = false, drawn = false;
+  /** How much is seen of the colour that a surface's picture has, of its relief, and of the colour of a leaf's, each 0 to 1. */
+  double grain = 1, relief = 1, leaf = 1;
 };
 
 // ---- what a body meets -----------------------------------------------------------------------------------
@@ -502,7 +504,7 @@ Answer<std::vector<float>> woods(double place, double year, const std::string& l
  * metres to which there is grass, and how much of it, 0 to 1; and draws a frame may take.
  */
 struct Fineness { Vec3 plants{}; double far = 0, grass = 0, thick = 0, calls = 0; };
-/** A species, or a form of rock: metres across, high and deep of each variant; to how many metres it is at each level, how far off it is last seen, and whether it is a picture from the end of level 2 on; how many variants are told apart at each level; and of a tree, where it is bole and nothing else. */
+/** A species, or a form of rock: metres across, high and deep of each variant; to how many metres it is at each level, how far off it is last seen, and whether it is a picture from the end of level 2 on; how many variants are told apart at each level; and of a tree, where it is bole and nothing else (how high, how thick), and of a tree and a bush 1 if it is bare in winter. */
 struct Sort { std::vector<Vec3> size; Vec3 near{}; double far = 0; bool pictured = false; std::array<int, 3> variants{}; Vec3 bole{}; };
 Answer<Sort> sortOf(const std::string& layer, const std::string& kind, const Fineness& fine);
 /** The kinds of a layer that may stand somewhere in a place, by its rules. */

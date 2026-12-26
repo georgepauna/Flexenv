@@ -17,6 +17,19 @@ inline V3 v3(const std::array<double, 3>& a) { return {(float)a[0], (float)a[1],
 template <size_t N, class T> void put(float (&o)[N], const T& v) { for (size_t i = 0; i < N && i < v.size(); i++) o[i] = (float)v[i]; }
 template <size_t N, size_t K> void rows(float (&o)[N][4], const std::vector<std::array<double, K>>& v) { for (size_t i = 0; i < N && i < v.size(); i++) put(o[i], v[i]); }
 
+/** The nearest number of sixteen bits, and never one without end. */
+inline uint16_t half(float v) {
+  uint32_t b;
+  std::memcpy(&b, &v, 4);
+  const uint32_t sign = b >> 16 & 0x8000, e = b >> 23 & 255, m = b & 0x7fffff;
+  if (e >= 143) return (uint16_t)(sign | 0x7bff);
+  if (e < 102) return (uint16_t)sign;
+  if (e < 113) { const uint32_t k = 126 - e, w = m | 0x800000; return (uint16_t)(sign | ((w >> k) + (w >> (k - 1) & 1))); }
+  return (uint16_t)(sign | std::min(0x7bffu, ((e - 112) << 10 | m >> 13) + (m >> 12 & 1)));
+}
+/** The light a byte of a picture's colour stands for. */
+inline float lightOf(uint8_t c) { const float s = (float)c / 255; return s <= 0.04045f ? s / 12.92f : std::pow((s + 0.055f) / 1.055f, 2.4f); }
+
 constexpr VkImageLayout READ = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, TAKES = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, GIVES = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, NEW = VK_IMAGE_LAYOUT_UNDEFINED;
 constexpr VkPipelineStageFlags LOOKS = VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, SENDS = VK_PIPELINE_STAGE_TRANSFER_BIT;
 constexpr VkFormat LIGHT = VK_FORMAT_R16G16B16A16_SFLOAT;
@@ -45,6 +58,17 @@ inline void send(Gpu& gpu, VkCommandBuffer cmd, const Image& i, const void* from
   gpu.turn(cmd, i.image, was, TAKES, LOOKS, 0, SENDS, VK_ACCESS_TRANSFER_WRITE_BIT, VK_IMAGE_ASPECT_COLOR_BIT, 0, i.levels, layer, 1);
   gpu.vk.CmdCopyBufferToImage(cmd, s.buffer, i.image, TAKES, (uint32_t)parts.size(), parts.data());
   gpu.turn(cmd, i.image, TAKES, READ, SENDS, VK_ACCESS_TRANSFER_WRITE_BIT, LOOKS, VK_ACCESS_SHADER_READ_BIT, VK_IMAGE_ASPECT_COLOR_BIT, 0, i.levels, layer, 1);
+}
+
+/** Room for more layers in a row of pictures: all there are once over, which is seldom. */
+inline void deepen(Gpu& gpu, VkCommandBuffer cmd, Image& o, uint32_t deep) {
+  const Image was = o, is = picture(gpu, was.format, was.width, was.height, was.levels, deep, VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
+  gpu.turn(cmd, was.image, READ, GIVES, LOOKS | SENDS, VK_ACCESS_TRANSFER_WRITE_BIT, SENDS, VK_ACCESS_TRANSFER_READ_BIT), gpu.turn(cmd, is.image, NEW, TAKES, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, 0, SENDS, VK_ACCESS_TRANSFER_WRITE_BIT);
+  std::vector<VkImageCopy> parts;
+  for (uint32_t l = 0; l < was.levels; l++) parts.push_back({{VK_IMAGE_ASPECT_COLOR_BIT, l, 0, was.layers}, {}, {VK_IMAGE_ASPECT_COLOR_BIT, l, 0, was.layers}, {}, {std::max(1u, was.width >> l), std::max(1u, was.height >> l), 1}});
+  gpu.vk.CmdCopyImage(cmd, was.image, GIVES, is.image, TAKES, (uint32_t)parts.size(), parts.data());
+  gpu.turn(cmd, is.image, TAKES, READ, SENDS, VK_ACCESS_TRANSFER_WRITE_BIT, LOOKS, VK_ACCESS_SHADER_READ_BIT);
+  gpu.dropLater(o), o = is;
 }
 
 /** A picture that is painted here, and what a pass draws into: its largest level. */
@@ -103,7 +127,7 @@ struct Sets {
   VkDescriptorPool pool = VK_NULL_HANDLE;
   std::vector<VkDescriptorSet> sets;
   std::vector<Buffer> told;
-  std::vector<std::array<VkImageView, 8>> was;
+  std::vector<std::array<VkImageView, 9>> was;
 
   void make(Gpu& gpu, uint32_t n, size_t bytes, uint32_t pictures) {
     const VkShaderStageFlags both = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;

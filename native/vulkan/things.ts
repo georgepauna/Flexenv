@@ -4,7 +4,7 @@ import { GUST_GLSL } from '../../src/sky';
 import { PLAIN } from '../../src/surface';
 import { END_GLSL, IN_SHADE, laid, NET_GLSL, TURNED, TURNS_GLSL } from '../../src/three/air';
 import { TUFT_GLSL } from '../../src/three/grass';
-import { CARD_GLSL, CROWD_GLSL, FACES_SO, SEEN_SO, SENT, STANDS_SO, TONE_GLSL, TONED, TWIGS_GLSL, WAYS_GLSL, WAYS_SEEN_GLSL } from '../../src/three/impostors';
+import { CARD_GLSL, CROWD_GLSL, FACES_SO, SEEN_SO, SENT, SHADE_SO, STANDS_SO, TONE_GLSL, TONED, TWIGS_GLSL, WAYS_GLSL, WAYS_SEEN_GLSL } from '../../src/three/impostors';
 import { BOX_MAP, FLAT_MAP, KINDS, LEANT } from '../../src/three/materials';
 import { MOSS_GLSL } from '../../src/three/plants';
 import { LOOK_GLSL, NOISE_GLSL, SNOW_GLSL, WIND_GLSL } from '../../src/three/shaders';
@@ -250,13 +250,15 @@ const pictureVertex = `${VERTEX}#define modelMatrix mat4(1.0)\n${WIND_NOW}${NOIS
 uniform float uYear; uniform vec3 uFarShade; attribute vec3 foot; attribute vec2 turn, lean, wide, ends; attribute vec4 goes;
 #ifdef SHADE
 ${INTO_MAP}#else
-varying vec3 vPlace; varying mediump vec3 vThrough; varying mediump vec4 vAir; varying float vSnowy; flat varying float vWho; varying vec2 vMore; ${TONED}${TONE_GLSL}
+varying vec3 vPlace; varying mediump vec3 vThrough; varying mediump vec4 vAir; varying float vSnowy; flat varying float vWho; varying vec2 vMore; ${TONED}
 #endif
+${TONE_GLSL}
 void main() {
   vec3 position = vec3(gl_VertexIndex == 1 || gl_VertexIndex == 2 || gl_VertexIndex == 4 ? 1.0 : -1.0, gl_VertexIndex == 2 || gl_VertexIndex >= 4 ? 1.0 : -1.0, 0.0), transformed = position;
   vec4 spot = vec4(foot, 0.0), form = vec4(wide, goes.x, goes.y * 255.0), rest = vec4(lean, -1e6, floor(ends.x * 65535.0 + 0.5) + min(goes.z, 0.99));
 #ifdef SHADE
 ${card('flex.sunTo.xyz', '(map > 0 ? 1.0 : smoothstep(uFarShade.x * 0.8, uFarShade.x, away)) * step(away, uFarShade.y)')}
+${SHADE_SO}
   gl_Position = intoMap(transformed);
 #else
 ${card('uFarEye - seat', 'smoothstep(reach.x, reach.y, away)')}
@@ -302,7 +304,7 @@ void main() {
 #ifdef CARD
   vec4 p = texture(uLeaves, vec3(vAt, uSurf.w)); if (p.a < 0.4) discard; c *= mix(vec3(1.0), p.rgb, uSurf.y);
 #else
-  bole = bole || (vStem.x < uBole.y && vStem.y < uBole.x);
+  bole = bole || (vStem.x < uBole.x && vStem.y < uBole.y);
 #endif
   tint = vec4(sqrt(clamp(c, 0.0, 1.0)), 1.0); faces = vec4(normalize(vFaces) * 0.5 + 0.5, bole ? 1.0 : uTall.w);
 }`;

@@ -408,7 +408,7 @@ Answer<Sort> sortOf(const std::string& layer, const std::string& kind, const Fin
   return answered([&] {
     const env::paint::Sizes s = env::paint::sizesOf(layerOf(layer), kind);
     const env::paint::Ranges r = env::paint::rangesOf(layer, s.high, fineOf(fine));
-    return Sort{s.size, r.near, r.far, r.pictured, env::paint::variantsOf(layer, fineOf(fine)), layer == "trees" ? env::paint::boleOf(kind) : Vec3{}};
+    return Sort{s.size, r.near, r.far, r.pictured, env::paint::variantsOf(layer, fineOf(fine)), layer == "trees" ? env::paint::boleOf(kind) : layer == "under" ? Vec3{0, 0, env::flora::speciesOf(kind).leaves[3] ? 0.0 : 1.0} : Vec3{}};
   });
 }
 Answer<std::vector<std::string>> kindsIn(double place, const std::string& layer) { return answered([&] { return env::paint::kindsIn(*of(place).model, layerOf(layer)); }); }
@@ -563,7 +563,7 @@ Answer<Finishing> finishing(double place, const std::string& look) {
     const env::Look l = looked(of(place), look);
     const bool film = l.tone == "film";
     return Finishing{.line = l.line, .lineColor = env::sky::lightOf(l.lineColor), .lineOwn = l.lineOwn, .folds = 0.5, .hollows = 0.85, .corners = film ? 0.16 : 0.05, .opens = film ? 0.9 : 0.35, .bloom = l.bloom, .smear = l.smear, .saturation = l.saturation, .shadow = env::sky::lightOf(l.shadow),
-                     .mixed = l.poster != 0 || l.saturation != 1 || l.warm != 0 || l.shadowed != 0 || l.fill != 0, .drawn = l.rim != 0 || l.hatch != 0 || l.contrast != 1};
+                     .mixed = l.poster != 0 || l.saturation != 1 || l.warm != 0 || l.shadowed != 0 || l.fill != 0, .drawn = l.rim != 0 || l.hatch != 0 || l.contrast != 1, .grain = l.grain, .relief = l.relief, .leaf = l.surface == "real" ? 1 : env::max(l.grain, 0.5)};
   });
 }
 // ---- what a body meets -----------------------------------------------------------------------------------

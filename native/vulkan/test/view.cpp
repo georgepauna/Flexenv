@@ -1,6 +1,6 @@
 // Draws a place without a window, writes the picture and says how long it took: what the renderer is looked at with, on a desk and
 // on a phone. `view out.png [--place hills/3] [--world fantasy] [--wide 256] [--size 960x600] [--eye x,z] [--up 1.7] [--way 200] [--tilt -12] [--to x,z] [--fov 55]
-// [--day 196] [--hour 10] [--weather clear] [--heavens twins] [--look real] [--quality medium] [--shadow 0] [--plain] [--flat] [--still] [--check] [--frames 60] [--card 0] [--run] [--fly 40] [--bare] [--samples 4] [--counts] [--fine 60] [--own]`
+// [--day 196] [--hour 10] [--weather clear] [--heavens twins] [--look real] [--quality medium] [--shadow 0] [--plain] [--flat] [--still] [--check] [--frames 60] [--card 0] [--run] [--fly 40] [--bare] [--samples 4] [--counts] [--fine 60] [--close 47] [--own]`
 // `--own`: the view makes the land itself, and is asked how high it is wherever another land of the same place is asked.
 // `--works file.json`: with these works on it; `--later`: they are built once all is there, and the picture is taken when that is there too; `--undo`: and then they are taken away again; `--stir`: they come and go, and a tree with them, in every
 // second frame of a flight (`--fly`), and stand at its end. The picture is that of a place
@@ -118,7 +118,7 @@ int main(int argc, char** argv) {
   uint32_t W = 960, H = 600, which = ~0u;
   int frames = 60, shadow = -1, samples = 0, clouds = -1;
   double x = 0, z = 0, up = 1.7, bearing = 0, tilt = 0, tx = 0, tz = 0, fly = 0, wide = 0, fine = 0;
-  float fov = 55;
+  float fov = 55, close = 0;
   bool validate = false, plain = false, hollows = true, still = false, to = false, tilted = false, run = false, bare = false, counts = false, own = false, later = false, undo = false, stir = false;
   struct Stands { double x, z, up; Lamp lamp; };
   std::vector<Stands> stands;
@@ -161,6 +161,7 @@ int main(int argc, char** argv) {
     else if (k == "--samples") samples = std::atoi(v);
     else if (k == "--clouds") clouds = std::atoi(v);
     else if (k == "--eye") std::sscanf(v, "%lf,%lf", &x, &z);
+    else if (k == "--close") close = (float)std::atof(v);
     else if (k == "--up") up = std::atof(v);
     else if (k == "--way") bearing = std::atof(v) * 3.14159265358979 / 180;
     else if (k == "--tilt") tilt = std::atof(v) * 3.14159265358979 / 180, tilted = true;
@@ -325,7 +326,7 @@ int main(int argc, char** argv) {
   }
   const Target target = finished ? finish->target() : Target{pass, 0, S};
 
-  std::vector<double> cpu[2], card, parts[4], whole;
+  std::vector<double> cpu[2], card, parts[5], whole;
   {
     const auto t1 = Clock::now();
     const std::unique_ptr<flexenv::View> view = own ? std::make_unique<flexenv::View>(gpu, stage, target, planned->model, options) : std::make_unique<flexenv::View>(gpu, stage, target, *flexenv::made(*held), options);
@@ -335,7 +336,7 @@ int main(int argc, char** argv) {
     if (!first) { std::fprintf(stderr, "%s\n", first.why.c_str()); std::_Exit(1); }
     flexenv::State now = *first;
     Frame f;
-    f.width = (float)W, f.height = (float)H, f.near_ = 0.1f, f.far_ = 40000, f.projection = lens(fov * 3.14159265f / 180, (float)W / (float)H, f.near_, f.far_), f.look = &finishing;
+    f.width = (float)W, f.height = (float)H, f.near_ = 0.1f, f.far_ = 40000, f.close = close, f.projection = lens(fov * 3.14159265f / 180, (float)W / (float)H, f.near_, f.far_), f.look = &finishing;
     std::vector<Lamp> lamps;
     for (const Stands& l : stands) lamps.push_back(l.lamp);
     f.lamps = lamps.data(), f.lampCount = (uint32_t)lamps.size();
@@ -385,7 +386,7 @@ int main(int argc, char** argv) {
       vkWaitForFences(host.device, 1, &fences[s], VK_TRUE, ~0ull), vkResetFences(host.device, 1, &fences[s]);
       if (left < frames - 4) whole.push_back(ms(last));
       last = Clock::now();
-      if (left < frames - 2) { uint64_t v[6]; if (vkGetQueryPoolResults(host.device, times, s * 6, 6, sizeof v, v, 8, VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) { const double t = gpu.card.limits.timestampPeriod / 1e6; card.push_back((double)(v[5] - v[0]) * t); for (int k = 0; k < 3; k++) parts[k].push_back((double)(v[k + 2] - v[k + 1]) * t); parts[3].push_back((double)(v[1] - v[0]) * t); } }
+      if (left < frames - 2) { uint64_t v[6]; if (vkGetQueryPoolResults(host.device, times, s * 6, 6, sizeof v, v, 8, VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) { const double t = gpu.card.limits.timestampPeriod / 1e6; card.push_back((double)(v[4] - v[0]) * t), parts[4].push_back((double)(v[5] - v[1]) * t), parts[0].push_back((double)(v[2] - v[5]) * t), parts[1].push_back((double)(v[3] - v[2]) * t), parts[2].push_back((double)(v[4] - v[3]) * t), parts[3].push_back((double)(v[1] - v[0]) * t); } }
       VkCommandBuffer cmd = cmds[s];
       VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
       vkBeginCommandBuffer(cmd, &bi), vkCmdResetQueryPool(cmd, times, s * 6, 6);
@@ -409,6 +410,8 @@ int main(int argc, char** argv) {
       if (!landed && land.ready()) landed = ms(t1);
       const auto c1t = Clock::now();
       stamp(1);
+      if (!bare) for (int k = 0; k < stage.maps(); k++) if (stage.due(k)) stage.shadeBegin(cmd, k), land.shade(cmd, k), stage.shadeEnd(cmd, k);
+      stamp(5);
       VkClearValue clear[3]{};
       VkRenderPassBeginInfo rb{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
       rb.renderPass = pass, rb.framebuffer = frame, rb.renderArea = {{0, 0}, {W, H}}, rb.clearValueCount = 3, rb.pClearValues = clear;
@@ -431,7 +434,7 @@ int main(int argc, char** argv) {
         finish->draw(cmd);
       }
       gpu.vk.CmdEndRenderPass(cmd);
-      stamp(4), stamp(5);
+      stamp(4);
       if (left == 1) {
         const VkBufferImageCopy c{0, 0, 0, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {}, {W, H, 1}};
         vkCmdCopyImageToBuffer(cmd, picture.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, back.buffer, 1, &c);
@@ -477,7 +480,7 @@ int main(int argc, char** argv) {
       std::printf("the view's land was there after %.0f ms; the first height asked of it took %.1f ms; of 10000 %d are other than those of a land of its own\n", landed, first, other);
       unlike = other;
     }
-    std::printf("card %.3f ms (painted beforehand %.3f, at most %.3f, ground %.3f, sky and water %.3f, finish %.3f), processor %.3f ms to look round (at most %.3f) and %.3f to record\n", mid(card), mid(parts[3]), *std::max_element(parts[3].begin(), parts[3].end()), mid(parts[0]), mid(parts[1]), mid(parts[2]), mid(cpu[0]), cpu[0].empty() ? 0 : *std::max_element(cpu[0].begin(), cpu[0].end()), mid(cpu[1]));
+    std::printf("card %.3f ms (painted beforehand %.3f, at most %.3f, shadows %.3f, ground and what stands on it %.3f, sky and water %.3f, finish %.3f), processor %.3f ms to look round (at most %.3f) and %.3f to record\n", mid(card), mid(parts[3]), *std::max_element(parts[3].begin(), parts[3].end()), mid(parts[4]), mid(parts[0]), mid(parts[1]), mid(parts[2]), mid(cpu[0]), cpu[0].empty() ? 0 : *std::max_element(cpu[0].begin(), cpu[0].end()), mid(cpu[1]));
     std::printf("%u tiles and %u sheets of water; %u draws of %u triangles; meshes %.1f MB, surfaces %.1f MB, all of it %.1f MB%s%s\n", d.tiles, d.sheets, d.draws, d.triangles, d.meshes / 1e6, d.surfaces / 1e6, gpu.taken() / 1e6, d.why.empty() ? "" : "; could not be made: ", d.why.c_str());
     png(out.c_str(), back.memory.at, W, H);
   }

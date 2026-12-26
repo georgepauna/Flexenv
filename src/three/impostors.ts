@@ -143,6 +143,8 @@ export const TONED = 'flat varying vec4 vToneA; flat varying vec4 vToneB; flat v
 export const STANDS_SO = /* glsl */ `
 { float up = max(transformed.y - spot.y, 0.0); if (away < 900.0) transformed.xz += uWind.xy * uWind.z * gustAt(foot.x, foot.z, uWind.x, uWind.y, uRun, uWind.w) * ${n(LEAN)} * up * up / max(box.w * form.y, 0.5); }
 vLit = crowded(clamp((transformed.y - spot.y) / max(box.w * form.y, 0.1), 0.0, 1.0) * reach.z, crowd, away); vec2 year = yearFor(form.z); vBare = vec2(ofKind(form.w, 5).a * bareAt(year.x, year.y), ofKind(form.w, 11).a); vToneA = vec4(toneOf(form.w, 2, year, form.z), tc); vToneB = vec4(toneOf(form.w, 7, year, form.z), ts);`;
+/** After `CARD_GLSL` in a shadow map: what is bare lets light through. (More than its picture shows of the sky: that has its twigs in front of others.) */
+export const SHADE_SO = '{ vec2 year = yearFor(form.z); vShare.z *= 1.0 - 0.6 * ofKind(form.w, 5).a * bareAt(year.x, year.y); }';
 /** Its colour, and how much of a point it takes; and the way it faces there. */
 export const SEEN_SO = /* glsl */ `
 // (what gives way to the shape of it leaves out just what that has; what comes or goes for good has a grain of its own, or the grains of a whole wood would lie in rows)
@@ -202,7 +204,7 @@ export class Pictures {
   constructor(stage: Stage, shelf: Shelf) {
     (this.stage = stage), (this.shelf = shelf);
     this.material = this.dressed();
-    this.shadow = shadowed(this.uniforms);
+    this.shadow = shadowed({ ...this.uniforms, uYear: stage.air.uniforms.uYear });
   }
   private dressed(): THREE.MeshStandardMaterial {
     const uniforms = this.uniforms, { look, air } = this.stage, m = new THREE.MeshStandardMaterial({ roughness: 0.9, side: THREE.DoubleSide, alphaToCoverage: true });
@@ -436,7 +438,7 @@ function shadowed(uniforms: Record<string, THREE.IUniform>): THREE.MeshDepthMate
   const m = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide });
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, uniforms);
-    s.vertexShader = before(before(s.vertexShader, 'void main() {', `uniform vec3 uFarShade;\n${VERTEX_PARS}`), '#include <project_vertex>', CARD_GLSL('vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2])', `(isOrthographic && 2.0 / projectionMatrix[0][0] > uFarShade.z ? 1.0 : smoothstep(uFarShade.x * ${n(1 - FAINT)}, uFarShade.x, away)) * step(away, uFarShade.y)`));
+    s.vertexShader = before(before(s.vertexShader, 'void main() {', `uniform vec3 uFarShade; uniform float uYear;\n${VERTEX_PARS}\n${TONE_GLSL}`), '#include <project_vertex>', CARD_GLSL('vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2])', `(isOrthographic && 2.0 / projectionMatrix[0][0] > uFarShade.z ? 1.0 : smoothstep(uFarShade.x * ${n(1 - FAINT)}, uFarShade.x, away)) * step(away, uFarShade.y)`) + SHADE_SO);
     s.fragmentShader = before(before(s.fragmentShader, 'void main() {', `${NOISE_GLSL}${WAYS_SEEN_GLSL}`), '#include <map_fragment>', 'if (threeWays(vPick.w * 2.0).a < 0.45 || speck(floor(gl_FragCoord.xy)) < 1.0 - abs(vShare.z)) discard;');
   };
   m.customProgramCacheKey = () => 'flexenv/pictures/shadow';

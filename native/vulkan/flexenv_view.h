@@ -1,4 +1,4 @@
-// Draws a place with Vulkan: its ground, its water and the sky over it. A game says where the place is from (a model: `planned`), what
+// Draws a place with Vulkan: its ground with all that grows and lies on it, its water and the sky over it. A game says where the place is from (a model: `planned`), what
 // moment it is and where the eye stands, and draws in a frame of its own beside whatever else it has (flex/flex_stage.h says how a frame goes).
 //
 //   flexenv::View land(gpu, stage, target, flexenv::planned({.place = "island", .seed = 2})->model);
@@ -9,7 +9,8 @@
 //     land.light(frame, now);                         // the sun, the sky, the air, what lies on things: for all that is drawn
 //     gpu.begin(slot); stage.begin(cmd, frame);
 //     land.prepare(cmd); houses…; people…;
-//     … the shadow maps, then the pass …
+//     for (int k = 0; k < stage.maps(); k++) if (stage.due(k)) { stage.shadeBegin(cmd, k); land.shade(cmd, k); houses…; people…; stage.shadeEnd(cmd, k); }
+//     … then the pass …
 //     land.draw(cmd); houses.draw(cmd); people…;      // all that is solid
 //     land.waters(cmd); houses.panes(cmd);            // the sky behind it, and what is seen through
 //
@@ -26,7 +27,9 @@
 //
 // A finish (`flex::Finish`) is there before the view that draws into it, and yet is told what the view's look asks of it: that is `View::finish(model)`.
 //
-// There are no plants and no rocks yet, no walls of ground that was built on, no shadow, no rain or snow in the air, and no fall, spray or wake yet; water hides its bed by its
+// How far plants, rocks and grass go, and how thick grass is, follows from the quality the stage had when the view was made (`Quality::closer`, `reach`, `shade`).
+//
+// There are no walls of ground that was built on yet, no rain or snow in the air, and no fall, spray or wake; water hides its bed by its
 // colour alone; looks other than real and natural, and seas of lava and tar, are refused.
 #pragma once
 #include "flex/flex_finish.h"
@@ -90,7 +93,11 @@ class View {
   void light(flex::Frame& frame, const State& state);
   /** Sends what is new, paints what moves and finds what is seen: once a frame after `stage.begin`, outside of any pass. */
   void prepare(VkCommandBuffer cmd);
-  /** The ground; and after everything solid of the game's, the sky behind it and the water. */
+  /** What throws a shadow, the land itself too, into one of the stage's maps: between `shadeBegin` and `shadeEnd`. */
+  void shade(VkCommandBuffer cmd, int map);
+  /** Where grass and flowers are pushed aside and down, from the next `prepare` on: x and z, to how many metres round it, and how many metres they give way there. The first eight count. */
+  void tread(const std::vector<std::array<float, 4>>& places);
+  /** The ground and what stands on it; and after everything solid of the game's, the sky behind it and the water. */
   void draw(VkCommandBuffer cmd);
   void waters(VkCommandBuffer cmd);
   const Drawing& drawing() const;
