@@ -76,7 +76,7 @@ The call takes 0.3 to 0.6 ms on the machine above and up to 2.3 ms on a handheld
 **What grows and lies there** stands where the library's rules put it and is as the three.js view draws it, from the same shapes and the same words of the shaders: a shape with twigs and leaves near the eye, two plainer ones farther off, and past those a picture of the plant from many ways, which the view paints itself when it begins. The season is the state's: bare in winter, with snow on what looks up; blossom, leaves, their colours, and what has fallen. The wind of the state moves it all.
 - **Shadows** want one call more in a frame: `View::shade`, in the loop that fills the stage's shadow maps, before or after whatever of the game's throws one. What is near throws the shadow of its shape, a plant farther off that of its picture. How far the nearest map goes is the frame's `close`; a game that leaves it alone gets the quality's.
 - **`View::tread`** says where somebody stands or walks: grass and flowers give way there. Up to eight places at once.
-- **The same picture for the same moment**: where the eye rests and nothing is on its way any more (`Drawing::coming`), the picture is that of the state and the eye alone, point for point on one machine, whatever way one came there: held in four places after flights, with works and trees that came and went on the way.
+- **The same picture for the same moment**: where the eye rests and nothing is on its way any more (`Drawing::coming`), the picture is that of the state and the eye alone, point for point on one machine, whatever way one came there: held in four places after flights, with works and trees that came and went on the way, and in six scenes drawn twelve times each.
 - It is not told apart by itself: which one stands where, and what a game may do with it, says the core (`collidersIn` and `thingOf` in [CONTRACT.md](CONTRACT.md)).
 
 **The frame's lamps light ground, water and all that stands there** (`flex::Frame::lamps`), by the formula and the fall-off of the buildings' material, so that a wall and the ground before it agree. A tile or a sheet of water that no lamp reaches is drawn as without them, and costs what it did. On a handheld at `phone`, 1920x1080, a lamp near by costs 0.1 to 0.3 ms, four of them 0.7 to 1 ms.
@@ -110,9 +110,9 @@ What the sky costs, 1920 × 1080 at 4 samples, two thirds of the picture sky, in
 | `high` | 0.92 | 1.48 | | 17 | |
 | `ultra` | 1.75 | 2.61 | | 31 | |
 
-Laying it into the picture comes on top: 0.2 on the strong card; on the handheld 1.4 for clear air, 1.1 for the clouds before it and up to 0.5 for stars and milky way. Northern lights take 1.6 more there at `phone`. The steps of `high` and `ultra` are not for a handheld: there, set `clouds` to 0 with them.
+Laying it into the picture comes on top: 0.2 on the strong card; on the handheld 1.4 for clear air, 1.1 for the clouds before it and up to 0.5 for stars and milky way. Northern lights add nothing there that could be told from a dark night without them. The steps of `high` and `ultra` are not for a handheld: there, set `clouds` to 0 with them.
 
-**What it costs**, 1920 × 1080 at 4 samples, on the card of [BUDGETS.md](BUDGETS.md); ms, the middle of 4,000 frames:
+**What ground, water and sky cost** without what stands on the land, 1920 × 1080 at 4 samples, on the card of [BUDGETS.md](BUDGETS.md); ms, the middle of 4,000 frames:
 
 | | hills, from 60 m: card | processor | all there after | shore of an island: card | processor | all there after |
 |---|---|---|---|---|---|---|
@@ -121,7 +121,7 @@ Laying it into the picture comes on top: 0.2 on the strong card; on the handheld
 | `high` | 2.1 | 0.26 | 2 s | 2.7 | 0.32 | 2 s |
 | `ultra` | 3.5 | 0.32 | 6 s | 4.8 | 0.28 | 6 s |
 
-These are no budgets, and not to be held against the numbers there: most of what a frame costs is not drawn yet. A fair sky is in them. The card had so little to do that it went down to a fraction of its clock, so it could be faster than this.
+These are no budgets: plants, rocks and grass come on top. A fair sky is in them. The card had so little to do that it went down to a fraction of its clock, so it could be faster than this.
 
 **On a handheld.** A card for the hand draws a picture in tiles and is some thirty times weaker than that one. The ground alone, 1920 × 1080 at 4 samples, 4 m over it: ms of the card, a frame with it less a frame without it (`--bare`):
 
@@ -140,7 +140,23 @@ Before its shader was gone through with such a card in mind these were 20.7 and 
 
 **Long shaders cost by themselves.** Where the fragment shader for rock grew from 2,900 instructions to 3,000 the cliffs took 2.5 ms more at once, and lost them again when it shrank: past some length it no longer fits where that card keeps it. `low` is past it still, with its shadows. `--counts` tells how long each is.
 
-What is left: rock from its sides is half of what mountains cost. Of the 6 ms on the hills some 3 go to the edges of triangles, which 4 samples make the card work out twice: far tiles have triangles hardly larger than a point.
+**With all that stands on it**, on the same handheld, 1920 × 1080 at 4 samples, a clear summer morning, the eye 1.7 m over the ground; ms of the card / of the processor, and how long until all is there:
+
+| | a lake with trees | a wood in the highlands | a meadow before a wood |
+|---|---|---|---|
+| `phone` | 13.8 / 1.4; 4 s | 22.7 / 1.5; 5 s | 14.8 / 1.3; 4 s |
+| `low` | 27.4 / 2.0; 6 s | 42.0 / 2.1; 8 s | 30.8 / 1.9; 6 s |
+| `medium` | 53 / 3.3; 18 s | 65 / 3.3; 22 s | 60 / 2.9; 17 s |
+| `high` | 100 / 4.3; 75 s | | 117 / 3.8; 71 s |
+
+- `phone` is the quality for such a card, and `medium` and above are not: at `ultra` not all was there after two and a half minutes. In winter `phone` takes 3 ms more by the lake, for snow.
+- What a game can choose there: 2 samples take 1.8 ms less at `phone` and none 3.5 less, 1280 × 720 takes a third off.
+- **Leaves are drawn twice**: cut out of the depth first, by a short shader, and lit after that only where they are seen. A wood hides most of its own leaves. Lit at once, that wood took 31 ms at `phone` and 61 at `low`.
+- **The corners tell where in its season a leaf is** at `phone` and `low`, and not every point: two noises in space were the dearest thing in it.
+- **`centroid` is dear there.** With two of the values between corners and points marked so, every shader that read them was half as slow again. What runs past the edge of a triangle is held to its range instead.
+- Short numbers, which made the ground twice as fast, bring nothing here: a crown's price is how often it covers itself, not how it is reckoned.
+
+What is left of the ground: rock from its sides is half of what mountains cost. Of the 6 ms on the hills some 3 go to the edges of triangles, which 4 samples make the card work out twice: far tiles have triangles hardly larger than a point.
 
 **A trap.** Where the shader of the corners and that of the points both read what is pushed with a draw, the driver of that card reckoned the corners wrongly in one pipeline of many, and woods vanished from far hills. Nothing complains of it, and no other card shows it. So the points alone are pushed anything, and what corners need to know of their tile is a row that goes with the draw (`Placed`). After a change here, look at pictures from such a card too and not at its times alone.
 
