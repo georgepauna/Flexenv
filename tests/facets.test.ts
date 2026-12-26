@@ -23,19 +23,26 @@ const own = (index: ArrayLike<number>): number => new Set(Array.from({ length: i
 
 describe('ground of big triangles', () => {
   const tiles: Tile[] = [{ level: 1, i: 0, j: 0 }, { level: 1, i: -1, j: 1 }, { level: 2, i: 0, j: -1 }];
+  // (squares of about 8 and 16 m, which are folded on any slope)
+  const hills = shape(plan({ place: 'range', seed: 1 }).model), wide = Math.round(Math.log2(16 / hills.step)), both: [Land, Tile][] = [...tiles.map((t): [Land, Tile] => [land, t]), [hills, { level: wide - 1, i: 5, j: -2 }], [hills, { level: wide, i: 2, j: -1 }]];
+  it('is folded far off on any hillside, and not where it is level', () => {
+    // (a lake among mountains, and two of the slopes round it)
+    const many = [[-1, -1], [2, -1], [3, 1]].map(([i, j]) => groundFacets(hills, { level: wide, i, j }).index.length / 3);
+    expect(many[0]).toBe(512), expect(many[1]).toBeGreaterThan(1200), expect(many[2]).toBeGreaterThan(1200), expect(Math.max(...many)).toBeLessThanOrEqual(2048);
+  });
   it('is folded where it is steep, and nowhere else', () => {
     const many = tiles.map((t) => groundFacets(land, t).index.length / 3);
     expect(Math.min(...many)).toBeGreaterThanOrEqual(512), expect(Math.max(...many)).toBeGreaterThan(600), expect(Math.max(...many)).toBeLessThan(2048);
     expect(groundFacets(shape(plan({ place: 'plains', seed: 1, size: 512 }).model), tiles[0]).index.length / 3).toBe(512);
   });
   it('meets the tiles beside it edge for edge', () => {
-    for (const t of tiles) {
+    for (const [land, t] of both) {
       const beside = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([i, j]) => ({ ...t, i: t.i + i, j: t.j + j })).map((n) => ends(land, n, groundFacets(land, n), 'at'));
       for (const name of ends(land, t, groundFacets(land, t), 'at').keys()) expect(beside.some((b) => b.has(name)), `${name} of ${JSON.stringify(t)}`).toBe(true);
     }
   });
   it('becomes the next level where that begins, without a crack', () => {
-    for (const t of tiles) {
+    for (const [land, t] of both) {
       const up = { level: t.level + 1, i: t.i >> 1, j: t.j >> 1 }, g = groundFacets(land, up), s = side(land, up), at = (v: number): P => [g.at[v * 3] + up.i * s, g.at[v * 3 + 1], g.at[v * 3 + 2] + up.j * s], edges: [P, P][] = [];
       for (let k = 0; k < g.index.length; k += 3) for (let e = 0; e < 3; e++) edges.push([at(g.index[k + e]), at(g.index[k + ((e + 1) % 3)])]);
       for (const [a, b] of ends(land, t, groundFacets(land, t), 'to').values()) expect(Math.min(...edges.map((e) => Math.max(off(a, e), off(b, e))))).toBeLessThan(0.02);

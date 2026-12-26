@@ -11,6 +11,11 @@ inline constexpr int SIDE = 16, BLOCK = 4;
 inline constexpr double LOOSE = 0.24;
 /** How far an edge may fall, in squares, before it is folded: a triangle twice as long as it is wide is still one and no streak. */
 inline constexpr double STEEP = 1.3;
+/**
+ * The same for squares of so many metres. Those that are only seen from a hundred metres on are folded on any slope: level ground lies there drawn together to nothing, but a hillside turns its whole
+ * face to the eye, and would be a few large triangles among small ones.
+ */
+inline double steepOf(double s) { return lerp(STEEP, 0.3, smooth(4, 14, s)); }
 /** No level is higher than this: which way a square is cut goes by those over it. */
 inline constexpr int HIGHEST = 18;
 

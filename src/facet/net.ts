@@ -2,6 +2,7 @@
 // other, so that four triangles of a level are one of the next.
 import type { Land } from '../land/types';
 import type { V2 } from '../geom';
+import { lerp, smooth } from '../maths';
 import { hash, hash2 } from '../rng';
 
 /** Squares along the side of a tile, whatever its level; and along that of a block, the least of it that is drawn or left out by itself. */
@@ -10,6 +11,11 @@ export const SIDE = 16, BLOCK = 4;
 export const LOOSE = 0.24;
 /** How far an edge may fall, in squares, before it is folded: a triangle twice as long as it is wide is still one and no streak. */
 export const STEEP = 1.3;
+/**
+ * The same for squares of so many metres. Those that are only seen from a hundred metres on are folded on any slope: level ground lies there drawn together to nothing, but a hillside turns its whole
+ * face to the eye, and would be a few large triangles among small ones.
+ */
+export const steepOf = (s: number): number => lerp(STEEP, 0.3, smooth(4, 14, s));
 /** No level is higher than this: which way a square is cut goes by those over it. */
 export const HIGHEST = 18;
 

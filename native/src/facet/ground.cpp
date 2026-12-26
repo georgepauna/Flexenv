@@ -28,8 +28,14 @@ double grassOf(int id) {
   return all[id];
 }
 
+/** How high the land is at a place, whatever is drawn there. */
+double trueAt(const Land& land, double x, double z) {
+  const V2 h = mesh::aroundOf(land);
+  return abs(x) > h[0] || abs(z) > h[1] ? mesh::countryAt(land, x, z) : land::heightAt(land, x, z);
+}
 /** A stretch of a level's ground: its net, how high its points are, and what each of its triangles is. */
 struct Stretch {
+  const Land* land;
   Net net;
   Doubles y;
   struct Face { P3 mid, way; std::array<uint8_t, 4> kind, lies, place; double trees = 0; };
@@ -37,15 +43,16 @@ struct Stretch {
   P3 at(int k) const { return {net.x[k], y[k], net.z[k]}; }
   /**
    * Where an edge falls so far that its triangles would be drawn out into streaks, a point in its middle, a little beside it: nothing where it does not. It goes by the edge alone, so that both its triangles
-   * have the same, and the tiles on either side of it.
+   * have the same, and the tiles on either side of it. On a cliff that is a chance; on a hillside far off it is what the land has there beside its ends.
    */
   std::optional<P3> fold(int a, int b) const {
     const P3 p = at(a), q = at(b);
     const double falls = abs(p[1] - q[1]), m = net.n + 1;
-    if (falls <= STEEP * net.s) return std::nullopt;
+    if (falls <= steepOf(net.s) * net.s) return std::nullopt;
     const uint32_t h = hash2(folds, net.i0 * 2 + a % toInt(m) + b % toInt(m), net.j0 * 2 + a / toInt(m) + b / toInt(m));
     const double by = 0.26 * net.s / 255;
-    return P3{(p[0] + q[0]) / 2 + ((h & 255) - 127.5) * by, (p[1] + q[1]) / 2 + ((h >> 8 & 255) - 127.5) / 255 * 0.3 * falls, (p[2] + q[2]) / 2 + ((h >> 16 & 255) - 127.5) * by};
+    const double x = (p[0] + q[0]) / 2 + ((h & 255) - 127.5) * by, z = (p[2] + q[2]) / 2 + ((h >> 16 & 255) - 127.5) * by, up = falls > STEEP * net.s ? 0.3 * falls : 0.14 * falls;
+    return P3{x, (p[1] + q[1]) / 2 + ((h >> 8 & 255) - 127.5) / 255 * up + (falls > STEEP * net.s ? 0 : trueAt(*land, x, z) - (trueAt(*land, p[0], p[2]) + trueAt(*land, q[0], q[2])) / 2), z};
   }
   uint32_t folds = 0;
 };
@@ -118,7 +125,7 @@ struct High {
   }
 };
 Stretch stretchOf(const Land& land, int level, int i0, int j0, int n) {
-  Stretch o{.net = netOf(land, level, i0, j0, n)};
+  Stretch o{.land = &land, .net = netOf(land, level, i0, j0, n)};
   const Net& net = o.net;
   const High high(land, net);
   const int M = (n + 1) * (n + 1), F = n * n * 2;

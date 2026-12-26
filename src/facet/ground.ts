@@ -12,7 +12,7 @@ import { lying } from '../mesh/tile';
 import { noise2 } from '../noise';
 import { hash, hash2, rng, roll2 } from '../rng';
 import { SURFACE_INFO } from '../surface/ids';
-import { BLOCK, finestOf, Net, netSeed, SIDE, STEEP } from './net';
+import { BLOCK, finestOf, Net, netSeed, SIDE, STEEP, steepOf } from './net';
 
 /** What is told of a triangle, by its number: which way it faces, its middle, and small numbers. */
 export interface GroundFacets {
@@ -56,17 +56,20 @@ const grassOf = (id: number): number => {
 
 interface Face { mid: P3; way: P3; kind: number[]; lies: Uint8Array; place: Uint8Array }
 /** A stretch of a level's ground: its net, how high its points are, and what each of its triangles is. */
-interface Stretch { net: Net; y: number[]; faces: Face[]; folds: number }
+interface Stretch { land: Land; net: Net; y: number[]; faces: Face[]; folds: number }
 const pointOf = (s: Stretch, k: number): P3 => [s.net.x[k], s.y[k], s.net.z[k]];
+/** How high the land is at a place, whatever is drawn there. */
+const trueAt = (land: Land, x: number, z: number): number => { const h = aroundOf(land); return Math.abs(x) > h[0] || Math.abs(z) > h[1] ? countryAt(land, x, z) : heightAt(land, x, z); };
 /**
  * Where an edge falls so far that its triangles would be drawn out into streaks, a point in its middle, a little beside it: nothing where it does not. It goes by the edge alone, so that both its triangles
- * have the same, and the tiles on either side of it.
+ * have the same, and the tiles on either side of it. On a cliff that is a chance; on a hillside far off it is what the land has there beside its ends.
  */
 function foldOf(s: Stretch, a: number, b: number): P3 | null {
   const p = pointOf(s, a), q = pointOf(s, b), falls = Math.abs(p[1] - q[1]), { net } = s, m = net.n + 1;
-  if (falls <= STEEP * net.s) return null;
+  if (falls <= steepOf(net.s) * net.s) return null;
   const h = hash2(s.folds, net.i0 * 2 + (a % m) + (b % m), net.j0 * 2 + ((a / m) | 0) + ((b / m) | 0)), by = (0.26 * net.s) / 255;
-  return [(p[0] + q[0]) / 2 + ((h & 255) - 127.5) * by, (p[1] + q[1]) / 2 + ((((h >>> 8) & 255) - 127.5) / 255) * 0.3 * falls, (p[2] + q[2]) / 2 + (((h >>> 16) & 255) - 127.5) * by];
+  const x = (p[0] + q[0]) / 2 + ((h & 255) - 127.5) * by, z = (p[2] + q[2]) / 2 + (((h >>> 16) & 255) - 127.5) * by, up = falls > STEEP * net.s ? 0.3 * falls : 0.14 * falls;
+  return [x, (p[1] + q[1]) / 2 + ((((h >>> 8) & 255) - 127.5) / 255) * up + (falls > STEEP * net.s ? 0 : trueAt(s.land, x, z) - (trueAt(s.land, p[0], p[2]) + trueAt(s.land, q[0], q[2])) / 2), z];
 }
 /** The pieces that folds cut a triangle into: their corners (0 to 2 its own, 3 to 5 the folds of its edges, each after the corner of that number less three), and which piece each quarter of it lies in: those at its corners, and the middle one. */
 interface Cut { pieces: number[][]; quarters: number[] }
@@ -133,7 +136,7 @@ function stretchOf(land: Land, level: number, i0: number, j0: number, n: number)
   }
   const { lies, place } = lying(land, at, net.s, true, 0, new Array<number>(F).fill(-1), true);
   faces.forEach((f, k) => ((f.lies = lies.subarray(k * 4, k * 4 + 4)), (f.place = place.subarray(k * 4, k * 4 + 4))));
-  return { net, y, faces, folds: netSeed(land, 'facet folds', level) };
+  return { land, net, y, faces, folds: netSeed(land, 'facet folds', level) };
 }
 
 export function groundFacets(land: Land, tile: Tile): GroundFacets {

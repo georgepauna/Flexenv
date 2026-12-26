@@ -691,7 +691,8 @@ struct Facets::Inside {
     if (l.cloudFrom > 1) return;
     std::vector<Heap> all[HEAPS][2];
     size_t many = 0;
-    const float dx = (float)l.drift[0] * MAP, dz = (float)l.drift[1] * MAP;
+    // (over the lowest ground there is: a lake among mountains may lie higher than clouds do over the sea)
+    const float dx = (float)l.drift[0] * MAP, dz = (float)l.drift[1] * MAP, lifts = std::max(0.0f, (float)facts.low);
     const int ci = (int)std::floor((eye.x - dx) / APART), cj = (int)std::floor((eye.z - dz) / APART);
     for (int j = cj - ROUND; j <= cj + ROUND; j++) for (int i = ci - ROUND; i <= ci + ROUND; i++) {
       uint32_t h = (uint32_t)i * 0x27d4eb2du ^ (uint32_t)j * 0x165667b1u ^ 977u;
@@ -704,7 +705,7 @@ struct Facets::Inside {
       if (grown < 0.12f) continue;
       // (one overhead would fill the sky, and one far off be a crumb; under a shut sky each goes into the next)
       const float wide = APART * (0.34f + 0.5f * c) * (0.4f + 0.6f * grown) * (0.55f + 0.6f * away / reach) * (1 + 0.8f * (float)now->overhead.shut), high = wide * (0.75f + 0.3f * b);
-      const V3 at{x + dx, BASE * (0.6f + 0.7f * a), z + dz};
+      const V3 at{x + dx, lifts + BASE * (0.6f + 0.7f * a), z + dz};
       if (!stage.seen.ball({at.x, at.y + high * 0.3f, at.z}, wide * 1.05f)) continue;
       all[h % HEAPS][away > 5200].push_back({{at.x, at.y, at.z, b * 6.283f}, {wide, high, 1, 0}}), many++;
     }
