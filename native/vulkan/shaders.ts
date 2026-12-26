@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { MANY } from '../../src/paint/water';
 import { TRAINS } from '../../src/sky';
-import { CONSTANTS, FRAME, INPUTS, LIST, PLACE, PLACED, PUSHED, SHORT, textOf, VARIES, type Shader } from './texts';
+import { CONSTANTS, FRAME, INPUTS, LIST, PLACE, PLACED, PUSHED, SHORT, SLAB, textOf, VARIES, type Shader } from './texts';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url)), exe = process.platform === 'win32' ? 'glslc.exe' : 'glslc';
 const sdks = 'C:/VulkanSDK', newest = existsSync(sdks) ? readdirSync(sdks).filter((v) => existsSync(join(sdks, v, 'Bin', exe))).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).pop() : undefined;
@@ -47,14 +47,14 @@ for (const [i, s] of LIST.entries()) {
     if (said.has(name)) return '';
     return said.add(name), `layout(location = ${at}) ${flat ? 'flat ' : ''}${s.stage === 'vert' ? 'out' : 'in'} ${short ?? ''}${type} ${name};`;
   }).join(' ')).replace(/\battribute\s+(\w+)\s+([^;]+);/g, (_, type: string, list: string) => names(list).map(({ name }) => {
-    if (PUSHED.some((p) => p.endsWith(` ${name}`))) return '';
+    if (PUSHED[s.group].some((p) => p.endsWith(` ${name}`))) return '';
     if (!(name in INPUTS)) throw new Error(`${s.name}: ${name} is no part of a corner`);
     return `layout(location = ${INPUTS[name]}) in ${type} ${name};`;
   }).join(' ')).replace(/\bgl_VertexID\b/g, s.group === 'ground' ? '(gl_VertexIndex - first)' : 'gl_VertexIndex');
   found.set(s, out);
 }
 // (each lies where std140 has it: by the size of its own, and what comes many times over or is three numbers wide by sixteen bytes)
-const SIZE: Record<string, [align: number, size: number, c: string]> = { float: [4, 4, 'float'], int: [4, 4, 'int32_t'], uint: [4, 4, 'uint32_t'], vec2: [8, 8, 'float[2]'], vec3: [16, 12, 'float[3]'], vec4: [16, 16, 'float[4]'], mat4: [16, 64, 'float[16]'], uvec4: [16, 16, 'uint32_t[4]'] };
+const SIZE: Record<string, [align: number, size: number, c: string]> = { float: [4, 4, 'float'], int: [4, 4, 'int32_t'], uint: [4, 4, 'uint32_t'], vec2: [8, 8, 'float[2]'], vec3: [16, 12, 'float[3]'], vec4: [16, 16, 'float[4]'], mat4: [16, 64, 'float[16]'], uvec2: [8, 8, 'uint32_t[2]'], uvec4: [16, 16, 'uint32_t[4]'] };
 const structOf = (name: string, says: string, list: Told[]): string => {
   let at = 0;
   const lines = list.map(({ type, name: n, many }) => {
@@ -83,15 +83,15 @@ namespace flexenv::shaders {
 ${structOf('Ground', 'What the shaders of the ground are told of a place and of the moment, beside what the shared frame knows: by the names of the uniforms in src/three.', blocks.ground)}
 ${structOf('Water', 'The same for water and sky.', blocks.water)}
 ${structOf('Trains', 'What the picture of ripples is painted from.', blocks.trains)}
-/** What goes with the call that draws a tile of ground, and what its corners are told of it. */
-${Object.entries({ Tile: PUSHED, Placed: PLACED }).map(([name, list]) => `struct ${name} {\n${list.map((p) => { const [type, n] = p.split(' '), [, base, wide] = /^(\w+)(\[\d+\])?$/.exec(SIZE[type][2])!; return `  ${base} ${n}${wide ?? ''};`; }).join('\n')}\n};`).join('\n')}
+/** What goes with the call that draws a tile of ground, and a sheet of water; and what the corners of a tile are told of it. */
+${Object.entries({ Tile: PUSHED.ground, Sheet: PUSHED.water, Placed: PLACED }).map(([name, list]) => `struct ${name} {\n${list.map((p) => { const [type, n] = p.split(' '), [, base, wide] = /^(\w+)(\[\d+\])?$/.exec(SIZE[type][2])!; return `  ${base} ${n}${wide ?? ''};`; }).join('\n')}\n};`).join('\n')}
 constexpr int TRAINS = ${TRAINS}, MANY = ${MANY};
 ${(['ground', 'water'] as const).map((g) => `/** Which picture is bound where in set 1 of what draws ${g === 'ground' ? 'the ground' : 'water and sky'}; 0 is the block of numbers. */\nnamespace ${g}_at { enum : uint32_t { ${pictures[g].map((t, i) => `${t.name} = ${i + 1}`).join(', ')} }; }`).join('\n')}
 `;
 for (const made of await all(async (s) => {
   const file = join(dir, `${s.name}.made.${s.stage}`), spv = join(dir, `${s.name}.spv`), frame = s.frame ?? FRAME;
   const head = s.bare ? '' : `${s.stage === 'frag' ? '#define FLEX_FRAGMENT\n' : ''}#include "flex_frame.glsl"\n${Object.entries(frame).map(([k, v]) => `#define ${k} ${v}\n`).join('')}`;
-  writeFileSync(file, `#version 450\n#extension GL_GOOGLE_include_directive : require\n${head}${CONSTANTS}${blockOf(s.group)}${picturesOf(s.group)}${s.group === 'ground' && s.stage === 'frag' ? `layout(push_constant) uniform Pushed { ${PUSHED.map((p) => `${p};`).join(' ')} };\n` : ''}${found.get(s)!}`);
+  writeFileSync(file, `#version 450\n#extension GL_GOOGLE_include_directive : require\n${head}${CONSTANTS}${blockOf(s.group)}${picturesOf(s.group)}${s.stage === 'frag' && /\blamps\b/.test(found.get(s)!) ? `layout(push_constant) uniform Pushed { ${PUSHED[s.group].map((p) => `${p};`).join(' ')} };\n` : ''}${found.get(s)!}`);
   try {
     await run(glslc, ['--target-env=vulkan1.1', '-O', '-w', '-I', join(HERE, 'flex'), file, '-o', spv]);
   } catch (e) {
@@ -104,4 +104,7 @@ for (const made of await all(async (s) => {
 })) out += made;
 writeFileSync(join(HERE, 'flexenv_shaders.h'), `${out}}  // namespace flexenv::shaders\n`);
 rmSync(dir, { recursive: true });
+// (the test program's own, made as the shared files make theirs)
+const { shadersInto, SPV } = (await import(new URL('./flex/flex_make.mjs', import.meta.url).href)) as { SPV: string; shadersInto(to: string, space: string[], folder: string, list: string[][], glslc: string): void };
+shadersInto(join(HERE, 'test/slab.h'), [SPV, ''], join(HERE, 'test'), SLAB, glslc);
 console.log(`${blocks.ground.length} numbers and ${pictures.ground.length} pictures of ground, ${blocks.water.length} and ${pictures.water.length} of water`);

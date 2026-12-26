@@ -19,7 +19,7 @@ export const FRAME: Record<string, string> = {
   uSnow: 'flex.lying.xy', uWet: 'flex.lying.zw', uSeed: 'floatBitsToUint(flex.count.w)', uTime: 'flex.eye.w', uStands: 'flex.eye.xyz',
 };
 /** Numbers of a tile that its points ask for, sent with the call that draws it; and those its corners ask for, a row to a tile. (Not all of them with the call: where both shaders ask for what comes with it, the driver of a card for the hand has been seen to lose what the corners reckon.) */
-export const PUSHED = ['uvec4 layers'], PLACED = ['vec4 tile', 'vec4 facet', 'int first'];
+export const PUSHED = { ground: ['uvec4 layers', 'uvec2 lamps'], water: ['uvec2 lamps'], trains: [] as string[] }, PLACED = ['vec4 tile', 'vec4 facet', 'int first'];
 /** Numbers that are no place and no length are told the ground's shader as short ones, or all that is reckoned with them would be long: a small card is twice as fast with short ones. */
 export const SHORT = ['uShade', 'uShadowTint', 'uMore', 'uPoster', 'uAbove', 'uBelow', 'uLine', 'uGrade', 'uGround', 'uSnowLayer', 'uNet'];
 /** What goes from the corners to the points of a triangle: the same place in every shader. */
@@ -52,6 +52,15 @@ const FRAGMENT = `#define FRAGMENT\n#define viewMatrix mat4(1.0)\n${COMMON}`;
 const VERTEX = `${COMMON}#define viewMatrix flex.view\n#define projectionMatrix flex.projection\n`;
 const INK = (told: string): string => `\n#ifdef INK\nlayout(location = 1) out vec4 ink;\n/* the way a triangle itself faces, to the eye: with one that is made soft over its corners flat ground would seem to have hollows */\nvec3 facetOf(vec3 at) { vec3 n = cross(dFdx(at), dFdy(at)), eye = flex.eye.xyz - at; return dot(n, n) > 0.0 ? n * (dot(n, eye) < 0.0 ? -1.0 : 1.0) : eye; }\n#define TELL_INK ${told}\n#else\n#define TELL_INK\n#endif\n`;
 const COLOR = 'layout(location = 0) out vec4 color0;\n';
+/** The frame's lamps, just as the materials of buildings and of people have them: how their light is lost on the way, how it wavers, and how it reaches round a face. Which of them reach a tile comes with the call that draws it, a bit for each. */
+const LAMPS_NEAR = /* glsl */ `
+/* what of a lamp's light comes to a place, and which way it stands */
+vec3 lampLight(int k, vec3 at, out vec3 to) {
+  FlexLamp l = flexLamps.lamp[k]; to = l.at.xyz - at; float d = length(to), q = min(d / abs(l.at.w), 1.0), t = flex.eye.w, ph = dot(l.at.xyz, vec3(3.1, 5.7, 4.3)); to /= max(d, 0.001); q = 1.0 - q * q;
+  return l.light.rgb * (1.0 - l.light.w * (0.5 + 0.28 * sin(t * 7.3 + ph) + 0.2 * sin(t * 13.1 + ph * 2.3) + 0.14 * sin(t * 3.7 + ph * 0.7))) * (q * q / (0.32 + d * d * 0.55));
+}
+#define EACH_LAMP(k) for (int h = 0; h < 2; h++) for (uint left = lamps[h], k = 0u; left != 0u && (k = uint(h * 32 + findLSB(left))) < 64u; left &= left - 1u)
+`;
 
 const GROUND = `#define MIXES cMixes\n#define SIDES cSides\n#define CLOSE cClose\n#define FALLEN cFallen\n#define STRETCH cStretch\n`;
 /** (which surfaces a tile has goes with the call that draws it: nothing of that is carried from its corners) */
@@ -86,6 +95,7 @@ void shone(vec3 light, vec3 to, vec3 n, vec3 eye, Dull m, inout ReflectedLight s
   sum.directDiffuse += light * l * RECIPROCAL_PI * m.color * (1.0 - f);
 }
 mediump float litAll = 0.0;
+${LAMPS_NEAR}
 void main() {
   mediump vec4 diffuseColor = vec4(1.0); vec3 totalEmissiveRadiance = vec3(0.0), vViewPosition = flex.eye.xyz - vPlace; vec3 vSpot = vPlace; const vec4 uOwn = vec4(0.0, 0.0, 1.0, 0.0); vec4 vSeen = vec4(flex.lens.w, vCloudy, 0.0, 0.0);
 ${GROUND_GLSL.found}
@@ -105,6 +115,7 @@ ${GROUND_GLSL.shut}
 ${IN_SHADE}
   }
   vec3 outgoingLight = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + reflectedLight.directSpecular + reflectedLight.indirectSpecular;
+  if (cLamps) { vec3 sum = vec3(0.0), to; EACH_LAMP(k) { vec3 light = lampLight(int(k), vPlace, to); sum += light * max(dot(normal, to) * 0.86 + 0.14, 0.0); } outgoingLight += sum * m.color; }
   if (cDrawn) {
 ${RIM}
   }
@@ -116,12 +127,17 @@ const NONE = { '#include <common>': '', '#include <packing>': '', '#include <lig
 const plain = (text: string): string => Object.entries(NONE).reduce((t, [was, is]) => t.replaceAll(was, is), text);
 const WATER = '#define LIQUID 0\n#define MANNER 0\n#define FEW cFew\n#define NIGH cNigh\n#define SHARP cSharp\n#define SKIES cSkies\n#define REACHES cReaches\n#define REACH cReach\n#define BLIND\n#define USE_REVERSED_DEPTH_BUFFER\n';
 const waterVertex = `${VERTEX}#define modelMatrix mat4(1.0)\n#define normalMatrix mat3(flex.view)\nattribute vec3 position;\n${WATER}${instead(plain(LIQUID_GLSL.vertex), [CLOUDY_GLSL, SHARED_CLOUDS], [STANDS_GLSL, ''], ['vViewPosition = -mvPosition.xyz;', 'vViewPosition = flex.eye.xyz - worldPosition.xyz;'])}`;
-/** three.js's round of the lamps: each through `glinted`. */
+/** three.js's round of the lamps: each through `glinted`. (The frame's own are told as bright as a sun that lights a wall as much; and a hair short of a whole direction, by which `glinted` knows them from the sun, which hills may hide.) */
 const ROUND = /* glsl */ `
   { IncidentLight lamp = IncidentLight(flex.sun.rgb * flexMapped(vPlace, vec3(0.0, 1.0, 0.0)), uSunTo); glinted(lamp, -vViewPosition, normal, eye, vec3(0.0), material, reflectedLight);
-    if (flex.secondTo.w > 0.0) { lamp = IncidentLight(flex.second.rgb, flex.secondTo.xyz); glinted(lamp, -vViewPosition, normal, eye, vec3(0.0), material, reflectedLight); } }
+    if (flex.secondTo.w > 0.0) { lamp = IncidentLight(flex.second.rgb, flex.secondTo.xyz); glinted(lamp, -vViewPosition, normal, eye, vec3(0.0), material, reflectedLight); }
+#ifdef LIT
+    EACH_LAMP(k) { lamp.color = lampLight(int(k), vPlace, lamp.direction) * PI; lamp.direction *= 0.999; glinted(lamp, -vViewPosition, normal, eye, vec3(0.0), material, reflectedLight); }
+#endif
+  }
 `;
 const waterFragment = `${COLOR}${INK('ink = flexInk(facetOf(vPlace), 1u) * hides')}${FRAGMENT}${WATER}${SHARED_AIR}${NOISE_GLSL}${LIQUID_GLSL.shared}${instead(LIQUID_GLSL.lamps, [HILLS_GLSL, SHARED_HILLS])}
+#ifdef LIT${LAMPS_NEAR}#endif
 /* puts a color on the picture that hides so much of what is behind it */
 void lay(vec3 color, float hides) { color0 = flexOut(min(max(color, vec3(0.0)), vec3(40.0)), hides); TELL_INK; }
 ${instead(plain(REAL), ['#include <lights_fragment_begin>', ROUND])}`;
@@ -154,10 +170,14 @@ const both = (name: string, text: string, group: Shader['group'], defines: strin
 export const LIST: Shader[] = [
   { name: 'ground_vert', stage: 'vert', text: groundVertex, group: 'ground' }, { name: 'wooded_vert', stage: 'vert', text: groundVertex, group: 'ground', defines: ['WOODED'] }, ...both('ground', groundFragment, 'ground'), ...both('wooded', groundFragment, 'ground', ['WOODED']),
   { name: 'water_vert', stage: 'vert', text: waterVertex, group: 'water' }, { name: 'open_vert', stage: 'vert', text: waterVertex, group: 'water', defines: ['OPEN'] }, ...both('water', waterFragment, 'water'),
+  // (a shader of its own: with a switch for it, as the ground has one, all water was a twentieth slower on a card for the hand while no lamp was near)
+  ...both('lit', waterFragment, 'water', ['LIT']),
   { name: 'sky_vert', stage: 'vert', text: skyVertex, group: 'water' }, ...both('sky', skyFragment, 'water'),
   { name: 'whole_vert', stage: 'vert', text: wholeVertex, group: 'trains', bare: true }, { name: 'mirror_frag', stage: 'frag', text: panorama, group: 'water', frame: { ...FRAME, uUnder: 'vec3(0.0)' } }, { name: 'ripples_frag', stage: 'frag', text: ripples, group: 'trains', bare: true },
 ];
+/** The test program's own: a slab of what buildings are drawn with, to hold the light of lamps on the ground to. */
+export const SLAB = [['slab_vert', 'slab.vert'], ['slab_frag', 'slab.frag'], ['slab_ink_frag', 'slab.frag', '-DINK']];
 /** What a game's quality changes without another shader: the shared constants end at 9. */
-export const CONSTANTS = 'layout(constant_id = 10) const int cFew = 14;\nlayout(constant_id = 11) const float cNigh = 50.0;\nlayout(constant_id = 12) const float cSharp = 4.0;\nlayout(constant_id = 13) const int cSkies = 2;\nlayout(constant_id = 14) const int cReaches = 7;\nlayout(constant_id = 15) const float cReach = 2.815;\nlayout(constant_id = 16) const float cStretch = 8.0;\nlayout(constant_id = 17) const int cMixes = 3;\nlayout(constant_id = 18) const bool cSides = true;\nlayout(constant_id = 19) const bool cClose = true;\nlayout(constant_id = 20) const bool cFallen = true;\nlayout(constant_id = 21) const bool cMixed = true;\nlayout(constant_id = 22) const bool cDrawn = true;\n';
+export const CONSTANTS = 'layout(constant_id = 10) const int cFew = 14;\nlayout(constant_id = 11) const float cNigh = 50.0;\nlayout(constant_id = 12) const float cSharp = 4.0;\nlayout(constant_id = 13) const int cSkies = 2;\nlayout(constant_id = 14) const int cReaches = 7;\nlayout(constant_id = 15) const float cReach = 2.815;\nlayout(constant_id = 16) const float cStretch = 8.0;\nlayout(constant_id = 17) const int cMixes = 3;\nlayout(constant_id = 18) const bool cSides = true;\nlayout(constant_id = 19) const bool cClose = true;\nlayout(constant_id = 20) const bool cFallen = true;\nlayout(constant_id = 21) const bool cMixed = true;\nlayout(constant_id = 22) const bool cDrawn = true;\nlayout(constant_id = 23) const bool cLamps = false;\n';
 /** By what the compiled shaders are known to be made of this text (`tests/shaders.test.ts`): it is written into their header. */
 export const textOf = (): string => hash(0, JSON.stringify([LIST, CONSTANTS, PUSHED, PLACED, VARIES, PLACE, INPUTS, readFileSync(new URL('./flex/flex_frame.glsl', import.meta.url), 'utf8')]).replaceAll('\\r\\n', '\\n')).toString(16);
