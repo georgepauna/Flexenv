@@ -2,11 +2,11 @@
 // and go smoothly over it. What is seen as a triangle is one of a cloth (`src/facet/shards.ts`), which a pixel finds itself on by one or two looks into a
 // picture: all of it has the light and the colour that there is at one place in it, and a tone of its own. The cloth is laid over a surface so
 // that its triangles are seen equally large wherever they are, and about as long as wide. It lies on the surface and not on the screen: it changes with
-// the distance alone, by doublings that go slowly one into the next.
+// the distance alone, by steps that go slowly one into the next.
 import { readFileSync } from 'node:fs';
 import { hash } from '../../src/rng';
 import { SKY_GLSL } from '../../src/sky';
-import { CLOTH, REACH } from '../../src/facet/shards';
+import { CLOTH, PAINT, REACH } from '../../src/facet/shards';
 import { FOLD, RAGGED } from '../../src/mesh/tile';
 
 /** By how many halvings the cloth is looked at finer than pixels are: with less its edges are dull, and with more they crawl. */
@@ -23,6 +23,8 @@ layout(std140, set = 1, binding = 0) uniform Own {
   vec4 tint, takes, waves; // a liquid's own colour, and how much one mirrors that is looked straight down on; how fast a metre of it takes light, by colour and all; how high waves stand, how much higher than its level it is just now, how much of it is white
   vec4 cloudLit, cloudDim; // the colour of cloud in the light, and out of it; how much of the sky it covers, how dark
   vec4 burns;     // the light of a low sun that comes in under a shut sky, and how low that sun is, 0 to 1
+  vec4 went;      // how far the eye goes from one frame to the next, metres; and how many of these there are:
+  vec4 glowTo[4], glowOf[4]; // where a sun or a moon stands, and how wide it is seen; the light of the sky round it, and by which power of how far off that is it grows less
 } own;
 /** Three to a surface: its colour, and 1 where it is of blades that water sinks between; the colour it varies towards; what the season makes of both. After these, those of plants and stones. */
 layout(std430, set = 1, binding = 1) readonly buffer Tints { vec4 tints[]; };
@@ -30,7 +32,7 @@ layout(std430, set = 1, binding = 1) readonly buffer Tints { vec4 tints[]; };
 layout(std430, set = 1, binding = 2) readonly buffer Paints { vec4 paints[]; };
 const float PI = 3.14159265;
 /** Metres from one point of the cloth to the next where it is as fine as it gets; how far that is as it is meant to be seen, beside how far off it is; and how many doublings it may be drawn out by. */
-const float LEAST = 0.1, SPAN = 0.028, MOST = 4.0;
+const float LEAST = 0.05, SPAN = 0.018, MOST = 4.0;
 `;
 /** The frame's lamps, by the formula of the buildings' material (as in texts.ts): a wall and the ground at its foot are lit alike, and flicker in step. */
 const LAMPS = /* glsl */ `
@@ -49,6 +51,7 @@ vec3 lamps(vec3 at, vec3 way) {
 const LAID = /* glsl */ `
 layout(location = 0) out vec4 vAt;
 layout(location = 1) flat out vec4 vU0; layout(location = 2) flat out vec3 vV0; layout(location = 3) flat out vec4 vU1; layout(location = 4) flat out vec4 vV1;
+layout(location = 10) flat out vec2 vMuch; // how much of its tones there is, and how much of its paint
 /** Between which two whole numbers something is, and how far it has gone from the nearer to the other: 0, or up to a half where both are to be seen. */
 vec2 nearer(float x, float band, out float other) { float i = floor(x), w = smoothstep(0.5 - band, 0.5 + band, x - i); other = w > 0.5 ? i : i + 1.0; return vec2(w > 0.5 ? i + 1.0 : i, min(w, 1.0 - w)); }
 void rows(vec3 a, vec3 b, float size, float drawn, float turn, out vec4 u, out vec3 v) {
@@ -57,11 +60,13 @@ void rows(vec3 a, vec3 b, float size, float drawn, float turn, out vec4 u, out v
   // (each way of laying it has a shift of its own: all are turned about where x and z are 0, and to an eye that stands there every one would show the same piece of it)
   u = vec4((a * c + b * s) * one, ${n(CLOTH)} * fract(dot(vec3(size, drawn, turn), vec3(0.6180340, 0.7548777, 0.5698403)))); v = (b * c - a * s) * one * exp2(-drawn);
 }
+/** How far a place goes by the eye from one frame to the next, metres. */
+float passes(vec3 m) { vec3 v = normalize(m - flex.eye.xyz); return length(own.went.xyz - v * dot(own.went.xyz, v)); }
 /**
- * \`seen\`: from the eye to a place, and \`n\` the way its surface faces, both as that has its axes; \`big\`: how large its triangles are beside those of the ground. It is laid along two of the axes, turned to where the
- * surface is seen drawn together the most, and drawn out there by as much.
+ * \`seen\`: from the eye to a place, and \`n\` the way its surface faces, both as that has its axes; \`big\`: how large its triangles are beside those of the ground; \`much\`: how much of tones and of paint it has;
+ * \`by\`: how far it goes by. It is laid along two of the axes, turned to where the surface is seen drawn together the most, and drawn out there by as much.
  */
-void lay(vec3 seen, vec3 n, float big) {
+void lay(vec3 seen, vec3 n, float big, vec2 much, float by) {
   float d = max(length(seen), 0.1); vec3 v = seen / d, m = abs(n), a, b, up;
   if (m.y >= m.x * 0.9 && m.y >= m.z * 0.9) a = vec3(1.0, 0.0, 0.0), b = vec3(0.0, 0.0, 1.0), up = vec3(0.0, 1.0, 0.0);
   else if (m.x > m.z) a = vec3(0.0, 0.0, 1.0), b = vec3(0.0, 1.0, 0.0), up = vec3(1.0, 0.0, 0.0);
@@ -69,16 +74,20 @@ void lay(vec3 seen, vec3 n, float big) {
   float k = dot(n, up); k = 1.0 / (k < 0.0 ? min(k, -0.3) : max(k, 0.3));
   vec3 p = a - up * dot(n, a) * k, q = b - up * dot(n, b) * k; p -= v * dot(p, v); q -= v * dot(q, v);
   float pp = dot(p, p), qq = dot(q, q), pq = dot(p, q), mean = 0.5 * (pp + qq), off = 0.5 * (pp - qq), r = sqrt(off * off + pq * pq), long_ = sqrt(mean + r), short_ = sqrt(max(mean - r, 1e-5));
-  float size = max(log2(big * SPAN * 1.732 / abs(flex.projection[1][1]) * d / long_ / LEAST), 0.0), drawn = clamp(log2(long_ / short_) - 0.35, 0.0, MOST), turn = 0.5 * atan(pq, off) / PI; turn -= floor(turn);
-  float size1, drawn1, turn1; vec2 s = nearer(size, 0.12, size1), w = nearer(drawn, 0.12, drawn1), t = nearer(turn * exp2(w.x + 1.0), 0.16, turn1);
+  float size = max(log2(big * SPAN * 1.732 / abs(flex.projection[1][1]) * d / long_ / LEAST), 0.0), flat_ = log2(long_ / short_) - 1.0, drawn = clamp(flat_, 0.0, MOST), turn = 0.5 * atan(pq, off) / PI; turn -= floor(turn);
+  // (in size it goes by half doublings, or triangles would be now small, now large, in stripes across the ground)
+  float size1, drawn1, turn1; vec2 s = nearer(size * 2.0, 0.09, size1), w = nearer(drawn, 0.09, drawn1), t = nearer(turn * exp2(w.x + 1.0), 0.13, turn1);
   if (w.x < 0.5) t = vec2(0.0), turn1 = 0.0;
-  rows(a, b, s.x, w.x, t.x, vU0, vV0);
+  s.x *= 0.5, size1 *= 0.5; rows(a, b, s.x, w.x, t.x, vU0, vV0);
   // (one thing gives way at a time: that which has gone the farthest, by as much as it is ahead of the next)
   float most = max(s.y, max(w.y, t.y)), next = most == s.y ? max(w.y, t.y) : most == w.y ? max(s.y, t.y) : max(s.y, w.y);
   if (most == s.y) rows(a, b, size1, w.x, t.x, vU1, vV1.xyz);
   else if (most == w.y) rows(a, b, s.x, drawn1, drawn1 < 0.5 ? 0.0 : floor(turn * exp2(drawn1 + 1.0) + 0.5), vU1, vV1.xyz);
   else rows(a, b, s.x, w.x, turn1, vU1, vV1.xyz);
   vV1.w = (most - next) / max(1.0 - 2.0 * next, 1e-3);
+  // (what is seen flatter than the cloth can be drawn out would be stripes: it is calm. And what goes by faster than its triangles are long, or its dabs, is a blur to an eye, and would be a flicker on a screen)
+  float calm = 1.0 - smoothstep(MOST - 1.0, MOST + 0.5, flat_), blur = by / (LEAST * exp2(size) * long_);
+  vAt.w *= calm; vMuch = much * calm * max(1.0 / (1.0 + vec2(4.0, 60.0) * blur * blur), vec2(0.25, 0.0));
 }
 `;
 /** What light does to a surface, at a corner of its mesh. */
@@ -167,7 +176,7 @@ void main() {
   color *= 1.0 - 0.22 * white;
   shine(color, m, way, mix(0.35, 1.0, o.x), kind.w > 0u ? 0.6 : 0.0, 1.0, kind.w > 0u ? 0.08 : mix(0.25, 0.85, smoothstep(0.92, 0.6, way.y)));
   // (bare ground in the wet mirrors what is low in the sky, in puddles some steps wide)
-  float pools = 0.5 + 0.3 * sin(m.x * 0.62 + 1.4 * sin(m.z * 0.37)) + 0.2 * sin(m.z * 0.83 + m.x * 0.31), gloss = wet * (1.0 - blades) * (1.0 - white) * smoothstep(0.5, 0.85, 0.72 * pools + 0.14 + 0.7 * l.w);
+  float pools = 0.5 + (0.3 * sin(m.x * 0.62 + 1.4 * sin(m.z * 0.37)) + 0.2 * sin(m.z * 0.83 + m.x * 0.31)) * smoothstep(0.03, 0.12, abs(dot(way, normalize(m - flex.eye.xyz)))), gloss = wet * (1.0 - blades) * (1.0 - white) * smoothstep(0.5, 0.85, 0.72 * pools + 0.14 + 0.7 * l.w);
   if (gloss > 0.02) {
     vec3 look = normalize(m - flex.eye.xyz), back = reflect(look, way); back = normalize(vec3(back.x, max(back.y, 0.02), back.z)); float open;
     vec3 seen = mix(skyAlong(back), ceiling(back, 0.5, open), smoothstep(0.1, 0.75, own.cloudDim.w));
@@ -176,7 +185,7 @@ void main() {
   }
   // (a blade of grass stands across what the cloth is laid along: it is a triangle as it is)
   vAt = vec4(m, kind.w > 0u ? 0.0 : 1.0); if (kind.w > 0u) vPlace += flex.sunTo.xyz * 0.12;
-  lay(m - flex.eye.xyz, way, 1.0);
+  lay(m - flex.eye.xyz, way, 1.0, vec2(1.0), passes(m));
 }`;
 /** What stands on the ground: a mesh, and where it stands. */
 const MOVED = /* glsl */ `
@@ -252,7 +261,7 @@ void main() {
   // (no two that are alike have the cloth alike; and it does not sway with the boughs)
   vAt = vec4(at * how.x + fract(vec3(foot.x * 0.37, foot.z * 0.53, foot.x * 0.19 + foot.z * 0.71)) * 40.0, about.y < 0.0 ? 0.0 : 0.7);
   mat3 axes = mat3(turned(vec3(1.0, 0.0, 0.0)), turned(vec3(0.0, 1.0, 0.0)), turned(vec3(0.0, 0.0, 1.0)));
-  lay((m - flex.eye.xyz) * axes, faces.xyz, 1.0);
+  lay((m - flex.eye.xyz) * axes, faces.xyz, 1.0, vec2(1.0), passes(m));
 }`;
 /** What throws a shadow, and nothing of how it looks: `clip` is the way into the map. */
 const cast = /* glsl */ `${HEAD}${OWN}${MOVED}${YEAR}
@@ -269,7 +278,7 @@ const thin = `#version 450\nlayout(location = 0) flat in float vLeft; void main(
 const CLOTHED = /* glsl */ `
 layout(set = 1, binding = 3) uniform sampler2D facetCloth;
 layout(location = 0) in vec4 vAt;
-layout(location = 1) flat in vec4 vU0; layout(location = 2) flat in vec3 vV0; layout(location = 3) flat in vec4 vU1; layout(location = 4) flat in vec4 vV1;
+layout(location = 1) flat in vec4 vU0; layout(location = 2) flat in vec3 vV0; layout(location = 3) flat in vec4 vU1; layout(location = 4) flat in vec4 vV1; layout(location = 10) flat in vec2 vMuch;
 /** From this pixel to the place that its triangle goes by, in pixels along x and y; and to where it asks whether the sun is there. */
 vec2 to, by;
 vec2 going(vec2 a, vec2 off) { vec2 x = dFdx(a), y = dFdy(a); float det = x.x * y.y - y.x * x.y; return clamp(vec2(y.y * off.x - y.x * off.y, x.x * off.y - x.y * off.x) / (abs(det) < 1e-9 ? 1e-9 : det), -200.0, 200.0); }
@@ -278,18 +287,20 @@ const float WIDE = ${n(CLOTH)}, REACHES = ${n(2 * REACH)};
 vec2 middle(vec2 a) { vec2 at = fract(a / WIDE) * float(textureSize(facetCloth, 0).x); ivec2 p = ivec2(at) & (textureSize(facetCloth, 0) - 1); return (texelFetch(facetCloth, p, 0).ba - 0.5) * REACHES + (floor(at) + 0.5 - at) * (WIDE / float(textureSize(facetCloth, 0).x)); }
 /** Whether this pixel or the one beside it lies on an edge; not where triangles are so small that there is little else. */
 bool seam(vec2 a, vec2 off) { vec2 w = fwidth(a + off), s = fwidth(a); return w.x + w.y > 0.06 && s.x + s.y < 0.3; }
-/** How light it is on the screen beside what lies there, 1 for as light, and how warm. */
-vec2 cloth() {
+/** How warm a triangle is, by where on the cloth it has its middle: the next is of another warmth. */
+float warmth(vec2 at) { return 0.2 * sin(dot(at, vec2(${n(7)}, ${n(5)})) * (6.2831853 / WIDE)) + 0.12 * sin(dot(at, vec2(-${n(9)}, ${n(13)})) * (6.2831853 / WIDE) + 1.0); }
+/** How light it is on the screen beside what lies there, 1 for as light, and how warm. \`two\`: whether the second laying is looked at, and \`part\`: how much there is of it. */
+vec2 cloth(bool two, float part) {
   vec2 a = vec2(dot(vAt.xyz, vU0.xyz) + vU0.w, dot(vAt.xyz, vV0)); vec4 c = texture(facetCloth, a / WIDE, ${n(SHARP)}); c.ba = (c.ba - 0.5) * REACHES; bool torn = seam(a, c.ba);
-  to = by = going(a, c.ba);
-  if (vV1.w > 0.004) {
+  to = by = going(a, c.ba); vec3 tone = vec3(c.rg, warmth(a + c.ba));
+  if (two) {
     vec2 b = vec2(dot(vAt.xyz, vU1.xyz) + vU1.w, dot(vAt.xyz, vV1.xyz)); vec4 d = texture(facetCloth, b / WIDE, ${n(SHARP)}); d.ba = (d.ba - 0.5) * REACHES; torn = torn || seam(b, d.ba);
-    to = by = mix(to, going(b, d.ba), vV1.w); c.rg = mix(c.rg, d.rg, vV1.w);
+    to = by = mix(to, going(b, d.ba), part); tone = mix(tone, vec3(d.rg, warmth(b + d.ba)), part);
   }
   // (half way between the middles of two that lie in the light there may be shade, and the edge between them would be a dotted line)
-  if (torn) by = going(a, middle(a)); if (torn && vV1.w > 0.004) { vec2 b = vec2(dot(vAt.xyz, vU1.xyz) + vU1.w, dot(vAt.xyz, vV1.xyz)); by = mix(by, going(b, middle(b)), vV1.w); }
+  if (torn) by = going(a, middle(a)); if (torn && two) { vec2 b = vec2(dot(vAt.xyz, vU1.xyz) + vU1.w, dot(vAt.xyz, vV1.xyz)); by = mix(by, going(b, middle(b)), part); }
   to *= vAt.w, by *= vAt.w;
-  return vec2(c.r * ${n(255 / 128)}, c.g - 0.5);
+  return vec2(1.0 + (tone.x * ${n(255 / 128)} - 1.0) * vMuch.x + (tone.y - ${n(128 / 255)}) * ${n(2 * PAINT)} * vMuch.y, tone.z * vMuch.x);
 }
 vec3 there(vec3 v) { return v + dFdx(v) * to.x + dFdy(v) * to.y; }
 /** A colour there: it goes only so far from what it is here, or a triangle that is larger than those of the mesh would be anything. */
@@ -310,7 +321,7 @@ void main() {
 #ifdef FALLS
   if (vLeft < 0.0) discard;
 #endif
-  vec2 tone = cloth();
+  vec2 tone = cloth(vV1.w > 0.004, vV1.w);
   // (a leaf that stands across what its cloth is laid along would go by a place far off)
   if (vSun.w > 0.0) { vec3 off = dFdx(vPlace) * to.x + dFdy(vPlace) * to.y; float k = min(1.0, 1.2 / (length(vV0) * length(off) + 1e-6)); to *= k, by *= k; }
   vec3 face = normalize(cross(dFdx(vPlace), dFdy(vPlace))), way = normalize(there(vWay)); if (dot(face, flex.eye.xyz - vPlace) < 0.0) face = -face;
@@ -333,16 +344,16 @@ void main() {
 const sky = /* glsl */ `${HEAD}${OWN}${SKY}
 ${LAID}
 layout(location = 0) in vec3 at; layout(location = 1) in vec2 on;
-layout(location = 5) out vec3 vShade;
+layout(location = 5) out vec3 vShade; layout(location = 6) out vec3 vWay;
 void main() {
-  gl_Position = flex.projection * vec4(mat3(flex.view) * at, 1.0); gl_Position.z = 0.0;
+  gl_Position = flex.projection * vec4(mat3(flex.view) * at, 1.0); gl_Position.z = 0.0; vWay = at;
   vec3 w = normalize(vec3(at.x, max(at.y, 0.0), at.z) + vec3(0.0, 1e-5, 0.0)), color = skyAlong(w);
   // (a shut sky is a ceiling of cloud: what one sees between its heaps is more of it)
   float shut = smoothstep(0.1, 0.75, own.cloudDim.w), open = 0.0;
   if (shut > 0.0) color = mix(color, ceiling(w, 0.5, open), shut);
   // (where it is open the light of the edge of the world comes through the wet air)
   vShade = max(mix(flexAir(color, flex.eye.xyz + w * 1e6), color, open * shut * 0.8), vec3(0.0));
-  vAt = vec4(on, 0.0, 1.0); vU0 = vU1 = vec4(1.0, 0.0, 0.0, 0.0); vV0 = vec3(0.0, 1.0, 0.0); vV1 = vec4(vV0, 0.0);
+  vAt = vec4(on, 0.0, 1.0); vU0 = vec4(1.0, 0.0, 0.0, 0.0); vV0 = vec3(0.0, 1.0, 0.0); vU1 = vec4(2.4, 0.0, 0.0, 7.3); vV1 = vec4(0.0, 2.4, 0.0, 0.0); vMuch = vec2(0.6, 0.16);
 }`;
 /** Water: as bright as what it mirrors, the sky, its clouds, or land and trees round it; and where one looks down into it, of its bed and of its own colour. */
 const water = /* glsl */ `${HEAD}${OWN}${LAMPS}${LAID}${SKY}
@@ -369,12 +380,13 @@ void main() {
   gl_Position = flex.clip * vec4(p, 1.0);
   vec2 deeps = 4.0 * flow.zw / max(1.0 - flow.zw, 1e-3);
   float deep = max(mix(deeps.x, deeps.y, t) + own.waves.y, 0.0), runs = length(flow.xy) * 8.0, of = float(kind.x);
-  vec3 m = p; vec2 tone = vec2(kind.zw) / 255.0;
+  // (seen so flat that they are stripes, all of them lean alike and are of one tone)
+  vec3 m = p; float even = smoothstep(0.04, 0.2, abs(m.y - flex.eye.y) / max(distance(m, flex.eye.xyz), 0.1)); vec2 own_ = vec2(kind.zw) / 255.0, tone = mix(vec2(0.5), own_, even);
   // ice: on what is still first, on what runs last, and on a sea late
   float h = clamp(m.y / 300.0, 0.0, 9.999), still = m.y > 5.0 ? max(0.0, mix(own.ices[int(h) / 4][int(h) % 4], own.ices[(int(h) + 1) / 4][(int(h) + 1) % 4], fract(h))) : own.ices[0].x;
   float ice = still <= 0.0 ? 0.0 : of < 0.5 ? still * 0.75 - 0.42 - 0.25 * smoothstep(0.0, 25.0, deep) : of > 1.5 && of < 2.5 ? still - 0.08 - 0.3 * runs : still - 0.13 * smoothstep(0.3, 14.0, deep);
   // all lean with the waves, and each a very little its own way besides, and rocks: were that more, one would mirror a wood, the next the sky and the next a cloud, and water would be a chequer
-  float turn = 6.2831853 * tone.x + flex.eye.w * (0.25 + 0.3 * tone.y), lean = ice > 0.0 ? 0.03 : (0.005 + 0.0016 * min(blows, 14.0) + 0.01 * min(runs, 2.0)) * (0.4 + 0.9 * tone.y);
+  float turn = 6.2831853 * own_.x + flex.eye.w * (0.25 + 0.3 * own_.y), lean = even * (ice > 0.0 ? 0.03 : (0.005 + 0.0016 * min(blows, 14.0) + 0.01 * min(runs, 2.0)) * (0.4 + 0.9 * tone.y));
   vec2 leans = ice > 0.0 ? vec2(0.0) : swell(m.xz) * (0.012 + 0.0075 * min(blows, 14.0)) * (1.0 - smoothstep(4.0, 16.0, tile.z));
   vec3 way = normalize(vec3(cos(turn) * lean + leans.x, 1.0, sin(turn) * lean + leans.y) + vec3(flow.x, 0.0, flow.y) * 0.5), look = normalize(m - flex.eye.xyz), back = reflect(look, way);
   back = normalize(vec3(back.x, max(back.y, 0.015), back.z));
@@ -421,7 +433,7 @@ void main() {
     cold = mix(cold, snow, step(1.0 - 0.62 * smoothstep(0.0, 0.25, lies), 0.75 * swept + 0.25 * tone.y)); color = mix(cold * light * (0.8 + 0.34 * tone.y), seen, mirror * 0.6);
   }
   vShade = max(flexAir(color, m), vec3(0.0));
-  vAt = vec4(m, 1.0); lay(m - flex.eye.xyz, vec3(0.0, 1.0, 0.0), 1.0);
+  vAt = vec4(m, 1.0); lay(m - flex.eye.xyz, vec3(0.0, 1.0, 0.0), 1.0, vec2(1.0, 0.7), passes(m));
 }`;
 /** A heap of cloud: in the light it is of one colour and out of it of another, and the higher on it a triangle lies the more it has of the light. */
 const cloud = /* glsl */ `${HEAD}${OWN}${SKY}
@@ -434,7 +446,7 @@ void main() {
   gl_Position = flex.clip * vec4(m, 1.0);
   // (behind whatever else there is, however far the picture reaches)
   gl_Position.z = clamp(gl_Position.z, 1e-9 * gl_Position.w, gl_Position.w);
-  vec3 seen = m - flex.eye.xyz; vAt = vec4(p, 1.0); lay(vec3(s.x * seen.x - s.y * seen.z, seen.y, s.y * seen.x + s.x * seen.z), own_, 1.6);
+  vec3 seen = m - flex.eye.xyz; vAt = vec4(p, 1.0); lay(vec3(s.x * seen.x - s.y * seen.z, seen.y, s.y * seen.x + s.x * seen.z), own_, 1.7, vec2(0.8, 0.35), 0.0);
   float k = smoothstep(0.24, 0.98, (dot(n, flex.sunTo.xyz) * 0.5 + 0.5) * 0.62 + clamp(at.y * 1.5, 0.0, 1.0) * 0.3 + n.y * 0.16);
   // (in its own shade a cloud is darker and greyer than the sky it stands in: as blue as that it would be of glass)
   vec3 c = mix(own.cloudDim.rgb * mix(vec3(0.5, 0.49, 0.53), vec3(0.85), own.cloudDim.w), own.cloudLit.rgb * mix(vec3(0.84, 0.77, 0.64), vec3(1.0), own.cloudDim.w), k) * how.z;
@@ -471,19 +483,35 @@ void main() {
   color = mix(color, color * vec3(0.4, 0.56, 0.68), 0.85 * thin * thin);
   color = mix(color, mix(vec3(0.42, 0.58, 0.68), vec3(0.74, 0.83, 0.88), tone.x), ice) * light;
   shine(color, m, n, 0.9, 0.55, 1.0, 0.0); vPlace = p;
-  vAt = vec4(p, 0.0); lay(p - flex.eye.xyz, n, 1.0);
+  vAt = vec4(p, 0.0); lay(p - flex.eye.xyz, n, 1.0, vec2(1.0), passes(p));
 }`;
 /** What is told whole at the corners: water, the sky and its clouds. */
 const plain = /* glsl */ `${HEAD}#ifdef FLEX_FRAGMENT
 ${CLOTHED}
 layout(location = 5) in vec3 vShade;
+#ifdef AIR
+${OWN}
+layout(location = 6) in vec3 vWay;
+#endif
 layout(location = 0) out vec4 color0;
 #ifdef INK
 layout(location = 1) out vec4 color1;
 #endif
+#ifdef AIR
+/** How many times as far off as it is wide a way in the sky is from a sun or a moon. */
+float from(int i, vec3 w) { return max(distance(w, own.glowTo[i].xyz) / own.glowTo[i].w, 1.0); }
+#endif
 void main() {
-  vec2 tone = cloth();
-  color0 = flexOut(told(there(vShade, 0.5), tone), 1.0);
+#ifdef AIR
+  // (round a sun and a moon the sky is the lighter the nearer to them, a triangle at a time; and the triangles are smaller there, or it would be one of them that shines)
+  int many = int(own.went.w); float part = 0.0; vec3 here = normalize(vWay);
+  for (int i = 0; i < many; i++) part = max(part, smoothstep(13.0, 9.0, from(i, here)));
+  vec2 tone = cloth(many > 0, part); vec3 color = there(vShade, 0.5), w = normalize(vWay + dFdx(vWay) * to.x + dFdy(vWay) * to.y);
+  for (int i = 0; i < many; i++) { float r = from(i, w); color += own.glowOf[i].rgb * pow(r, -own.glowOf[i].w) * smoothstep(12.0, 3.0, r); }
+#else
+  vec2 tone = cloth(vV1.w > 0.004, vV1.w); vec3 color = there(vShade, 0.5);
+#endif
+  color0 = flexOut(told(color, tone), 1.0);
 #ifdef INK
   color1 = vec4(0.5, 0.5, 0.0, 1.0);
 #endif
@@ -544,6 +572,6 @@ void main() { color0 = flexOut(vVeil.rgb, vVeil.a); }`;
 
 export interface Facet { name: string; stage: 'vert' | 'frag'; text: string; defines?: string[] }
 const both = (name: string, text: string, ...more: string[]): Facet[] => [{ name: `${name}_frag`, stage: 'frag', text, defines: more }, { name: `${name}_ink_frag`, stage: 'frag', text, defines: ['INK', ...more] }];
-export const FACETS: Facet[] = [{ name: 'ground_vert', stage: 'vert', text: ground }, ...both('solid', solid), { name: 'thing_vert', stage: 'vert', text: thing }, ...both('thin', solid, 'FALLS'), { name: 'cast_vert', stage: 'vert', text: cast }, { name: 'cast_frag', stage: 'frag', text: thin }, { name: 'sky_vert', stage: 'vert', text: sky }, { name: 'cloud_vert', stage: 'vert', text: cloud }, { name: 'tumble_vert', stage: 'vert', text: tumble }, { name: 'water_vert', stage: 'vert', text: water }, { name: 'veil_vert', stage: 'vert', text: veil }, { name: 'fall_vert', stage: 'vert', text: fall }, { name: 'veil_frag', stage: 'frag', text: veiled }, ...both('plain', plain)];
+export const FACETS: Facet[] = [{ name: 'ground_vert', stage: 'vert', text: ground }, ...both('solid', solid), { name: 'thing_vert', stage: 'vert', text: thing }, ...both('thin', solid, 'FALLS'), { name: 'cast_vert', stage: 'vert', text: cast }, { name: 'cast_frag', stage: 'frag', text: thin }, { name: 'sky_vert', stage: 'vert', text: sky }, { name: 'cloud_vert', stage: 'vert', text: cloud }, { name: 'tumble_vert', stage: 'vert', text: tumble }, { name: 'water_vert', stage: 'vert', text: water }, { name: 'veil_vert', stage: 'vert', text: veil }, { name: 'fall_vert', stage: 'vert', text: fall }, { name: 'veil_frag', stage: 'frag', text: veiled }, ...both('plain', plain), ...both('air', plain, 'AIR')];
 /** By what the compiled shaders are known to be made of this text (`tests/shaders.test.ts`): it is written into their header. */
 export const facetsOf = (): string => hash(0, JSON.stringify([FACETS, readFileSync(new URL('./flex/flex_frame.glsl', import.meta.url), 'utf8')]).replaceAll('\\r\\n', '\\n')).toString(16);

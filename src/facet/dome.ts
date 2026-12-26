@@ -2,7 +2,7 @@
 import type { P3, V2 } from '../geom';
 
 /** Squares along the side of the sheet that is folded over the sky; and ways between points of the cloth to one radian along the horizon: overhead, where few look, it is half as many. */
-const FOLDS = 20, CLOTHED = 24;
+const FOLDS = 20, CLOTHED = 44;
 export interface SkyFacets {
   /** Three a vertex: the way there from the eye, a unit vector. */
   at: Float32Array;

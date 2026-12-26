@@ -1,5 +1,5 @@
 // A cloth of small triangles that goes on over all its sides without a seam. A mesh cannot have as many triangles as a painter lays side by side, but it need not: a renderer lays this over what is one flat
-// piece to it, as large as triangles are to be seen there. Each of them has a tone of its own, which grows from one of its sides to the other, streaks as of a dry brush, and often a crease along an edge.
+// piece to it, as large as triangles are to be seen there. Each of them has a tone of its own, which grows from one of its sides to the other; and told apart from that, so that one may take less of it, paint: short dabs as of a dry brush on canvas, and here and there a crease along an edge.
 #pragma once
 #include "../base.h"
 
@@ -9,12 +9,14 @@ namespace env::facet {
 inline constexpr int CLOTH = 20;
 /** How far off a pixel the place that its triangle goes by may be told, in ways between two points: 0 to 255 is from less than none of it to that. */
 inline constexpr double REACH = 2;
+/** By how much paint may make it lighter or darker than it is without. */
+inline constexpr double PAINT = 0.25;
 struct ShardCloth {
   /** Pixels along a side. */
   int side = 0;
   /**
-   * Four a pixel, row by row. How light it is on the screen beside what lies there (128: as light); how warm (128: as it is); and, along and across, from this pixel to the place whose light and colour all of its
-   * triangle has: somewhere about its middle, but not just there, so that where two surfaces meet some triangles are of the one and some of the other.
+   * Four a pixel, row by row. How light it is on the screen beside what lies there (128: as light); how much lighter or darker the paint makes that (128: not at all, 0 and 255: by `PAINT`); and, along and
+   * across, from this pixel to the place whose light and colour all of its triangle has: somewhere about its middle, but not just there, so that where two surfaces meet some triangles are of the one and some of the other.
    */
   Bytes data;
 };

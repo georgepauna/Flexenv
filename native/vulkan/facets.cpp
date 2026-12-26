@@ -68,7 +68,7 @@ float dice(uint32_t a, uint32_t b, uint32_t c = 0) {
 constexpr float APART = 1700, MAP = 9000, BASE = 1150;
 constexpr int ROUND = 7, HEAPS = 6;
 /** The numbers of a frame that only this look has: `Own` in facet_texts.ts. */
-struct Own { float net[4], to[2][4], light[2][4], ray[4], mie[4], lost[4], night[4], edge[4], day[4], ownEdge[4], dusk[4], skyMore[4], more[4], ices[3][4], tint[4], takes[4], waves[4], cloudLit[4], cloudDim[4], burns[4]; };
+struct Own { float net[4], to[2][4], light[2][4], ray[4], mie[4], lost[4], night[4], edge[4], day[4], ownEdge[4], dusk[4], skyMore[4], more[4], ices[3][4], tint[4], takes[4], waves[4], cloudLit[4], cloudDim[4], burns[4], went[4], glowTo[4][4], glowOf[4][4]; };
 
 std::vector<Corner> cornersOf(const FacetWater& g) {
   std::vector<Corner> o(g.at.size() / 3);
@@ -198,6 +198,10 @@ struct Facets::Inside {
   std::vector<uint8_t> mass;
   /** What hangs in the sky this frame, corner by corner; how far what falls has come, and when that was. */
   std::vector<Veil> veils;
+  /** Where the sky is lighter round something: which way and how wide that is seen, and its light and how that falls off. */
+  std::vector<std::array<std::array<float, 4>, 2>> round_;
+  /** How far the eye went from one frame to the next, metres, as it is over some frames. */
+  V3 went, wasAt;
   float fallen[3] = {0, 0, 0};
   double told = -1;
 
@@ -278,7 +282,7 @@ struct Facets::Inside {
     p.inputs = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Tumble, at)}, {1, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Tumble, mid)}, {2, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Tumble, way)}, {3, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(Tumble, down)}, {4, 0, VK_FORMAT_R8G8_UNORM, offsetof(Tumble, tone)}};
     tumblePipe = p.make(gpu);
     p.writes = false, p.runs = {{0, sizeof(Way), VK_VERTEX_INPUT_RATE_VERTEX}}, p.inputs = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Way, at)}, {1, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(Way, on)}};
-    p.vertex = shader(SPV(facet_shaders::sky_vert)), p.fragment = plain, skyPipe = p.make(gpu);
+    p.vertex = shader(SPV(facet_shaders::sky_vert)), p.fragment = to.ink ? shader(SPV(facet_shaders::air_ink_frag)) : shader(SPV(facet_shaders::air_frag)), skyPipe = p.make(gpu), p.fragment = plain;
     p.writes = true, p.cull = VK_CULL_MODE_BACK_BIT, p.runs = {{0, sizeof(Puff), VK_VERTEX_INPUT_RATE_VERTEX}, {1, sizeof(Heap), VK_VERTEX_INPUT_RATE_INSTANCE}};
     p.inputs = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Puff, at)}, {1, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Puff, way)}, {2, 1, VK_FORMAT_R32G32B32A32_SFLOAT, 0}, {3, 1, VK_FORMAT_R32G32B32A32_SFLOAT, 16}};
     p.vertex = shader(SPV(facet_shaders::cloud_vert)), cloudPipe = p.make(gpu);
@@ -801,6 +805,9 @@ struct Facets::Inside {
   // ---- a frame ---------------------------------------------------------------------------------------------------------------
   void light(Frame& f, const State& s) {
     eye = undone(f.view).at({0, 0, 0}), lens = std::fabs(f.projection(1, 1)) / 1.732f;
+    // (one that is somewhere else all at once has not gone there)
+    const V3 on = eye - wasAt;
+    went = dot(on, on) < 100 ? went + (on - went) * 0.12f : V3{}, wasAt = eye;
     std::optional<Over> water;
     auto m = flexenv::moment(out.place, s, options.look, begun ? facts.low : 0, {{eye.x, eye.y, eye.z}, water}, 14);
     if (!m) throw Refused(m.why);
@@ -852,7 +859,7 @@ struct Facets::Inside {
       if (options.things) stands();
     }
     if (std::fabs(now->light.year - year) >= 0.01) paint();
-    say();
+    heavens(), say();
     gpu.barrier(cmd, SENDS, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_VERTEX_INPUT_BIT, VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_INDEX_READ_BIT);
     Drawing& t = out.told;
     t.tiles = t.sheets = t.draws = t.triangles = 0, t.meshes = corners.used() + triangles.used() + points.used() + sides.used(), t.surfaces = 0;
@@ -893,6 +900,8 @@ struct Facets::Inside {
     const auto rise = [](float a, float b, float x) { const float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f); return t * t * (3 - 2 * t); };
     const float low = rise(0.55f, 0.12f, o.to[0][1]) * rise(-0.16f, -0.04f, o.to[0][1]), glows = low * rise(0.1f, 0.75f, (float)v.shut) * (o.cloudLit[0] + o.cloudLit[1] + o.cloudLit[2]) / 3;
     o.burns[0] = glows * 1.5f, o.burns[1] = glows * 0.62f, o.burns[2] = glows * 0.16f, o.burns[3] = low;
+    o.went[0] = went.x, o.went[1] = went.y, o.went[2] = went.z, o.went[3] = (float)round_.size();
+    for (size_t i = 0; i < round_.size(); i++) std::memcpy(o.glowTo[i], round_[i][0].data(), 16), std::memcpy(o.glowOf[i], round_[i][1].data(), 16);
     std::memcpy(toldOf[s].memory.at, &o, sizeof o);
   }
   /** (What is bound for one layout holds for no other that is told constants in another way.) */
@@ -992,11 +1001,13 @@ struct Facets::Inside {
       else put(corner(r0, n, i), corner(r1, m, j), corner(r0, n, i + 1)), i++;
     }
   }
+  /** Has the sky lighter round something, by its own triangles. */
+  void glow(V3 to, float wide, V3 color, float falls) { if (round_.size() < 4) round_.push_back({std::array{to.x, to.y, to.z, wide}, std::array{color.x, color.y, color.z, falls}}); }
   /** Stars, northern lights, moons, planets and suns, each of a few flat pieces. */
   void heavens() {
     const Overhead& v = now->overhead;
     const float expose = std::max((float)now->told.uExpose, 1e-3f), open = 1 - (float)v.shut;
-    veils.clear();
+    veils.clear(), round_.clear();
     const auto of = [](const Vec3& p) { return V3{(float)p[0], (float)p[1], (float)p[2]}; };
     const auto turned = [&](const V3& p) { const V3 q{(float)v.turned[0], (float)v.turned[1], (float)v.turned[2]}, t = cross(q, p) * 2.0f; return p + t * (float)v.turned[3] + cross(q, t); };
     if (v.stars > 0.01 && open > 0.02f) for (uint32_t i = 0; i < 520; i++) {
@@ -1051,9 +1062,8 @@ struct Facets::Inside {
         const float most = std::max({beam.x, beam.y, beam.z}), bright = shown * 1.5f / expose / std::max(most, 0.02f) * std::min(1.0f, most * 4 + 0.05f);
         const V3 c = beam * bright;
         const auto disc = [&](float, float, uint32_t k, V3& color, float& hides) { color = c * (0.93f + 0.14f * dice(i, k)), hides = shown; };
-        const auto halo = [&](float px, float py, uint32_t k, V3& color, float& hides) { const float r = std::sqrt(px * px + py * py), a = 0.34f / (r * r) * dice(i, k, 5) * 0.9f; color = c * (a * 0.7f), hides = a * 0.5f * shown; };
         ring(to, x, y, wide, 71 + i, 0, 1, 1, 11, disc);
-        ring(to, x, y, wide, 71 + i, 1, 11, 1.7f, 13, halo), ring(to, x, y, wide, 71 + i, 1.7f, 13, 2.9f, 15, halo), ring(to, x, y, wide, 71 + i, 2.9f, 15, 4.6f, 17, halo);
+        glow(to, wide, c * 0.11f, 2);
         continue;
       }
       const float bright = 0.16f / std::pow(expose, 0.2f);
@@ -1066,9 +1076,7 @@ struct Facets::Inside {
         if (const float a = v.stars < 0.08 ? 0 : 0.5f * (float)b.full * (1 - lit); a > 0) color = color + V3{face.x * 0.75f, face.y * 0.9f, face.z * 1.1f} * (a * 0.8f), hides = std::max(hides, a * 0.25f);
       };
       ring(to, x, y, wide, 91 + i, 0, 1, 0.42f, 7, ball), ring(to, x, y, wide, 91 + i, 0.42f, 7, 0.76f, 11, ball), ring(to, x, y, wide, 91 + i, 0.76f, 11, 1, 15, ball);
-      if (v.stars < 0.08) continue;
-      const auto halo = [&](float px, float py, uint32_t k, V3& color, float& hides) { const float r = std::sqrt(px * px + py * py), a = 0.8f / std::pow(r, 1.5f) * (0.3f + 0.7f * dice(i, k, 5)) * (float)b.full; color = V3{face.x * 0.75f, face.y * 0.9f, face.z * 1.1f} * (a * 0.8f), hides = a * 0.25f; };
-      ring(to, x, y, wide, 91 + i, 1, 15, 1.6f, 13, halo), ring(to, x, y, wide, 91 + i, 1.6f, 13, 2.5f, 15, halo), ring(to, x, y, wide, 91 + i, 2.5f, 15, 3.8f, 17, halo);
+      if (v.stars >= 0.08) glow(to, wide, V3{face.x * 0.75f, face.y * 0.9f, face.z * 1.1f} * (0.3f * (float)b.full), 1.1f);
     }
   }
   void falls(VkCommandBuffer cmd) {
@@ -1095,7 +1103,7 @@ struct Facets::Inside {
     const VkDeviceSize zero = 0;
     gpu.vk.CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, skyPipe), gpu.vk.CmdBindVertexBuffers(cmd, 0, 1, &dome.buffer, &zero), gpu.vk.CmdBindIndexBuffer(cmd, domeIndex.buffer, 0, VK_INDEX_TYPE_UINT16);
     gpu.vk.CmdDrawIndexed(cmd, domeCount, 1, 0, 0, 0), out.told.draws++, out.told.triangles += domeCount / 3;
-    if (heavens(); !veils.empty()) {
+    if (!veils.empty()) {
       const Gpu::Sent s = gpu.sent(veils.size() * sizeof(Veil));
       std::memcpy(s.at, veils.data(), veils.size() * sizeof(Veil));
       gpu.vk.CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, veilPipe), gpu.vk.CmdBindVertexBuffers(cmd, 0, 1, &s.buffer, &s.offset), gpu.vk.CmdDraw(cmd, (uint32_t)veils.size(), 1, 0, 0);

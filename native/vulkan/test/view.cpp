@@ -9,7 +9,7 @@
 // `--lamp x,z,up,reach,strength,flicker`: a lamp of the frame, so high over ground or water; `--slab x,z,half as wide,r,g,b`: a slab of the buildings' material on the ground, to hold the light there to. Either as often as wanted.
 // `--counts`: what the card's driver says of each pipeline it makes (instructions, registers), where it can.
 // `--land`: ground, water and sky without what stands on it, in a look that has its plants; `--face moon`: the eye looks where that stands; `--fire 1,5,1`: a fire so many metres to the right, ahead and up.
-// `--flat`: no shade in corners; `--still`: an eye that does not get used to the light; `--run`: the waves go on; `--fly`: and the eye goes so many metres a second. The eye stands `up` metres over what is under it; it looks to a place, or a way in degrees from north, clockwise, and up.
+// `--flat`: no shade in corners; `--still`: an eye that does not get used to the light; `--run`: the waves go on; `--fly`: and the eye goes so many metres a second. `--film 24`: the last so many frames of a flight are written as well, `out-00.png` and so on, to count in them what flickers. The eye stands `up` metres over what is under it; it looks to a place, or a way in degrees from north, clockwise, and up.
 #include "../flexenv_view.h"
 #include "slab.h"
 #include <chrono>
@@ -118,6 +118,7 @@ int main(int argc, char** argv) {
   std::string out = argc > 1 ? argv[1] : "view.png", quality = "medium", place = "hills/3", look = "real", heavens, world, works;
   uint32_t W = 960, H = 600, which = ~0u;
   int frames = 60, shadow = -1, samples = 0;
+  int film = 0;
   double x = 0, z = 0, up = 1.7, bearing = 0, tilt = 0, tx = 0, tz = 0, fly = 0, wide = 0, fine = 0, fell = 0;
   float fov = 55;
   bool validate = false, plain = false, hollows = true, still = false, land_ = false, to = false, tilted = false, run = false, bare = false, counts = false, own = false, later = false, undo = false, stir = false, lit = false;
@@ -181,6 +182,7 @@ int main(int argc, char** argv) {
       std::sscanf(v, "%f,%f,%f,%f,%f,%f", &l.at[0], &l.at[2], &l.at[3], &l.color[0], &l.color[1], &l.color[2]), slabs.push_back(l);
     }
     else if (k == "--fly") fly = std::atof(v), run = true;
+    else if (k == "--film") film = std::atoi(v);
     else { std::fprintf(stderr, "what is %s?\n", k.c_str()); return 2; }
   }
 
@@ -454,7 +456,8 @@ int main(int argc, char** argv) {
       }
       gpu.vk.CmdEndRenderPass(cmd);
       stamp(4), stamp(5);
-      if (left == 1) {
+      const bool films = flies() && left <= 8 + film;
+      if (left == 1 || films) {
         const VkBufferImageCopy c{0, 0, 0, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {}, {W, H, 1}};
         vkCmdCopyImageToBuffer(cmd, picture.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, back.buffer, 1, &c);
         gpu.barrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_HOST_BIT, VK_ACCESS_HOST_READ_BIT);
@@ -465,6 +468,7 @@ int main(int argc, char** argv) {
       su.commandBufferCount = 1, su.pCommandBuffers = &cmd;
       check(vkQueueSubmit(queue, 1, &su, fences[s]), "a frame");
       if (building) longest = std::max(longest, ms(c0t));
+      if (films) vkDeviceWaitIdle(host.device), png((out.substr(0, out.rfind('.')) + "-" + std::to_string(100 + 8 + film - left).substr(1) + ".png").c_str(), back.memory.at, W, H);
       const flexenv::Drawing& d = land.drawing();
       if (building && !d.coming && !d.painting) std::printf("  all of it seen after %.0f ms; the longest frame meanwhile took the processor %.2f ms\n", ms(since), longest), building = false;
       if (!building && !next.empty() && !d.coming && !d.painting && land.ready()) {

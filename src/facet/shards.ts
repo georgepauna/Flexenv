@@ -1,5 +1,5 @@
 // A cloth of small triangles that goes on over all its sides without a seam. A mesh cannot have as many triangles as a painter lays side by side, but it need not: a renderer lays this over what is one flat
-// piece to it, as large as triangles are to be seen there. Each of them has a tone of its own, which grows from one of its sides to the other, streaks as of a dry brush, and often a crease along an edge.
+// piece to it, as large as triangles are to be seen there. Each of them has a tone of its own, which grows from one of its sides to the other; and told apart from that, so that one may take less of it, paint: short dabs as of a dry brush on canvas, and here and there a crease along an edge.
 import type { V2 } from '../geom';
 import { cos, sin, smooth, TAU } from '../maths';
 import { hash, hash2, roll2 } from '../rng';
@@ -8,12 +8,14 @@ import { hash, hash2, roll2 } from '../rng';
 export const CLOTH = 20;
 /** How far off a pixel the place that its triangle goes by may be told, in ways between two points: 0 to 255 is from less than none of it to that. */
 export const REACH = 2;
+/** By how much paint may make it lighter or darker than it is without. */
+export const PAINT = 0.25;
 export interface ShardCloth {
   /** Pixels along a side. */
   side: number;
   /**
-   * Four a pixel, row by row. How light it is on the screen beside what lies there (128: as light); how warm (128: as it is); and, along and across, from this pixel to the place whose light and colour all of its
-   * triangle has: somewhere about its middle, but not just there, so that where two surfaces meet some triangles are of the one and some of the other.
+   * Four a pixel, row by row. How light it is on the screen beside what lies there (128: as light); how much lighter or darker the paint makes that (128: not at all, 0 and 255: by `PAINT`); and, along and
+   * across, from this pixel to the place whose light and colour all of its triangle has: somewhere about its middle, but not just there, so that where two surfaces meet some triangles are of the one and some of the other.
    */
   data: Uint8Array;
 }
@@ -57,12 +59,12 @@ function soft(seed: number, x: number, y: number): number {
 export function shardCloth(side: number): ShardCloth {
   const seed = hash(0, 'facet cloth'), tones = hash(seed, 'tones'), brush = hash(seed, 'brush'), creases = hash(seed, 'creases'), data = new Uint8Array(side * side * 4), k = side / CLOTH;
   netOf(seed).forEach(({ at: [a, b, c], mid }, n) => {
-    const h = hash2(tones, n, 0), light = (roll2(tones, n, 1) + roll2(tones, n, 2) - 1) * 0.62 + (roll2(tones, n, 3) - 0.5) * 0.76, warm = (h & 255) / 255, turn = ((h >>> 8) & 255) * (TAU / 256), gx = cos(turn), gy = sin(turn);
+    const h = hash2(tones, n, 0), light = (roll2(tones, n, 1) + roll2(tones, n, 2) - 1) * 0.62 + (roll2(tones, n, 3) - 0.5) * 0.76, turn = ((h >>> 8) & 255) * (TAU / 256), gx = cos(turn), gy = sin(turn);
     const go = ((h >>> 16) & 255) * (TAU / 256), sx = cos(go), sy = sin(go), grows = 0.5 + (h >>> 24) / 510, own = hash2(brush, n, 0), on: V2 = [mid[0] + (roll2(tones, n, 4) - 0.5) * 0.9, mid[1] + (roll2(tones, n, 5) - 0.5) * 0.9];
     // each of its edges: along which way one is inside, and what crease there is, light or dark, or none
     const edges = ([[a, b], [b, c], [c, a]] as const).map(([p, q]) => {
       const x = q[0] - p[0], y = q[1] - p[1], l = Math.sqrt(x * x + y * y), who = roll2(creases, Math.round(((((p[0] + q[0]) % (2 * CLOTH)) + 2 * CLOTH) % (2 * CLOTH)) * 500), Math.round(((((p[1] + q[1]) % (2 * CLOTH)) + 2 * CLOTH) % (2 * CLOTH)) * 500));
-      return { x: -y / l, y: x / l, off: (y * p[0] - x * p[1]) / l, crease: who < 0.45 ? 0.07 + 0.16 * who : who > 0.7 ? -0.1 : 0 };
+      return { x: -y / l, y: x / l, off: (y * p[0] - x * p[1]) / l, crease: who < 0.35 ? 0.05 + 0.14 * who : who > 0.6 ? -0.075 : 0 };
     });
     const x0 = Math.floor(Math.min(a[0], b[0], c[0]) * k), x1 = Math.ceil(Math.max(a[0], b[0], c[0]) * k), y0 = Math.floor(Math.min(a[1], b[1], c[1]) * k), y1 = Math.ceil(Math.max(a[1], b[1], c[1]) * k);
     for (let j = y0; j <= y1; j++) for (let i = x0; i <= x1; i++) {
@@ -71,13 +73,14 @@ export function shardCloth(side: number): ShardCloth {
       for (const e of edges) {
         const d = e.x * x + e.y * y + e.off;
         if (d < 0) { inside = false; break; }
-        crease += e.crease * (1 - smooth(0.015, 0.065, d));
+        crease += e.crease * (1 - smooth(0.012, 0.055, d));
       }
       if (!inside) continue;
       const dx = x - mid[0], dy = y - mid[1], along = dx * sx + dy * sy, beside = dy * sx - dx * sy;
-      const streaks = soft(own, along * 2.2 + 40, beside * 13 + 40) * 0.6 + soft(own + 1, along * 4.6 + 40, beside * 7 + 40) * 0.4 - 0.5, blots = soft(own + 2, x * 3.1 + 40, y * 3.1 + 40) - 0.5;
+      // (threads one way and the other, none longer than a fifth of the triangle, and more of them where the paint is dry)
+      const weave = (soft(own, along * 8 + 40, beside * 19 + 40) - 0.5) * 0.62 + (soft(own + 1, along * 17 + 40, beside * 7 + 40) - 0.5) * 0.48, dry = 0.35 + 1.3 * soft(own + 2, x * 2.7 + 40, y * 2.7 + 40);
       const o = ((((j % side) + side) % side) * side + (((i % side) + side) % side)) * 4;
-      (data[o] = byte(0.5 * (1 + 0.24 * light + 0.13 * grows * (dx * gx + dy * gy) + 0.26 * streaks + 0.1 * blots + crease) + 0.001)), (data[o + 1] = byte(0.5 + 0.5 * (warm - 0.5) + 0.06 * blots));
+      (data[o] = byte(0.5 * (1 + 0.24 * light + 0.13 * grows * (dx * gx + dy * gy)) + 0.001)), (data[o + 1] = byte(0.5 + (0.21 * weave * dry + crease * (0.55 + 0.45 * dry)) / (2 * PAINT) + 0.001));
       (data[o + 2] = byte(0.5 + (on[0] - x) / (2 * REACH))), (data[o + 3] = byte(0.5 + (on[1] - y) / (2 * REACH)));
     }
   });

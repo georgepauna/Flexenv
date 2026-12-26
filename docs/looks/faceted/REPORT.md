@@ -22,24 +22,47 @@ native/build/bin/view road.png --place hills/1 --world medieval --look faceted -
 
 What was asked ([REQUEST.md](REQUEST.md#correction-of-26-december)), and what is there now:
 
+(As it was at 054f05b; what has changed since stands [below](#the-judgement-of-that).)
+
 - **Size.** A triangle of ground, water, rock or crown is about 2.8 % of its distance from the eye, never under about 10 cm; of sky and cloud about 5 % of the picture's width. Edges 12 cm long at the least were asked: they are 10 cm times 1.2 on the average.
 - **Crowns and bushes** are closed, crumpled skins, with a few loose leaves near by. **Clouds** are skins of the same net as the sky, grey below, and thin out at the rim.
 - **Tone** goes from triangle to triangle by a tone and a warmth of its own, and the light over them is smooth.
 - **Inside a triangle** it goes slowly from light to dark one way, has streaks brushed one way, and on some of its edges a crease. All that lies on the surface.
 - **Shape.** Irregular, about as long as wide also where one looks flat along the ground. Rows were found and mended on the way: all ways of laying the cloth were turned about the middle of the world, so that who stood there saw one piece of it again and again side by side, on ice and on the sea.
 
-The three numbers, by [results/measure.py](results/measure.py), a measure of my own after what the note says of its: how far apart edges are (mean, % of the width), the median step in lightness from one triangle to the next, and the grain (spread of lightness in 5 x 5 pixels, what is smooth over 9 x 9 taken off), both of 255. "Before" is e78a460.
+The three numbers, by [results/measure.py](results/measure.py), a measure of my own after what the note says of its: how far apart edges are (mean, % of the width), the median step in lightness from one triangle to the next, and the grain (spread of lightness in 5 x 5 pixels, what is smooth over 9 x 9 taken off), both of 255. e78a460 is before that correction, 054f05b after it, and *now* after the [judgement](#the-judgement-of-that) of it.
 
-| Sheet | Size: painting | before | now | Step: painting | before | now | Grain: painting | before | now |
-|---|---|---|---|---|---|---|---|---|---|
-| 1 hills and road | 2.3 | 3.9 | **2.4** | 13.6 | 17.8 | **15.2** | 6.4 | 2.2 | **5.0** |
-| 2 forest edge | 2.4 | 3.4 | **2.4** | 11.0 | 19.5 | **14.2** | 4.4 | 2.9 | **4.7** |
-| 3 river and shore | 2.3 | 3.8 | **2.5** | 13.5 | 13.9 | **12.4** | 5.8 | 2.1 | **4.1** |
-| 4 hill by night | 2.8 | 5.2 | **2.9** | 8.6 | 10.2 | **9.1** | 3.1 | 0.9 | **2.4** |
-| 5 mountains in snow | 2.4 | 4.0 | **2.2** | 14.9 | 18.5 | **14.3** | 5.6 | 2.6 | **5.7** |
-| 6 storm over fields | 2.9 | 3.9 | **2.4** | 8.9 | 11.0 | **10.6** | 3.2 | 1.9 | **4.0** |
+| Sheet | Size: painting | e78a460 | 054f05b | now | Step: painting | e78a460 | 054f05b | now | Grain: painting | e78a460 | 054f05b | now |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 hills and road | 2.3 | 3.9 | 2.4 | **2.7** | 13.6 | 17.8 | 15.2 | **15.6** | 6.4 | 2.2 | 5.0 | **4.0** |
+| 2 forest edge | 2.4 | 3.4 | 2.4 | **2.7** | 11.0 | 19.5 | 14.2 | **13.5** | 4.4 | 2.9 | 4.7 | **3.7** |
+| 3 river and shore | 2.3 | 3.8 | 2.5 | **2.9** | 13.5 | 13.9 | 12.4 | **11.5** | 5.8 | 2.1 | 4.1 | **3.0** |
+| 4 hill by night | 2.8 | 5.2 | 2.9 | **3.6** | 8.6 | 10.2 | 9.1 | **8.2** | 3.1 | 0.9 | 2.4 | **1.7** |
+| 5 mountains in snow | 2.4 | 4.0 | 2.2 | **2.5** | 14.9 | 18.5 | 14.3 | **12.5** | 5.6 | 2.6 | 5.7 | **3.9** |
+| 6 storm over fields | 2.9 | 3.9 | 2.4 | **2.9** | 8.9 | 11.0 | 10.6 | **9.4** | 3.2 | 1.9 | 4.0 | **2.7** |
 
-Our pictures are lighter than the paintings but for the third (99, 52, 49, 41, 103, 58 of 255 on the average, against 82, 31, 62, 25, 67, 27), and a step grows with the light it is a part of. Still off: in 2 and 1 leaves stand against deep shade harder than in the paintings.
+Our pictures are lighter than the paintings but for the third (101, 52, 48, 43, 102, 56 of 255 on the average, against 82, 31, 62, 25, 67, 27), and a step grows with the light it is a part of. Still off: in 2 and 1 leaves stand against deep shade harder than in the paintings.
+
+### The judgement of that
+
+Another session held the sheets of 054f05b against the paintings and named six points and one of motion. The first four and motion are done; five and six come next. (The grain in the table went down with the paint, which was asked for at half its strength.)
+
+1. **Size of triangles on the ground: mended.** They looked twice as large as in the painting, for my number counted the creases and streaks inside a triangle as edges. Measured as asked, with slope, dabs and creases switched off and at the same contrast, in the enlarged quarter of sheet 1 (edges apart, % of the width of that quarter): painting **3.7**, 054f05b 5.6, now **4.0**. A line across the quarter crosses about 50 edges, which is some 25 triangles, as in the painting. A triangle of the ground is now about 1.8 % of its distance from the eye, never under about 5 cm, and a little flatter than long.
+2. **Paint inside a triangle: made anew.** Fine, short dabs across one another like the threads of canvas, broken by dry patches; no line longer than about a fifth of the triangle, none in fans. It lies in a channel of its own (its spread is half of that of the tones), so that it can be thinned where it is not wanted. The slope from light to dark stayed.
+3. **Sky: mended.** Its triangles are 1.8 times smaller, their tones carry it, creases are almost gone. Round the sun and the moon the triangles are smaller still and each is the lighter the nearer it lies; the pale disc is gone.
+4. **Flat water and ice far off: mended.** What is seen more than sixteen times flatter than it is long goes calm: one quiet tone that follows the sky. The orange and blue lines on the ice came from elsewhere: each triangle of the mesh mirrored the sky at a lean of its own, and seen flat those were stripes. That lean goes with the angle too.
+
+**Motion.** The paint fades with how far the ground goes past in a frame, the tones do so to a quarter. Counted by [results/flicker.py](results/flicker.py) in 24 frames of one flight (`view … --fly 1.5 --film 24`), `medium`, 960 x 600: how many of the points go one way and back again by more than 6 of 255 within two frames, % a frame, in software, so not to be held against the numbers from the card:
+
+| | whole picture: 054f05b | now | lowest third: 054f05b | now |
+|---|---|---|---|---|
+| walking, ground alone (`hills/3`) | 1.9 | **1.6** | 5.5 | **4.8** |
+| flying at 40 m/s, ground alone | 15.6 | **4.4** | 43.8 | **11.4** |
+| walking, with plants | 3.3 | **3.3** | 8.9 | **8.7** |
+| flying, with plants | 20.9 | **13.7** | 52.2 | **32.0** |
+| walking among mountains (`range/1`) | 1.8 | **0.9** | 5.0 | **2.6** |
+
+So walking over near ground is hardly better, and that is not the paint: with no paint at all it is 1.5, with neither paint nor tones 0.2. What is left are the triangles themselves, a new one at a point every few frames now that they are as small as in the painting. The old number of 0.2 belongs to triangles many times as large. Whoever wants it calmer pays with size or with contrast near by.
 
 **What it costs.** In software the ground takes about twice as long as before, and the whole frame about 1.6 times ([Numbers](#numbers)). That is more than a little. **No size is free**: triangles half, twice and four times as large cost within 12 % of the same, because what costs is that every pixel looks into the cloth and asks for light and shadow at another place than its own, and not how many triangles there are. On a card the ground takes 1.3 times as long at `medium` and 2.2 times at `low`, and the whole look still about half as long as `real` ([On a card](#on-a-card)). On a handheld it is not known.
 
@@ -54,7 +77,7 @@ Our pictures are lighter than the paintings but for the third (99, 52, 49, 41, 1
 | 3 | Trees and plants | Seen: broadleaves, conifers near and far, bushes, heather, reeds, bananas, bamboo, flowers, wheat. The crown of a broadleaf is one closed, crumpled skin over all its lumps, whose triangles share their edges, with a few loose leaves near by (110, then 34, far off none); a bush is a few such skins, and its blossom small splinters. Crowns in plates (acacia, cedar) are several skins, columns and tiers of a conifer what they were. A tree that sheds its leaves stands in winter with its boughs, up to sixty of them near by. Not every species was looked at. That each is whole and within its triangles is tested. No willow with hanging points was seen yet |
 | 4 | Rocks and cliffs | Seen: loose stones, a dry-stone wall, cliffs, spires, an arch. Not drawn: a forest path between boulders as in picture 2 |
 | 5 | Water | Seen: lake, river, sea with beach, frozen lake, foam, falls with what splashes at their foot, streaks where a river runs fast. The triangles of a fall stand still, and light and dark run down them as fast as water falls. Each triangle takes the colour of what it mirrors: sky, cloud, or land and trees, whose height in eight directions it is told; a bank with the sun on it lies on the water as gold. Water leans with waves that many triangles share, and each only a very little by itself: when each leaned by chance, white, blue and black lay side by side as a chequer. Ice is bare and blue in patches, with drifts of snow between. White caps lie on the crests of waves. The running was looked at in pictures of three moments, the waves in six, half a second apart. Written, not looked at: a fall hung with ice. **Not made:** rings of rain, the view from under water. Not looked at: a shore of pebbles |
-| 6 | Sky | Seen: dome by day, dusk and night, clouds (over the lowest ground of a place: over a lake among mountains they had lain in the valley), stars, sun low, moon with a halo, northern lights. The dome's triangles are about 5 % of the picture's width overhead and near the horizon alike. A cloud is one closed skin of the same kind of triangles, warm where the sun is on it, grey below, and thins out into the sky at its rim. A shut sky is a ceiling in rolls, dark where it is thick, and a low sun burns in under it. Written, not looked at: other heavens |
+| 6 | Sky | Seen: dome by day, dusk and night, clouds (over the lowest ground of a place: over a lake among mountains they had lain in the valley), stars, sun low, moon with a halo, northern lights. The dome's triangles are about 3 % of the picture's width overhead and near the horizon alike. A cloud is one closed skin of the same kind of triangles, warm where the sun is on it, grey below, and thins out into the sky at its rim. A shut sky is a ceiling in rolls, dark where it is thick, and a low sun burns in under it. Written, not looked at: other heavens |
 | 7 | Weather and seasons | Seen: rain, falling snow, snow on ground and trees, bare trees, haze, mist, fog, curtains of rain far off, the light of a fire on ground, plants and water. Lamps light by the formula of the buildings' material that `main` has now for ground and water: held to a slab of that material under a lamp, at 1, 4 and 7 metres. Written, not looked at: hail, dust, ash, spores, embers. Mist is thicker low down than on a hill, but lies in no banks. **Not made:** lightning (no renderer on Vulkan has it); and rain also falls under roofs |
 | 8 | Every kind of place | Each of the 40 was drawn and seen, one view of each (seed 1; of `savanna`, `delta` and `marsh` another, since the eye stood in a plant there). None is missing the look. Worlds were not gone through one by one |
 | 9 | Near and far | Seen in motion, as pictures a step apart that a program compared with one another, and what differed most by eye; nobody has watched it run at speed. With the cloth: walking, 24 pictures 0.4 m apart in `hills/1` and 12 pictures 0.25 m apart over grass in `meadow/2`; flying, 24 pictures 9 m apart over a lake towards mountains in `range/1` ([as a loop](results/flight.gif)). Triangles stay where they are on the ground, and one size goes over into the next without a jump. Before it: 15 pictures 1.5 m apart in `meadow/2` and 24 pictures 10 m apart over bare ground in `canyon/1`, where slopes are folded. Two jumps of plants were found while walking and mended: a tree's next shape grew from its foot, as a small crown under the large one, and what is wide and low had a far shape with a pointed foot. Not looked at: driving, and turning quickly |
@@ -129,6 +152,8 @@ Ground, water and sky of the same place, eye and hour, drawn by the same rendere
 | | **`faceted` now** | **28,596** | **5** | **67.9** | **90.1** |
 
 So the ground costs 2.0 to 2.2 times what it did and is still 3.6 to 8 times as fast as that of `real`; the whole frame costs about 1.6 times what it did and is 3 to 6 times as fast. About 19 ms of it are the finish, which is shared code ([SHARED.md](SHARED.md)). `natural` was not measured again; it took as long as `real`.
+
+*Since then* (smaller triangles, paint in a channel of its own, the sky lit triangle by triangle; both builds in turn, two runs each): the ground pass takes 2 to 6 % longer than with the cloth of 054f05b, the whole frame 0 to 5 %, with plants the same.
 
 With plants, rocks and shadows, before and now (one run each): `hills/3` 163 → 286 ms, `meadow/2` 272 → 424, `highlands/2` 80 → 129. There is no other look to measure that against in this renderer.
 

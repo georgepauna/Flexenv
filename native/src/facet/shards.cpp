@@ -61,7 +61,7 @@ ShardCloth shardCloth(int side) {
   for (int n = 0; n < static_cast<int>(net.size()); n++) {
     const V2 &a = net[n].at[0], &b = net[n].at[1], &c = net[n].at[2], &mid = net[n].mid;
     const uint32_t h = hash2(tones, n, 0);
-    const double light = (roll2(tones, n, 1) + roll2(tones, n, 2) - 1) * 0.62 + (roll2(tones, n, 3) - 0.5) * 0.76, warm = (h & 255) / 255.0, turn = (h >> 8 & 255) * (TAU / 256), gx = cos(turn), gy = sin(turn);
+    const double light = (roll2(tones, n, 1) + roll2(tones, n, 2) - 1) * 0.62 + (roll2(tones, n, 3) - 0.5) * 0.76, turn = (h >> 8 & 255) * (TAU / 256), gx = cos(turn), gy = sin(turn);
     const double go = (h >> 16 & 255) * (TAU / 256), sx = cos(go), sy = sin(go), grows = 0.5 + (h >> 24) / 510.0;
     const uint32_t own = hash2(brush, n, 0);
     const V2 on{mid[0] + (roll2(tones, n, 4) - 0.5) * 0.9, mid[1] + (roll2(tones, n, 5) - 0.5) * 0.9};
@@ -72,7 +72,7 @@ ShardCloth shardCloth(int side) {
       const double x = q[0] - p[0], y = q[1] - p[1], l = sqrt(x * x + y * y);
       const auto spot = [](double v) { return static_cast<int>(round(mod(mod(v, 2 * CLOTH) + 2 * CLOTH, 2 * CLOTH) * 500)); };
       const double who = roll2(creases, spot(p[0] + q[0]), spot(p[1] + q[1]));
-      edges[e] = {-y / l, x / l, (y * p[0] - x * p[1]) / l, who < 0.45 ? 0.07 + 0.16 * who : who > 0.7 ? -0.1 : 0};
+      edges[e] = {-y / l, x / l, (y * p[0] - x * p[1]) / l, who < 0.35 ? 0.05 + 0.14 * who : who > 0.6 ? -0.075 : 0};
     }
     const int x0 = static_cast<int>(floor(min(a[0], b[0], c[0]) * k)), x1 = static_cast<int>(ceil(max(a[0], b[0], c[0]) * k)), y0 = static_cast<int>(floor(min(a[1], b[1], c[1]) * k)), y1 = static_cast<int>(ceil(max(a[1], b[1], c[1]) * k));
     for (int j = y0; j <= y1; j++) for (int i = x0; i <= x1; i++) {
@@ -82,13 +82,14 @@ ShardCloth shardCloth(int side) {
       for (const Edge& e : edges) {
         const double d = e.x * x + e.y * y + e.off;
         if (d < 0) { inside = false; break; }
-        crease += e.crease * (1 - smooth(0.015, 0.065, d));
+        crease += e.crease * (1 - smooth(0.012, 0.055, d));
       }
       if (!inside) continue;
       const double dx = x - mid[0], dy = y - mid[1], along = dx * sx + dy * sy, beside = dy * sx - dx * sy;
-      const double streaks = soft(own, along * 2.2 + 40, beside * 13 + 40) * 0.6 + soft(own + 1, along * 4.6 + 40, beside * 7 + 40) * 0.4 - 0.5, blots = soft(own + 2, x * 3.1 + 40, y * 3.1 + 40) - 0.5;
+      // (threads one way and the other, none longer than a fifth of the triangle, and more of them where the paint is dry)
+      const double weave = (soft(own, along * 8 + 40, beside * 19 + 40) - 0.5) * 0.62 + (soft(own + 1, along * 17 + 40, beside * 7 + 40) - 0.5) * 0.48, dry = 0.35 + 1.3 * soft(own + 2, x * 2.7 + 40, y * 2.7 + 40);
       const std::size_t o = (static_cast<std::size_t>((j % side + side) % side) * side + (i % side + side) % side) * 4;
-      out.data[o] = byte(0.5 * (1 + 0.24 * light + 0.13 * grows * (dx * gx + dy * gy) + 0.26 * streaks + 0.1 * blots + crease) + 0.001), out.data[o + 1] = byte(0.5 + 0.5 * (warm - 0.5) + 0.06 * blots);
+      out.data[o] = byte(0.5 * (1 + 0.24 * light + 0.13 * grows * (dx * gx + dy * gy)) + 0.001), out.data[o + 1] = byte(0.5 + (0.21 * weave * dry + crease * (0.55 + 0.45 * dry)) / (2 * PAINT) + 0.001);
       out.data[o + 2] = byte(0.5 + (on[0] - x) / (2 * REACH)), out.data[o + 3] = byte(0.5 + (on[1] - y) / (2 * REACH));
     }
   }

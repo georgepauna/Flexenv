@@ -3,7 +3,7 @@ export { cloudFacets, HEAPS, type CloudFacets } from './clouds';
 export { skyFacets, type SkyFacets } from './dome';
 export { fallFacets, type FallFacets } from './falls';
 export { groundFacets, type GroundFacets } from './ground';
-export { CLOTH, REACH, shardCloth, type ShardCloth } from './shards';
+export { CLOTH, PAINT, REACH, shardCloth, type ShardCloth } from './shards';
 export { facetStep, finestOf } from './net';
 export { aboutOf, farFacets, thingFacets, type ThingFacets } from './things';
 export { waterFacets, type WaterFacets } from './water';
