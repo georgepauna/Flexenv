@@ -2,6 +2,7 @@
 #include "../land/cover.h"
 #include "../land/sample.h"
 #include "../rocks/index.h"
+#include "../rocks/ore.h"
 #include "../surface/ids.h"
 #include "rules.h"
 #include "works.h"
@@ -81,6 +82,13 @@ class Heap {
         int at = indexOf(*s.stones, id);
         if (at < 0) at = static_cast<int>(s.stones->size()), s.stones->push_back(id);
         s.stone->push_back(static_cast<uint8_t>(at));
+      }
+      if (layer == "rocks") {
+        // (what somebody put there bears none)
+        const uint32_t h = hash(land.model->seed, "ore");
+        const auto has = map(s.kinds, [](const Str& k) { return rocks::bears(orElse(rocks::rockForm(k).like, k)) ? 1 : 0; });
+        s.ore.emplace(s.count);
+        for (int i = 0; i < s.count; i++) if (has[s.kind[i]] && s.number[i] < PUT) (*s.ore)[i] = static_cast<uint8_t>(rocks::oreAt(h, px, pz, static_cast<int>(s.number[i]), (*s.stones)[(*s.stone)[i]]));
       }
     }
     return std::make_shared<const Strewn>(std::move(s));
@@ -460,8 +468,9 @@ StrewnPtr made(const Land& land, const Layer& layer, int px, int pz, const Was& 
   return h.done(land, layer, px, pz);
 }
 Standing taken(const Strewn& s, int i) {
-  Standing t{idOf(s, i), s.layer, s.kinds[s.kind[i]], s.variant[i], {s.at[i * 3], s.at[i * 3 + 1], s.at[i * 3 + 2]}, s.turn[i], s.scale[i], {s.lean[i * 2], s.lean[i * 2 + 1]}, s.tint[i], {}};
+  Standing t{idOf(s, i), s.layer, s.kinds[s.kind[i]], s.variant[i], {s.at[i * 3], s.at[i * 3 + 1], s.at[i * 3 + 2]}, s.turn[i], s.scale[i], {s.lean[i * 2], s.lean[i * 2 + 1]}, s.tint[i], {}, {}};
   if (s.stone) t.stone = (*s.stones)[(*s.stone)[i]];
+  if (s.ore && (*s.ore)[i]) t.ore = rocks::ORES()[(*s.ore)[i] - 1].id;
   return t;
 }
 /** How high the trees of a country stand in the mean. */

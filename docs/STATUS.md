@@ -8,7 +8,7 @@ qualities, weather, seasons, snow and ice, water, game data, the view for three.
 Five scenes were made with [Flexoid](https://github.com/georgepauna/Flexoid) and Flexitect as `CONTRACT.md` says (medieval, norse, a caravan's oasis, the south seas, another planet: houses with their yards on sites the land offered, ways between
 them, people before the door): yards, floors, ways, colliders and light fit, and no library knows of another.
 
-The core is there a second time in C++, written by hand ([NATIVE.md](NATIVE.md)). It gives every one of the 2,518 fingerprints, built by GCC and by MSVC on Windows, by Clang on Linux and by Clang for an ARM processor, and is faster than the TypeScript: four times over all, lands a little less and plants a little more. A renderer for Vulkan has its first step: ground, water and sky of a place, as the three.js view draws them, without shadows, plants or clouds ([what it lacks](NATIVE.md#the-renderer-so-far)).
+The core is there a second time in C++, written by hand ([NATIVE.md](NATIVE.md)). It gives every one of the 2,631 fingerprints, built by GCC and by MSVC on Windows and by Clang on Linux (by Clang for an ARM processor the 2,518 there were before ore), and is faster than the TypeScript: four times over all, lands a little less and plants a little more. A renderer for Vulkan has its first step: ground, water and sky of a place, as the three.js view draws them, without shadows, plants or clouds ([what it lacks](NATIVE.md#the-renderer-so-far)).
 
 ## What has not been tried
 
@@ -49,6 +49,8 @@ The core is there a second time in C++, written by hand ([NATIVE.md](NATIVE.md))
 - Before a camera without perspective water shows no bed and mirrors nothing that stands by, and at less than some ten degrees the far end of the ground has no shadows. Two cameras drawn in turn by one view share one map of where rain splashes.
 - A view stands at the origin of its scene. A game that moves the world and not the camera is not served.
 - Past the edge of a place there is country to look at, not to play in.
+- A rock that bears ore has more triangles than a plain one (a crag of 3,900 some 5,500 to 6,900, and 270 to 410 for 60 from afar) and batches of its own: 7 to 17 draws more where granite lies about, a few elsewhere, and up to 31 with the shadows.
+- Moss grows over the ore on top of a rock as over its stone. Its veins go on from the shape of one level to that of the next, but a rock that changes to another variant from afar changes its veins too.
 
 ## What an update changes
 
@@ -59,5 +61,7 @@ The core is there a second time in C++, written by hand ([NATIVE.md](NATIVE.md))
 | 4 | levels of rivers and where their arms come in; volcanoes, islands, the stacks and beds before cliffs; country by world: no sage, yucca or cactus where the New World was not known, and nothing dry where it rains; the moon grey and Mars red; gates and fields, where one begins; trees out of rocks, no logs or reeds over the last trees, fewer sea stacks and heads of coral, junipers of other shapes; trunks stop a body where they are drawn, by more and other solids than one cylinder. A pit is shut by what is laid over it later. Works stand on ice as on earth; banks of canals and ponds go down to the ground, and a ditch between two waters is level with each; dug water runs out where its rim was dug lower, into pits as well; a river that would have to stand higher than the lake it leaves is not there. Field walls are dry-stone walls that stop a body, their lengths numbered anew; fewer icebergs and floes, none through another; no log or rock in the hanging roots or buttresses of a jungle's trees, so some of those are others; marks of falls on the water above the lip |
 | 3 | rivers that are said, or leave the place and come in again, are whole; a held lake is as large as it is said to be; rock beside rivers, cascades, the heads of small fjords and the arms of deltas; numbers of a place may be pinned less far in a small one; one entry of `gone` fells one thing; trees are rooted on both sides of a ledge; colliders and marks go with all that |
 | 2 | all rules for land, water, rock and country |
+
+Ore in rocks (December 2026) came without new rules: no plant, no rock and no land is other than it was, and a saved model has it as soon as the library does.
 
 They are not settled yet. Do not store places of things a player has built without their own coordinates and heights. The names of functions and fields in [CONTRACT.md](CONTRACT.md) are meant to stay.

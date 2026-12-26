@@ -22,6 +22,7 @@
 #include "planning/check.h"
 #include "rng.h"
 #include "rocks/index.h"
+#include "rocks/ore.h"
 #include "scatter/index.h"
 #include "sky/index.h"
 #include "sky/tint.h"
@@ -92,7 +93,7 @@ FIELDS(MapRiver, id, from, line, width, into)
 FIELDS(MapLake, id, middle, level, deep, area)
 FIELDS(Crossing, id, way, of, at, turn, span, wide, reach, level, deep)
 FIELDS(GameData, bounds, marks, parcels, rivers, lakes, crossings)
-FIELDS(Standing, id, layer, kind, variant, at, turn, scale, lean, tint, stone)
+FIELDS(Standing, id, layer, kind, variant, at, turn, scale, lean, tint, stone, ore)
 FIELDS(FacetNet, side, block, step, finest, highest)
 FIELDS(FacetGround, at, to, mid, over, normal, grid, kind, lies, lands, index, blocks, low, high)
 FIELDS(FacetSky, at, mid, tone, index)
@@ -100,7 +101,7 @@ FIELDS(FacetCloud, at, mid, way, tone, index)
 FIELDS(FacetFalls, at, mid, way, down, tone, each)
 FIELDS(FacetWater, at, to, mid, over, depth, flow, grid, kind, around, trees, index, blocks, low, high)
 FIELDS(FacetThing, at, mid, sway, normal, tint, index, paints, wide, high)
-FIELDS(FacetPlot, kinds, stones, kind, variant, stone, at, turn, scale, lean, tint, about)
+FIELDS(FacetPlot, kinds, stones, ores, kind, variant, stone, ore, at, turn, scale, lean, tint, about)
 
 // (found by env::toJson and env::fromJson for what is of this namespace)
 template <class T> void write(std::string& out, const Named<T>& x) {
@@ -225,7 +226,7 @@ Collider told(const env::Collider& c) {
   if (c.tops) o.tops = *c.tops;
   return o;
 }
-Standing told(const env::Standing& s) { return {.id = s.id, .layer = s.layer, .kind = s.kind, .variant = double(s.variant), .at = s.at, .turn = s.turn, .scale = s.scale, .lean = s.lean, .tint = s.tint, .stone = s.stone}; }
+Standing told(const env::Standing& s) { return {.id = s.id, .layer = s.layer, .kind = s.kind, .variant = double(s.variant), .at = s.at, .turn = s.turn, .scale = s.scale, .lean = s.lean, .tint = s.tint, .stone = s.stone, .ore = s.ore}; }
 /** A layer that there is. */
 const std::string& layerOf(const std::string& layer) {
   if (!env::includes(env::scatter::LAYERS(), layer)) throw env::Refused("there is no layer \"" + layer + "\": there are " + env::join(env::scatter::LAYERS(), ", "));
@@ -454,15 +455,17 @@ Answer<FacetPlot> facetPlot(double place, const std::string& layer, double px, d
     const env::Land& land = landOf(place);
     layerOf(layer);
     const env::StrewnPtr s = env::mesh::strewAround(land, layer, static_cast<int>(px), static_cast<int>(pz));
-    return FacetPlot{.kinds = s->kinds, .stones = s->stones ? *s->stones : std::vector<std::string>(), .kind = s->kind, .variant = s->variant, .stone = s->stone ? *s->stone : std::vector<uint8_t>(), .at = floats(s->at), .turn = floats(s->turn), .scale = floats(s->scale), .lean = floats(s->lean), .tint = floats(s->tint), .about = floats(env::facet::aboutOf(land, *s))};
+    std::vector<std::string> ores;
+    for (const auto& o : env::rocks::ORES()) ores.push_back(o.id);
+    return FacetPlot{.kinds = s->kinds, .stones = s->stones ? *s->stones : std::vector<std::string>(), .ores = std::move(ores), .kind = s->kind, .variant = s->variant, .stone = s->stone ? *s->stone : std::vector<uint8_t>(), .ore = s->ore ? *s->ore : std::vector<uint8_t>(), .at = floats(s->at), .turn = floats(s->turn), .scale = floats(s->scale), .lean = floats(s->lean), .tint = floats(s->tint), .about = floats(env::facet::aboutOf(land, *s))};
   });
 }
-Answer<FacetThing> facetThing(double place, const std::string& layer, const std::string& kind, double variant, const std::string& stone, const std::string& look, double lod) {
+Answer<FacetThing> facetThing(double place, const std::string& layer, const std::string& kind, double variant, const std::string& stone, const std::string& look, double lod, const std::string& ore) {
   return answered([&] {
     const env::Look l = looked(of(place), look);
     const bool rock = layer == "rocks" || layer == "stones";
     const int v = static_cast<int>(variant), of = static_cast<int>(lod), at = std::min(of, 2);
-    const env::Mesh m = rock ? env::rocks::rockMesh(kind, v, stone, {.look = l, .lod = at}) : env::flora::plantMesh(kind, v, {.look = l, .lod = at});
+    const env::Mesh m = rock ? env::rocks::rockMesh(kind, v, stone, {.look = l, .lod = at, .ore = ore.empty() ? env::Opt<env::Str>() : env::Opt<env::Str>(ore)}) : env::flora::plantMesh(kind, v, {.look = l, .lod = at});
     env::facet::ThingFacets t = of >= env::facet::LEAST ? env::facet::farFacets(m, env::hash(v, kind)) : env::facet::thingFacets(m);
     return FacetThing{.at = floats(t.at), .mid = floats(t.mid), .sway = std::move(t.sway), .normal = std::move(t.normal), .tint = std::move(t.tint), .index = std::move(t.index), .paints = std::move(t.paints), .wide = t.wide, .high = t.high};
   });

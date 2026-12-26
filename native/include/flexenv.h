@@ -420,11 +420,11 @@ struct FacetThing {
   std::vector<double> paints;
   double wide = 0, high = 0;
 };
-/** What stands in a plot of 64 metres: of which kind each thing is, by its place in `kinds`, and of a rock of what stone; where it stands, how it is turned, how large it is, and what is told of it besides (`aboutOf`). */
+/** What stands in a plot of 64 metres: of which kind each thing is, by its place in `kinds`, and of a rock of what stone, and what ore it bears (one more than its place in `ores`, 0 for none); where it stands, how it is turned, how large it is, and what is told of it besides (`aboutOf`). */
 struct FacetPlot {
-  std::vector<std::string> kinds, stones;
+  std::vector<std::string> kinds, stones, ores;
   std::vector<uint16_t> kind;
-  std::vector<uint8_t> variant, stone;
+  std::vector<uint8_t> variant, stone, ore;
   std::vector<float> at, turn, scale, lean, tint, about;
 };
 /** Its sky: ways from the eye and not places, told in `SkyFacets` (src/facet/dome.h). */
@@ -480,9 +480,10 @@ struct MapLake { std::string id; Vec2 middle{}; double level = 0, deep = 0, area
 struct Crossing { std::string id, way, of; Vec3 at{}; double turn = 0, span = 0, wide = 0; Vec2 reach{}; double level = 0, deep = 0; };
 /**
  * One thing that stands or lies on the land. `id`: `trees.3.-2.17`, or the name it was put there by; `kind`: a species, or a form of rock; `at`: where its foot is; `turn` about its upright, then leaned
- * along (`lean[0]`, 1, `lean[1]`); `tint`, 0 to 1: how old or dry it looks. `stone`: of a rock, the surface it is of.
+ * along (`lean[0]`, 1, `lean[1]`); `tint`, 0 to 1: how old or dry it looks. `stone`: of a rock, the surface it is of; `ore`: what it bears, if it bears any: `copper`,
+ * `tin`, `iron` or `flint` (one in six of the boulders, crags, outcrops and tors, by what goes with their stone).
  */
-struct Standing { std::string id, layer, kind; double variant = 0; Vec3 at{}; double turn = 0, scale = 0; Vec2 lean{}; double tint = 0; std::optional<std::string> stone; };
+struct Standing { std::string id, layer, kind; double variant = 0; Vec3 at{}; double turn = 0, scale = 0; Vec2 lean{}; double tint = 0; std::optional<std::string> stone, ore; };
 /** Rectangles in plan (least x and z, greatest x and z) in which the land may now be other than it was. */
 using Dirty = std::vector<std::array<double, 4>>;
 /** What a game is given once of a place, field by field in docs/CONTRACT.md. */
@@ -554,7 +555,7 @@ Answer<FacetCloud> facetCloud(double which, double cuts);
 /** What stands in a plot, of a layer: `trees`, `under`, `rocks`, `stones`, `small` or `grass`. Anywhere, past the edge of the place too. */
 Answer<FacetPlot> facetPlot(double place, const std::string& layer, double px, double pz);
 /** One of them, as a look has it: at levels 0 to 2, and 3 for the least there is. */
-Answer<FacetThing> facetThing(double place, const std::string& layer, const std::string& kind, double variant, const std::string& stone, const std::string& look, double lod);
+Answer<FacetThing> facetThing(double place, const std::string& layer, const std::string& kind, double variant, const std::string& stone, const std::string& look, double lod, const std::string& ore = {});
 /** Of the pictures the clouds' alone, by which they shade the land. */
 Answer<std::vector<uint8_t>> cloudShade(double place);
 /** The surfaces there are, by the number that `kind` has of each. */

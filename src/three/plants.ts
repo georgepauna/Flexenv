@@ -7,10 +7,10 @@ import { speciesOf, SPECIES } from '../flora';
 import type { Land } from '../land';
 import { landAt } from '../mesh/around';
 import type { Layer, Model } from '../model';
-import { ROCKS } from '../rocks';
+import { ORES, ROCKS } from '../rocks';
 import { PLOT, treesOver, type Standing, type Strewn } from '../scatter';
 import { snowLies } from '../sky';
-import { Batch, before, lay, off, Plots, Shelf, Sight, sortOf, type Flavour, type Lod, type Sort } from './batches';
+import { Batch, before, lay, off, Plots, Shelf, Sight, sortKey, sortOf, type Flavour, type Lod, type Sort } from './batches';
 import { toGeometry } from './geometry';
 import { grassView } from './grass';
 import { materialOf, pictured, shadowOf, wooden } from './materials';
@@ -210,10 +210,10 @@ if (dice3(floor(vSpot * 5.0)) < 0.5 * bareAt(vYear.x, vYear.y)) discard;
   let coming = 0, age = 0;
   /** Draws a thing in the look there is now. Gives whether that look is still the one there is. */
   const draw = async (t: Thing): Promise<boolean> => {
-    const { of: { kind, variant = 0, stone = stage.land.model.kinds[0].stone, tint = 0.5, turn = 0, scale = 1, lean = [0, 0], at }, lod } = t, rock = ROCKS.some((r) => r.id === kind), layer = rock ? 'rocks' : speciesOf(kind).layer, now = age, still = (): boolean => things.has(t) && now === age;
+    const { of: { kind, variant = 0, stone = stage.land.model.kinds[0].stone, ore, tint = 0.5, turn = 0, scale = 1, lean = [0, 0], at }, lod } = t, rock = ROCKS.some((r) => r.id === kind), layer = rock ? 'rocks' : speciesOf(kind).layer, now = age, still = (): boolean => things.has(t) && now === age;
     coming++;
     try {
-      const m = await (rock ? stage.make.ask('rock', { form: kind, variant, stone, lod, look: stage.look }, 1) : stage.make.ask('plant', { species: kind, variant, lod, look: stage.look }, 1));
+      const m = await (rock ? stage.make.ask('rock', { form: kind, variant, stone, ore, lod, look: stage.look }, 1) : stage.make.ask('plant', { species: kind, variant, lod, look: stage.look }, 1));
       if (!still()) return false;
       const { own: _, ...flavour } = rock ? (floats.has(kind) ? PLAIN : MOSSY) : layer === 'under' ? (lod === 2 && !speciesOf(kind).leaves[3] ? hazy : shaded) : layer !== 'trees' ? PLAIN : lod ? wooded(kind) : tree, size = sortOf(layer, kind, stone, stage.quality).size, place = new THREE.InstancedBufferAttribute(new Float32Array(16), 16), high = (size[variant] ?? size[0])[1] * scale;
       const state = new THREE.InstancedBufferAttribute(Float32Array.of(tint, 1, rock && at ? mossOn(at[0], at[2], tint) : 0, high), 4);
@@ -232,10 +232,10 @@ if (dice3(floor(vSpot * 5.0)) < 0.5 * bareAt(vYear.x, vYear.y)) discard;
   };
   let fading = false, stirred = true, shown = false, snow = '', tallest: Record<string, number> = {}, felled = stage.land.model.gone;
 
-  const sortFor = (layer: Layer, kind: string, stone: string): Sort => {
-    const key = `${layer}/${kind}/${stone}`;
+  const sortFor = (layer: Layer, kind: string, stone: string, ore = ''): Sort => {
+    const key = sortKey(layer, kind, stone, ore);
     let s = sorts.get(key);
-    if (!s) sorts.set(key, (s = sortOf(layer, kind, stone, stage.quality)));
+    if (!s) sorts.set(key, (s = sortOf(layer, kind, stone, stage.quality, ore)));
     return s;
   };
   /** Metres to which a layer's plots are wanted: as far as the tallest that can stand there is seen. */
@@ -261,7 +261,7 @@ if (dice3(floor(vSpot * 5.0)) < 0.5 * bareAt(vYear.x, vYear.y)) discard;
     if (old) for (let i = 0; i < old.n; i++) stood.set(old.strewn.number[i], i);
     b.sorts = of.map((x) => (x.ranges.pictured ? x : null));
     for (let i = 0; i < n; i++) {
-      const x = s.at[i * 3], y = s.at[i * 3 + 1], z = s.at[i * 3 + 2], sort = rock ? sortFor(s.layer, s.kinds[s.kind[i]], s.stones![s.stone![i]]) : of[s.kind[i]], size = sort.size[s.variant[i]] ?? sort.size[0], k = s.scale[i];
+      const x = s.at[i * 3], y = s.at[i * 3 + 1], z = s.at[i * 3 + 2], sort = rock ? sortFor(s.layer, s.kinds[s.kind[i]], s.stones![s.stone![i]], s.ore?.[i] ? ORES[s.ore[i] - 1].id : '') : of[s.kind[i]], size = sort.size[s.variant[i]] ?? sort.size[0], k = s.scale[i];
       b.sort.push(sort), lay(b.m, i * 16, x, y, z, s.turn[i], k, s.lean[i * 2], s.lean[i * 2 + 1]);
       (b.high[i] = size[1] * k), (b.round[i] = (Math.hypot(size[0], size[1], size[2]) / 2) * k * 1.1), (b.low = Math.min(b.low, y)), (b.top = Math.max(b.top, y + b.high[i]));
       if (rock) b.own[i] = mossOn(x, z, s.tint[i]);
@@ -401,7 +401,7 @@ if (dice3(floor(vSpot * 5.0)) < 0.5 * bareAt(vYear.x, vYear.y)) discard;
       const old = [...sorts.values()];
       sorts.clear(), (tallest = {}), (stirred = true), from.set(NaN, 0, 0);
       // the sorts are other objects now: what stands is told so, and stays where it was
-      const now = new Map(old.map((s) => [s, sortFor(s.layer, s.kind, s.stone)]));
+      const now = new Map(old.map((s) => [s, sortFor(s.layer, s.kind, s.stone, s.ore)]));
       shelf.restyle();
       for (const p of plots) for (const { made: b } of p.at.values()) {
         (b.sort = b.sort.map((s) => now.get(s)!)), pictures.drop(b);

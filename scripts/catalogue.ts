@@ -3,7 +3,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { BIOMES, HEAVENS, LOOKS, PLACES, ROCKS, SPECIES, SURFACE_INFO, WEATHERS, WORLDS, type ParamDef, type Shares } from '../src';
+import { BIOMES, HEAVENS, LOOKS, ORES, PLACES, ROCKS, SPECIES, SURFACE_INFO, WEATHERS, WORLDS, type ParamDef, type Shares } from '../src';
 import { QUALITIES } from '../src/three/types';
 
 type Row = (string | number)[];
@@ -44,6 +44,7 @@ export function catalogue(): string {
   put('## Plants');
   for (const [layer, label] of LAYERS) put(`### ${label}`, table(['Plant', '', 'Metres tall', 'Year, °C', 'Rain', 'Damp', 'Steepest', 'Of'], SPECIES.filter((s) => s.layer === layer).map((s) => [`${s.label}: ${id(s.id)}`, s.says, span(s.height), span(s.warmth), span(s.rain), span(s.damp), `${n(s.steep)}°${s.under ? `; in water ${span(s.under)} m deep` : ''}`, s.tags.length ? ids(s.tags) : 'any'])));
   put('## Rocks and stones', 'Shapes. What they are of is the rock of the place, unless said.', table(['Shape', '', 'Layer', 'Metres across, high, deep', 'Of'], ROCKS.map((r) => [`${r.label}: ${id(r.id)}`, `${r.says}${r.floats ? ' (floats)' : ''}`, r.layer, r.size.map((v) => span(v)).join(' × '), r.of ? id(r.of) : 'the place’s'])));
+  put('### Ore', 'What a boulder, a crag, an outcrop or a tor may bear, by the stone it is of: one in six does. `thingsNear` says which.', table(['Ore', '', 'In'], ORES.map((o) => [`${o.label}: ${id(o.id)}`, o.says, shares(o.in).replace(/ \d+/g, '')])));
   const ground = SURFACE_INFO.filter((s) => s.on === 'ground'), thing = SURFACE_INFO.filter((s) => s.on === 'thing');
   put('## Surfaces', 'What ground is made of, and what a game is told of it: how it holds a foot, how fast one goes on it, how far one sinks, the sound of a step.', table(['Surface', 'Colour, and towards', 'Repeats, m', 'Dull', 'Grip', 'Pace', 'Sinks, m', 'Sound'], ground.map((s) => [`${s.label}: ${id(s.id)}${s.steep ? ' (rock)' : ''}`, `${id(s.color)}, ${id(s.varies)}`, n(s.metres), n(s.rough), n(s.ground!.grip), n(s.ground!.pace), n(s.ground!.sinks), s.ground!.sound])));
   put('On what stands:', table(['Surface', 'Colour, and towards', 'Repeats, m', 'Dull'], thing.map((s) => [`${s.label}: ${id(s.id)}`, `${id(s.color)}, ${id(s.varies)}`, n(s.metres), n(s.rough)])));

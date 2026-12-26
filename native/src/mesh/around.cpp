@@ -82,6 +82,7 @@ StrewnPtr strewAround(const Land& land, const Layer& layer, int px, int pz) {
   s->layer = layer, s->px = px, s->pz = pz, s->count = all;
   s->kind = list(a.kind, b.kind, 1), s->variant = list(a.variant, b.variant, 1), s->at = list(a.at, b.at, 3), s->turn = list(a.turn, b.turn, 1), s->scale = list(a.scale, b.scale, 1), s->lean = list(a.lean, b.lean, 2), s->tint = list(a.tint, b.tint, 1), s->number = list(a.number, b.number, 1);
   if (b.stone) s->stones = std::move(stones), s->stone = list(a.stone ? *a.stone : Bytes(), *b.stone, 1);
+  if (b.ore) s->ore = list(a.ore ? *a.ore : Bytes(), *b.ore, 1);
   s->names = a.names;
   for (int k = n; k < all; k++) {
     // (the wide raster does not know the ground's small unevenness as the place has it: each is set down on what is walked)

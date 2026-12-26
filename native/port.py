@@ -42,6 +42,7 @@ def deps(o):
 def stale(o, src):
     if not os.path.exists(o): return True
     t = os.path.getmtime(o); d = deps(o)
+    if os.path.getmtime(os.path.join(OUT, 'pch', 'all.h.gch')) > t: return True  # its headers are in no list of an object's: old ones beside new break the heap
     return d is None or os.path.getmtime(src) > t or any(not os.path.exists(x) or os.path.getmtime(x) > t for x in d if 'build-port' not in x)
 def pch():
     g = os.path.join(OUT, 'pch', 'all.h.gch'); os.makedirs(os.path.dirname(g), exist_ok=True)

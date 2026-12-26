@@ -118,9 +118,9 @@ struct Facets::Inside {
 
   // ---- what stands on it
   struct Shape { uint32_t first = 0, corners = 0, index = 0, count = 0, paints = 0; bool there = false; };
-  struct Sort { int layer; std::string kind, stone; int variant; Shape shapes[4]; float wide = 0, high = 0; bool known = false, asked[4]{}; std::vector<Stood> seen[4]; std::vector<Stood> cast[4]; };
+  struct Sort { int layer; std::string kind, stone, ore; int variant; Shape shapes[4]; float wide = 0, high = 0; bool known = false, asked[4]{}; std::vector<Stood> seen[4]; std::vector<Stood> cast[4]; };
   std::vector<std::unique_ptr<Sort>> sorts;
-  std::map<std::tuple<int, std::string, std::string, int>, int> sortOf;
+  std::map<std::tuple<int, std::string, std::string, std::string, int>, int> sortOf;
   struct Bed { FacetPlot plot; std::vector<int> sort; std::vector<Stood> stood; float low = 0, high = 0; uint64_t used = 0; bool stale = false; };
   std::unordered_map<uint64_t, std::shared_ptr<Bed>> beds;
   Store points, sides;
@@ -336,15 +336,16 @@ struct Facets::Inside {
     return {[this, b, key, layer](VkCommandBuffer) {
       const FacetPlot& s = b->plot;
       for (size_t i = 0; i < s.kind.size(); i++) {
-        const auto [at, fresh] = sortOf.try_emplace({layer, s.kinds[s.kind[i]], s.stones.empty() ? "" : s.stones[s.stone[i]], s.variant[i]}, (int)sorts.size());
-        if (fresh) sorts.push_back(std::make_unique<Sort>(Sort{layer, s.kinds[s.kind[i]], s.stones.empty() ? "" : s.stones[s.stone[i]], s.variant[i]}));
+        const std::string stone = s.stones.empty() ? "" : s.stones[s.stone[i]], ore = s.ore.empty() || !s.ore[i] ? "" : s.ores[s.ore[i] - 1u];
+        const auto [at, fresh] = sortOf.try_emplace({layer, s.kinds[s.kind[i]], stone, ore, s.variant[i]}, (int)sorts.size());
+        if (fresh) sorts.push_back(std::make_unique<Sort>(Sort{layer, s.kinds[s.kind[i]], stone, ore, s.variant[i]}));
         b->sort.push_back(at->second);
       }
       b->used = frame, beds[key] = b, stage.touch();
     }, 0, {}};
   }
   Makers::Made shaped(double land, int sort, int lod, const Sort& of) {
-    auto t = facetThing(land, LAYERS[of.layer].id, of.kind, of.variant, of.stone, options.look, lod);
+    auto t = facetThing(land, LAYERS[of.layer].id, of.kind, of.variant, of.stone, options.look, lod, of.ore);
     if (!t) return {{}, 0, t.why};
     const auto c = std::make_shared<std::vector<Point>>(t->at.size() / 3);
     for (size_t i = 0; i < c->size(); i++) {
@@ -370,7 +371,7 @@ struct Facets::Inside {
     Sort& s = *sorts[(size_t)sort];
     if (s.asked[lod]) return;
     s.asked[lod] = true;
-    makers.ask({THING | (uint64_t)sort << 2 | (uint64_t)lod, away - 400, [this, sort, lod, layer = s.layer, kind = s.kind, stone = s.stone, variant = s.variant](double land) { return shaped(land, sort, lod, Sort{layer, kind, stone, variant}); }});
+    makers.ask({THING | (uint64_t)sort << 2 | (uint64_t)lod, away - 400, [this, sort, lod, layer = s.layer, kind = s.kind, stone = s.stone, ore = s.ore, variant = s.variant](double land) { return shaped(land, sort, lod, Sort{layer, kind, stone, ore, variant}); }});
   }
   /** The nearest there is to a level of a sort. */
   static int nearest(const Sort& s, int lod) {

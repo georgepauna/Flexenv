@@ -3,7 +3,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { inside, type P3, type Solid } from '../src/geom';
 import { LOOKS, type Look } from '../src/look';
 import type { Buffers } from '../src/mesh/types';
-import { registerRock, ROCK_VARIANTS, rockForm, rockMesh, rockOf, ROCKS, type RockForm } from '../src/rocks';
+import { ORES, registerRock, ROCK_VARIANTS, rockForm, rockMesh, rockOf, ROCKS, type RockForm } from '../src/rocks';
 import { surfaceInfo } from '../src/surface';
 
 const FORMS = [...ROCKS], STONES = ['granite', 'limestone', 'sandstone', 'slate', 'basalt', 'lava', 'chalk'], VARIANTS = [...Array(ROCK_VARIANTS).keys()], LEVELS = [0, 1, 2] as const;
@@ -239,6 +239,53 @@ describe('rocks', () => {
   });
 });
 
+describe('a rock that bears ore', () => {
+  const bearing = ORES.flatMap((o) => ['boulder', 'crag', 'outcrop', 'tor'].map((form, i) => ({ ore: o.id, form, stone: o.in[i % o.in.length][0] })));
+  it.each(bearing)('$form of $stone with $ore: is shut, keeps its size, and shows it from every side', ({ ore, form, stone }) => {
+    for (const v of VARIANTS) {
+      const lod = LEVELS[v % 3], look = LOOKS[(v + form.length) % LOOKS.length], plain = rockMesh(form, v, stone, { look, lod }), m = rockMesh(form, v, stone, { look, lod, ore }), { parts } = m.groups[0], what = `${form} ${v}, ${ore}, ${look.id}, level ${lod}`, { size } = rockOf(form, v);
+      expect(Object.keys(parts)).toEqual(ore === 'tin' ? ['stone', 'ore', 'vein'] : ['stone', 'ore']), expect(Object.keys(m.paints)).toEqual(Object.keys(parts));
+      expect(Object.values(parts).reduce((s, b) => s + b.index!.length / 3, 0)).toBe(m.triangles);
+      expect(m.triangles, what).toBeLessThanOrEqual(lod === 2 ? 450 : plain.triangles * 1.6 + 1500);
+      // (its parts together are one skin still: each edge gone along once each way)
+      const edges = new Set<string>(), seen = [0, 0, 0, 0, 0, 0, 0, 0];
+      let twice = 0, open = 0, area = 0, shows = 0;
+      for (const [name, b] of Object.entries(parts)) {
+        expect(b.color.every((c) => c > 0 && c <= 1), `colour of ${what}`).toBe(true);
+        expect([...b.position, ...b.normal, ...b.uv].every(Number.isFinite), what).toBe(true), expect(b.normal.length).toBe(b.position.length), expect(b.color.length).toBe(b.position.length);
+        for (let t = 0; t < b.index!.length; t += 3) {
+          const q = cornersOf(b, t), c = crossed(q), a = Math.sqrt(c[0] ** 2 + c[1] ** 2 + c[2] ** 2);
+          for (let k = 0; k < 3; k++) {
+            const e = `${q[k]}>${q[(k + 1) % 3]}`;
+            edges.has(e) ? twice++ : edges.add(e);
+          }
+          if (Math.min(q[0][1], q[1][1], q[2][1]) < 0) continue;
+          area += a;
+          if (name === 'stone') continue;
+          shows += a;
+          // (as wide as it is to an eye far off that way, whatever stands before it)
+          for (let i = 0; i < 8; i++) seen[i] += Math.max(0, c[0] * Math.cos((i * Math.PI) / 4) + c[2] * Math.sin((i * Math.PI) / 4)) / 2;
+        }
+      }
+      for (const e of edges) if (!edges.has(e.split('>').reverse().join('>'))) open++;
+      expect([open, twice], `edges open and gone twice, ${what}`).toEqual([0, 0]);
+      expect(shows / area, `how much of it is ore, ${what}`).toBeGreaterThan(0.004), expect(shows / area, what).toBeLessThan(0.36);
+      expect(Math.min(...seen) / (Math.sqrt(size[0] * size[2]) * size[1]), `ore seen from the side it is least seen from, ${what}`).toBeGreaterThan(0.001);
+      expect(rockOf(form, v).size).toBe(size);
+    }
+  });
+  it('is told from plain rock by its colour, and stands as the plain one does', () => {
+    const lum = (hex: string): number[] => [1, 3, 5].map((k) => parseInt(hex.slice(k, k + 2), 16));
+    for (const { ore, form, stone } of bearing) {
+      const m = rockMesh(form, 2, stone, { look: LOOKS[1], lod: 1, ore }), b = lum(surfaceInfo(stone).color);
+      // (tin by the quartz it lies in)
+      expect(Math.hypot(...lum((m.paints.vein ?? m.paints.ore).color).map((v, k) => v - b[k])), `${ore} in ${stone}`).toBeGreaterThan(60);
+      const wide = (x: Buffers[], k: number): number[] => x.reduce(([lo, hi], q) => q.position.reduce(([l, h], v, i) => (i % 3 === k ? [Math.min(l, v), Math.max(h, v)] : [l, h]), [lo, hi]), [Infinity, -Infinity]);
+      for (const k of [0, 1, 2]) wide(Object.values(m.groups[0].parts), k).forEach((v, i) => expect(Math.abs(v - wide(Object.values(rockMesh(form, 2, stone, { look: LOOKS[1], lod: 1 }).groups[0].parts), k)[i])).toBeLessThan(ore === 'flint' ? 0.25 : 1e-6));
+    }
+    expect(() => rockMesh('crag', 0, 'granite', { look: LOOKS[1], ore: 'gold' })).toThrow(/no ore "gold": there are copper, tin, iron, flint/);
+  });
+});
 describe('a form of one\'s own', () => {
   const mine: RockForm = { id: 'test-idol', label: 'Idol', says: 'Something somebody left', layer: 'rocks', size: [[1, 1.4], [2, 3], [1, 1.4]], sunk: 0.1, like: 'tor' };
   afterAll(() => void ROCKS.splice(0, ROCKS.length, ...FORMS));

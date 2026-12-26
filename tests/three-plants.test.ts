@@ -2,7 +2,7 @@
 // nothing is lost, doubled or left behind on the way.
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { groundAt, lookOf, makeHere, plan, rectangle, shape, strew, withGone, withWorks, type Land, type Maker, type Strewn } from '../src';
+import { groundAt, lookOf, makeHere, ORES, plan, rectangle, shape, strew, thingsNear, withGone, withWorks, type Land, type Maker, type Strewn } from '../src';
 import { coverAt } from '../src/land';
 import { SURFACE_IDS, surfaceInfo } from '../src/surface/ids';
 import { makeAir } from '../src/three/air';
@@ -11,6 +11,7 @@ import { thickAt } from '../src/three/grass';
 import { Pictures } from '../src/three/impostors';
 import { plantsView, type PlantsPiece } from '../src/three/plants';
 import { groundFar, QUALITIES, qualityOf, standsAt, type Frame, type Quality, type Stage } from '../src/three/types';
+import type { Standing } from '../src/scatter';
 import { now, stateOf } from '../src/sky';
 
 const kept = new Map<string, Land>(), m4 = new THREE.Matrix4();
@@ -67,7 +68,7 @@ const drawn = (p: PlantsPiece): Drawn[] => {
     const g = m.geometry, state = g.getAttribute('state'), each = (g.index?.count ?? g.getAttribute('position').count) / 3, shades: [number, number] = m.castShadow ? [castFrom(m, NEAR), castFrom(m, WIDE)] : [0, 0];
     let there = 0;
     for (let i = 0; i < m.count; i++) there += Math.abs(state.getY(i));
-    out.push({ name: m.name, lod: Number(m.name.split('/')[3]), n: m.count, shades, all: Math.max(m.count, ...shades), triangles: each * m.count, shadeTriangles: each * (shades[0] + shades[1]), casts: m.castShadow, there, mesh: m });
+    out.push({ name: m.name, lod: Number(m.name.split('/').at(-2)), n: m.count, shades, all: Math.max(m.count, ...shades), triangles: each * m.count, shadeTriangles: each * (shades[0] + shades[1]), casts: m.castShadow, there, mesh: m });
   });
   return out;
 };
@@ -244,6 +245,34 @@ describe('a wood', () => {
     const summer = await at(225), spring = await at(110), winter = await at(15), again = await at(225);
     expect([...spring].filter((m) => !summer.has(m)).length).toBeGreaterThan(0), expect(winter.size).toBeLessThan(summer.size * 0.9), expect(again.size).toBe(summer.size);
     piece.dispose();
+  });
+  it('shows the ore of each rock that bears any, from near and from far, and of no other', async () => {
+    const land = shape(plan({ place: 'moor', seed: 3, size: 512, country: { stone: 'granite' } }).model), { stage, piece, frame, run } = stand(land, spared('medium')), m = new THREE.Matrix4(), at = (x: number, z: number): string => `${x.toFixed(2)}/${z.toFixed(2)}`;
+    await run(frame(0, 0, 0.4, 3));
+    const rocks = new Map(thingsNear(land, 'rocks', 0, 0, 200).map((r) => [at(r.at[0], r.at[2]), r])), seen = new Map<Standing, Set<string>>(), levels = new Set<number>();
+    for (const d of drawn(piece).filter((x) => x.name.startsWith('rocks/'))) {
+      const ore = ORES.find((o) => d.name.split('/').includes(o.id)), { color } = d.mesh.material as THREE.MeshStandardMaterial;
+      if (ore && d.n) levels.add(d.lod);
+      for (let i = 0; i < d.n; i++) {
+        d.mesh.getMatrixAt(i, m);
+        const rock = rocks.get(at(m.elements[12], m.elements[14]));
+        if (!rock) continue;
+        expect(rock.ore, d.name).toBe(ore?.id), expect(d.name.split('/')[1]).toBe(rock.kind);
+        seen.set(rock, (seen.get(rock) ?? new Set()).add(color.getHexString()));
+      }
+    }
+    const bearing = [...seen].filter(([r]) => r.ore), plain = [...seen].filter(([r]) => !r.ore);
+    expect(bearing.length).toBeGreaterThan(5), expect(plain.length).toBeGreaterThan(bearing.length), expect(levels.size).toBeGreaterThan(1);
+    // (stone and ore each in a colour of their own, and the quartz of tin; plain rock in one)
+    for (const [r, colours] of bearing) expect(colours.size, r.id).toBe(r.ore === 'tin' ? 3 : 2);
+    for (const [r, colours] of plain) expect(colours.size, r.id).toBe(1);
+    // (and so does one that a game takes in its hand)
+    const tin = [...rocks.values()].find((r) => r.ore === 'tin')!, asked = [piece.thing(tin, 0), piece.thing({ ...tin, ore: undefined }, 0)];
+    let there = false;
+    void Promise.all(asked).then(() => (there = true));
+    while (!there) stage.make.run(performance.now() + 50), await new Promise((r) => setTimeout(r, 0));
+    const [ore, bare] = await Promise.all(asked);
+    expect(ore.children.length).toBe(3), expect(bare.children.length).toBe(1), ore.dispose(), bare.dispose(), piece.dispose();
   });
   it('goes on past the edge of the place, and far off is gone tree by tree, those first that stand close', async () => {
     const land = landOf('woodland', 9, 0.6), half = land.model.size[0] / 2, { stage, piece, frame, run } = stand(land, { ...spared('medium'), far: 700 }), f = frame(half - 30, 40, -1.5), far = stage.quality.far, e = f.camera.position;

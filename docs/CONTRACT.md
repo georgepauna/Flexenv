@@ -302,7 +302,7 @@ a swimmer's head, and `waveNormalOver` the way the water faces there.
 
 | | |
 |---|---|
-| `strew(land, layer, px, pz): Strewn` | everything of a layer (`trees` `under` `rocks` `stones` `small` `grass`) with its foot in a plot, as long lists of numbers: what each is, where, how large, turned and leaned; and of rocks and stones, of what (`stones[stone[i]]`, a surface: what a pick strikes there). A word that is no layer throws |
+| `strew(land, layer, px, pz): Strewn` | everything of a layer (`trees` `under` `rocks` `stones` `small` `grass`) with its foot in a plot, as long lists of numbers: what each is, where, how large, turned and leaned; and of rocks and stones, of what (`stones[stone[i]]`, a surface: what a pick strikes there); of rocks also what they bear (`ore[i]`, [below](#ore)). A word that is no layer throws |
 | `thingsNear(land, layer, x, z, r)`, `thingOf(land, id)` | the same as one object a thing, the nearest first; one by its id |
 | `treesOver(land, x, z): [shut, high]` | how much of the sky the crowns shut out, 0 to 1, and how high they stand, metres: from how the woods are laid out, so it costs little and strews nothing |
 | `parcelsOf(land)` | the fields, with more than `derive` tells of them: `turn` of the furrows, `level` of a terrace |
@@ -323,6 +323,24 @@ thing, or none: a number is that of a try of the rule's in its plot, and other r
 
 - `gone` goes by the place and not by the id: each entry takes the one thing of its layer that stands nearest, within half a metre, whatever its kind; where nothing stands there now it takes nothing and does no harm.
 - Which thing is there now is what `thingsNear` says for half a metre: the first of the same `kind` is the one that was meant, and if there is none it is gone with the old rules.
+
+### Ore
+
+About one in six of the boulders, crags, outcrops and tors bears something a game can win from it, by the stone it is of:
+
+| `ore` | In | What one sees |
+|---|---|---|
+| `copper` | granite, slate, red rock | a green vein, and green stains that run down from it |
+| `tin` | granite, slate | dark glittering seams in veins of white quartz |
+| `iron` | sandstone, limestone | bands of rust red along the beds |
+| `flint` | chalk | rows of black lumps |
+
+`thingsNear` and `thingOf` give it as `ore`, a word, which is missing where a rock bears nothing. In a plot of `strew` it is a number a rock: 0 for nothing, else `ORES[ore[i] - 1]`. Basalt, lava, ice, loose stones and faces of the land's own rock bear none.
+It goes by the rock's id and the seed of the place, so it holds as long as the id does, and nothing stands or lies otherwise for it. How much is in a rock, and what is left of it, is the game's to say:
+
+- A rock that is emptied can be taken away (`withGone`), or give way to a plain one: take it, and `put` one of the same `kind`, `variant`, `turn` and `scale` in its place. **What is put there bears none.**
+- `thing({ kind, stone, ore })` draws one by itself, and `rockMesh(form, variant, stone, { look, ore })` gives its mesh, of any form and stone. It has a part for the stone, one for the ore and with tin one for the quartz, each with its paint.
+- Where few great rocks lie there is little ore. Of 337 walks of 420 m over granite in 18 kinds of place, 297 went by two rocks or more with copper or tin: all of those on a moor, in highlands and mountains, two in three over meadows. Look with `thingsNear` before a quest needs some.
 
 ## Edges to climb: `ledgesIn`
 
@@ -568,7 +586,7 @@ bringOwn({                                                        // before the 
 });
 ```
 
-It changes what is seen and nothing else: how large a plant is, what of it stops a body and how a foot sounds stay as `plantOf`, `rockOf` and `surfaceInfo` have them, so an authored thing should fill that size, and a texture should come out, in the mean, near the surface's `color`, which is what far ground is painted in.
+It changes what is seen and nothing else: how large a plant is, what of it stops a body and how a foot sounds stay as `plantOf`, `rockOf` and `surfaceInfo` have them, so an authored thing should fill that size (a rock's maker is told in `ore` what it should show), and a texture should come out, in the mean, near the surface's `color`, which is what far ground is painted in.
 A worker has no part in it: what the game draws itself is asked for on the thread that brought it.
 
 ## In C++, and on a server
@@ -595,7 +613,7 @@ const std::vector<flexenv::Collider> solid = *flexenv::collidersIn(place, game.b
 | `floorAt(place, x, z, from, state, own)` | what a body stands on that comes from height `from`, with floors of the game's own |
 | `collidersIn`, `ledgesIn` | what stops a body in a rectangle, and what it can get up onto. A `Collider` has the fields of every shape, and those of its own are filled |
 | `derive` | bounds, marks with the `spawn`, parcels with their gates, rivers, lakes, crossings |
-| `thingsNear(place, x, z, radius, layers)`, `thingOf(place, id)` | [what stands and grows](#what-stands-and-grows) there, the nearest first, of the layers that are named or of all; one thing by its id |
+| `thingsNear(place, x, z, radius, layers)`, `thingOf(place, id)` | [what stands and grows](#what-stands-and-grows) there, the nearest first, of the layers that are named or of all; one thing by its id. A rock says in `stone` what it is of and in `ore` [what it bears](#ore) |
 | `setGone(place, gone)`, `setWorks(place, works)` | makes the place the one from which all of this is gone, or on which all of this is built (`withGone`, `withWorks`), and gives the boxes in which it may now be other |
 | `modelOf(place)` | the model as it is now, to be stored |
 
@@ -611,7 +629,7 @@ gone.pop_back(), flexenv::setGone(place, gone);                                 
 ```
 
 Both take **the whole list each time**, and what no longer is in it comes back. They change the place of the thread that calls: another thread, a server or another player's device does the same with its own, and has the same land for it.
-A `flexenv::View` has both calls too, for its place and its threads together. It draws no plants and no rocks yet, so what is felled or put there is gone or there in the land, and not to be seen in it.
+A `flexenv::View` has both calls too, for its place and its threads together. It draws no plants and no rocks yet, so what is felled or put there is gone or there in the land, and not to be seen in it, and neither is ore.
 In a place that is already in use, one thing more that is gone takes 0.2 ms (1.5 ms with 10 000 gone before it), a stump 0.1 to 2 ms, a yard for a house 0.1 to 1.5 ms. What is near is asked first in some 10 ms
 without `grass`, which is most of what stands (some 100 to 300 ms with it), again in 0.3 ms, and in 6 ms where something was just taken.
 

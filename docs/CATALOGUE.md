@@ -1363,6 +1363,17 @@ Shapes. What they are of is the rock of the place, unless said.
 | Dry-stone wall: `drystone` | A length of the wall round a field, laid without mortar, stones on edge along its top | stones | 1.36 to 1.44 × 0.93 to 0.98 × 0.62 to 0.7 | the place’s |
 | Splinters of ice: `iceshard` | Broken ice that stands on end | stones | 0.4 to 1.3 × 0.25 to 0.95 × 0.35 to 1.1 | `ice` |
 
+### Ore
+
+What a boulder, a crag, an outcrop or a tor may bear, by the stone it is of: one in six does. `thingsNear` says which.
+
+| Ore |  | In |
+| --- | --- | --- |
+| Copper: `copper` | A green vein, and green stains that run down the rock from it | `granite`, `slate`, `redrock` |
+| Tin: `tin` | Dark glittering seams in veins of white quartz | `granite`, `slate` |
+| Iron: `iron` | Bands of rust red along the beds of the rock | `sandstone`, `limestone` |
+| Flint: `flint` | Rows of black lumps | `chalk` |
+
 ## Surfaces
 
 What ground is made of, and what a game is told of it: how it holds a foot, how fast one goes on it, how far one sinks, the sound of a step.

@@ -10,6 +10,7 @@ import { dressed } from './dress';
 import { bodyOf, type Hand } from './body';
 import { within, type Field, type Planes } from './field';
 import { bonesOf, rockForm, type Bones } from './forms';
+import { laced, lodeOf, parted } from './ore';
 import { skinOf, whole, type Skin } from './skin';
 import { natureOf } from './stone';
 import { thinned } from './thin';
@@ -127,6 +128,8 @@ export function meshOf(id: string, variant: number, stone: string, o: RockOption
   }
   sized(skin, b);
   if (!each) levelled(skin, b, cell);
+  const lode = o.ore ? lodeOf(o.ore, id, variant, b.size) : null, lace = lode && laced(lode, skin, lod === 0 && !o.look.facet ? 1 : 0, lod === 2);
+  if (lace) skin = lace.skin;
   const s = Math.min(X, H, Z), e1 = s * 0.05, e2 = s * 0.16, e3 = s * 0.42, own = (x: number, y: number, z: number): number => Math.min(d(x, y, z), form.floats ? 1e9 : y + e2 * 0.5), glow = paint.kind === 'ice' || paint.kind === 'glass', stripes = k.stripes, shut = (a: number, e: number): number => clamp(1 - a / e);
   const buffers: Buffers = dressed(skin, {
     crease: each ? (id === 'shingle' ? 0.2 : 0.94) : creaseOf(o.look), facet: o.look.facet, smooth: !each && o.look.surface !== 'ink' ? { d, by: cell, share: clamp(1.15 - o.look.rough * 1.6) } : undefined,
@@ -137,5 +140,6 @@ export function meshOf(id: string, variant: number, stone: string, o: RockOption
       return glow ? [clamp(v - 0.45 * dark, 0.1, 1), clamp(v - 0.1 * dark, 0.2, 1), clamp(v + 0.12 * dark, 0.3, 1)] : [v, v, v];
     },
   });
-  return { groups: [{ name: id, layer: paint.kind === 'ice' ? 'ice' : 'rock', parts: { stone: buffers } }], paints: { stone: paint }, triangles: skin.tri.length / 3, lod };
+  const { parts, paints } = lace ? parted(buffers, lace, lode!, paint, o.look.facet) : { parts: { stone: buffers }, paints: { stone: paint } };
+  return { groups: [{ name: id, layer: paint.kind === 'ice' ? 'ice' : 'rock', parts }], paints, triangles: skin.tri.length / 3, lod };
 }

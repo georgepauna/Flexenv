@@ -29,11 +29,13 @@ struct Strewn {
   /** Of rocks and stones: what each is of, a surface, by its place in `stones`. */
   Opt<List<Str>> stones;
   Opt<Bytes> stone;
+  /** Of rocks: what each bears that a game can win from it, one more than its place in `ORES`; 0 for nothing. */
+  Opt<Bytes> ore;
   /** Names of things that were put there (`Work` of kind `put`), by their place in the lists. */
   Opt<std::map<int, Str>> names;
   Side side;
 };
-FIELDS(Strewn, layer, px, pz, count, kinds, kind, variant, at, turn, scale, lean, tint, number, stones, stone, names)
+FIELDS(Strewn, layer, px, pz, count, kinds, kind, variant, at, turn, scale, lean, tint, number, stones, stone, ore, names)
 /** Plots are kept, some hundreds of them, and let go again: whoever has this has the plot. */
 using StrewnPtr = std::shared_ptr<const Strewn>;
 /** Where the numbers of what is not wild begin: rows of crops, the hedges and walls round fields, and what was put there. */
@@ -50,8 +52,10 @@ struct Standing {
   double tint = 0;
   /** What it is of, if it is a rock: a surface. */
   Opt<Str> stone;
+  /** What it bears, if it is a rock that bears any: an id of `ORES`. */
+  Opt<Str> ore;
 };
-FIELDS(Standing, id, layer, kind, variant, at, turn, scale, lean, tint, stone)
+FIELDS(Standing, id, layer, kind, variant, at, turn, scale, lean, tint, stone, ore)
 /** `trees.3.-2.17`, or the name a thing was put there by. */
 inline Str idOf(const Strewn& s, int i) {
   if (s.names) if (const auto it = s.names->find(i); it != s.names->end()) return it->second;

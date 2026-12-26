@@ -54,7 +54,7 @@ export function strewAround(land: Land, layer: Layer, px: number, pz: number): S
     keep.forEach((i, q) => { for (let c = 0; c < per; c++) to[(n + q) * per + c] = from[i * per + c]; });
     return to;
   };
-  const s: Strewn = { layer, px, pz, count: all, kinds, kind: list((x) => x.kind, 1), variant: list((x) => x.variant, 1), at: list((x) => x.at, 3), turn: list((x) => x.turn, 1), scale: list((x) => x.scale, 1), lean: list((x) => x.lean, 2), tint: list((x) => x.tint, 1), number: list((x) => x.number, 1), ...(out.stone ? { stones, stone: list((x) => x.stone!, 1) } : {}), ...(own?.names ? { names: own.names } : {}) };
+  const s: Strewn = { layer, px, pz, count: all, kinds, kind: list((x) => x.kind, 1), variant: list((x) => x.variant, 1), at: list((x) => x.at, 3), turn: list((x) => x.turn, 1), scale: list((x) => x.scale, 1), lean: list((x) => x.lean, 2), tint: list((x) => x.tint, 1), number: list((x) => x.number, 1), ...(out.stone ? { stones, stone: list((x) => x.stone!, 1) } : {}), ...(out.ore ? { ore: list((x) => x.ore!, 1) } : {}), ...(own?.names ? { names: own.names } : {}) };
   for (let k = n; k < all; k++) {
     // (the wide raster does not know the ground's small unevenness as the place has it: each is set down on what is walked)
     const x = s.at[k * 3], z = s.at[k * 3 + 2], on = groundAt(w, x, z);

@@ -7,6 +7,7 @@ import type { Rock, RockForm, RockMesh, RockOptions } from './types';
 
 export * from './types';
 export { rockForm, ROCKS } from './forms';
+export { ORES, type Ore } from './ore';
 const kept = new Map<string, Rock>(), own = new Map<string, RockMesh>();
 /** What a rock takes up, whatever it is of and however it is drawn. Kept and given again: not to be written in. */
 export function rockOf(form: string, variant: number): Rock {

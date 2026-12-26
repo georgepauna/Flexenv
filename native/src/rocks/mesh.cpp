@@ -4,6 +4,7 @@
 #include "body.h"
 #include "cut.h"
 #include "dress.h"
+#include "ore.h"
 #include "thin.h"
 
 namespace env::rocks {
@@ -186,6 +187,13 @@ Mesh meshOf(const Str& id, int variant, const Str& stone, const RockOptions& o) 
   }
   sized(skin, b);
   if (!list) levelled(skin, b, cell);
+  Opt<Lode> lode;
+  Bytes lace;
+  if (o.ore) {
+    lode.emplace(lodeOf(*o.ore, id, variant, b.size));
+    Laced l = laced(*lode, skin, lod == 0 && !o.look.facet ? 1 : 0, lod == 2);
+    skin = std::move(l.skin), lace = std::move(l.of);
+  }
   const double s = min(X, H, Z), e1 = s * 0.05, e2 = s * 0.16, e3 = s * 0.42, stripes = k.stripes;
   const bool floats = form.floats && *form.floats, glow = paint.kind == "ice" || paint.kind == "glass";
   const auto own = [&](double x, double y, double z) { return min(d(x, y, z), floats ? 1e9 : y + e2 * 0.5); };
@@ -200,9 +208,12 @@ Mesh meshOf(const Str& id, int variant, const Str& stone, const RockOptions& o) 
   Dressing how{.crease = list ? (id == "shingle" ? 0.2 : 0.94) : creaseOf(o.look), .facet = o.look.facet, .smooth = {}, .tint = tint};
   if (!list && o.look.surface != "ink") how.smooth.emplace(Dressing::Smooth{d, cell, clamp(1.15 - o.look.rough * 1.6)});
   Group group{.name = id, .layer = paint.kind == "ice" ? "ice" : "rock", .parts = {}, .palette = {}};
-  group.parts["stone"] = dressed(skin, how);
   Mesh mesh;
-  mesh.groups.push_back(std::move(group)), mesh.paints["stone"] = paint, mesh.triangles = static_cast<int>(skin.tri.size() / 3), mesh.lod = lod;
+  if (lode) {
+    Parted p = parted(dressed(skin, how), lace, *lode, paint, o.look.facet);
+    group.parts = std::move(p.parts), mesh.paints = std::move(p.paints);
+  } else group.parts["stone"] = dressed(skin, how), mesh.paints["stone"] = paint;
+  mesh.groups.push_back(std::move(group)), mesh.triangles = static_cast<int>(skin.tri.size() / 3), mesh.lod = lod;
   return mesh;
 }
 

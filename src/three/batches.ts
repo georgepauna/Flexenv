@@ -53,12 +53,13 @@ export function variantsOf(layer: Layer, q: Quality): [number, number, number] {
   return [Math.min(at[0], most), small || most < 3 ? 1 : Math.min(at[1], most), 1];
 }
 
-/** What is drawn as one: a species, or a form of rock in a kind of stone. */
+/** What is drawn as one: a species, or a form of rock in a kind of stone, by what it bears. */
 export interface Sort {
   key: string;
   layer: Layer;
   kind: string;
   stone: string;
+  ore: string;
   /** Metres across, high and deep of each variant at scale 1: a level that tells fewer apart stretches the one it has to the size of the other. */
   size: [number, number, number][];
   ranges: Ranges;
@@ -92,13 +93,14 @@ export const outNow = (turns: NonNullable<Paint['turns']>, year: number): boolea
 /** Milliseconds after which a shape that nothing has been drawn with is let go. */
 const IDLE = 60000;
 const isRock = (layer: Layer): boolean => layer === 'rocks' || layer === 'stones';
-export function sortOf(layer: Layer, kind: string, stone: string, q: Quality): Sort {
+export const sortKey = (layer: Layer, kind: string, stone: string, ore: string): string => `${layer}/${kind}/${stone}${ore && `/${ore}`}`;
+export function sortOf(layer: Layer, kind: string, stone: string, q: Quality, ore = ''): Sort {
   const size = Array.from({ length: isRock(layer) ? ROCK_VARIANTS_AT[0] : VARIANTS }, (_, v): Sort['size'][0] => {
     if (isRock(layer)) return rockOf(kind, v).size;
     const p = plantOf(kind, v);
     return [Math.max(p.crown * 2, 0.02), Math.max(p.height, 0.02), Math.max(p.crown * 2, 0.02)];
   }), high = size.reduce((s, x) => s + (isRock(layer) ? Math.max(x[1], (x[0] + x[2]) / 2) : Math.max(x[1], x[0] * 0.6)), 0) / size.length;
-  return { key: `${layer}/${kind}/${stone}`, layer, kind, stone, size, ranges: rangesOf(layer, high, q), variants: variantsOf(layer, q), held: [] };
+  return { key: sortKey(layer, kind, stone, ore), layer, kind, stone, ore, size, ranges: rangesOf(layer, high, q), variants: variantsOf(layer, q), held: [] };
 }
 
 // ---- what the eye sees ----
@@ -334,7 +336,7 @@ export class Shelf {
     const { sort: s, lod, variant } = b, { look, make } = this.stage, age = (b.asked = this.age);
     this.coming++;
     // (a maker that goes on when this is taken down does nothing more for it)
-    const still = (): number => (this.lost ? Infinity : near), asked: Promise<Mesh> = isRock(s.layer) ? make.ask('rock', { form: s.kind, variant, stone: s.stone, lod, look }, still) : make.ask('plant', { species: s.kind, variant, lod, look }, still);
+    const still = (): number => (this.lost ? Infinity : near), asked: Promise<Mesh> = isRock(s.layer) ? make.ask('rock', { form: s.kind, variant, stone: s.stone, ...(s.ore ? { ore: s.ore } : {}), lod, look }, still) : make.ask('plant', { species: s.kind, variant, lod, look }, still);
     asked.then((m) => {
       if (this.lost || age !== this.age) return;
       const parts = this.partsOf(m, s, lod);

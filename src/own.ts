@@ -17,7 +17,7 @@ export interface OwnArt {
   leaves?: Record<string, (o: MapOptions) => Omit<LeafPicture, 'size'> | null>;
   /** The shape of a plant, by its species, and of a rock, by its form. */
   plants?: Record<string, (variant: number, o: Required<PlantOptions>) => Mesh | null>;
-  rocks?: Record<string, (variant: number, stone: string, o: Required<RockOptions>) => Mesh | null>;
+  rocks?: Record<string, (variant: number, stone: string, o: RockOptions & Required<Pick<RockOptions, 'lod'>>) => Mesh | null>;
 }
 type Kind = keyof OwnArt;
 const kept: { [K in Kind]-?: Map<string, NonNullable<OwnArt[K]>[string]> } = { surfaces: new Map(), leaves: new Map(), plants: new Map(), rocks: new Map() };

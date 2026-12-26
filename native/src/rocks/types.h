@@ -34,7 +34,8 @@ struct Rock {
 };
 FIELDS(Rock::Top, outline, y)
 FIELDS(Rock, form, variant, size, solids, tops)
-struct RockOptions { Look look; int lod = 0; };
+/** `ore`: what it bears, an id of `ORES`. */
+struct RockOptions { Look look; int lod = 0; Opt<Str> ore = {}; };
 inline constexpr int ROCK_VARIANTS = 6, ROCK_VARIANTS_AT[3] = {6, 3, 1};
 
 }  // namespace env
