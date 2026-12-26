@@ -1,8 +1,10 @@
 // The sky as half a ball, and what closes it below: its colours at its points, a cloth of triangles over it (`shards.ts`).
 import type { P3, V2 } from '../geom';
 
-/** Squares along the side of the sheet that is folded over the sky, and along that of a shut one, which has clouds told at its points; and ways between points of the cloth to one radian along the horizon: overhead, where few look, it is half as many. */
-const OPEN = 20, SHUT = 40, CLOTHED = 44;
+/** Squares along the side of the sheet that is folded over the sky, and along that of a shut one, which has clouds told at its points. */
+const OPEN = 20, SHUT = 40;
+/** Ways between points of the cloth to one radian along the horizon; overhead, where few look, it is half as many. In a picture half as wide again as it is high, that takes in 55 degrees upright, an edge is 4.4 % of the width on the whole. */
+export const CLOTHED = 25;
 export interface SkyFacets {
   /** Three a vertex: the way there from the eye, a unit vector. */
   at: Float32Array;

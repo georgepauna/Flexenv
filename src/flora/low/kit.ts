@@ -43,7 +43,8 @@ export function light(hex: string): P3 {
   return c;
 }
 const hexOf = (c: P3): string => '#' + c.map((v) => Math.round(clamp(v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1 / 2.4) - 0.055) * 255).toString(16).padStart(2, '0')).join('');
-const blend = (a: string, b: string, t: number): string => hexOf(between(light(a), light(b), t));
+/** A colour so far from one to another. */
+export const blend = (a: string, b: string, t: number): string => hexOf(between(light(a), light(b), t));
 /** The tint that makes paint `on` look like `c`. */
 export const ratio = (c: string, on: string): P3 => {
   const a = light(c), b = light(on);

@@ -2,9 +2,10 @@
 
 namespace env::facet {
 namespace {
-/** Squares along the side of the sheet that is folded over the sky, and along that of a shut one, which has clouds told at its points; and ways between points of the cloth to one radian along the horizon: overhead, where few look, it is half as many. */
+/** Squares along the side of the sheet that is folded over the sky, and along that of a shut one, which has clouds told at its points. */
 constexpr int OPEN = 20, SHUT = 40;
-constexpr double CLOTHED = 44;
+/** Ways between points of the cloth to one radian along the horizon; overhead, where few look, it is half as many. In a picture half as wide again as it is high, that takes in 55 degrees upright, an edge is 4.4 % of the width on the whole. */
+constexpr double CLOTHED = 25;
 /** As a ball is seen from its lowest point on a sheet over it: what is as long as it is wide stays so. */
 V2 onOf(const P3& w) { return {w[0] / (1 + w[1]) * CLOTHED, w[2] / (1 + w[1]) * CLOTHED}; }
 }  // namespace

@@ -8,7 +8,7 @@ import { noise3 } from '../../noise';
 import { hash, roll2, stream } from '../../rng';
 import { registerGrower } from '../registry';
 import type { Grower, Plant, Species } from '../types';
-import { about, add, apart, arc, between, button, dot, dyed, GOLD, grey, hoop, Kit, long, mass, skin, spray, square, UP, way } from './kit';
+import { about, add, apart, arc, between, blend, button, dot, dyed, GOLD, grey, hoop, Kit, long, mass, skin, spray, square, UP, way } from './kit';
 import { DRESS } from './species';
 
 interface Tip {
@@ -403,7 +403,10 @@ const shrub: Grower = {
       drawTwigs(k, b, leaves, Math.min(cards, Math.floor((k.at(1490, 348, 0) - k.spent) / 2)), { open: p.open, aspect: p.aspect, hang: p.hang ?? 0 });
       return k.mesh({ ...b.plant, boughs: k.at(0.98, 0.98, 0.965) });
     }
-    const leaves = k.leaves({ surface: 'leaf' }), f = d.flower, bloom = f && (f.share ?? 0) > 0.5, flowers = f && k.part('flowers', { color: f.color, ...(f.turns ? { turns: s.leaves[3] ? f.turns : [f.turns[0], f.turns[1], f.turns[2], null] } : {}), share: (f.share ?? 0.1) * (bloom || p.head ? 1 : 0.4), kind: 'matte' });
+    const leaves = k.leaves({ surface: 'leaf' }), f = d.flower, bloom = f && (f.share ?? 0) > 0.5;
+    // (a triangle of white blossom is as large as many flowers with the leaves between them, or it is a hole that the sky shows through)
+    const white = look.leaves === 'shards' && !!f && !bloom && !p.head && parseInt(f.color.slice(5), 16) > 200, among = (c: string, q: number): string => (white ? blend(s.leaves[q] ?? c, c, 0.2) : c);
+    const flowers = f && k.part('flowers', { color: among(f.color, 1), ...(f.turns ? { turns: f.turns.map((c, q) => (c === null || (q === 3 && !s.leaves[3]) ? null : among(c, q))) as NonNullable<typeof f.turns> } : {}), share: (f.share ?? 0.1) * (bloom || p.head ? 1 : 0.4), kind: 'matte' });
     if (lod === 2 && (p.sheaf || p.head)) {
       // (what bristles near by bristles far off)
       const H = b.plant.height, l = p.sheaf ? some(b.limbs, 11).map((q) => [q.line[0], q.line[q.line.length - 1]]) : Array.from({ length: 8 }, (_, i): P3[] => { const u = Math.sqrt((i + 0.5) / 8), o = way(i * GOLD); return [[o[0] * u * b.plant.crown * 0.5, H * 0.3, o[2] * u * b.plant.crown * 0.5], [o[0] * u * b.plant.crown, H * lerp(1, 0.7, u), o[2] * u * b.plant.crown]]; });
@@ -450,7 +453,7 @@ const shrub: Grower = {
         flowers!.moves = [swayAt(b, at[1]), 0, roll2(k.seed, i, 57)], (flowers!.tint = v);
         if (p.head) { const d = unit(add(out, UP, 0.9)), l = b.plant.height * p.head * lerp(0.75, 1.15, roll2(k.seed, i, 59)); leaves.moves = flowers!.moves, leaves.tube([add(at, d, -l * 0.1), add(at, d, l * 0.38)], [0.012, 0.012], 3), flowers!.tube([add(at, d, l * 0.35), add(at, d, l * 0.55), add(at, d, l)], [0.01, l * 0.13, 0], lod ? 3 : 5, undefined, (q) => grey(1 + 0.1 * q)); }
         else if (f.umbel) button(flowers!, at, unit(add(UP, out, 0.6)), z * 2, lod ? 5 : 8, 0.28, grey(0.84));
-        else button(flowers!, at, out, z, cut ? 3 : lod ? 4 : 6, f.berry ? 0.9 : 0.55, grey(0.84));
+        else button(flowers!, at, out, z, cut ? 3 : lod ? 4 : 6, f.berry ? 0.9 : white ? 0.35 : 0.55, grey(0.84));
       });
     }
     return k.mesh({ ...b.plant, boughs: k.at(0.98, 0.98, 0.965) });

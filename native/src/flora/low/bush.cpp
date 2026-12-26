@@ -609,10 +609,13 @@ Mesh shrubMesh(const Species& s, int variant, const PlantOptions& of) {
   Sink& leaves = k.leaves("leaf");
   const bool bloom = f && orElse(f->share, 0) > 0.5, head = p.head != 0;
   Sink* flowers = nullptr;
+  // (a triangle of white blossom is as large as many flowers with the leaves between them, or it is a hole that the sky shows through)
+  const bool white = look.leaves == "shards" && f && !bloom && !head && std::stoi(Str(f->color.substr(5)), nullptr, 16) > 200;
   if (f) {
+    const auto among = [&](const Str& c, size_t q) -> Str { return white ? blend(s.leaves[q] ? Str(*s.leaves[q]) : c, c, 0.2) : c; };
     Opt<Year> turns = f->turns;
-    if (turns && !s.leaves[3]) (*turns)[3].reset();
-    flowers = &k.part("flowers", {{.color = f->color, .varies = {}, .turns = turns, .kind = "matte"}, orElse(f->share, 0.1) * (bloom || head ? 1 : 0.4)});
+    if (turns) for (size_t q = 0; q < 4; q++) if ((*turns)[q]) { if (q == 3 && !s.leaves[3]) (*turns)[q].reset(); else (*turns)[q] = among(Str(*(*turns)[q]), q); }
+    flowers = &k.part("flowers", {{.color = among(Str(f->color), 1), .varies = {}, .turns = turns, .kind = "matte"}, orElse(f->share, 0.1) * (bloom || head ? 1 : 0.4)});
   }
   Sink& petals = flowers ? *flowers : leaves;
   if (lod == 2 && (p.sheaf != 0 || head)) {
@@ -702,7 +705,7 @@ Mesh shrubMesh(const Species& s, int variant, const PlantOptions& of) {
         leaves.moves = petals.moves, leaves.tube({add(at, up, -l * 0.1), add(at, up, l * 0.38)}, {0.012, 0.012}, 3);
         petals.tube({add(at, up, l * 0.35), add(at, up, l * 0.55), add(at, up, l)}, {0.01, l * 0.13, 0}, lod ? 3 : 5, nullptr, [](int q) { return grey(1 + 0.1 * q); });
       } else if (f->umbel) button(petals, at, unit(add(UP, out, 0.6)), z * 2, lod ? 5 : 8, 0.28, grey(0.84));
-      else button(petals, at, out, z, cut ? 3 : lod ? 4 : 6, f->berry ? 0.9 : 0.55, grey(0.84));
+      else button(petals, at, out, z, cut ? 3 : lod ? 4 : 6, f->berry ? 0.9 : white ? 0.35 : 0.55, grey(0.84));
       i++;
     }
   }
