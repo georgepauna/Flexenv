@@ -342,6 +342,21 @@ function upon(list: Clump[], seed: number, n: number, low: number): { at: P3; ou
   return found;
 }
 
+/** A splinter of three corners that stands up out of what it grows from, dark at its foot. */
+function splinter(k: Kit, b: Bush, out: Sink, foot: P3, up: P3, l: number, wide: number, i: number, v: number): void {
+  const side = about(square(up), up, roll2(k.seed, i, 71) * TAU), face = unit(add(cross(side, up), UP, 0.5)), s0 = swayAt(b, Math.max(0, foot[1])), n = out.count;
+  for (const q of [-0.5, 0.5]) out.vertex(add(foot, side, wide * q), face, [q + 0.5, 0], grey(v * 0.55), [s0, 0, 0.5]);
+  out.vertex(add(foot, up, l), face, [0.5, 1], grey(v * 1.1), [s0 + 0.02, 0.02, roll2(k.seed, i, 72)]), out.tri(n, n + 1, n + 2);
+}
+/** What is no higher than a knee, of shards: no lump, but an open tuft of splinters that point up, and at its edge outward. `bloom`: how many in ten are of its flowers. */
+function tuft(k: Kit, b: Bush, leaves: Sink, flowers: Sink | undefined, bloom: number): void {
+  const n = k.at(120, 44, 15), H = b.plant.height, R = b.plant.crown;
+  for (let i = 0; i < n; i++) {
+    const u = Math.sqrt((i + 0.5) / n), o = way(i * GOLD), roll = (q: number): number => roll2(k.seed, i, q), l = H * lerp(1.15, 0.7, u * u) * (0.7 + 0.5 * roll(73));
+    splinter(k, b, flowers && roll(74) * 10 < bloom ? flowers : leaves, [o[0] * u * R * 0.85, -0.02, o[2] * u * R * 0.85], unit(add(add(UP, o, u * 0.75), way(roll(75) * TAU), 0.32)), l, Math.min(l * k.at(0.5, 0.5, 0.9), R * k.at(0.2, 0.33, 0.9)) * (0.75 + 0.5 * roll(76)), i, 1.25 + 0.3 * roll(77));
+  }
+}
+
 /** Whether a bush is known from afar by its flowers' own shapes: a heath that is all bloom, spikes that stand above the leaves. */
 const whole = (f: { share?: number }, p: Record<string, number>): boolean => (f.share ?? 0) > 0.5 || !!p.head;
 
@@ -396,6 +411,11 @@ const shrub: Grower = {
       if (f) for (let i = 0; i < k.at(58, 16, 0); i++) { const l = show[i % show.length].line, t = lerp(3, 7.7, roll2(k.seed, i, 28)), q = Math.min(7, Math.floor(t)), at = between(l[q], l[q + 1], t - q), o = way(i * GOLD, 0.2); flowers!.moves = [swayAt(b, at[1]), 0, 0.5], button(flowers!, add(at, o, b.plant.height * 0.024), o, f.size * k.at(0.36, 0.5, 0), 5, 0.7, grey(0.85)); }
       return k.mesh({ ...b.plant, boughs: k.at(0.98, 0.98, 0.965) });
     }
+    if (look.leaves === 'shards' && s.height[1] <= 1 && !p.head) {
+      // (what sheds its leaves has its wood in it, or nothing were left in winter)
+      if (d.bare) drawStems(k, b, bark, k.at(Math.min(p.show, 10), Math.min(p.show, 5), 0));
+      return tuft(k, b, leaves, flowers, bloom ? 4.5 : 0), k.mesh({ ...b.plant, boughs: k.at(0.98, 0.98, 0.965) });
+    }
     const great = clumps(b, k.at(p.lumps, Math.min(p.lumps, b.own ? 5 : 3), s.clear > 0.1 ? 2 : 3), p);
     // (small puffs on the shoulders of the great ones: a crown of a few balls alone is a bunch of balloons)
     const list = lod || b.own || look.facet ? great : [...great, ...upon(great, hash(k.seed, 'puffs'), 8, 0.05).map(({ at, out }, i): Clump => { const r = great[i % great.length].size[0] * lerp(0.36, 0.52, roll2(k.seed, i, 64)); return { at: add(at, out, -r * 0.45), size: [r, r * 0.85, r] }; })];
@@ -408,6 +428,8 @@ const shrub: Grower = {
     const fine = (i: number): number => (lod || (look.facet && i) || k.spent + 300 + 70 * (list.length - i) + (f ? 220 : 0) > 1480 ? 1 : 2), rough = look.facet ? 0.3 : 0.09;
     if (bloom) drawMasses(k, b, flowers!, list.filter((_, i) => i % 3 !== 1), fine, rough, list), drawMasses(k, b, leaves, list.filter((_, i) => i % 3 === 1), fine, rough, list);
     else drawMasses(k, b, leaves, list, fine, rough);
+    // (and out of the skin of what is higher some stand, or it would be a boulder)
+    if (look.leaves === 'shards' && !p.head) upon(list, hash(k.seed, 'splinters'), k.at(44, 12, Math.min(8, 40 - k.spent)), 0).forEach(({ at, out }, i) => { const l = b.plant.height * k.at(1, 0.7, 0.9) * lerp(0.13, 0.26, roll2(k.seed, i, 78)); splinter(k, b, leaves, add(at, out, -l * 0.25), unit(add(add(out, UP, 0.8), way(roll2(k.seed, i, 79) * TAU), 0.3)), l, l * k.at(0.42, 0.7, 1.1), i, 1); });
     // (what is white in May and black in September is not drawn where one tint has to do for all the year)
     if (f && !bloom && (!lod || !f.turns || p.head)) {
       // (on a crumpled skin a round button is a ball that somebody threw there: twice as many small splinters)

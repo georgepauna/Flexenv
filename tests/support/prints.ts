@@ -124,7 +124,7 @@ export const MAKES: Record<string, { does: (q: Ask, land?: Land) => unknown; apa
     if (q.of === 'cloth') return env.shardCloth(q.side);
     if (q.of === 'cloud') return env.cloudFacets(q.which, q.cuts);
     const o = { look: env.lookOf(q.look), lod: Math.min(q.lod, 2) }, m = q.of === 'rock' ? env.rockMesh(q.id, q.variant, q.stone, o as never) : env.plantMesh(q.id, q.variant, o as never);
-    return q.lod > 2 ? env.farFacets(m, hash(q.variant, q.id)) : env.thingFacets(m);
+    return q.lod > 2 ? env.farFacets(m, hash(q.variant, q.id)) : env.thingFacets(m, q.of === 'rock');
   } },
   surface: { does: job('surface') }, leaf: { does: job('leaf') },
 };

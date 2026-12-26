@@ -12,17 +12,17 @@ export interface CloudFacets {
   way: Float32Array;
   index: Uint16Array;
 }
-/** `cuts` 2 for one near by, 1 for one far off. */
+/** `cuts` 3 for one near by, 2 for one far off. */
 export function cloudFacets(which: number, cuts: number): CloudFacets {
   const seed = hash(which, 'facet cloud'), r = rng(seed), heads: { at: P3; r: number }[] = [];
   // (a long one is drawn out along x; its highest head stands somewhere about the middle)
-  const top = r.range(-0.3, 0.3), tall = r.range(0.34, 0.6);
+  const top = r.range(-0.3, 0.3), tall = r.range(0.42, 0.78);
   for (let i = 0; i < 9; i++) {
     const x = lerp(-0.8, 0.8, (i + r()) / 9), off = Math.abs(x - top), big = lerp(0.36, 0.13, clamp(off * 1.1)) * r.range(0.8, 1.2), z = r.range(-0.2, 0.2) * (1 - off * 0.7);
     heads.push({ at: [x, big * 0.35, z], r: big });
   }
-  for (let i = 0; i < 4; i++) {
-    const x = top + r.range(-0.24, 0.24), y = tall * r.range(0.55, 1), z = r.range(-0.12, 0.12), big = r.range(0.14, 0.24);
+  for (let i = 0; i < 6; i++) {
+    const up = r.range(0.45, 1), x = top + r.range(-0.4, 0.4) * (1.25 - up), y = tall * up, z = r.range(-0.14, 0.14), big = r.range(0.13, 0.23);
     heads.push({ at: [x, y, z], r: big });
   }
   const { ways, faces } = ball(cuts), n = ways.length, from: P3 = [top * 0.6, 0.12, 0], far: number[] = [], beside = new Array<number>(n).fill(0), many = new Array<number>(n).fill(0);
@@ -40,7 +40,7 @@ export function cloudFacets(which: number, cuts: number): CloudFacets {
   // (from one head to the next it goes over a saddle, and not down to where they meet)
   for (const f of faces) for (let e = 0; e < 3; e++) { const p = f[e], q = f[(e + 1) % 3]; (beside[p] += far[q]), (beside[q] += far[p]), many[p]++, many[q]++; }
   const points = way.map((w, i): P3 => {
-    const l = lerp(far[i], beside[i] / many[i], 0.45) * (0.96 + 0.08 * roll2(seed, i, 4)), y = from[1] + w[1] * l;
+    const l = lerp(far[i], beside[i] / many[i], 0.3) * (0.97 + 0.06 * roll2(seed, i, 4)), y = from[1] + w[1] * l;
     return [from[0] + w[0] * l, y < 0 ? y * 0.15 : y, from[2] + w[2] * l];
   });
   const faced = points.map((): P3 => [0, 0, 0]);

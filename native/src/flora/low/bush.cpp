@@ -516,6 +516,27 @@ List<Place> upon(const List<Clump>& list, uint32_t seed, int n, double low) {
   return found;
 }
 
+/** A splinter of three corners that stands up out of what it grows from, dark at its foot. */
+void splinter(const Kit& k, const Bush& b, Sink& out, const P3& foot, const P3& up, double l, double wide, int i, double v) {
+  const P3 side = about(square(up), up, roll2(k.seed, i, 71) * TAU), face = unit(add(cross(side, up), UP, 0.5));
+  const double s0 = swayAt(b, max(0, foot[1]));
+  const int n = out.count();
+  for (const double q : {-0.5, 0.5}) out.vertex(add(foot, side, wide * q), face, {q + 0.5, 0}, grey(v * 0.55), P3{s0, 0, 0.5});
+  out.vertex(add(foot, up, l), face, {0.5, 1}, grey(v * 1.1), P3{s0 + 0.02, 0.02, roll2(k.seed, i, 72)}), out.tri(n, n + 1, n + 2);
+}
+/** What is no higher than a knee, of shards: no lump, but an open tuft of splinters that point up, and at its edge outward. `bloom`: how many in ten are of its flowers. */
+void tuft(const Kit& k, const Bush& b, Sink& leaves, Sink* flowers, double bloom) {
+  const int n = static_cast<int>(k.at(120, 44, 15));
+  const double H = b.plant.height, R = b.plant.crown;
+  for (int i = 0; i < n; i++) {
+    const double u = sqrt((i + 0.5) / n);
+    const P3 o = way(i * GOLD);
+    const auto roll = [&](int q) { return roll2(k.seed, i, q); };
+    const double l = H * lerp(1.15, 0.7, u * u) * (0.7 + 0.5 * roll(73));
+    splinter(k, b, flowers && roll(74) * 10 < bloom ? *flowers : leaves, {o[0] * u * R * 0.85, -0.02, o[2] * u * R * 0.85}, unit(add(add(UP, o, u * 0.75), way(roll(75) * TAU), 0.32)), l, min(l * k.at(0.5, 0.5, 0.9), R * k.at(0.2, 0.33, 0.9)) * (0.75 + 0.5 * roll(76)), i, 1.25 + 0.3 * roll(77));
+  }
+}
+
 /** Whether a bush is known from afar by its flowers' own shapes: a heath that is all bloom, spikes that stand above the leaves. */
 bool whole(const Dress::Flower& f, const Numbers& p) { return orElse(f.share, 0) > 0.5 || p.head != 0; }
 
@@ -612,6 +633,11 @@ Mesh shrubMesh(const Species& s, int variant, const PlantOptions& of) {
     }
     return done();
   }
+  if (look.leaves == "shards" && s.height[1] <= 1 && !head) {
+    // (what sheds its leaves has its wood in it, or nothing were left in winter)
+    if (d.bare) drawStems(k, b, b.limbs, bark, static_cast<int>(k.at(min(p.show, 10), min(p.show, 5), 0)));
+    return tuft(k, b, leaves, flowers, bloom ? 4.5 : 0), done();
+  }
   const List<Clump> great = clumps(b, static_cast<int>(k.at(p.lumps, min(p.lumps, b.own.empty() ? 3 : 5), s.clear > 0.1 ? 2 : 3)));
   // (small puffs on the shoulders of the great ones: a crown of a few balls alone is a bunch of balloons)
   List<Clump> list = great;
@@ -643,6 +669,14 @@ Mesh shrubMesh(const Species& s, int variant, const PlantOptions& of) {
   // (a heath in flower is more flower than leaf: whole masses of it are)
   if (bloom) drawMasses(k, b, petals, bright, fine, rough, all), drawMasses(k, b, leaves, green, fine, rough, all);
   else drawMasses(k, b, leaves, all, fine, rough, all);
+  // (and out of the skin of what is higher some stand, or it would be a boulder)
+  if (look.leaves == "shards" && !head) {
+    int i = 0;
+    for (const Place& on : upon(list, hash(k.seed, "splinters"), static_cast<int>(k.at(44, 12, min(8, 40 - k.spent()))), 0)) {
+      const double l = H * k.at(1, 0.7, 0.9) * lerp(0.13, 0.26, roll2(k.seed, i, 78));
+      splinter(k, b, leaves, add(on.at, on.out, -l * 0.25), unit(add(add(on.out, UP, 0.8), way(roll2(k.seed, i, 79) * TAU), 0.3)), l, l * k.at(0.42, 0.7, 1.1), i, 1), i++;
+    }
+  }
   // (what is white in May and black in September is not drawn where one tint has to do for all the year)
   if (f && !bloom && (!lod || !f->turns || head)) {
     // (on a crumpled skin a round button is a ball that somebody threw there: twice as many small splinters)

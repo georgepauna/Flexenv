@@ -26,7 +26,7 @@ struct ThingFacets {
 FIELDS(ThingFacets, at, sway, normal, tint, index, paints, wide, high)
 /** Metres that 255 stands for in how far a bough is moved. */
 inline constexpr double SWAYS = 2;
-ThingFacets thingFacets(const Mesh& mesh);
+ThingFacets thingFacets(const Mesh& mesh, bool stone = false);
 /** The same thing from so far that it is all of one lump: its outline, as wide at two heights as it is there, and what it is of for the most part. */
 ThingFacets farFacets(const Mesh& mesh, uint32_t seed);
 

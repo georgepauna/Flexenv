@@ -132,7 +132,7 @@ struct Facets::Inside {
   /** `bare`: in which seasons some of it is not there, a bit for each. */
   struct Shape { uint32_t first = 0, corners = 0, index = 0, count = 0, paints = 0, bare = 0; bool there = false; };
   /** `came`, `grew`: how many shapes there were when its last one came, and when one last made it notably larger. */
-  struct Sort { int layer; std::string kind, stone, ore; int variant; Shape shapes[4]; float wide = 0, high = 0; uint32_t came = 0, grew = 0; bool known = false, asked[4]{}, crop = kind == "wheat" || kind == "barley" || kind == "maize" || kind == "rice"; };
+  struct Sort { int layer; std::string kind, stone, ore; int variant; Shape shapes[4]; float wide = 0, high = 0; uint32_t came = 0, grew = 0; bool known = false, asked[4]{}, wall = kind == "drystone", crop = kind == "wheat" || kind == "barley" || kind == "maize" || kind == "rice"; };
   std::vector<std::unique_ptr<Sort>> sorts;
   std::map<std::tuple<int, std::string, std::string, std::string, int>, int> sortOf;
   /** What is drawn in one shape, all of a bed together: `of` counts four to a sort; `only`: for which shadow maps, all, the first or all but that. */
@@ -266,7 +266,7 @@ struct Facets::Inside {
     const VkShaderModule plain = to.ink ? shader(SPV(facet_shaders::plain_ink_frag)) : shader(SPV(facet_shaders::plain_frag));
     p.vertex = shader(SPV(facet_shaders::ground_vert)), p.fragment = solid, groundPipe = p.make(gpu);
     p.cull = VK_CULL_MODE_NONE, grassPipe = p.make(gpu);
-    p.vertex = shader(SPV(facet_shaders::water_vert)), p.fragment = plain, waterPipe = p.make(gpu), p.fragment = solid;
+    p.vertex = shader(SPV(facet_shaders::water_vert)), p.fragment = to.ink ? shader(SPV(facet_shaders::wet_ink_frag)) : shader(SPV(facet_shaders::wet_frag)), waterPipe = p.make(gpu), p.fragment = solid;
     // (what stands there is seen from both sides: a leaf has two)
     p.runs = {{0, sizeof(Point), VK_VERTEX_INPUT_RATE_VERTEX}, {1, sizeof(Stood), VK_VERTEX_INPUT_RATE_INSTANCE}};
     p.inputs = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Point, at)}, {1, 0, small, offsetof(Point, sway)}, {3, 0, VK_FORMAT_R16G16B16A16_SNORM, offsetof(Point, faces)}, {4, 0, small, offsetof(Point, tint)}, {5, 1, VK_FORMAT_R32G32B32A32_SFLOAT, 0}, {6, 1, VK_FORMAT_R32G32B32A32_SFLOAT, 16}, {7, 1, VK_FORMAT_R32G32B32A32_SFLOAT, 32}, {2, 1, VK_FORMAT_R32_SFLOAT, offsetof(Stood, until)}};
@@ -285,7 +285,7 @@ struct Facets::Inside {
     p.vertex = shader(SPV(facet_shaders::sky_vert)), p.fragment = to.ink ? shader(SPV(facet_shaders::air_ink_frag)) : shader(SPV(facet_shaders::air_frag)), skyPipe = p.make(gpu), p.fragment = plain;
     p.writes = true, p.cull = VK_CULL_MODE_BACK_BIT, p.runs = {{0, sizeof(Puff), VK_VERTEX_INPUT_RATE_VERTEX}, {1, sizeof(Heap), VK_VERTEX_INPUT_RATE_INSTANCE}};
     p.inputs = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Puff, at)}, {1, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Puff, way)}, {2, 1, VK_FORMAT_R32G32B32A32_SFLOAT, 0}, {3, 1, VK_FORMAT_R32G32B32A32_SFLOAT, 16}};
-    p.vertex = shader(SPV(facet_shaders::cloud_vert)), cloudPipe = p.make(gpu);
+    p.vertex = shader(SPV(facet_shaders::cloud_vert)), p.fragment = to.ink ? shader(SPV(facet_shaders::heap_ink_frag)) : shader(SPV(facet_shaders::heap_frag)), cloudPipe = p.make(gpu);
     p.writes = false, p.cull = VK_CULL_MODE_NONE, p.blends = Pipe::through(gpu, to.ink), p.runs = {{0, sizeof(Veil), VK_VERTEX_INPUT_RATE_VERTEX}}, p.inputs = {{0, 0, VK_FORMAT_R32G32B32A32_SFLOAT, 0}, {1, 0, VK_FORMAT_R32G32B32A32_SFLOAT, 16}};
     p.fragment = shader(SPV(facet_shaders::veil_frag)), p.vertex = shader(SPV(facet_shaders::veil_vert)), veilPipe = p.make(gpu);
     p.runs.clear(), p.inputs.clear(), p.layout = fallPipes, p.vertex = shader(SPV(facet_shaders::fall_vert)), fallPipe = p.make(gpu);
@@ -347,7 +347,7 @@ struct Facets::Inside {
     const auto turns = std::make_shared<std::vector<uint16_t>>();
     std::array<std::array<Puffed, 2>, HEAPS> where;
     for (int h = 0; h < HEAPS; h++) for (int l = 0; l < 2; l++) {
-      const auto g = facetCloud(h, 2 - l);
+      const auto g = facetCloud(h, 3 - l);
       if (!g) return {{}, 0, g.why};
       where[h][l] = {(uint32_t)heaps->size(), (uint32_t)turns->size(), (uint32_t)g->index.size()};
       for (size_t i = 0; i < g->at.size(); i += 3) { Puff p; std::memcpy(p.at, &g->at[i], 12), std::memcpy(p.way, &g->way[i], 12), heaps->push_back(p); }
@@ -556,8 +556,8 @@ struct Facets::Inside {
       const Stood& o = b.stood[t];
       const float x = o.foot[0] - eye.x, y = o.foot[1] - eye.y, z = o.foot[2] - eye.z, size = s.high * o.how[0], tall = std::max(size, s.wide * o.how[0] * 0.8f) * sharp, d = std::sqrt(x * x + y * y + z * z);
       if (d > tall * l.last + margin) continue;
-      // (corn is stalks as fine as straw: near by too it is told by the shapes that others have a little farther off)
-      const float fine = n.layer == 5 && s.crop ? 0.22f : 1;
+      // (corn is stalks as fine as straw: near by too it is told by the shapes that others have a little farther off. And a dry wall is its stones)
+      const float fine = n.layer == 5 && s.crop ? 0.22f : s.wall ? 2.4f : 1;
       for (int lod = 0; lod < 4; lod++) {
         const float from = lod ? tall * l.near[lod - 1] * fine : 0, until = lod < 3 ? tall * l.near[lod] * fine : tall * l.last;
         if (d > until + margin || d < from * 0.86f - margin) continue;
@@ -1054,7 +1054,7 @@ struct Facets::Inside {
       const Body& b = v.bodies[i];
       const V3 to = of(b.to), hue = of(b.color);
       const bool sun = b.kind == "sun";
-      const float wide = std::tan((float)b.size * (b.size > 4 ? 1.0f : sun ? 4.2f : 5.4f) / 360 * 3.14159265f), shown = open * std::clamp((to.y + 0.03f + wide) / (2 * wide + 0.03f), 0.0f, 1.0f);
+      const float wide = std::tan((float)b.size * (b.size > 4 ? 1.0f : sun ? 4.2f : 10.0f) / 360 * 3.14159265f), shown = open * std::clamp((to.y + 0.03f + wide) / (2 * wide + 0.03f), 0.0f, 1.0f);
       if (shown < 0.01f) continue;
       const V3 x = normal(cross(std::fabs(to.y) < 0.98f ? V3{0, 1, 0} : V3{1, 0, 0}, to)), y = cross(to, x);
       if (sun) {
@@ -1067,7 +1067,8 @@ struct Facets::Inside {
         continue;
       }
       const float bright = 0.16f / std::pow(expose, 0.2f);
-      const V3 face = hue * (bright * shown);
+      // (paler than it is and cooler: its light is the blue of the night)
+      const V3 cold = V3{0.80f, 0.95f, 1.12f} * (0.25f * hue.x + 0.6f * hue.y + 0.15f * hue.z), face = (hue * 0.35f + cold * 0.65f) * (bright * shown);
       const auto ball = [&](float px, float py, uint32_t k, V3& color, float& hides) {
         const float z = std::sqrt(std::max(0.0f, 1 - px * px - py * py)), day = dot(x * px + y * py - to * z, lamp), t = std::clamp((day + 0.04f) / 0.26f, 0.0f, 1.0f), lit = t * t * (3 - 2 * t) * (0.62f + 0.38f * std::clamp(day, 0.0f, 1.0f));
         // (its seas are a few dark pieces, always the same)
@@ -1076,7 +1077,7 @@ struct Facets::Inside {
         if (const float a = v.stars < 0.08 ? 0 : 0.5f * (float)b.full * (1 - lit); a > 0) color = color + V3{face.x * 0.75f, face.y * 0.9f, face.z * 1.1f} * (a * 0.8f), hides = std::max(hides, a * 0.25f);
       };
       ring(to, x, y, wide, 91 + i, 0, 1, 0.42f, 7, ball), ring(to, x, y, wide, 91 + i, 0.42f, 7, 0.76f, 11, ball), ring(to, x, y, wide, 91 + i, 0.76f, 11, 1, 15, ball);
-      if (v.stars >= 0.08) glow(to, wide, V3{face.x * 0.75f, face.y * 0.9f, face.z * 1.1f} * (0.3f * (float)b.full), 1.1f);
+      if (v.stars >= 0.08) glow(to, wide, V3{face.x * 0.75f, face.y * 0.9f, face.z * 1.1f} * (0.65f * (float)b.full), 1.25f);
     }
   }
   void falls(VkCommandBuffer cmd) {

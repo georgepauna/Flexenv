@@ -10,14 +10,14 @@ CloudFacets cloudFacets(int which, int cuts) {
   // (a long one is drawn out along x; its highest head stands somewhere about the middle)
   struct Head { P3 at; double r = 0; };
   List<Head> heads;
-  const double top = r.range(-0.3, 0.3), tall = r.range(0.34, 0.6);
+  const double top = r.range(-0.3, 0.3), tall = r.range(0.42, 0.78);
   for (int i = 0; i < 9; i++) {
     const double x = lerp(-0.8, 0.8, (i + r()) / 9), off = abs(x - top), big = lerp(0.36, 0.13, clamp(off * 1.1)) * r.range(0.8, 1.2);
     const double z = r.range(-0.2, 0.2) * (1 - off * 0.7);
     heads.push_back({{x, big * 0.35, z}, big});
   }
-  for (int i = 0; i < 4; i++) {
-    const double x = top + r.range(-0.24, 0.24), y = tall * r.range(0.55, 1), z = r.range(-0.12, 0.12), big = r.range(0.14, 0.24);
+  for (int i = 0; i < 6; i++) {
+    const double up = r.range(0.45, 1), x = top + r.range(-0.4, 0.4) * (1.25 - up), y = tall * up, z = r.range(-0.14, 0.14), big = r.range(0.13, 0.23);
     heads.push_back({{x, y, z}, big});
   }
   const mesh::Ball& ball = mesh::ball(cuts);
@@ -40,7 +40,7 @@ CloudFacets cloudFacets(int which, int cuts) {
   // (from one head to the next it goes over a saddle, and not down to where they meet)
   for (const auto& f : ball.faces) for (int e = 0; e < 3; e++) { const int p = f[e], q = f[(e + 1) % 3]; beside[p] += far[q], beside[q] += far[p], many[p]++, many[q]++; }
   for (int i = 0; i < n; i++) {
-    const double l = lerp(far[i], beside[i] / many[i], 0.45) * (0.96 + 0.08 * roll2(seed, i, 4)), y = from[1] + way[i][1] * l;
+    const double l = lerp(far[i], beside[i] / many[i], 0.3) * (0.97 + 0.06 * roll2(seed, i, 4)), y = from[1] + way[i][1] * l;
     points.push_back({from[0] + way[i][0] * l, y < 0 ? y * 0.15 : y, from[2] + way[i][2] * l});
   }
   CloudFacets o;

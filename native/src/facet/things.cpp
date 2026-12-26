@@ -38,7 +38,7 @@ void paintInto(Doubles& to, const Paint& p) {
 /** Corners as they come: where they are, how they sway, the sum of how their triangles face and are tinted, and by which of the paints. */
 struct Heap {
   Floats at, sway;
-  List<P3> way, tint;
+  List<P3> way, tint, first;
   List<int> times, paint, index;
 };
 ThingFacets told(const Heap& h, Doubles paints) {
@@ -54,14 +54,35 @@ ThingFacets told(const Heap& h, Doubles paints) {
   for (const int i : h.index) o.index.push_back(static_cast<uint16_t>(i));
   return o;
 }
+/** How much a stone's tone may be another than that of the next it lies on. */
+constexpr double STONES = 0.62;
+/** Of what is laid of many stones, a dry wall or a cairn, each has a tone of its own: they are told apart by having no corner in common. */
+void stoned(Heap& h) {
+  std::map<P3, int> spots;
+  List<int> spot, of;
+  for (std::size_t v = 0; v < h.paint.size(); v++) spot.push_back(spots.try_emplace(P3{h.at[v * 3], h.at[v * 3 + 1], h.at[v * 3 + 2]}, static_cast<int>(spots.size())).first->second);
+  for (std::size_t i = 0; i < spots.size(); i++) of.push_back(static_cast<int>(i));
+  const auto root = [&](int i) { while (of[i] != i) i = of[i] = of[of[i]]; return i; };
+  for (std::size_t t = 0; t < h.index.size(); t += 3) for (const int e : {1, 2}) { const int a = root(spot[h.index[t]]), b = root(spot[h.index[t + e]]); of[max(a, b)] = min(a, b); }
+  std::map<int, int> nth;
+  for (const int s : spot) nth.try_emplace(root(s), static_cast<int>(nth.size()));
+  const int all = static_cast<int>(nth.size());
+  if (all < 3) return;
+  for (std::size_t v = 0; v < h.paint.size(); v++) {
+    const int n = nth.at(root(spot[v]));
+    const double tone = 1 + (roll2(all, n, 1) - 0.5) * STONES, warm = (roll2(all, n, 2) - 0.5) * 0.16;
+    h.tint[v][0] *= tone * (1 + warm), h.tint[v][1] *= tone, h.tint[v][2] *= tone * (1 - warm);
+  }
+}
 }  // namespace
 
-ThingFacets thingFacets(const Mesh& mesh) {
+ThingFacets thingFacets(const Mesh& mesh, bool stone) {
   Heap h;
   Doubles paints;
   std::map<std::array<double, 8>, int> had;
   for (const auto& [name, p] : mesh.paints) {
     const int own = static_cast<int>(paints.size()) / MANY;
+    const bool hard = p.kind != "leaf" && !p.turns;
     int bole = -1;
     paintInto(paints, p);
     for (const Group& g : mesh.groups) {
@@ -81,14 +102,16 @@ ThingFacets thingFacets(const Mesh& mesh) {
           const P3 way{b->normal[v * 3], b->normal[v * 3 + 1], b->normal[v * 3 + 2]};
           std::array<double, 8> k{0, 0, 0, 0, 0, 0, double(stalk ? bole : own), 0};
           for (int q = 0; q < 3; q++) k[q] = b->position[v * 3 + q], k[q + 3] = b->sway ? double((*b->sway)[v * 3 + q]) : 0;
-          // (the two sides of a leaf are two corners in one place)
+          // (the two sides of a leaf are two corners in one place; and so are the sides of what has edges, or its light and the cloth on it would go round them)
           const auto add = [&] {
             const auto [it, fresh] = had.try_emplace(k, static_cast<int>(h.paint.size()));
-            if (fresh) { for (int q = 0; q < 3; q++) h.at.push_back(k[q]), h.sway.push_back(k[q + 3]); h.way.push_back({}), h.tint.push_back({}), h.times.push_back(0), h.paint.push_back(stalk ? bole : own); }
+            if (fresh) { for (int q = 0; q < 3; q++) h.at.push_back(k[q]), h.sway.push_back(k[q + 3]); h.way.push_back({}), h.tint.push_back({}), h.times.push_back(0), h.paint.push_back(stalk ? bole : own), h.first.push_back(way); }
             return it->second;
           };
           int at = add();
-          if (const P3& sum = h.way[at]; sum[0] * way[0] + sum[1] * way[1] + sum[2] * way[2] < 0) k[7] = 1, at = add();
+          const auto along = [&](const P3& w) { return w[0] * way[0] + w[1] * way[1] + w[2] * way[2]; };
+          if (hard) for (int side = 1; side < 6 && along(h.first[at]) < 0.6; side++) k[7] = side, at = add();
+          else if (along(h.way[at]) < 0) k[7] = 1, at = add();
           for (int q = 0; q < 3; q++) h.way[at][q] += way[q], h.tint[at][q] += b->color[v * 3 + q];
           h.times[at]++, c[e] = at;
         }
@@ -96,6 +119,7 @@ ThingFacets thingFacets(const Mesh& mesh) {
       }
     }
   }
+  if (stone) stoned(h);
   return told(h, std::move(paints));
 }
 
@@ -127,7 +151,6 @@ ThingFacets farFacets(const Mesh& mesh, uint32_t seed) {
   double low = INF, high = -INF, bends = 0;
   for (std::size_t v = 0; v < shape->position.size(); v += 3) low = min(low, shape->position[v + 1]), high = max(high, shape->position[v + 1]), bends = max(bends, shape->sway ? double((*shape->sway)[v]) : 0);
   low = max(low, 0);
-  constexpr int SIDES = 5;
   constexpr double AT[2] = {0.22, 0.6}, FROM[4] = {0, 0.42, 0, 0.88}, TO[4] = {0.5, 0.8, 0.12, 1};
   // as wide as it is there for the most part, and its middle where that has it; and so at its foot and at its top
   std::array<P3, 4> ring{};
@@ -143,8 +166,11 @@ ThingFacets farFacets(const Mesh& mesh, uint32_t seed) {
     ring[r] = mid, wide[r] = n > 0 ? 1.25 * sqrt(sum / n) : 0;
   }
   // (what sits wide on the ground has a flat foot, as a clump of box does, and no point to stand on; and what is wide at the top is flatter there)
-  const bool flat = low < 0.1 * high && wide[2] > 0.6 * wide[0];
-  ring[0][1] = flat ? low : lerp(low, high, AT[0]), ring[1][1] = lerp(low, high, lerp(AT[1], 0.86, clamp((wide[3] / max(wide[1], 1e-6) - 0.3) / 0.4)));
+  const bool stem = low > 0.1 * high || (high > 2 && wide[2] < 0.5 * wide[1]), flat = stem || wide[2] > 0.6 * wide[0];
+  const int SIDES = stem ? 4 : 5;
+  ring[0][1] = stem ? 0 : flat ? low : lerp(low, high, AT[0]), ring[1][1] = lerp(low, high, lerp(AT[1], 0.86, clamp((wide[3] / max(wide[1], 1e-6) - 0.3) / 0.4)));
+  // (the higher its crown begins the narrower its foot)
+  if (stem) wide[0] = 0.62 * wide[1], wide[1] *= 1.12, ring[1][1] = 0.48 * high, ring[0] = {ring[1][0], 0, ring[1][2]};
   const auto put = [&](double x, double y, double z) { append(h.at, P3{x, y, z}), append(h.sway, P3{bends * (y / high) * (y / high), 0, 0.5}), h.way.push_back({}), h.tint.push_back({}), h.times.push_back(0), h.paint.push_back(0); };
   for (int r = 0; r < 2; r++) for (int i = 0; i < SIDES; i++) {
     const double a = (i + r * 0.5 + (roll2(seed, i, r) - 0.5) * 0.6) / SIDES * TAU, k = wide[r] * (0.85 + 0.3 * roll2(seed, i, r + 2));
@@ -162,7 +188,7 @@ ThingFacets farFacets(const Mesh& mesh, uint32_t seed) {
   for (int i = 0; i < SIDES; i++) {
     const int n = (i + 1) % SIDES;
     if (!flat) tri(2 * SIDES + 1, i, n, 0.72);
-    tri(i, SIDES + i, n, 0.92), tri(n, SIDES + i, SIDES + n, 1), tri(SIDES + i, 2 * SIDES, SIDES + n, 1.1);
+    tri(i, SIDES + i, n, stem ? 0.3 : 0.92), tri(n, SIDES + i, SIDES + n, stem ? 0.5 : 1), tri(SIDES + i, 2 * SIDES, SIDES + n, stem ? 0.75 : 1.1);
   }
   return told(h, std::move(paints));
 }

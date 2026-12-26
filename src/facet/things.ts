@@ -51,8 +51,8 @@ function paintInto(to: number[], p: Paint): void {
   to.push(p.kind === 'leaf' ? 1 : p.kind === 'glow' ? 2 : p.kind === 'ice' || p.kind === 'glass' ? 3 : 0);
 }
 /** Corners as they come: where they are, how they sway, the sum of how their triangles face and are tinted, and by which of the paints. */
-interface Heap { at: number[]; sway: number[]; way: P3[]; tint: P3[]; times: number[]; paint: number[]; index: number[] }
-const heap = (): Heap => ({ at: [], sway: [], way: [], tint: [], times: [], paint: [], index: [] });
+interface Heap { at: number[]; sway: number[]; way: P3[]; tint: P3[]; times: number[]; paint: number[]; index: number[]; first: P3[] }
+const heap = (): Heap => ({ at: [], sway: [], way: [], tint: [], times: [], paint: [], index: [], first: [] });
 function told(h: Heap, paints: number[]): ThingFacets {
   // (as they are kept, so that what is reckoned from them is the same in every language)
   const at = Float32Array.from(h.at), moves = Float32Array.from(h.sway), n = h.paint.length, sway = new Uint8Array(n * 3), normal = new Int16Array(n * 3), tint = new Uint8Array(n * 4);
@@ -68,10 +68,26 @@ function told(h: Heap, paints: number[]): ThingFacets {
 }
 const cornerOf = (b: Buffers, i: number): number => (b.index ? b.index[i] : i), cornersIn = (b: Buffers): number => (b.index ? b.index.length : b.position.length / 3);
 
-export function thingFacets(mesh: Mesh): ThingFacets {
+/** How much a stone's tone may be another than that of the next it lies on. */
+const STONES = 0.62;
+/** Of what is laid of many stones, a dry wall or a cairn, each has a tone of its own: they are told apart by having no corner in common. */
+function stoned(h: Heap): void {
+  const spots = new Map<string, number>(), spot = h.paint.map((_, v) => { const k = `${h.at[v * 3]},${h.at[v * 3 + 1]},${h.at[v * 3 + 2]}`; return spots.get(k) ?? (spots.set(k, spots.size), spots.size - 1); });
+  const of = Array.from({ length: spots.size }, (_, i) => i), root = (i: number): number => { while (of[i] !== i) i = of[i] = of[of[i]]; return i; };
+  for (let t = 0; t < h.index.length; t += 3) for (const e of [1, 2]) { const a = root(spot[h.index[t]]), b = root(spot[h.index[t + e]]); of[Math.max(a, b)] = Math.min(a, b); }
+  const nth = new Map<number, number>();
+  for (const s of spot) if (!nth.has(root(s))) nth.set(root(s), nth.size);
+  if (nth.size < 3) return;
+  for (let v = 0; v < h.paint.length; v++) {
+    const n = nth.get(root(spot[v]))!, tone = 1 + (roll2(nth.size, n, 1) - 0.5) * STONES, warm = (roll2(nth.size, n, 2) - 0.5) * 0.16;
+    (h.tint[v][0] *= tone * (1 + warm)), (h.tint[v][1] *= tone), (h.tint[v][2] *= tone * (1 - warm));
+  }
+}
+/** `stone`: it is a rock. */
+export function thingFacets(mesh: Mesh, stone = false): ThingFacets {
   const h = heap(), paints: number[] = [], had = new Map<string, number>();
   Object.entries(mesh.paints).forEach(([name, p]) => {
-    const own = paints.length / MANY;
+    const own = paints.length / MANY, hard = p.kind !== 'leaf' && !p.turns;
     let bole = -1;
     paintInto(paints, p);
     for (const g of mesh.groups) {
@@ -85,25 +101,28 @@ export function thingFacets(mesh: Mesh): ThingFacets {
         if (one(from[0], from[1]) || one(from[1], from[2]) || one(from[2], from[0])) continue;
         for (const v of from) {
           const way = [0, 1, 2].map((q) => b.normal[v * 3 + q]), k = [0, 1, 2, 3, 4, 5].map((q) => (q < 3 ? b.position[v * 3 + q] : b.sway ? b.sway[v * 3 + q - 3] : 0)), paint = stalk ? bole : own;
-          // (the two sides of a leaf are two corners in one place)
+          // (the two sides of a leaf are two corners in one place; and so are the sides of what has edges, or its light and the cloth on it would go round them)
           const add = (side: number): number => {
             const key = `${k.join()},${paint},${side}`;
             let i = had.get(key);
-            if (i === undefined) had.set(key, (i = h.paint.length)), h.at.push(k[0], k[1], k[2]), h.sway.push(k[3], k[4], k[5]), h.way.push([0, 0, 0]), h.tint.push([0, 0, 0]), h.times.push(0), h.paint.push(paint);
+            if (i === undefined) had.set(key, (i = h.paint.length)), h.at.push(k[0], k[1], k[2]), h.sway.push(k[3], k[4], k[5]), h.way.push([0, 0, 0]), h.tint.push([0, 0, 0]), h.times.push(0), h.paint.push(paint), h.first.push(way as P3);
             return i;
           };
           let i = add(0);
-          if (h.way[i][0] * way[0] + h.way[i][1] * way[1] + h.way[i][2] * way[2] < 0) i = add(1);
+          const along = (w: P3): number => w[0] * way[0] + w[1] * way[1] + w[2] * way[2];
+          if (hard) for (let side = 1; side < 6 && along(h.first[i]) < 0.6; side++) i = add(side);
+          else if (along(h.way[i]) < 0) i = add(1);
           for (let q = 0; q < 3; q++) (h.way[i][q] += way[q]), (h.tint[i][q] += b.color[v * 3 + q]);
           h.times[i]++, h.index.push(i);
         }
       }
     }
   });
+  if (stone) stoned(h);
   return told(h, paints);
 }
 
-/** The same thing from so far that it is all of one lump: its outline, as wide at two heights as it is there, and what it is of for the most part. */
+/** The same thing from so far that it is all of one lump: its outline, as wide at two heights as it is there, and what it is of for the most part. What has a stem stands on the ground without it, and dark there: many side by side are one wood. */
 export function farFacets(mesh: Mesh, seed: number): ThingFacets {
   // (what it is of: the paint that covers the most, seen from the side)
   let most: Paint | undefined, shape: Buffers | undefined, best = 0, tint: P3 = [0, 0, 0];
@@ -123,7 +142,7 @@ export function farFacets(mesh: Mesh, seed: number): ThingFacets {
   const h = heap(), paints: number[] = [];
   if (!shape || !most) return told(h, paints);
   paintInto(paints, most);
-  const at = shape.position, SIDES = 5, AT = [0.22, 0.6], FROM = [0, 0.42, 0, 0.88], TO = [0.5, 0.8, 0.12, 1], ring: P3[] = [], wide: number[] = [];
+  const at = shape.position, AT = [0.22, 0.6], FROM = [0, 0.42, 0, 0.88], TO = [0.5, 0.8, 0.12, 1], ring: P3[] = [], wide: number[] = [];
   let low = Infinity, high = -Infinity, bends = 0;
   for (let v = 0; v < at.length; v += 3) (low = Math.min(low, at[v + 1])), (high = Math.max(high, at[v + 1])), (bends = Math.max(bends, shape.sway ? shape.sway[v] : 0));
   low = Math.max(low, 0);
@@ -137,8 +156,10 @@ export function farFacets(mesh: Mesh, seed: number): ThingFacets {
     ring.push(mid), wide.push(n > 0 ? 1.25 * Math.sqrt(sum / n) : 0);
   }
   // (what sits wide on the ground has a flat foot, as a clump of box does, and no point to stand on; and what is wide at the top is flatter there)
-  const flat = low < 0.1 * high && wide[2] > 0.6 * wide[0];
-  (ring[0][1] = flat ? low : lerp(low, high, AT[0])), (ring[1][1] = lerp(low, high, lerp(AT[1], 0.86, clamp((wide[3] / Math.max(wide[1], 1e-6) - 0.3) / 0.4))));
+  const stem = low > 0.1 * high || (high > 2 && wide[2] < 0.5 * wide[1]), flat = stem || wide[2] > 0.6 * wide[0], SIDES = stem ? 4 : 5;
+  (ring[0][1] = stem ? 0 : flat ? low : lerp(low, high, AT[0])), (ring[1][1] = lerp(low, high, lerp(AT[1], 0.86, clamp((wide[3] / Math.max(wide[1], 1e-6) - 0.3) / 0.4))));
+  // (the higher its crown begins the narrower its foot)
+  if (stem) (wide[0] = 0.62 * wide[1]), (wide[1] *= 1.12), (ring[1][1] = 0.48 * high), (ring[0] = [ring[1][0], 0, ring[1][2]]);
   const put = (x: number, y: number, z: number): void => void (h.at.push(Math.fround(x), Math.fround(y), Math.fround(z)), h.sway.push(bends * (y / high) * (y / high), 0, 0.5), h.way.push([0, 0, 0]), h.tint.push([0, 0, 0]), h.times.push(0), h.paint.push(0));
   for (let r = 0; r < 2; r++) for (let i = 0; i < SIDES; i++) {
     const a = ((i + r * 0.5 + (roll2(seed, i, r) - 0.5) * 0.6) / SIDES) * TAU, k = wide[r] * (0.85 + 0.3 * roll2(seed, i, r + 2));
@@ -154,7 +175,7 @@ export function farFacets(mesh: Mesh, seed: number): ThingFacets {
   for (let i = 0; i < SIDES; i++) {
     const n = (i + 1) % SIDES;
     if (!flat) tri(2 * SIDES + 1, i, n, 0.72);
-    tri(i, SIDES + i, n, 0.92), tri(n, SIDES + i, SIDES + n, 1), tri(SIDES + i, 2 * SIDES, SIDES + n, 1.1);
+    tri(i, SIDES + i, n, stem ? 0.3 : 0.92), tri(n, SIDES + i, SIDES + n, stem ? 0.5 : 1), tri(SIDES + i, 2 * SIDES, SIDES + n, stem ? 0.75 : 1.1);
   }
   return told(h, paints);
 }

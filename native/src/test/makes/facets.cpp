@@ -17,6 +17,6 @@ Given make_facets(const Asked& q) {
   const Str id = q.get<Str>("id");
   const Look& look = lookOf(q.get<Str>("look"));
   const Mesh m = of == "rock" ? rocks::rockMesh(id, variant, q.get<Str>("stone"), {.look = look, .lod = std::min(lod, 2)}) : flora::plantMesh(id, variant, {.look = look, .lod = std::min(lod, 2)});
-  return apart(lod >= facet::LEAST ? facet::farFacets(m, hash(variant, id)) : facet::thingFacets(m));
+  return apart(lod >= facet::LEAST ? facet::farFacets(m, hash(variant, id)) : facet::thingFacets(m, of == "rock"));
 }
 }  // namespace env::test

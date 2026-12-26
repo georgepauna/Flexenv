@@ -469,7 +469,7 @@ Answer<FacetThing> facetThing(double place, const std::string& layer, const std:
     const bool rock = layer == "rocks" || layer == "stones";
     const int v = static_cast<int>(variant), of = static_cast<int>(lod), at = std::min(of, 2);
     const env::Mesh m = rock ? env::rocks::rockMesh(kind, v, stone, {.look = l, .lod = at, .ore = ore.empty() ? env::Opt<env::Str>() : env::Opt<env::Str>(ore)}) : env::flora::plantMesh(kind, v, {.look = l, .lod = at});
-    env::facet::ThingFacets t = of >= env::facet::LEAST ? env::facet::farFacets(m, env::hash(v, kind)) : env::facet::thingFacets(m);
+    env::facet::ThingFacets t = of >= env::facet::LEAST ? env::facet::farFacets(m, env::hash(v, kind)) : env::facet::thingFacets(m, rock);
     return FacetThing{.at = floats(t.at), .sway = std::move(t.sway), .normal = std::move(t.normal), .tint = std::move(t.tint), .index = std::move(t.index), .paints = std::move(t.paints), .wide = t.wide, .high = t.high};
   });
 }
