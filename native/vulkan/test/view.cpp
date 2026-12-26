@@ -6,15 +6,18 @@
 // second frame of a flight (`--fly`), and stand at its end. The picture is that of a place
 // that had them, or had them not, from the beginning.
 // `--wide`: metres along a side of the place; `--bare`: all but the ground, so that the time of a frame with it less that of one without is what it costs.
+// `--lamp x,z,up,reach,strength,flicker`: a lamp of the frame, so high over ground or water; `--slab x,z,half as wide,r,g,b`: a slab of the buildings' material on the ground, to hold the light there to. Either as often as wanted.
 // `--counts`: what the card's driver says of each pipeline it makes (instructions, registers), where it can.
-// `--land`: ground, water and sky without what stands on it, in a look that has its plants; `--face moon`: the eye looks where that stands; `--lamp 1,5,1`: a fire so many metres to the right, ahead and up.
+// `--land`: ground, water and sky without what stands on it, in a look that has its plants; `--face moon`: the eye looks where that stands; `--fire 1,5,1`: a fire so many metres to the right, ahead and up.
 // `--flat`: no shade in corners; `--still`: an eye that does not get used to the light; `--run`: the waves go on; `--fly`: and the eye goes so many metres a second. The eye stands `up` metres over what is under it; it looks to a place, or a way in degrees from north, clockwise, and up.
 #include "../flexenv_view.h"
+#include "slab.h"
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
+#include <mutex>
 #include <string>
 #include <thread>
 #ifdef _WIN32
@@ -75,8 +78,13 @@ static VKAPI_ATTR VkResult VKAPI_CALL made(VkDevice d, VkPipelineCache c, uint32
   const auto t = Clock::now();
   const VkResult r = make(d, c, n, l.data(), a, o);
   static int number = 0;
+  static std::mutex one;
+  const std::lock_guard<std::mutex> alone(one);
   for (uint32_t k = 0; r == VK_SUCCESS && k < n; k++) {
-    std::printf("pipeline %d, made in %.0f ms\n", number++, ms(t));
+    std::printf("pipeline %d", number++);
+    // (they come as they are done, and are known by what is told them)
+    if (const auto* s = i[k].pStages[i[k].stageCount - 1].pSpecializationInfo) for (uint32_t e = 0; e < s->mapEntryCount; e++) if (const auto& m = s->pMapEntries[e]; m.constantID >= 18) std::printf("%s%u:%d", e && s->pMapEntries[e - 1].constantID >= 18 ? " " : ", told ", m.constantID, *(const int32_t*)((const char*)s->pData + m.offset));
+    std::printf(", with %u inputs, made in %.0f ms\n", i[k].pVertexInputState->vertexAttributeDescriptionCount, ms(t));
     const auto parts = (PFN_vkGetPipelineExecutablePropertiesKHR)from(d, "vkGetPipelineExecutablePropertiesKHR");
     const auto numbers = (PFN_vkGetPipelineExecutableStatisticsKHR)from(d, "vkGetPipelineExecutableStatisticsKHR");
     VkPipelineInfoKHR pi{VK_STRUCTURE_TYPE_PIPELINE_INFO_KHR, nullptr, o[k]};
@@ -113,8 +121,13 @@ int main(int argc, char** argv) {
   double x = 0, z = 0, up = 1.7, bearing = 0, tilt = 0, tx = 0, tz = 0, fly = 0, wide = 0, fine = 0, fell = 0;
   float fov = 55;
   bool validate = false, plain = false, hollows = true, still = false, land_ = false, to = false, tilted = false, run = false, bare = false, counts = false, own = false, later = false, undo = false, stir = false, lit = false;
+  struct Stands { double x, z, up; Lamp lamp; };
+  std::vector<Stands> stands;
+  /** Slabs of what buildings are drawn with: the middle of the top and half as wide, and the colour. */
+  struct Slab { float at[4], color[4]; };
+  std::vector<Slab> slabs;
   std::string face;
-  V3 lamp{0, 4, 1};
+  V3 fire{0, 4, 1};
   flexenv::Begins begins;
   begins.hour = 10, begins.weather = "clear";
   for (int i = 2; i < argc; i++) {
@@ -154,10 +167,19 @@ int main(int argc, char** argv) {
     else if (k == "--eye") std::sscanf(v, "%lf,%lf", &x, &z);
     else if (k == "--up") up = std::atof(v);
     else if (k == "--face") face = v;
-    else if (k == "--lamp") std::sscanf(v, "%f,%f,%f", &lamp.x, &lamp.y, &lamp.z), lit = true;
+    else if (k == "--fire") std::sscanf(v, "%f,%f,%f", &fire.x, &fire.y, &fire.z), lit = true;
     else if (k == "--way") bearing = std::atof(v) * 3.14159265358979 / 180;
     else if (k == "--tilt") tilt = std::atof(v) * 3.14159265358979 / 180, tilted = true;
     else if (k == "--to") std::sscanf(v, "%lf,%lf", &tx, &tz), to = true;
+    else if (k == "--lamp") {
+      Stands l{0, 0, 1.2, {}};
+      float bright = 6;
+      l.lamp.reach = 12, std::sscanf(v, "%lf,%lf,%lf,%f,%f,%f", &l.x, &l.z, &l.up, &l.lamp.reach, &bright, &l.lamp.flicker), l.lamp.color = V3{1, 0.62f, 0.3f} * bright, stands.push_back(l);
+    }
+    else if (k == "--slab") {
+      Slab l{{0, 0, 0, 2}, {0.2f, 0.2f, 0.2f, 1}};
+      std::sscanf(v, "%f,%f,%f,%f,%f,%f", &l.at[0], &l.at[2], &l.at[3], &l.color[0], &l.color[1], &l.color[2]), slabs.push_back(l);
+    }
     else if (k == "--fly") fly = std::atof(v), run = true;
     else { std::fprintf(stderr, "what is %s?\n", k.c_str()); return 2; }
   }
@@ -240,6 +262,11 @@ int main(int argc, char** argv) {
     eye = {(float)x, (float)y, (float)z};
     if (to) at = {(float)tx, (float)(tilted ? y + std::tan(tilt) * std::hypot(tx - x, tz - z) : *flexenv::heightOver(*held, tx, tz)), (float)tz};
     else at = {(float)(x + std::sin(bearing)), (float)(y + std::tan(tilt)), (float)(z - std::cos(bearing))};
+    // (over water it is the water that a lamp stands over)
+    const auto top = [&](double px, double pz) { const auto w = flexenv::waterAt(*held, px, pz); return std::max(*flexenv::heightOver(*held, px, pz), w && *w ? (*w)->level : -1e9); };
+    for (Stands& l : stands) l.lamp.at = {(float)l.x, (float)(top(l.x, l.z) + l.up), (float)l.z};
+    // (a slab lies on the highest of what is under it)
+    for (Slab& l : slabs) { double y = -1e9; for (int k = 0; k < 441; k++) y = std::max(y, top(l.at[0] + (k % 21 * 0.1 - 1) * l.at[3], l.at[2] + (k / 21 * 0.1 - 1) * l.at[3])); l.at[1] = (float)y + 0.03f; }
   }
   {
   Gpu gpu(host);
@@ -322,10 +349,29 @@ int main(int argc, char** argv) {
         break;
       }
     }
-    // (a fire so many metres to the right and ahead, and so high over what the eye stands on)
-    Lamp fire;
-    if (lit) fire.at = V3{(float)(eye.x + std::cos(bearing) * lamp.x + std::sin(bearing) * lamp.y), 0, (float)(eye.z + std::sin(bearing) * lamp.x - std::cos(bearing) * lamp.y)}, fire.at.y = (float)*flexenv::heightOver(*held, fire.at.x, fire.at.z) + lamp.z, fire.reach = 16, fire.color = V3{9, 3.6f, 0.9f}, fire.flicker = 0.3f, f.lamps = &fire, f.lampCount = 1;
     f.width = (float)W, f.height = (float)H, f.near_ = 0.1f, f.far_ = 40000, f.projection = lens(fov * 3.14159265f / 180, (float)W / (float)H, f.near_, f.far_), f.look = &finishing;
+    std::vector<Lamp> lamps;
+    for (const Stands& l : stands) lamps.push_back(l.lamp);
+    // (a fire so many metres to the right and ahead, and so high over what stands under it)
+    if (lit) {
+      Lamp l;
+      l.at = V3{(float)(eye.x + std::cos(bearing) * fire.x + std::sin(bearing) * fire.y), 0, (float)(eye.z + std::sin(bearing) * fire.x - std::cos(bearing) * fire.y)}, l.at.y = (float)*flexenv::heightOver(*held, l.at.x, l.at.z) + fire.z, l.reach = 16, l.color = V3{2.2f, 0.9f, 0.24f}, l.flicker = 0.3f;
+      lamps.push_back(l);
+    }
+    f.lamps = lamps.data(), f.lampCount = (uint32_t)lamps.size();
+
+    VkPipelineLayout slabLies = VK_NULL_HANDLE;
+    VkPipeline slabPipe = VK_NULL_HANDLE;
+    if (!slabs.empty()) {
+      const struct { VkBool32 maps, straight; int32_t taps; } known{stage.maps() > 0, target.straight, q.taps};
+      const VkSpecializationMapEntry in[3] = {{0, 0, 4}, {1, 4, 4}, {2, 8, 4}};
+      const VkSpecializationInfo info{3, in, sizeof known, &known};
+      const VkShaderModule v = gpu.shader(SPV(slab_vert)), p = target.ink ? gpu.shader(SPV(slab_ink_frag)) : gpu.shader(SPV(slab_frag));
+      Pipe is;
+      is.layout = slabLies = gpu.pipes({stage.layout}, sizeof(Slab), VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT), is.pass = target.pass, is.subpass = target.subpass, is.samples = target.samples, is.cull = VK_CULL_MODE_NONE;
+      is.vertex = v, is.fragment = p, is.vertexSays = is.fragmentSays = &info, is.blends.assign(target.ink ? 2 : 1, Pipe::solid()), slabPipe = is.make(gpu);
+      gpu.vk.DestroyShaderModule(host.device, v, nullptr), gpu.vk.DestroyShaderModule(host.device, p, nullptr);
+    }
 
     // ---- frames, two on their way at once
     VkCommandPoolCreateInfo ci{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
@@ -394,6 +440,11 @@ int main(int argc, char** argv) {
       const VkRect2D sc{{0, 0}, {W, H}};
       gpu.vk.CmdSetViewport(cmd, 0, 1, &vp), gpu.vk.CmdSetScissor(cmd, 0, 1, &sc);
       if (!bare) land.draw(cmd);
+      if (slabPipe) {
+        const VkDescriptorSet set = stage.set();
+        gpu.vk.CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, slabPipe), gpu.vk.CmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, slabLies, 0, 1, &set, 0, nullptr);
+        for (const Slab& l : slabs) gpu.vk.CmdPushConstants(cmd, slabLies, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof l, &l), gpu.vk.CmdDraw(cmd, 30, 1, 0, 0);
+      }
       stamp(2), land.waters(cmd), stamp(3);
       if (finished) {
         finish->end(cmd);
@@ -436,6 +487,7 @@ int main(int argc, char** argv) {
       else std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
     check(vkDeviceWaitIdle(host.device), "waiting");
+    if (slabPipe) gpu.vk.DestroyPipeline(host.device, slabPipe, nullptr), gpu.vk.DestroyPipelineLayout(host.device, slabLies, nullptr);
     const auto mid = [](std::vector<double> v) { if (v.empty()) return 0.0; std::sort(v.begin(), v.end()); return v[v.size() / 2]; };
     std::printf("%s, %s, %ux%u: all there after %.0f ms and %d frames\n", gpu.card.deviceName, quality.c_str(), W, H, ready, all - frames);
     const flexenv::Drawing& d = land.drawing();

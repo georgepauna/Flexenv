@@ -25,20 +25,21 @@ layout(std430, set = 1, binding = 1) readonly buffer Tints { vec4 tints[]; };
 layout(std430, set = 1, binding = 2) readonly buffer Paints { vec4 paints[]; };
 const float PI = 3.14159265;
 `;
-/** What light does to a triangle: worked out once for it. */
-const LIT = /* glsl */ `
-/** The light of lamps on a face, as the sun's is told: what a white wall there gives back. */
-vec3 lamps(vec3 at, vec3 way) {
-  vec3 sum = vec3(0.0);
-  int many = int(flex.count.y);
-  for (int i = 0; i < many; i++) {
-    FlexLamp l = flexLamps.lamp[i]; vec3 to = l.at.xyz - at; float d2 = dot(to, to), reach = abs(l.at.w);
-    if (d2 >= reach * reach) continue;
-    float q = d2 / (reach * reach), fall = (1.0 - q * q) * (1.0 - q * q) / max(d2, 0.25), t = flex.eye.w * 11.0 + float(i) * 7.0;
-    sum += l.light.rgb * fall * (1.0 + l.light.w * 0.25 * (sin(t) + sin(t * 2.3 + 1.0))) * (max(dot(way, to) * inversesqrt(max(d2, 1e-4)), 0.0) * 0.9 + 0.1);
-  }
-  return sum / PI;
+/** The frame's lamps, by the formula of the buildings' material (as in texts.ts): a wall and the ground at its foot are lit alike, and flicker in step. */
+const LAMPS = /* glsl */ `
+/** What of a lamp's light comes to a place, and which way it stands. */
+vec3 lampAt(int i, vec3 at, out vec3 to) {
+  FlexLamp l = flexLamps.lamp[i]; to = l.at.xyz - at; float d2 = dot(to, to), q = max(1.0 - d2 / (l.at.w * l.at.w), 0.0), t = flex.eye.w, ph = dot(l.at.xyz, vec3(3.1, 5.7, 4.3)); to *= inversesqrt(max(d2, 1e-6));
+  return l.light.rgb * (1.0 - l.light.w * (0.5 + 0.28 * sin(t * 7.3 + ph) + 0.2 * sin(t * 13.1 + ph * 2.3) + 0.14 * sin(t * 3.7 + ph * 0.7))) * (q * q / (0.32 + d2 * 0.55));
 }
+vec3 lamps(vec3 at, vec3 way) {
+  vec3 sum = vec3(0.0), to; int many = int(flex.count.y);
+  for (int i = 0; i < many; i++) { vec3 light = lampAt(i, at, to); sum += light * max(dot(way, to) * 0.86 + 0.14, 0.0); }
+  return sum;
+}
+`;
+/** What light does to a triangle: worked out once for it. */
+const LIT = /* glsl */ `${LAMPS}
 layout(location = 0) flat out vec3 vShade; layout(location = 1) flat out vec3 vSun; layout(location = 2) flat out vec3 vMid; layout(location = 3) flat out vec3 vWay;
 /** The one colour of a face: \`shut\` is how much of the sky is kept from it, \`through\` how much light comes through it from behind (a leaf), \`sun\` how much of the sun there is at all. */
 void shine(vec3 color, vec3 at, vec3 way, float open, float through, float sun) {
@@ -246,7 +247,7 @@ void main() {
   vShade = max(mix(flexAir(color, flex.eye.xyz + w * 1e6), color, open * shut * 0.8), vec3(0.0));
 }`;
 /** Water: as bright as what each triangle mirrors, the sky, its clouds, or land and trees round it; and where one looks down into it, of its bed and of its own colour. */
-const water = /* glsl */ `${HEAD}${OWN}${SKY}
+const water = /* glsl */ `${HEAD}${OWN}${LAMPS}${SKY}
 layout(location = 0) in vec3 at; layout(location = 1) in vec3 to; layout(location = 2) in uvec4 grid; layout(location = 3) in vec4 mid; layout(location = 4) in vec4 over; layout(location = 5) in vec4 flow;
 layout(location = 6) in uvec4 kind; layout(location = 7) in uvec4 trees; layout(location = 8) in vec4 round0; layout(location = 9) in vec4 round1;
 layout(location = 12) in vec4 tile;
@@ -288,6 +289,9 @@ void main() {
   stands = stands / max(1.0 - stands, 0.02);
   vec3 dark = mix(vec3(0.075, 0.085, 0.045), vec3(0.022, 0.032, 0.012), float(trees.x) / 255.0) * light * (0.8 + 0.5 * tone.y);
   seen = mix(seen, flexAir(dark, m + back * 60.0), smoothstep(-0.02, 0.03, stands - up));
+  // (a lamp lights what is in it, and lies on it as a light)
+  light += lamps(m, vec3(0.0, 1.0, 0.0));
+  for (int l = 0; l < int(flex.count.y); l++) { vec3 to, of_ = lampAt(l, m, to); seen += of_ * 5.0 * pow(max(dot(back, to), 0.0), 36.0); }
   // down into it: the bed, less and less of it, and what it is itself
   uint b0 = kind.w * 3u; vec3 bed = mix(tints[b0].rgb, tints[b0 + 1u].rgb, tone.x) * tints[b0 + 2u].rgb * 0.62, left = exp(-(own.takes.rgb + own.takes.w) * deep * (1.0 + 1.0 / max(face, 0.25)));
   vec3 body = mix(own.tint.rgb * 0.34, bed, left) * light * 0.9 * (1.0 + (tone.x - 0.5) * 0.24), color = mix(body, seen, mirror);

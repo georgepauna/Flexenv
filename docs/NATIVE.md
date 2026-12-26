@@ -73,6 +73,10 @@ draws a place without a window and says what it cost; what else it can be told s
 until they are there one sees them as they were. Once all is there the picture is, point for point, that of a place that had those works from the beginning: tried in eight scenes, and after flights in which works came and went two hundred times. `--works`, `--later`, `--undo` and `--stir` of the test program do that again.
 The call takes 0.3 to 0.6 ms on the machine above and up to 2.3 ms on a handheld, and the new ground is seen some 30 to 200 ms later.
 
+**The frame's lamps light ground and water** (`flex::Frame::lamps`), by the formula and the fall-off of the buildings' material, so that a wall and the ground before it agree. A tile or a sheet of water that no lamp reaches is drawn as without them, and costs what it did. On a handheld at `phone`, 1920x1080, a lamp near by costs 0.1 to 0.3 ms, four of them 0.7 to 1 ms.
+Held to a slab of that material which has the ground's colour by day (`--lamp` and `--slab` of the test program): under a lamp by night the two are as light as one another within 1.3 of 100 steps in the `real` look, from its foot to nine metres off; by day it is 1.7. In `natural`, whose nights are lighter on the ground, it is 1.1 as far as the lamp outshines the night.
+Water has a shader of its own for it. With a switch in the one there was, the sea was a twentieth slower on that handheld while no lamp was near.
+
 **What there is not**, though the three.js view has it:
 
 - shadows, plants, rocks and grass: the next steps;
@@ -109,7 +113,7 @@ These are no budgets, and not to be held against the numbers there: most of what
 Before its shader was gone through with such a card in mind these were 20.7 and 23.0 on the hills, and 62.8 and 69.5 in the mountains. What it was that made it slow, and what the ground does now:
 
 - **Values kept in hand.** Three surfaces, each with up to three sides and three sizes, were all found first and mixed last. The registers ran over, and the card worked at a fifth of what it can. Now each is laid into the one before as soon as it is found, colours and shares are short numbers (`mediump`), and nothing is asked before it is wanted.
-- **What a tile has not is not asked for.** The ground has four pipelines, and four more where there are woods: with or without snow and puddles, with or without rock that is drawn from its sides. Each tile takes the least that will do. A tile with four surfaces or fewer passes over the other four.
+- **What a tile has not is not asked for.** The ground has eight pipelines, and eight more where there are woods: with or without snow and puddles, with or without rock that is drawn from its sides, with or without a lamp that reaches it. Each tile takes the least that will do. A tile with four surfaces or fewer passes over the other four.
 - **What is said of the surfaces** lies in a table among the numbers and in no picture; colours that are the same for a whole tile are reckoned on the processor.
 - **The air between is reckoned at the corners**: how much of a colour comes through it, and what it adds. It changes so slowly from one to the next that hardly a point of a picture is more than a step of 255 off, in fog and under water too.
 - **A quality chooses the shader too.** `phone` mixes two surfaces at a place and not three, so where three meet the edge between them is harder; `phone` and `low` have no grain of its own close by. The three.js view does the same. Unlike there, `phone` draws steep rock from its sides here, for only tiles with rock pay for that.
@@ -216,7 +220,7 @@ Choosing on the card instead is left for later. In the browser it is the draws t
 | finish | its parts, each a switch |
 
 - What a look decides by a number is a number in a buffer. What it decides by leaving code out is a specialization constant. So a slider moves without a new pipeline, and `phone` does not pay for `ultra`.
-- All pipelines of a look and a quality are made when they are chosen, on the game's threads and through its cache, and never in the middle of a frame.
+- All pipelines of a look and a quality are made when they are chosen, side by side on as many as eight threads, through the game's cache, and never in the middle of a frame. (All of them in two and a half seconds on the machine above, where the driver has none of them yet, and in ten one after the other. The cache must not be one that the game has to guard itself, `VK_PIPELINE_CACHE_CREATE_EXTERNALLY_SYNCHRONIZED_BIT`.)
 - The shaders are the GLSL of `src/three/` and `src/sky/`, some 2,300 lines, freed of three.js's own. They are kept compiled in the repository, so that a game needs no compiler for them.
 
 **Descriptors**: set 0 the frame (camera, light, shadow maps, wind, snow); set 1 the look and the surfaces, which are one array of pictures already; set 2 a kind of plant or a body of water. A tile's place and layers go as push constants. No long table of single pictures is needed.
