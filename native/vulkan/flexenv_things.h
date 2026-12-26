@@ -99,7 +99,7 @@ class ThingsView {
     uint32_t n = 0;
     float low = 0, top = 0, last = 0;
     std::vector<Kind*> kind;
-    std::vector<uint8_t> variant, level, was, fresh;
+    std::vector<uint8_t> variant, level, was, fresh, meant;
     std::vector<uint32_t> number;
     std::vector<float> scale, high, round, come;
     std::vector<Laid> laid;
@@ -169,7 +169,7 @@ class ThingsView {
   std::vector<bool> rowDone_;
   std::vector<float> rowTold_ = std::vector<float>(sizeof(shaders::Things::uKindRow) / 4);
   /** `bark`: by whether a picture lies along it and whether a lamp reaches it. */
-  VkPipeline leaf_[2]{}, bark_[2][2]{}, open_[2]{}, rock_[2]{}, holed_[2]{}, rockHoled_ = VK_NULL_HANDLE, odd_[3]{}, oddRock_ = VK_NULL_HANDLE, tuftLeaf_[2]{}, tuft_[2]{}, tuftHoled_ = VK_NULL_HANDLE, tuftGlow_ = VK_NULL_HANDLE, picture_ = VK_NULL_HANDLE;
+  VkPipeline leafCut_ = VK_NULL_HANDLE, leaf_[2]{}, bark_[2][2]{}, open_[2]{}, rock_[2]{}, holed_[2]{}, rockHoled_ = VK_NULL_HANDLE, odd_[3]{}, oddRock_ = VK_NULL_HANDLE, tuftLeaf_[2]{}, tuft_[2]{}, tuftHoled_ = VK_NULL_HANDLE, tuftGlow_ = VK_NULL_HANDLE, picture_ = VK_NULL_HANDLE;
   VkPipeline shadeSolid_ = VK_NULL_HANDLE, shadeLeaf_ = VK_NULL_HANDLE, shadeHoled_ = VK_NULL_HANDLE, shadePicture_ = VK_NULL_HANDLE, paint_[2]{}, lay_ = VK_NULL_HANDLE;
 
   // ---- what the eye sees, a little widened, so that it holds good until the eye has moved or turned by some

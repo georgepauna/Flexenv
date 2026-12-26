@@ -79,7 +79,7 @@ ${IN_SHADE}
   if (cDrawn) {
 ${RIM}
   }
-${instead(END_GLSL, ['if (uGrade.y != 1.0)', 'if (cDrawn && uGrade.y != 1.0)'], ['outgoingLight = throughAir(outgoingLight, vPlace);', 'outgoingLight = outgoingLight * vThrough + vAir.rgb; flexHaze = vAir.w;'])}
+${instead(END_GLSL, ['if (uGrade.y != 1.0)', 'if (cDrawn && uGrade.y != 1.0)'], ['outgoingLight = throughAir(outgoingLight, vPlace);', 'outgoingLight = outgoingLight * clamp(vThrough, 0.0, 1.0) + max(vAir.rgb, 0.0); flexHaze = saturate(vAir.w);'])}
   color0 = flexOut(outgoingLight, 1.0); TELL_INK;
 }`;
 
@@ -164,6 +164,6 @@ export const LIST: Shader[] = [
 /** The test program's own: a slab of what buildings are drawn with, to hold the light of lamps on the ground to. */
 export const SLAB = [['slab_vert', 'slab.vert'], ['slab_frag', 'slab.frag'], ['slab_ink_frag', 'slab.frag', '-DINK']];
 /** What a game's quality changes without another shader: the shared constants end at 9. */
-export const CONSTANTS = 'layout(constant_id = 10) const int cFew = 14;\nlayout(constant_id = 11) const float cNigh = 50.0;\nlayout(constant_id = 12) const float cSharp = 4.0;\nlayout(constant_id = 13) const int cSkies = 2;\nlayout(constant_id = 14) const int cReaches = 7;\nlayout(constant_id = 15) const float cReach = 2.815;\nlayout(constant_id = 16) const float cStretch = 8.0;\nlayout(constant_id = 17) const int cMixes = 3;\nlayout(constant_id = 18) const bool cSides = true;\nlayout(constant_id = 19) const bool cClose = true;\nlayout(constant_id = 20) const bool cFallen = true;\nlayout(constant_id = 21) const bool cMixed = true;\nlayout(constant_id = 22) const bool cDrawn = true;\nlayout(constant_id = 23) const bool cLamps = false;\nlayout(constant_id = 24) const int cSlices = 32;\nlayout(constant_id = 25) const int cFolds = 18;\nlayout(constant_id = 26) const bool cMany = true;\nlayout(constant_id = 27) const int cKind = 0;\nlayout(constant_id = 28) const bool cLaid = true;\n';
+export const CONSTANTS = 'layout(constant_id = 10) const int cFew = 14;\nlayout(constant_id = 11) const float cNigh = 50.0;\nlayout(constant_id = 12) const float cSharp = 4.0;\nlayout(constant_id = 13) const int cSkies = 2;\nlayout(constant_id = 14) const int cReaches = 7;\nlayout(constant_id = 15) const float cReach = 2.815;\nlayout(constant_id = 16) const float cStretch = 8.0;\nlayout(constant_id = 17) const int cMixes = 3;\nlayout(constant_id = 18) const bool cSides = true;\nlayout(constant_id = 19) const bool cClose = true;\nlayout(constant_id = 20) const bool cFallen = true;\nlayout(constant_id = 21) const bool cMixed = true;\nlayout(constant_id = 22) const bool cDrawn = true;\nlayout(constant_id = 23) const bool cLamps = false;\nlayout(constant_id = 24) const int cSlices = 32;\nlayout(constant_id = 25) const int cFolds = 18;\nlayout(constant_id = 26) const bool cMany = true;\nlayout(constant_id = 27) const int cKind = 0;\nlayout(constant_id = 28) const bool cLaid = true;\nlayout(constant_id = 29) const bool cEach = true;\n';
 /** By what the compiled shaders are known to be made of this text (`tests/shaders.test.ts`): it is written into their header. */
 export const textOf = (): string => hash(0, JSON.stringify([LIST, CONSTANTS, PAINT, THINGS_IN, PUSHED, PLACED, VARIES, PLACE, INPUTS, readFileSync(new URL('./flex/flex_frame.glsl', import.meta.url), 'utf8')]).replaceAll('\\r\\n', '\\n')).toString(16);

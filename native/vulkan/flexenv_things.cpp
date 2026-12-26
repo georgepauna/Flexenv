@@ -109,7 +109,7 @@ ThingsView::~ThingsView() {
 void ThingsView::wish(Wishes& wish, const Target& to) {
   const Quality& q = stage.quality();
   Says says;
-  says(0, stage.maps() > 0)(1, to.straight)(2, (int32_t)q.taps)(16, (float)std::min(q.aniso, 8))(21, finishing_.mixed)(22, finishing_.drawn)(23, false)(26, to.samples > VK_SAMPLE_COUNT_1_BIT)(27, 0)(28, false);
+  says(0, stage.maps() > 0)(1, to.straight)(2, (int32_t)q.taps)(16, (float)std::min(q.aniso, 8))(21, finishing_.mixed)(22, finishing_.drawn)(23, false)(26, to.samples > VK_SAMPLE_COUNT_1_BIT)(27, 0)(28, false)(29, q.closer > 0.5f);
   Pipe p;
   p.pass = to.pass, p.subpass = to.subpass, p.samples = to.samples, p.blends.assign(to.ink ? 2 : 1, Pipe::solid()), p.layout = pipes_;
   const auto small = VK_FORMAT_R8G8B8A8_UNORM, two = VK_FORMAT_R16G16_SFLOAT, way = VK_FORMAT_R16G16_SNORM, place = VK_FORMAT_R32G32B32_SFLOAT;
@@ -125,8 +125,12 @@ void ThingsView::wish(Wishes& wish, const Target& to) {
   const auto leafy = [&](bool on) { p.covers = on, p.cull = on ? VK_CULL_MODE_NONE : VK_CULL_MODE_BACK_BIT, p.blends[0] = on ? cut : Pipe::solid(); };
   with({{5, 2, place, offsetof(Laid, foot)}, {6, 2, VK_FORMAT_R8G8B8A8_SNORM, offsetof(Laid, is)}, {7, 2, way, offsetof(Laid, turn)}, {8, 2, two, offsetof(Laid, lean)}, {9, 2, VK_FORMAT_R16G16B16A16_SFLOAT, offsetof(Laid, by)}});
   const auto thing = p.inputs;
-  p.vertex = wish.shader(SPV(shaders::shape_vert)), p.fragment = EITHER(leaf), leafy(true);
+  p.vertex = wish.shader(SPV(shaders::shape_vert)), p.fragment = wish.shader(SPV(shaders::leaf_cut_frag)), leafy(true);
+  const auto blends = p.blends;
+  for (auto& b : p.blends) b = Pipe::solid(0);
+  wish(p, says, leafCut_), p.fragment = EITHER(leaf), p.blends = blends, p.covers = p.writes = false, p.nearer = VK_COMPARE_OP_EQUAL;
   for (int l = 0; l < 2; l++) wish(p, says(23, l > 0), leaf_[l]);
+  p.writes = true, p.nearer = VK_COMPARE_OP_GREATER_OR_EQUAL;
   leafy(false), p.fragment = EITHER(bark);
   for (int l = 0; l < 2; l++) for (int laid = 0; laid < 2; laid++) wish(p, says(23, l > 0)(28, laid > 0), bark_[laid][l]);
   p.cull = VK_CULL_MODE_NONE;
@@ -160,10 +164,10 @@ void ThingsView::wish(Wishes& wish, const Target& to) {
   p.pass = layPass_, p.depth = false, p.runs.clear(), p.inputs.clear(), p.vertex = wish.shader(SPV(shaders::whole_vert)), p.fragment = wish.shader(SPV(shaders::lay_frag)), wish(p, says, lay_);
 }
 void ThingsView::dropPipes() {
-  std::vector<VkPipeline> all{rockHoled_, oddRock_, tuftHoled_, tuftGlow_, picture_, shadeSolid_, shadeLeaf_, shadeHoled_, shadePicture_, lay_};
+  std::vector<VkPipeline> all{leafCut_, rockHoled_, oddRock_, tuftHoled_, tuftGlow_, picture_, shadeSolid_, shadeLeaf_, shadeHoled_, shadePicture_, lay_};
   for (auto* of : {leaf_, bark_[0], bark_[1], open_, rock_, holed_, tuftLeaf_, tuft_, paint_}) all.insert(all.end(), of, of + 2), of[0] = of[1] = VK_NULL_HANDLE;
   all.insert(all.end(), odd_, odd_ + 3);
-  for (VkPipeline* p : {&rockHoled_, &oddRock_, &tuftHoled_, &tuftGlow_, &picture_, &shadeSolid_, &shadeLeaf_, &shadeHoled_, &shadePicture_, &lay_, &odd_[0], &odd_[1], &odd_[2]}) *p = VK_NULL_HANDLE;
+  for (VkPipeline* p : {&leafCut_, &rockHoled_, &oddRock_, &tuftHoled_, &tuftGlow_, &picture_, &shadeSolid_, &shadeLeaf_, &shadeHoled_, &shadePicture_, &lay_, &odd_[0], &odd_[1], &odd_[2]}) *p = VK_NULL_HANDLE;
   gpu.later([g = &gpu, ps = std::move(all)] { for (auto p : ps) g->vk.DestroyPipeline(g->host.device, p, nullptr); });
 }
 
@@ -378,7 +382,7 @@ void ThingsView::seekBed(int layer, int px, int pz, double near) {
       std::map<std::array<int, 3>, uint16_t> known;
       std::vector<std::vector<Far>> lots(LOTS.size());
       b.variant.assign(s->variant.begin(), s->variant.end()), b.number.assign(s->number.begin(), s->number.end()), b.scale = s->scale;
-      b.level.assign(n, NOWHERE), b.was.assign(n, NOWHERE), b.fresh.assign(n, 1), b.come.assign(n, 1), b.high.resize(n), b.round.resize(n), b.laid.resize(n);
+      b.level.assign(n, NOWHERE), b.was.assign(n, NOWHERE), b.fresh.assign(n, 1), b.meant.assign(n, 0), b.come.assign(n, 1), b.high.resize(n), b.round.resize(n), b.laid.resize(n);
       const double reach = fine.far * (layer == TREES ? 1 : 0.32);
       for (uint32_t i = 0; i < n; i++) {
         const int stone = rock && !s->stone.empty() ? s->stone[i] : -1, ore = rock && !s->ore.empty() ? s->ore[i] : 0;
@@ -436,7 +440,7 @@ void ThingsView::settle(Bed& b, const Bed* was) {
   if (!was) return;
   std::unordered_map<uint32_t, uint32_t> stood;
   for (uint32_t i = 0; i < was->n; i++) stood[was->number[i]] = i;
-  for (uint32_t i = 0; i < b.n; i++) if (const auto at = stood.find(b.number[i]); at != stood.end() && was->kind[at->second] == b.kind[i]) b.level[i] = was->level[at->second], b.was[i] = was->was[at->second], b.come[i] = was->come[at->second], b.fresh[i] = was->fresh[at->second];
+  for (uint32_t i = 0; i < b.n; i++) if (const auto at = stood.find(b.number[i]); at != stood.end() && was->kind[at->second] == b.kind[i]) b.level[i] = was->level[at->second], b.was[i] = was->was[at->second], b.come[i] = was->come[at->second], b.fresh[i] = was->fresh[at->second], b.meant[i] = was->meant[at->second];
 }
 void ThingsView::leave(Bed& b) {
   from_ = {1e30f, 0, 0}, stirred_ = true, near_.clear();
@@ -584,8 +588,10 @@ void ThingsView::place(Bed& b) {
     else {
       // (what goes to and fro about a border does not change each time)
       int want = d < near[0] ? 0 : d < near[1] ? 1 : 2;
-      if (had < want && had != NOWHERE && d < near[(size_t)had] * BACK) want = had;
+      if (had < want && had != NOWHERE && b.meant[i] && d < near[(size_t)had] * BACK) want = had;
       const int to = want == had ? had : levelFor(k, want, v, d);
+      // (what only stands in for a shape that is not there yet is not held on to, or it would stay where that one came late)
+      b.meant[i] = to == want;
       // what was not in the picture is there at once, and what could not be drawn yet comes in when it can
       if (to != had && to != NOWHERE) b.was[i] = (uint8_t)had, b.level[i] = (uint8_t)to, b.come[i] = had == NOWHERE && !b.fresh[i] ? 1.0f : 0.0f, b.fresh[i] = 0, fading_ |= b.come[i] < 1;
       else if (to == NOWHERE) b.fresh[i] = 1;
@@ -622,6 +628,9 @@ void ThingsView::things() {
   for (auto& b : batches_) {
     V3 lo{1e30f, 1e30f, 1e30f}, hi{-1e30f, -1e30f, -1e30f};
     for (size_t l = 0; l < 4; l++) {
+      // (the nearest first: what stands behind it need not be worked out. A crown covers itself many times over, and others behind it)
+      const auto far = [&](const Laid& x) { const float dx = x.foot[0] - e.x, dy = x.foot[1] - e.y, dz = x.foot[2] - e.z; return std::array{dx * dx + dy * dy + dz * dz, x.foot[0], x.foot[2]}; };
+      if (l < 2) std::stable_sort(b->lists[l].begin(), b->lists[l].end(), [&](const Laid& x, const Laid& y) { return far(x) < far(y); });
       b->at[l] = (uint32_t)lists_.size(), b->n[l] = (uint32_t)b->lists[l].size(), lists_.insert(lists_.end(), b->lists[l].begin(), b->lists[l].end());
       if (l < 2) for (const Laid& x : b->lists[l]) lo = {std::min(lo.x, x.foot[0]), std::min(lo.y, x.foot[1]), std::min(lo.z, x.foot[2])}, hi = {std::max(hi.x, x.foot[0]), std::max(hi.y, x.foot[1]), std::max(hi.z, x.foot[2])};
     }
@@ -845,14 +854,16 @@ void ThingsView::shapes(VkCommandBuffer cmd, int lod) {
   const VkBuffer from[3] = {corners_.buffer(0), corners_.buffer(1), l.lists.buffer};
   const VkDeviceSize zero[3] = {0, 0, 0};
   gpu.vk.CmdBindVertexBuffers(cmd, 0, 3, from, zero), gpu.vk.CmdBindIndexBuffer(cmd, index_.buffer(), 0, VK_INDEX_TYPE_UINT16);
-  // what is solid first, whole and in part, and then leaves
-  for (const bool leaves : {false, true}) for (const auto& b : batches_) if (b->lod == lod && b->n[0] + b->n[1]) {
+  // what is solid first, whole and in part, and then leaves: cut out all of them, and then lit where they are seen
+  enum { SOLID, CUT, LIT };
+  for (const int turn : {SOLID, CUT, LIT}) for (const auto& b : batches_) if (b->lod == lod && b->n[0] + b->n[1]) {
     bool lit = false, told = false;
-    for (const Part_& p : b->parts) if ((p.way == Way::leaf) == leaves && p.leaves.any) {
+    for (const Part_& p : b->parts) if ((p.way == Way::leaf) == (turn != SOLID) && p.leaves.any) {
+      if (turn == CUT) { bind(cmd, pipes_, leafCut_, p.paint), one(cmd, p, b->at[0], b->n[0] + b->n[1]); continue; }
       if (!told) lamps(cmd, (b->least + b->most) * 0.5f, (b->most - b->least) * 0.5f, lit), told = true;
       const bool rock = p.way == Way::rock;
       const VkPipeline holed = rock ? p.odd == Odd::ice ? oddRock_ : rockHoled_ : p.odd != Odd::none ? odd_[(int)p.odd - 1] : holed_[p.laid];
-      if (leaves) { bind(cmd, pipes_, leaf_[lit], p.paint), one(cmd, p, b->at[0], b->n[0] + b->n[1]); continue; }
+      if (turn == LIT) { bind(cmd, pipes_, leaf_[lit], p.paint), one(cmd, p, b->at[0], b->n[0] + b->n[1]); continue; }
       if (p.odd != Odd::none || !p.leaves.all) { bind(cmd, pipes_, holed, p.paint), one(cmd, p, b->at[0], b->n[0] + b->n[1]); continue; }
       if (b->n[0]) bind(cmd, pipes_, rock ? rock_[lit] : p.both && !p.laid ? open_[lit] : bark_[p.laid][lit], p.paint), one(cmd, p, b->at[0], b->n[0]);
       if (b->n[1]) bind(cmd, pipes_, holed, p.paint), one(cmd, p, b->at[1], b->n[1]);

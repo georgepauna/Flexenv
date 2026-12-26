@@ -45,6 +45,8 @@ vec3 leant(vec2 l, vec3 p) { float u = inversesqrt(dot(l, l) + 1.0), k = 1.0 / (
 vec3 turnedBy(vec2 t, vec3 p) { return vec3(t.x * p.x + t.y * p.z, p.y, t.x * p.z - t.y * p.x); }
 vec3 unfolded(vec2 e) { vec3 n = vec3(e, 1.0 - abs(e.x) - abs(e.y)); if (n.z < 0.0) n.xy = (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0); return normalize(n); }
 `;
+/** Where in its season a spot of a thing is, before others or after. (Where little may be spent the corners tell it and not every point, as `vYear.z`: it was the dearest thing in a leaf.) */
+const SPOTS = 'patch3(spot * 0.9) * 0.6 + patch3(spot * 3.7) * 0.4', TURNS_HERE = instead(TURNS_GLSL, [SPOTS, `cEach ? ${SPOTS} : vYear.z`]);
 /** (the air between is told by the corners, as on the ground) */
 const AIR_THERE = 'vec3 none = flexAir(vec3(0.0), vPlace); vThrough = flexAir(vec3(1.0), vPlace) - none; vAir = vec4(none, flexHaze);';
 
@@ -52,10 +54,10 @@ const AIR_THERE = 'vec3 none = flexAir(vec3(0.0), vPlace); vThrough = flexAir(ve
  * A shape. `SHADE`: into a shadow map; `TUFT`: grass and flowers, which lie on the card as they grow, and choose their level and their variant here.
  * `vMore`: how much of the sun the clouds leave; how far towards the sun its shadow is looked for; whether this corner is painted with wood; how dark it is among others.
  */
-const shapeVertex = `${VERTEX}${WIND_NOW}${NOISE_GLSL}${SNOW_GLSL}${WIND_GLSL}${CROWD_GLSL}${LAID}
+const shapeVertex = `invariant gl_Position;\n${VERTEX}${WIND_NOW}${NOISE_GLSL}${SNOW_GLSL}${WIND_GLSL}${CROWD_GLSL}${LAID}
 uniform float uYear; uniform vec3 uFarShade;
 attribute vec3 position; attribute vec4 bend; attribute vec2 facing, uv; attribute vec4 tone; attribute vec3 foot; attribute vec2 turn, lean;
-varying vec3 vPlace, vSpot, vFacing; varying vec2 vYear; varying vec4 vState; varying vec3 vBole; varying mediump vec3 vColor, vThrough; varying mediump vec4 vAir; varying vec4 vMore; varying float vSnowy; flat varying float vWho;
+varying vec3 vPlace, vSpot, vFacing; varying vec3 vYear; varying vec4 vState; varying vec3 vBole; varying mediump vec3 vColor, vThrough; varying mediump vec4 vAir; varying vec4 vMore; varying float vSnowy; flat varying float vWho;
 #ifdef BOXED
 varying vec3 vOwn, vOwnFace;
 #else
@@ -66,6 +68,7 @@ attribute vec4 soil, goes; attribute vec2 wide; uniform float uTuftMost; uniform
 #else
 attribute vec4 is, by;
 #endif
+float blotted(vec3 spot) { return ${SPOTS}; }
 #ifdef SHADE
 ${INTO_MAP}#endif
 void main() {
@@ -88,7 +91,7 @@ void main() {
   place += trodden(foot, high);
 #endif
   vState = vec4(state.xyz, stretch.w); vSpot = transformed * stretch.y + foot.zxy * 0.37;
-  float yearAt = uYear - 0.5 + (vState.x - 0.5) * 0.26; yearAt -= floor(yearAt * 0.25) * 4.0; vYear = vec2(min(floor(yearAt), 3.0), fract(yearAt));
+  float yearAt = uYear - 0.5 + (vState.x - 0.5) * 0.26; yearAt -= floor(yearAt * 0.25) * 4.0; vYear = vec3(min(floor(yearAt), 3.0), fract(yearAt), cEach || uThroughOf.w < 0.5 ? 0.5 : blotted(vSpot));
 #ifdef SHADE
   vMapUv = uv; gl_Position = intoMap(place);
 #else
@@ -146,7 +149,7 @@ ${IN_SHADE}
 #ifndef BARE_OF_LAMPS
   if (cLamps) { vec3 sum = vec3(0.0), to; EACH_LAMP(k) { vec3 light = lampLight(int(k), vPlace, to); float d = dot(normal, to); sum += light * (max(d * 0.86 + 0.14, 0.0) + comes * uThroughOf.rgb * 0.3 * saturate(0.5 - 0.5 * d)); } outgoingLight += sum * m.color; }
 #endif
-${instead(END_GLSL, ['if (uGrade.y != 1.0)', 'if (false)'], ['outgoingLight = throughAir(outgoingLight, vPlace);', 'outgoingLight = outgoingLight * vThrough + vAir.rgb; flexHaze = vAir.w;'])}
+${instead(END_GLSL, ['if (uGrade.y != 1.0)', 'if (false)'], ['outgoingLight = throughAir(outgoingLight, vPlace);', 'outgoingLight = outgoingLight * clamp(vThrough, 0.0, 1.0) + max(vAir.rgb, 0.0); flexHaze = saturate(vAir.w);'])}
 `;
 /** Of grass no shade in corners is reckoned, and none is laid on it. */
 const KNOWN = INK('ink = uKnown.x < 0.5 ? vec4(flexInk(plainFace, 0u).rg, 0.0, 0.0) : flexInk(plainFace, uint(uKnown.x + floor(vWho * uKnown.y)))');
@@ -158,11 +161,12 @@ const YEAR_ON = /* glsl */ `
   bole = bole || (vBole.x < uBole.x && vBole.y < uBole.y);
 #endif
   vec4 turnA = vec4(diffuse, 1.0), turnB = turnA; vec3 turned = vec3(0.0, 1.0, 0.0);
-  if (uThroughOf.w > 0.5) { turned = turnedAt(vYear, vSpot, turnA, turnB); if (bole) turnA.rgb = turnB.rgb = diffuse; }`;
+  if (uThroughOf.w > 0.5) { turned = turnedAt(vYear.xy, vSpot, turnA, turnB); if (bole) turnA.rgb = turnB.rgb = diffuse; }`;
 const TWIG = 'uBole.z > 0.5 && uThroughOf.w > 0.5 && !bole && dice3(floor(vSpot * 5.0)) < 0.5 * bareAt(vYear.x, vYear.y)';
-/** `CARD`: leaves drawn on it are cut out; `BOXED`: a picture lies on it from three sides, as on rock; else one lies along it, as bark does, if it has any (`cLaid`). `HOLES`: some of it may be left out; `TUFT`: grass. */
-const shapeFragment = `${COLOR}${KNOWN}${HEAD}${TURNS_GLSL}${TWIGS_GLSL}
-varying vec3 vPlace, vSpot, vFacing; varying vec2 vYear; varying vec4 vState; varying vec3 vBole; varying mediump vec3 vColor, vThrough; varying mediump vec4 vAir; varying vec4 vMore; flat varying float vWho;
+/** `CARD`: leaves drawn on it are cut out; `BOXED`: a picture lies on it from three sides, as on rock; else one lies along it, as bark does, if it has any (`cLaid`). `CUT`: only the depth of leaves, cut out; `SHUT`: their colour where that has been told. `HOLES`: some of it may be left out; `TUFT`: grass. */
+const shapeFragment = `${COLOR}${KNOWN}${HEAD}varying vec3 vYear;
+${TURNS_HERE}${TWIGS_GLSL}
+varying vec3 vPlace, vSpot, vFacing; varying vec4 vState; varying vec3 vBole; varying mediump vec3 vColor, vThrough; varying mediump vec4 vAir; varying vec4 vMore; flat varying float vWho;
 #define vNormal vFacing
 #ifdef TUFT
 varying vec4 vGround; varying float vUp;
@@ -191,14 +195,19 @@ ${layered(BOX_MAP, 'uColors', 'uDetails')}
   vec4 told = vec4(0.5, 0.5, roughnessFactor, 1.0); vec2 tilted = vec2(0.0);
   if (cLaid) { ${instead(layered(FLAT_MAP(false), 'uColors', 'uDetails'), ['vec4 texel = ', 'vec4 texel = '], ['), told = ', '); told = '], ['; vec2 tilted = ', '; tilted = '])} }
 #endif
-  diffuseColor.rgb *= vColor;
+  diffuseColor.rgb *= max(vColor, 0.0);
 ${YEAR_ON}
 #ifdef CARD
   if (turned.y < 0.999) diffuseColor.a -= (1.0 - alphaTest) * fallenOf(turned);
   covers = smoothstep(alphaTest, alphaTest + max(fwidth(diffuseColor.a), 1e-4), diffuseColor.a);
   if (${PATTERN}) covers = 0.0;
   if (${TWIG}) covers = 0.0;
+#ifndef SHUT
   if (covers < (cMany ? 0.02 : 0.5)) discard;
+#endif
+#ifdef CUT
+  color0 = vec4(0.0, 0.0, 0.0, covers); return;
+#endif
 #elif defined(HOLES)
   if (turned.y < 0.999 && shedAt(turned)) discard;
 #endif
@@ -224,17 +233,21 @@ ${TUFT_GLSL('uKnown.w > 0.5').points}
   if (cKind == 1) { ${KINDS.ice} } else if (cKind == 2) { ${KINDS.glass} } else if (cKind == 3) { totalEmissiveRadiance = diffuse; ${KINDS.glow} }
 #endif
 ${LIT}
+#ifdef SHUT
+  covers = 1.0;
+#endif
   color0 = vec4(flexOut(outgoingLight, 1.0).rgb, covers); TELL_INK;
 }`;
 /** The shadow of what has holes. */
-const shapeShade = `#define FRAGMENT\n#define alphaTest 0.4\n#define diffuse uTintOf.rgb\n${NOISE_GLSL}${TURNS_GLSL}
-varying vec3 vSpot; varying vec2 vMapUv; varying vec2 vYear; varying vec4 vState;
+const shapeShade = `#define FRAGMENT\n#define alphaTest 0.4\n#define diffuse uTintOf.rgb\n${NOISE_GLSL}varying vec3 vYear;
+${TURNS_HERE}
+varying vec3 vSpot; varying vec2 vMapUv; varying vec4 vState;
 #ifdef CARD
 uniform highp sampler2DArray uLeaves;
 #endif
 void main() {
   if (${PATTERN}) discard;
-  vec4 turnA, turnB; vec3 turned = vec3(0.0, 1.0, 0.0); if (uThroughOf.w > 0.5) turned = turnedAt(vYear, vSpot, turnA, turnB);
+  vec4 turnA, turnB; vec3 turned = vec3(0.0, 1.0, 0.0); if (uThroughOf.w > 0.5) turned = turnedAt(vYear.xy, vSpot, turnA, turnB);
 #ifdef CARD
   if (texture(uLeaves, vec3(vMapUv, uSurf.w)).a - (turned.y < 0.999 ? (1.0 - alphaTest) * fallenOf(turned) : 0.0) < alphaTest) discard;
 #else
@@ -316,7 +329,8 @@ type One = { name: string; stage: 'vert' | 'frag'; text: string; group: 'things'
 const one = (name: string, stage: One['stage'], text: string, ...defines: string[]): One => ({ name, stage, text, group: 'things', defines }), both = (name: string, text: string, ...defines: string[]): One[] => [one(`${name}_frag`, 'frag', text, ...defines), one(`${name}_ink_frag`, 'frag', text, ...defines, 'INK')];
 export const THINGS: One[] = [
   one('shape_vert', 'vert', shapeVertex), one('rock_vert', 'vert', shapeVertex, 'BOXED'), one('tuft_vert', 'vert', shapeVertex, 'TUFT'), one('shape_shade_vert', 'vert', shapeVertex, 'SHADE'),
-  ...both('leaf', shapeFragment, 'CARD'), ...both('bark', shapeFragment), ...both('rock', shapeFragment, 'BOXED'),
+  // (leaves twice over: a crown hides itself, and a wood its crowns, and what of them is not seen is never lit)
+  one('leaf_cut_frag', 'frag', shapeFragment, 'CARD', 'CUT', 'BARE_OF_LAMPS'), ...both('leaf', shapeFragment, 'CARD', 'SHUT'), ...both('bark', shapeFragment), ...both('rock', shapeFragment, 'BOXED'),
   // (what may leave out points of itself in shaders of their own: where a shader can do so at all, some cards look at depth only after it)
   ...both('bark_holed', shapeFragment, 'HOLES'), ...both('rock_holed', shapeFragment, 'BOXED', 'HOLES'),
   ...both('tuft_leaf', shapeFragment, 'CARD', 'TUFT'), ...both('tuft', shapeFragment, 'TUFT'), ...both('tuft_holed', shapeFragment, 'TUFT', 'HOLES'),
