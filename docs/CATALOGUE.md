@@ -10,7 +10,7 @@ Written by `npm run catalogue` from the registries: change those, not this. Shar
 | [Plants](#plants) | 129 | `country.stand` |
 | [Rocks and stones](#rocks-and-stones) | 23 | `country.stand.rocks`, `.stones` |
 | [Surfaces](#surfaces) | 75 | `works[].surface`, `country.stone` |
-| [Looks](#looks) | 6 | `look` |
+| [Looks](#looks) | 7 | `look` |
 | [Weathers](#weathers) | 22 | `state.weather` |
 | [Skies](#skies) | 7 | `heavens`: `HEAVENS.<name>` |
 | [Qualities](#qualities) | 5 | `quality` of a view |
@@ -1462,6 +1462,7 @@ How a place is drawn; every number is a slider (`look: { id, set }`). The land i
 | Ink: `ink` | A hand-inked comic, as Flexoid draws its people: heavy outlines, hatched shade, flat colour | clumps | spikes | ink | cel, 3 steps | 3 |
 | Cartoon: `toon` | Round crowns, fat trunks, bright colour in two or three steps of light | blobs | spikes | flat | cel, 2 steps | 1.2 |
 | Low poly: `lowpoly` | Flat facets and few colours, each with an edge to it | facets | spikes | flat | soft | none |
+| Faceted: `faceted` | Everything from triangles large enough to be seen, each a flat patch of a tone of its own, in light as it is | shards | spikes | flat | real | none |
 
 ## Weathers
 

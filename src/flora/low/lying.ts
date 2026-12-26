@@ -45,7 +45,7 @@ const log: Grower = {
     const at = (i: number): { c: P3; r: number } => { const x = (i / n) * 7, q = Math.min(6, Math.floor(x)); return { c: between(line[q], line[q + 1], x - q), r: lerp(r[q], r[q + 1], x - q) }; }, X: P3 = [0, 1, 0], Y: P3 = [0, 0, 1];
     const rows = Array.from({ length: n + 1 }, (_, i) => { const { c, r: rad } = at(i); return hoop(c, sides, (j, a) => rad * (1 + rough * (0.045 * (j % 2 ? 1 : -1) + 0.2 * knots(c[0] * 1.1, cos(a) * 1.5, sin(a) * 1.5))) * (i === 0 ? 1.08 : 1), X, Y); });
     // the ends: one sawn or snapped in splinters, the other rotted hollow
-    skin(bark, rows, { round: true, tint: (i, j) => { const q = rows[i][j], u = cos((j / sides) * TAU); return between(grey(lerp(0.5, 1, smooth(-0.9, 0.5, u))), dyed(moss, lerp(0.85, 1.1, roll2(k.seed, i, j % sides))), green(q[1], q[0], q[2], u) * (look.leaves === 'facets' && u < 0.4 ? 0 : 1)); } });
+    skin(bark, rows, { round: true, tint: (i, j) => { const q = rows[i][j], u = cos((j / sides) * TAU); return between(grey(lerp(0.5, 1, smooth(-0.9, 0.5, u))), dyed(moss, lerp(0.85, 1.1, roll2(k.seed, i, j % sides))), green(q[1], q[0], q[2], u) * ((look.leaves === 'facets' || look.leaves === 'shards') && u < 0.4 ? 0 : 1)); } });
     const wood = k.part('wood', { color: WOOD, varies: '#a5804f', kind: 'matte', surface: 'deadwood' }), ends = lod ? 1 : few ? 3 : 4;
     for (const [i, dir] of [[0, -1], [n, 1]] as [number, number][]) {
       const { c, r: rad } = at(i), snapped = i === n && !few, pit = hollow && i === 0 && !lod;

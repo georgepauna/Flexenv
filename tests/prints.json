@@ -98,7 +98,7 @@
 {"of":"table","ask":{"name":"SPECIES"},"gives":"fa0e77d23541eaae"},
 {"of":"table","ask":{"name":"ROCKS"},"gives":"30efac31f8452e71"},
 {"of":"table","ask":{"name":"SURFACE_INFO"},"gives":"89a762547ceafe2d"},
-{"of":"table","ask":{"name":"LOOKS"},"gives":"5d23a7ffbd2bf03a"},
+{"of":"table","ask":{"name":"LOOKS"},"gives":"0221d9b7d0eba4b8"},
 {"of":"plan","ask":{"place":"hills","seed":1},"gives":{"model":"945fbae16a829cec","report":"80a3b3dae89735e2"}},
 {"of":"plan","ask":{"place":"hills","seed":5},"gives":{"model":"735e57800e952541","report":"631a9389c6baa479"}},
 {"of":"plan","ask":{"place":"valley","seed":1},"gives":{"model":"c2a60b85b7396820","report":"cbcc7109d3ddff5f"}},

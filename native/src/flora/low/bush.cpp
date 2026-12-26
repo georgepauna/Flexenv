@@ -450,6 +450,49 @@ void tub(const Kit& k, Sink& out, const Bush& b, const Clump& c, double v, int i
 }
 using Clumps = List<const Clump*>;
 /** The same bush as round masses: what of one lies within another of `all` is left out. */
+/** A mass in loose shards: leaves of one flat piece each round a dim heart, so that its outline is ragged and one sees into it. */
+void ragged(const Kit& k, const Bush& b, Sink& leaves, const Clump& c, int i, const Clumps& all) {
+  const auto [x, y, z] = c.size;
+  const double H = b.plant.height;
+  const auto light = [&](const P3& p, const P3& n) { return lerp(0.62, 1.12, smooth(-0.1, 0.9, p[1] / H)) * lerp(0.74, 1.05, smooth(-0.9, 0.5, n[1])); };
+  const auto olive = [](double v) { return P3{v * 1.12, v * 0.94, v}; };
+  const double moved = roll2(k.seed, i, 48), big = max(k.at(0.2, 0.34, 0.0), pow(x * y * z, 1.0 / 3) * k.at(0.34, 0.5, 0.0)), many = min(k.at(90, 26, 0), round((14 * (x * z + x * y + z * y)) / 3 / (big * big)));
+  mass(leaves, c.at, {x * 0.8, 0, 0}, {0, y * 0.8, 0}, {0, 0, z * 0.8}, 0, {
+    .tint = [&](const P3& p, const P3& n) { return olive(light(p, n) * 0.6); },
+    .moves = [&](const P3& p) { return P3{swayAt(b, max(0, p[1])), 0.01, moved}; },
+  });
+  Rng r = stream(k.seed, "shards/" + std::to_string(i));
+  const double turn = r() * TAU;
+  for (int q = 0; q < many; q++) {
+    const double h = 1 - (2 * (q + r())) / many, a = turn + q * GOLD, s = sqrt(1 - h * h);
+    const P3 w{cos(a) * s, h, sin(a) * s};
+    const double off = 0.88 + 0.2 * r();
+    const P3 at{c.at[0] + w[0] * x * off, c.at[1] + w[1] * y * off, c.at[2] + w[2] * z * off};
+    const double spin = r() * TAU;
+    const std::array<double, 8> by{r(), r(), r(), r(), r(), r(), r(), r()};
+    bool within = at[1] < 0;
+    for (const Clump* d : all) {
+      if (within) break;
+      if (d == &c || d->to) continue;
+      const P3 e{(at[0] - d->at[0]) / d->size[0], (at[1] - d->at[1]) / d->size[1], (at[2] - d->at[2]) / d->size[2]};
+      within = dot(e, e) < 0.6;
+    }
+    if (within) continue;
+    const P3 out = unit({w[0] / x, w[1] / y, w[2] / z}), u = square(out), v = cross(out, u);
+    std::array<P3, 3> p;
+    for (int e = 0; e < 3; e++) {
+      const double g = spin + (e / 3.0) * TAU + (by[e] - 0.5) * 0.9, d = big * (0.7 + 0.5 * by[6]) * (0.75 + 0.5 * by[e + 3]);
+      const P3 t = add(add(add(at, u, cos(g) * d), v, sin(g) * d), out, big * ((e ? -0.12 : 0.5) + (by[e] - 0.5) * 0.4)), n{(t[0] - c.at[0]) / x, (t[1] - c.at[1]) / y, (t[2] - c.at[2]) / z};
+      // (none stands out of its mass by more than a little, or a bush would be another size in every look)
+      const double far = sqrt(dot(n, n));
+      p[e] = far > 1.05 ? add(c.at, add(t, c.at, -1), 1.05 / far) : t;
+    }
+    const P3 face = unit(add(out, unit(cross(add(p[1], p[0], -1), add(p[2], p[0], -1))), 0.8)), tint = olive(light(at, out) * (0.8 + 0.4 * by[7]));
+    const int first = leaves.count();
+    for (int e = 0; e < 3; e++) leaves.vertex({p[e][0], max(p[e][1], -0.02), p[e][2]}, face, {p[e][0] + p[e][2], p[e][1]}, tint, P3{swayAt(b, max(0, p[e][1])), e ? 0.02 : 0.05, moved});
+    leaves.tri(first, first + 1, first + 2);
+  }
+}
 void drawMasses(const Kit& k, const Bush& b, Sink& leaves, const Clumps& list, Call<int(int)> cuts, double rough, const Clumps& all) {
   const auto lumps = noise3(hash(k.seed, "mass"));
   const bool sharp = k.look.facet;
@@ -458,6 +501,7 @@ void drawMasses(const Kit& k, const Bush& b, Sink& leaves, const Clumps& list, C
     const Clump& c = *list[i];
     const double v = 0.96 + 0.08 * roll2(k.seed, i, 47), f = 1.9 + 0.2 * i;
     const std::size_t from = leaves.idx.size();
+    if (k.look.leaves == "shards" && !c.to && k.lod < 2) { ragged(k, b, leaves, c, i, all); continue; }
     if (c.to) {
       const int rows = k.at(sharp ? 6 : 9, 4, 2), sides = k.at(sharp ? 7 : 12, 6, 4);
       const double torn = rough * (c.bow ? 4 : 1.5);

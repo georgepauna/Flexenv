@@ -11,15 +11,39 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { MANY } from '../../src/paint/water';
 import { TRAINS } from '../../src/sky';
+import { FACETS, facetsOf } from './facet_texts';
 import { CONSTANTS, FRAME, INPUTS, LIST, PLACE, PLACED, PUSHED, SHORT, textOf, VARIES, type Shader } from './texts';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url)), exe = process.platform === 'win32' ? 'glslc.exe' : 'glslc';
 const sdks = 'C:/VulkanSDK', newest = existsSync(sdks) ? readdirSync(sdks).filter((v) => existsSync(join(sdks, v, 'Bin', exe))).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).pop() : undefined;
 const glslc = process.env.GLSLC ?? (process.env.VULKAN_SDK ? join(process.env.VULKAN_SDK, process.platform === 'win32' ? 'Bin' : 'bin', exe) : newest ? join(sdks, newest, 'Bin', exe) : 'glslc');
 
+/** A compiled shader as a row of numbers. */
+function wordsOf(name: string, spv: string): string {
+  const b = readFileSync(spv), words = new Uint32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)), rows: string[] = [];
+  for (let i = 0; i < words.length; i += 16) rows.push([...words.subarray(i, i + 16)].map((w) => (w < 10 ? `${w}` : `0x${w.toString(16)}`)).join(','));
+  console.log(`${name}: ${b.length} bytes`);
+  return `inline constexpr uint32_t ${name}[] = {\n${rows.join(',\n')}};\n`;
+}
+/** The look of flat triangles has shaders of its own, written for Vulkan alone: they are only compiled. */
+async function facets(): Promise<void> {
+  const made = await Promise.all(FACETS.map(async (s) => {
+    const file = join(dir, `facet.${s.name}.${s.stage}`), spv = join(dir, `facet.${s.name}.spv`);
+    writeFileSync(file, `#version 450\n#extension GL_GOOGLE_include_directive : require\n${s.stage === 'frag' ? '#define FLEX_FRAGMENT\n' : ''}${(s.defines ?? []).map((d) => `#define ${d}\n`).join('')}${s.text}`);
+    try {
+      await run(glslc, ['--target-env=vulkan1.1', '-O', '-w', '-I', join(HERE, 'flex'), file, '-o', spv]);
+    } catch (e) {
+      console.error((e as { stderr: string }).stderr.split('\n').slice(0, 30).join('\n')), console.error(`${s.name}: see ${file}`), process.exit(1);
+    }
+    return wordsOf(s.name, spv);
+  }));
+  writeFileSync(join(HERE, 'facet_shaders.h'), `// Made by native/vulkan/shaders.ts from facet_texts.ts. A change is made there, not here.\n// of the text ${facetsOf()}\n#pragma once\n#include <cstdint>\n#ifndef SPV\n/** A shader's words and how many bytes they are. */\n#define SPV(name) name, sizeof(name)\n#endif\nnamespace flexenv::facet_shaders {\n${made.join('')}}  // namespace flexenv::facet_shaders\n`);
+}
+
 // (all at the same time: each is a program of its own, and they wait for one another in nothing)
 const run = promisify(execFile), all = <T>(one: (s: Shader) => Promise<T>): Promise<T[]> => Promise.all(LIST.map(one));
 const dir = mkdtempSync(join(tmpdir(), 'flexspv'));
+if (process.argv.includes('facets')) await facets(), rmSync(dir, { recursive: true }), process.exit(0);
 interface Told { type: string; name: string; many?: number }
 const blocks: Record<string, Told[]> = { ground: [], water: [], trains: [] }, pictures: Record<string, Told[]> = { ground: [], water: [], trains: [] };
 const found = new Map<Shader, string>();
@@ -97,11 +121,9 @@ for (const made of await all(async (s) => {
   } catch (e) {
     console.error((e as { stderr: string }).stderr.split('\n').slice(0, 30).join('\n')), console.error(`${s.name}: see ${file}`), process.exit(1);
   }
-  const b = readFileSync(spv), words = new Uint32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)), rows: string[] = [];
-  for (let i = 0; i < words.length; i += 16) rows.push([...words.subarray(i, i + 16)].map((w) => (w < 10 ? `${w}` : `0x${w.toString(16)}`)).join(','));
-  console.log(`${s.name}: ${b.length} bytes`);
-  return `inline constexpr uint32_t ${s.name}[] = {\n${rows.join(',\n')}};\n`;
+  return wordsOf(s.name, spv);
 })) out += made;
 writeFileSync(join(HERE, 'flexenv_shaders.h'), `${out}}  // namespace flexenv::shaders\n`);
+await facets();
 rmSync(dir, { recursive: true });
 console.log(`${blocks.ground.length} numbers and ${pictures.ground.length} pictures of ground, ${blocks.water.length} and ${pictures.water.length} of water`);

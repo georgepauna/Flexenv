@@ -9,8 +9,8 @@ export interface Look {
   says: string;
 
   // ---- what things are made as
-  /** Foliage: cards with leaves drawn on them, clumps of larger painted leaves, round masses, or faceted ones. */
-  leaves: 'cards' | 'clumps' | 'blobs' | 'facets';
+  /** Foliage: cards with leaves drawn on them, clumps of larger painted leaves, round masses, faceted ones, or ragged ones of large flat pieces. */
+  leaves: 'cards' | 'clumps' | 'blobs' | 'facets' | 'shards';
   /** How few and thick the shapes are: 0 every twig, 1 a trunk and a crown. */
   chunk: number;
   /** Every triangle flat, with an edge to it. */
@@ -97,11 +97,15 @@ export const LOOKS: Look[] = [
     leaves: 'facets', chunk: 0.8, facet: true, rough: 0.5, grass: 'spikes', surface: 'flat', grain: 0, relief: 0, shade: 'soft', bands: 0, edge: 1, shadow: '#6a5cb0', shadowed: 0.55, fill: 0.85, rim: 0.1, line: 0, lineColor: '#000000', lineOwn: 0, hatch: 0,
     saturation: 1.1, contrast: 1, warm: 0.45, poster: 0.8, tone: 'plain', bright: 1.4, bloom: 0.25, smear: 0, sky: 'flat', clouds: 'puffs', water: 'toon', haze: 1,
   }),
+  look('faceted', 'Faceted', 'Everything from triangles large enough to be seen, each a flat patch of a tone of its own, in light as it is', {
+    leaves: 'shards', chunk: 0.8, facet: true, rough: 1, grass: 'spikes', surface: 'flat', grain: 0, relief: 0, shade: 'real', bands: 0, edge: 1, shadow: '#33456e', shadowed: 0, fill: 0, rim: 0, line: 0, lineColor: '#000000', lineOwn: 0, hatch: 0,
+    saturation: 1, contrast: 1, warm: 0, poster: 0, tone: 'film', bright: 1.15, bloom: 0.2, smear: 0, sky: 'flat', clouds: 'puffs', water: 'toon', haze: 1,
+  }),
 ];
 
 type Words = { [K in keyof Look as K extends 'id' | 'label' | 'says' | 'shadow' | 'lineColor' ? never : string extends Look[K] ? never : Look[K] extends string ? K : never]: readonly Look[K][] };
 const WORDS: Words = {
-  leaves: ['cards', 'clumps', 'blobs', 'facets'], grass: ['blades', 'tufts', 'spikes', 'none'], surface: ['real', 'painted', 'ink', 'flat'], shade: ['real', 'soft', 'cel'], tone: ['film', 'plain'],
+  leaves: ['cards', 'clumps', 'blobs', 'facets', 'shards'], grass: ['blades', 'tufts', 'spikes', 'none'], surface: ['real', 'painted', 'ink', 'flat'], shade: ['real', 'soft', 'cel'], tone: ['film', 'plain'],
   sky: ['real', 'painted', 'flat'], clouds: ['real', 'puffs', 'strokes'], water: ['real', 'painted', 'toon'],
 };
 /** How far a slider that is a number goes, where that is not from 0 to 1. A shader has no more than four steps of light. */

@@ -5,7 +5,7 @@ import { clamp, lerp, smooth } from '../../maths';
 import { Sink, unit } from '../../mesh/build';
 import { hash, roll2 } from '../../rng';
 import { HEART } from '../../surface';
-import { beads, dabs, drapes, flame, joined, lump, masses, puffs, roofs, shingles, skirts, sprays } from './crown';
+import { beads, dabs, drapes, flame, joined, lump, masses, puffs, roofs, shards, shingles, skirts, sprays } from './crown';
 import type { Lobe, Tree } from './grow';
 import { long, pour } from './wood';
 
@@ -38,10 +38,19 @@ export function foliage(t: Tree, leaf: Sink, o: { look: Look; lod: 0 | 1 | 2; pi
   // (dim in the clefts between two masses: what makes a heap of clouds of them and not one slab)
   const shut = (own: Lobe, at: P3): number => bulks.reduce((most, l) => (l === own ? most : Math.max(most, smooth(1.3, 0.92, long([(at[0] - l.at[0]) / l.wide, (at[1] - l.at[1]) / l.high, (at[2] - l.at[2]) / l.wide])))), 0);
   const solid = (to: Sink, grow: number, dim: number): void => {
-    const flat = look.leaves === 'facets', tint = (h: number, up: number, by = 1): P3 => { const c = lights(h, up, by); return [c[0] * dim, c[1] * dim, c[2] * dim]; };
-    if (tiers) skirts(t, to, { sides: (flat ? [8, 6, 5] : [22, 12, 6])[lod], grow, wave: flat ? 0.12 : 0.06, many: lod === 2 ? 4 : 5, droop: 0.12 + p.hangs * 0.14, plain: lod === 2, tint: (h, i) => tint(h, [-1.2, -0.5, 0.4, 1][i]) });
+    const sharp = look.leaves === 'shards', flat = sharp || look.leaves === 'facets', tint = (h: number, up: number, by = 1): P3 => { const c = lights(h, up, by); return [c[0] * dim, c[1] * dim, c[2] * dim]; };
+    if (sharp && !tiers && !column && !(lod === 2 && p.flat < 0.3)) {
+      // (a dim heart, that no sky shows through)
+      const heart = lod === 2 ? masses(t, weeps ? 1 : 2) : bulks;
+      heart.forEach((l, i) => lump(t, to, l, 0, { rough: 0.2, under: 0.66, grow: 0.84, tint: (w, at) => tint((at[1] - t.clear) / (t.height - t.clear), w[1] - 0.5, 0.8), seed: hash(t.seed, `heart${i}`) }));
+      shards(t, to, bulks, { most: [1000, 260, 30][lod], size: [0.62, 1.15, 2][lod], fill: [1.5, 1.45, 1.6][lod], reach: [1.14, 1.06, 1][lod], tint: (w, at, i, tone) => tint((at[1] - t.clear) / (t.height - t.clear), w[1], (0.8 + 0.4 * tone) * (1 - 0.35 * shut(bulks[i], at))) });
+    } else if (tiers && sharp) skirts(t, to, { sides: [14, 10, 6][lod], grow, wave: 0, star: [0.2, 0.2, 0][lod], many: [7, 5, 3][lod], droop: 0.12 + p.hangs * 0.14, plain: lod === 2, tint: (h, i) => tint(h, [-1.2, -0.5, 0.4, 1][i]) });
+    else if (tiers) skirts(t, to, { sides: (flat ? [8, 6, 5] : [22, 12, 6])[lod], grow, wave: flat ? 0.12 : 0.06, many: lod === 2 ? 4 : 5, droop: 0.12 + p.hangs * 0.14, plain: lod === 2, tint: (h, i) => tint(h, [-1.2, -0.5, 0.4, 1][i]) });
     else if (column) flame(t, to, { sides: (flat ? [8, 6, 5] : [18, 10, 5])[lod], rings: (flat ? [6, 5, 4] : [14, 8, 4])[lod], grow, rough: flat ? 0.2 : 0.18, tint: (h, out) => tint(h, out[1]) });
-    else bulks.forEach((l, i) => lump(t, to, l, lod === 2 ? 0 : flat || lod || bulks.length > 12 ? 1 : 2, { rough: flat ? 0.3 : lod === 2 ? 0.16 : 0.07, under: 0.72, grow, tint: (w, at) => tint((at[1] - t.clear) / (t.height - t.clear), w[1], (0.93 + 0.14 * roll2(t.seed, i, 61)) * (1 - 0.4 * shut(l, at))), seed: hash(t.seed, `mass${i}`) }));
+    else bulks.forEach((l, i) => {
+      const how = { under: 0.72, grow, tint: (w: P3, at: P3): P3 => tint((at[1] - t.clear) / (t.height - t.clear), w[1], (0.93 + 0.14 * roll2(t.seed, i, 61)) * (1 - 0.4 * shut(l, at))), seed: hash(t.seed, `mass${i}`) };
+      lump(t, to, l, lod === 2 ? 0 : flat || lod || bulks.length > 12 ? 1 : 2, { ...how, rough: flat ? 0.3 : lod === 2 ? 0.16 : 0.07 });
+    });
   };
   if (picture && lod === 2) {
     // from afar: large cards all round, over a dim heart that keeps the sky out

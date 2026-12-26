@@ -1,5 +1,7 @@
 #include "flexenv_view.h"
+#include "facets.h"
 #include "flexenv_shaders.h"
+#include "moment.h"
 #include <algorithm>
 #include <condition_variable>
 #include <cstring>
@@ -25,20 +27,8 @@ namespace flexenv {
 using namespace flex;
 namespace {
 
-V3 v3(const std::array<double, 3>& a) { return {(float)a[0], (float)a[1], (float)a[2]}; }
-template <size_t N, class T> void put(float (&o)[N], const T& v) { for (size_t i = 0; i < N && i < v.size(); i++) o[i] = (float)v[i]; }
 template <size_t N, size_t K> void rows(float (&o)[N][4], const std::vector<std::array<double, K>>& v) { for (size_t i = 0; i < N && i < v.size(); i++) put(o[i], v[i]); }
 
-/** The nearest number of sixteen bits, and never one without end. */
-uint16_t half(float v) {
-  uint32_t b;
-  std::memcpy(&b, &v, 4);
-  const uint32_t sign = b >> 16 & 0x8000, e = b >> 23 & 255, m = b & 0x7fffff;
-  if (e >= 143) return (uint16_t)(sign | 0x7bff);
-  if (e < 102) return (uint16_t)sign;
-  if (e < 113) { const uint32_t k = 126 - e, w = m | 0x800000; return (uint16_t)(sign | ((w >> k) + (w >> (k - 1) & 1))); }
-  return (uint16_t)(sign | std::min(0x7bffu, ((e - 112) << 10 | m >> 13) + (m >> 12 & 1)));
-}
 std::vector<uint16_t> halves(const std::vector<float>& v) {
   std::vector<uint16_t> o(v.size());
   for (size_t i = 0; i < v.size(); i++) o[i] = half(v[i]);
@@ -792,15 +782,7 @@ struct View::Inside {
     auto m = flexenv::moment(place, s, options.look, begun ? facts.low : 0, {{eye.x, eye.y, eye.z}, water}, 14);
     if (!m) throw Refused(m.why);
     const Light& l = m->light;
-    const V3 above = v3(l.above), below = v3(l.below);
-    // (light is counted here as three.js counts it: a white wall that the sun shines on squarely is `sun / pi` bright)
-    f.time = s.time, f.sunTo = v3(l.sunTo), f.sun = v3(l.sun) * PI, f.secondTo = v3(l.secondTo), f.second = v3(l.second) * PI;
-    f.sky = {}, f.sky[0] = (above + below) * 0.5f, f.sky[1] = (above - below) * 0.5f;
-    f.fog = v3(l.fog), f.glow = v3(l.glow), f.hue = v3(l.hue), f.thick = (float)l.thick, f.thins = (float)l.thins, f.ground = (float)l.floor;
-    f.exposure = (float)l.exposure, f.tone = l.film ? Tone::film : Tone::plain;
-    f.wind = {(float)(l.wind[0] * l.speed), (float)(l.wind[1] * l.speed), (float)l.gusts, l.run};
-    f.under = {(float)l.level, (float)l.murk, l.drowned, v3(l.underColor), v3(l.underFades)};
-    f.lying = {(float)l.snow, (float)l.line, (uint32_t)l.seed, (float)l.wet, (float)l.pools};
+    flexenv::tell(f, s, l);
     f.hills = {}, f.clouds = {};
     if (hills) f.hills.view = hills.view, f.hills.from[0] = hillsAt[0], f.hills.from[1] = hillsAt[1], f.hills.size[0] = f.hills.size[1] = hillsSize;
     if (clouds) f.clouds = {clouds.view, {(float)l.drift[0], (float)l.drift[1]}, (float)l.cloudFrom, (float)l.cloudTakes};
@@ -1024,15 +1006,34 @@ struct View::Inside {
   }
 };
 
-View::View(Gpu& gpu, Stage& stage, const Target& target, const std::string& model, const ViewOptions& options) : in(std::make_unique<Inside>(gpu, stage, target, model, nullptr, options)) {}
-View::View(Gpu& gpu, Stage& stage, const Target& target, const MadePtr& made, const ViewOptions& options) : in(std::make_unique<Inside>(gpu, stage, target, "", made, options)) {}
+namespace {
+/** Whether a look is of flat triangles: such a one is drawn by a part of its own. */
+bool flat(const std::string& model, const MadePtr& made, const std::string& look) {
+  const auto p = made ? hold(made) : hold(model, false);
+  if (!p) throw Refused(p.why);
+  const auto is = isFacets(*p, look);
+  letGo(*p);
+  if (!is) throw Refused(is.why);
+  return *is;
+}
+}  // namespace
+View::View(Gpu& gpu, Stage& stage, const Target& target, const std::string& model, const ViewOptions& options) {
+  if (flat(model, nullptr, options.look)) facets = std::make_unique<Facets>(gpu, stage, target, model, nullptr, options);
+  else in = std::make_unique<Inside>(gpu, stage, target, model, nullptr, options);
+  look = options.look;
+}
+View::View(Gpu& gpu, Stage& stage, const Target& target, const MadePtr& made, const ViewOptions& options) {
+  if (flat("", made, options.look)) facets = std::make_unique<Facets>(gpu, stage, target, "", made, options);
+  else in = std::make_unique<Inside>(gpu, stage, target, "", made, options);
+  look = options.look;
+}
 View::~View() = default;
-void View::target(const Target& t) { in->dropPipes(), in->to = t, in->makePipes(); }
-double View::place() const { return in->place; }
-bool View::ready() const { return !!in->mine; }
-const MadePtr& View::made() const { return in->mine; }
-Answer<Dirty> View::setGone(const std::vector<AskedGone>& gone) { return in->change({gone, {}}); }
-Answer<Dirty> View::setWorks(const std::string& works) { return in->change({{}, works}); }
+void View::target(const Target& t) { facets ? facets->target(t) : (in->dropPipes(), in->to = t, in->makePipes()); }
+double View::place() const { return facets ? facets->place : in->place; }
+bool View::ready() const { return !!made(); }
+const MadePtr& View::made() const { return facets ? facets->mine : in->mine; }
+Answer<Dirty> View::setGone(const std::vector<AskedGone>& gone) { return facets ? facets->change({gone, {}}) : in->change({gone, {}}); }
+Answer<Dirty> View::setWorks(const std::string& works) { return facets ? facets->change({{}, works}) : in->change({{}, works}); }
 namespace {
 Look finishOf(const Answer<Finishing>& f) {
   Look o;
@@ -1041,7 +1042,7 @@ Look finishOf(const Answer<Finishing>& f) {
   return o;
 }
 }  // namespace
-Look View::finish() const { return finishOf(finishing(in->place, in->options.look)); }
+Look View::finish() const { return finishOf(finishing(place(), look)); }
 Look View::finish(const std::string& model, const std::string& look) {
   const auto p = hold(model, false);
   if (!p) throw Refused(p.why);
@@ -1050,10 +1051,12 @@ Look View::finish(const std::string& model, const std::string& look) {
   if (!f) throw Refused(f.why);
   return finishOf(f);
 }
-void View::light(Frame& f, const State& s) { in->light(f, s); }
-void View::prepare(VkCommandBuffer cmd) { in->prepare(cmd); }
-void View::draw(VkCommandBuffer cmd) { in->draw(cmd); }
-void View::waters(VkCommandBuffer cmd) { in->waters(cmd); }
-const Drawing& View::drawing() const { return in->told; }
+void View::light(Frame& f, const State& s) { facets ? facets->light(f, s) : in->light(f, s); }
+void View::prepare(VkCommandBuffer cmd) { facets ? facets->prepare(cmd) : in->prepare(cmd); }
+bool View::shades() const { return !!facets; }
+void View::shade(VkCommandBuffer cmd, int map) { if (facets) facets->shade(cmd, map); }
+void View::draw(VkCommandBuffer cmd) { facets ? facets->draw(cmd) : in->draw(cmd); }
+void View::waters(VkCommandBuffer cmd) { facets ? facets->waters(cmd) : in->waters(cmd); }
+const Drawing& View::drawing() const { return facets ? facets->told : in->told; }
 
 }  // namespace flexenv

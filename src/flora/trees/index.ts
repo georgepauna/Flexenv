@@ -91,9 +91,9 @@ function cut(b: Buffers, seed: number): Buffers {
 
 type Level = 0 | 1 | 2;
 /** The most triangles a tree may have, by level: with every leaf, and in the looks of few shapes. */
-const MOST = { cards: [22000, 3900, 186], clumps: [8400, 1900, 186], blobs: [3200, 900, 118], facets: [2200, 700, 118] } as const;
+const MOST = { cards: [22000, 3900, 186], clumps: [8400, 1900, 186], blobs: [3200, 900, 118], facets: [2200, 700, 118], shards: [2200, 460, 100] } as const;
 function woodOf(t: Tree, o: Required<PlantOptions>, lod: Level, within?: Lobe[]): Wood {
-  const { chunk, rough, leaves } = o.look, cards = leaves === 'cards', bare = !t.sites.length, { tiers, column } = crownOf(t), solid = leaves === 'blobs' || leaves === 'facets';
+  const { chunk, rough, leaves } = o.look, cards = leaves === 'cards', bare = !t.sites.length, { tiers, column } = crownOf(t), solid = leaves === 'blobs' || leaves === 'facets' || leaves === 'shards';
   // (what a close crown hides is not made, but if it is bare for a season there must be something to see then)
   const falls = t.s.leaves.includes(null) && solid && lod < 2, closed = (tiers && !cards) || (column && (lod > 0 || !cards)), hidden = within || closed;
   const base = { most: MOST[leaves][lod] * (bare ? 0.9 : 0.36), within, falls, reach: falls && closed ? (tiers ? 0.5 : 0.7) : 1 }, few = falls ? (leaves === 'blobs' ? 34 : 22) - 10 * lod : 1;
@@ -108,9 +108,11 @@ const cousin = (hex: string): string => tinted(hex, [1.7, 1.45, 1.25]);
  * green keeps its hue. A look that lays on more colour takes the blue out of a dark green, and what is left is yellow: it is given more of it to begin with.
  */
 function drawnAs(s: Species, look: Look): Species['leaves'] {
-  const solid = look.leaves === 'blobs' || look.leaves === 'facets', green = (c: string): boolean => { const l = linearOf(c); return l[1] > l[0] && l[1] > l[2]; };
+  const cut = look.leaves === 'shards', solid = cut || look.leaves === 'blobs' || look.leaves === 'facets', green = (c: string): boolean => { const l = linearOf(c); return l[1] > l[0] && l[1] > l[2]; };
   if (look.leaves === 'cards') return s.leaves;
   const by: P3 = !solid ? [0.94, 1.02, 1 + (look.saturation - 1) * (s.leaves[3] ? 2 : 4)] : s.leaves[3] ? [0.9, 1.25, 1.5] : [1.2, 1.42, 2], to = s.leaves[3] ? '#3f9a62' : '#5fae44';
+  // (in flat pieces it is olive, as leaves are with the sun on them, but no farther than it is green yet)
+  if (cut) return s.leaves.map((c) => { if (!c || !green(c)) return c && tinted(c, [1.1, 1.6, 1.5]); const l = linearOf(c); return tinted(c, [Math.min(1.35, (0.84 * 1.12 * l[1]) / l[0]), 1.12, 1.2]); }) as Species['leaves'];
   return s.leaves.map((c) => c && (green(c) ? between(tinted(c, by), to, solid ? 0.25 : 0) : solid ? tinted(c, [1.1, 1.6, 1.5]) : c)) as Species['leaves'];
 }
 /** From afar a season without leaves is the brown of its twigs, so that a bare wood is a haze and not a gap. */

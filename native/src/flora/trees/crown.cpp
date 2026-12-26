@@ -239,6 +239,43 @@ void lump(const Tree& t, Sink& to, const Lobe& l, int cuts, const Lump& o) {
   for (std::size_t i = 0; i < p.size(); i++) to.vertex(p[i], unit(n[i]), {p[i][0] + p[i][2], p[i][1]}, o.tint(ball.ways[i], p[i]), P3{swayOf(t, p[i][1]), 0.02, phase});
   for (const auto& s : ball.faces) to.tri(first + s[0], first + s[1], first + s[2]);
 }
+void shards(const Tree& t, Sink& to, const List<Lobe>& lumps, const Shards& o) {
+  // (none stands out of its lump by more than `reach`, or a tree would grow with each step back from it)
+  const auto held = [&](const P3& p, const Lobe& l) { const P3 d = less(p, l.at); const double e = long_({d[0] / l.wide, d[1] / l.high, d[2] / l.wide}); return e > o.reach ? plus(l.at, times(d, o.reach / e)) : p; };
+  const uint32_t seed = hash(t.seed, "shards");
+  const List<double> room = map(lumps, [](const Lobe& l) { return l.wide * (l.wide + 2 * l.high); });
+  double all = 0;
+  for (const double v : room) all += v;
+  const double skin = (o.fill * all * 4.19) / 1.3, many = min(o.most, skin / (o.size * o.size)), size = sqrt(skin / many);
+  for (int i = 0; i < static_cast<int>(lumps.size()); i++) {
+    const Lobe& l = lumps[i];
+    const int n = static_cast<int>(max(3, round((many * room[i]) / all)));
+    Rng r = rng(hash2(seed, i, 0));
+    const double turn = r() * TAU;
+    for (int q = 0; q < n; q++) {
+      // (evenly round it, by the golden angle)
+      const double y = 1 - (2 * (q + r())) / n, a = turn + q * GOLDEN, s = sqrt(1 - y * y);
+      const P3 w{cos(a) * s, y, sin(a) * s};
+      const double k = 0.9 + 0.2 * r();
+      const P3 at{l.at[0] + w[0] * l.wide * k, l.at[1] + w[1] * l.high * k * (y < 0 ? 0.8 : 1), l.at[2] + w[2] * l.wide * k};
+      const double spin = r() * TAU;
+      const std::array<double, 8> by{r(), r(), r(), r(), r(), r(), r(), r()};
+      const double big = min(size * (0.72 + 0.5 * by[6]), l.wide);
+      if (some(lumps, [&](const Lobe& c) { return &c != &l && long_({(at[0] - c.at[0]) / c.wide, (at[1] - c.at[1]) / c.high, (at[2] - c.at[2]) / c.wide}) < 0.74; })) continue;
+      const P3 out = unit({w[0] / l.wide, w[1] / l.high, w[2] / l.wide}), u = unit(cross(abs(out[1]) < 0.9 ? P3{0, 1, 0} : P3{1, 0, 0}, out)), v = cross(out, u);
+      std::array<P3, 3> p;
+      for (int e = 0; e < 3; e++) {
+        const double c = spin + (e / 3.0) * TAU + (by[e] - 0.5) * 0.9, d = big * (0.75 + 0.5 * by[e + 3]), f = e ? -0.12 : 0.55;
+        p[e] = held(plus(at, plus(plus(times(u, cos(c) * d), times(v, sin(c) * d)), times(out, big * (f + (by[e] - 0.5) * 0.5)))), l);
+      }
+      const P3 own = unit(cross(less(p[1], p[0]), less(p[2], p[0]))), way = unit(plus(times(out, 0.55), times(own, 0.45))), tint = o.tint(way, at, i, by[7]);
+      const double phase = roll2(seed, i, q);
+      std::array<int, 3> c{};
+      for (int e = 0; e < 3; e++) c[e] = to.vertex(p[e], way, {p[e][0] + p[e][2], p[e][1]}, tint, P3{swayOf(t, p[e][1]), e ? 0.03 : 0.08, phase});
+      to.tri(c[0], c[1], c[2]);
+    }
+  }
+}
 List<Lobe> beads(const Tree& t, int many) {
   List<Lobe> out;
   for (int i = 0; i < many; i++) {
@@ -267,8 +304,12 @@ void skirts(const Tree& t, Sink& to, const Skirted& o) {
     const double hem = hems[q], peak = q == use - 1 ? t.height : lerp(hems[q + 1], hems[min(use, q + 2)], 0.45), wide = t.crown * max(0.16, t.outline(max(t.p.wide, (hem - low) / (t.height - low)))) * o.grow, high = peak - hem, h = (hem - t.clear) / (t.height - t.clear), turn = roll2(t.seed, q, 31) * TAU, many = max(3, round(o.sides / 2.6)), drop = wide * o.droop;
     const P3 c = t.axis(hem), top = t.axis(peak);
     const List<Hoop> rings = o.plain ? List<Hoop>{{plus(c, {0, -drop, 0}), wide}, {top, 0}} : List<Hoop>{{plus(c, {0, high * 0.1, 0}), wide * 0.35}, {plus(c, {0, -drop, 0}), wide}, {mixed(plus(c, {0, -drop * 0.3, 0}), top, 0.36), wide * 0.66}, {top, 0}};
+    const uint32_t star = hash(t.seed, "star" + std::to_string(q));
     const auto wave = [&](double x, int i) {
-      const double w = sin(x * many + turn) * 0.6 + sin(x * 2 + turn * 3) * 0.4, e = i == (o.plain ? 0 : 1) ? 1 : 0.4;
+      const double e = i == (o.plain ? 0 : 1) ? 1 : 0.4;
+      // (every other point of a star is out and hangs, and none is as long as the next)
+      if (o.star != 0) { const int k = toInt(round((x / TAU) * o.sides)) % o.sides; const double w = k % 2 ? -1 : 1, by = roll2(star, k, i) - 0.5; return V2{1 + (o.star * w + by * 0.24) * e, -max(0, w + by) * o.star * wide * 0.5 * e}; }
+      const double w = sin(x * many + turn) * 0.6 + sin(x * 2 + turn * 3) * 0.4;
       return V2{1 + o.wave * w * e, -abs(w) * o.wave * wide * 0.5 * e};
     };
     lathe(to, rings, {.sides = o.sides, .shape = wave, .tint = [&](int i) { return o.tint(h, o.plain ? i * 2 + 1 : i); }, .moves = [&](int i) { return P3{swayOf(t, rings[i].at[1]), i == 1 ? 0.03 : 0, roll2(t.seed, q, 32)}; }});

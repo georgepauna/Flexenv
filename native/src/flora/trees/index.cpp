@@ -125,7 +125,7 @@ Buffers cut(const Buffers& b, uint32_t seed) {
 
 /** The most triangles a tree may have, by level: with every leaf, and in the looks of few shapes. */
 const std::array<int, 3>& MOST(std::string_view leaves) {
-  static const Named<std::array<int, 3>> all{{"cards", {22000, 3900, 186}}, {"clumps", {8400, 1900, 186}}, {"blobs", {3200, 900, 118}}, {"facets", {2200, 700, 118}}};
+  static const Named<std::array<int, 3>> all{{"cards", {22000, 3900, 186}}, {"clumps", {8400, 1900, 186}}, {"blobs", {3200, 900, 118}}, {"facets", {2200, 700, 118}}, {"shards", {2200, 460, 100}}};
   return all.at(leaves);
 }
 bool bareSome(const Species& s) { return some(s.leaves, [](const Opt<Str>& c) { return !c; }); }
@@ -136,7 +136,7 @@ Wood woodOf(const Tree& t, const PlantOptions& o, const List<Lobe>* within) {
   const Crown is = crownOf(t);
   const bool cards = look.leaves == "cards", blobs = look.leaves == "blobs", bare = t.sites.empty();
   // (what a close crown hides is not made, but if it is bare for a season there must be something to see then)
-  const bool falls = bareSome(t.s) && (blobs || look.leaves == "facets") && lod < 2, closed = (is.tiers && !cards) || (is.column && (lod > 0 || !cards));
+  const bool falls = bareSome(t.s) && (blobs || look.leaves == "facets" || look.leaves == "shards") && lod < 2, closed = (is.tiers && !cards) || (is.column && (lod > 0 || !cards));
   const int few = falls ? (blobs ? 34 : 22) - 10 * lod : 1;
   Wood w{.most = MOST(look.leaves)[lod] * (bare ? 0.9 : 0.36), .within = within, .falls = falls, .reach = falls && closed ? (is.tiers ? 0.5 : 0.7) : 1};
   if (lod == 0) {
@@ -154,12 +154,14 @@ Str cousin(const Str& colour) { return tinted(colour, {1.7, 1.45, 1.25}); }
  */
 std::array<Opt<Str>, 4> drawnAs(const Species& s, const Look& look) {
   if (look.leaves == "cards") return s.leaves;
-  const bool solid = look.leaves == "blobs" || look.leaves == "facets", always = s.leaves[3].has_value();
+  const bool cut = look.leaves == "shards", solid = cut || look.leaves == "blobs" || look.leaves == "facets", always = s.leaves[3].has_value();
   const P3 by = !solid ? P3{0.94, 1.02, 1 + (look.saturation - 1) * (always ? 2 : 4)} : always ? P3{0.9, 1.25, 1.5} : P3{1.2, 1.42, 2};
   std::array<Opt<Str>, 4> out = s.leaves;
   for (Opt<Str>& c : out) if (c) {
     const P3 l = linearOf(*c);
-    if (l[1] > l[0] && l[1] > l[2]) c = between(tinted(*c, by), always ? "#3f9a62" : "#5fae44", solid ? 0.25 : 0);
+    // (in flat pieces it is olive, as leaves are with the sun on them, but no farther than it is green yet)
+    if (cut && l[1] > l[0] && l[1] > l[2]) c = tinted(*c, {min(1.35, (0.84 * 1.12 * l[1]) / l[0]), 1.12, 1.2});
+    else if (l[1] > l[0] && l[1] > l[2]) c = between(tinted(*c, by), always ? "#3f9a62" : "#5fae44", solid ? 0.25 : 0);
     else if (solid) c = tinted(*c, {1.1, 1.6, 1.5});
   }
   return out;

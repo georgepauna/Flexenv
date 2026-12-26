@@ -6,7 +6,7 @@ weather, and the plain data a game needs to put characters and buildings there. 
 
 - **40 kinds of place**: hills, valleys, fjords, mountain ranges, glaciers, ice fields, canyons, mesas, dunes, deltas, coasts, islands, atolls, reefs, open ocean, jungle, savanna, marsh, volcanoes, craters …
 - **25 worlds**, from `stoneage` to `scifi`: which country, plants, rock, weather and fields belong to a time and a people.
-- **6 looks** of the same land: `real`, `natural`, `painted`, `ink`, `toon`, `lowpoly`. Changing the look moves no tree and no stone.
+- **7 looks** of the same land: `real`, `natural`, `painted`, `ink`, `toon`, `lowpoly`, `faceted`. Changing the look moves no tree and no stone.
 - **5 qualities**: `phone`, `low`, `medium`, `high`, `ultra`. How a thing is drawn and how much a machine is asked to do are two questions.
 - **129 plants, 23 rocks, 75 surfaces, 22 weathers, 7 skies**, any hour of any day of the year. All of them: [docs/CATALOGUE.md](docs/CATALOGUE.md).
 

@@ -365,9 +365,26 @@ struct Told {
   double uSkyMost = 0;
   Vec3 uOwnDay{}, uOwnEdge{}, uOwnDusk{}, uZenith{}, uHorizon{}, uGlow{};
 };
+/** A sun, a moon or a planet: the way there, its colour, degrees across, and how much of its face is lit. */
+struct Body { std::string id, kind; Vec3 to{}, color{}; double size = 0, full = 0; bool rings = false; };
+/** What hangs in the sky, for whoever draws it by itself. */
+struct Overhead {
+  /** How bright a cloud is where the sun is on it, and underneath; how far the sky is shut with them, and how thick and dark they are. */
+  Vec3 lit{}, shade{};
+  double shut = 0, dark = 0;
+  std::vector<Body> bodies;
+  /** How many stars are seen, 0 to 1, how strong the northern lights are, and how the stars' sky is turned (a quaternion). */
+  double stars = 0, aurora = 0;
+  std::array<double, 4> turned{};
+  /** What falls, by its name in `Weather`, how hard (0 to 1), and what colour it is where the weather says. */
+  std::string falls;
+  double hard = 0;
+  Vec3 haze{1, 1, 1};
+};
 struct Moment {
   Light light;
   Told told;
+  Overhead overhead;
   /** Since it was last said here: whether the sun has gone so far that the hills' shade is another, and whether the sky looks so different that its mirror is to be painted anew. */
   bool turned = false, changed = false;
 };
@@ -380,6 +397,40 @@ struct Finishing {
   /** Whether the look mixes pigments and the light of the shade in its own way; and whether it has a pen, light round the edge of things, or a contrast of its own. A shader may leave out what a look has not. */
   bool mixed = false, drawn = false;
 };
+
+// ---- the look of flat triangles --------------------------------------------------------------------------
+/** The net its ground is cut from: squares along the side of a tile, and of a block, the least of it that is drawn by itself; metres along a square of level 0; the finest level and the last there is. */
+struct FacetNet { double side = 0, block = 0, step = 0, finest = 0, highest = 0; };
+/** A tile of it for the card. The numbers at its corners are told in `GroundFacets` (src/facet/ground.h). */
+struct FacetGround {
+  std::vector<float> at, to, mid, over;
+  std::vector<int16_t> normal;
+  std::vector<uint8_t> grid, kind, lies, lands;
+  std::vector<uint16_t> index;
+  std::vector<double> blocks;
+  double low = 0, high = 0;
+};
+/** A plant or a rock of triangles, told in `ThingFacets` (src/facet/things.h). */
+struct FacetThing {
+  std::vector<float> at, mid;
+  std::vector<uint8_t> sway;
+  std::vector<int16_t> normal;
+  std::vector<uint8_t> tint;
+  std::vector<uint16_t> index;
+  std::vector<double> paints;
+  double wide = 0, high = 0;
+};
+/** What stands in a plot of 64 metres: of which kind each thing is, by its place in `kinds`, and of a rock of what stone; where it stands, how it is turned, how large it is, and what is told of it besides (`aboutOf`). */
+struct FacetPlot {
+  std::vector<std::string> kinds, stones;
+  std::vector<uint16_t> kind;
+  std::vector<uint8_t> variant, stone;
+  std::vector<float> at, turn, scale, lean, tint, about;
+};
+/** Its sky: ways from the eye and not places, told in `SkyFacets` (src/facet/dome.h). */
+struct FacetSky { std::vector<float> at, mid; std::vector<uint8_t> tone; std::vector<uint16_t> index; };
+/** A heap of cloud, told in `CloudFacets` (src/facet/clouds.h). */
+struct FacetCloud { std::vector<float> at, mid, way; std::vector<uint8_t> tone; std::vector<uint16_t> index; };
 
 // ---- what a body meets -----------------------------------------------------------------------------------
 /** The water at a place. `kind`: `sea`, `lake`, `river` or `pool`; `of`: whose it is; `liquid`: what it is of. `depth` is from its level down to the bed, `flow` how it runs in plan, m/s, and `ice` how thick ice lies on it, metres: 0.1 bears a body, 0.4 a cart. */
@@ -486,6 +537,25 @@ Answer<State> later(double place, const State& state, double seconds, const Pass
 /** Settles a state for the one frame that is drawn at it. `low`: how low the land goes (`Facts`); `few`: how many trains of waves a point of the screen reckons with. */
 Answer<Moment> moment(double place, const State& state, const std::string& look, double low, const Eye& from, double few);
 Answer<Finishing> finishing(double place, const std::string& look);
+/** Whether a look is of flat triangles, each of one colour: such a one is drawn from what follows and from no picture. */
+Answer<bool> isFacets(double place, const std::string& look);
+Answer<FacetNet> facetNet(double place);
+/** A tile of its ground, of any level from `finest` on and anywhere: past the place's edge the country goes on. */
+Answer<FacetGround> facetGround(double place, const Tile& tile);
+Answer<FacetSky> facetSky(double place);
+/** The water of the same tile, told in `WaterFacets` (src/facet/water.h): no vertices where there is none. */
+struct FacetWater { std::vector<float> at, to, mid, over, depth, flow; std::vector<uint8_t> grid, kind, around, trees; std::vector<uint16_t> index; std::vector<double> blocks; double low = 0, high = 0; };
+Answer<FacetWater> facetWater(double place, const Tile& tile);
+/** One of six heaps of cloud, the same for every place; finer or coarser (`cuts` 2 or 1). */
+Answer<FacetCloud> facetCloud(double which, double cuts);
+/** What stands in a plot, of a layer: `trees`, `under`, `rocks`, `stones`, `small` or `grass`. Anywhere, past the edge of the place too. */
+Answer<FacetPlot> facetPlot(double place, const std::string& layer, double px, double pz);
+/** One of them, as a look has it: at levels 0 to 2, and 3 for the least there is. */
+Answer<FacetThing> facetThing(double place, const std::string& layer, const std::string& kind, double variant, const std::string& stone, const std::string& look, double lod);
+/** Of the pictures the clouds' alone, by which they shade the land. */
+Answer<std::vector<uint8_t>> cloudShade(double place);
+/** The surfaces there are, by the number that `kind` has of each. */
+const std::vector<std::string>& surfaces();
 /** From where on, of the metres to which plants are drawn, the woods of a tile are painted: they begin to rise there, and stand by the second. */
 Answer<Vec2> woodsFrom();
 
@@ -532,9 +602,9 @@ FLEXENV_JSON(AskedGone) FLEXENV_JSON(AskedState) FLEXENV_JSON(AskedClimateWind) 
 FLEXENV_JSON(ReportSoft) FLEXENV_JSON(Report) FLEXENV_JSON(Plan) FLEXENV_JSON(Facts) FLEXENV_JSON(Field) FLEXENV_JSON(Pictures) FLEXENV_JSON(HillShade)
 FLEXENV_JSON(Weather) FLEXENV_JSON(StateWind) FLEXENV_JSON(State) FLEXENV_JSON(Begins) FLEXENV_JSON(Passing) FLEXENV_JSON(Tile) FLEXENV_JSON(Seen) FLEXENV_JSON(Wet)
 FLEXENV_JSON(Over) FLEXENV_JSON(Chosen) FLEXENV_JSON(Ground) FLEXENV_JSON(Sheet) FLEXENV_JSON(Sheets) FLEXENV_JSON(Surface) FLEXENV_JSON(Eye) FLEXENV_JSON(Light)
-FLEXENV_JSON(Told) FLEXENV_JSON(Moment) FLEXENV_JSON(Finishing) FLEXENV_JSON(Water) FLEXENV_JSON(GroundGrid) FLEXENV_JSON(Floor) FLEXENV_JSON(Collider) FLEXENV_JSON(Ledge)
+FLEXENV_JSON(Told) FLEXENV_JSON(Body) FLEXENV_JSON(Overhead) FLEXENV_JSON(Moment) FLEXENV_JSON(Finishing) FLEXENV_JSON(Water) FLEXENV_JSON(GroundGrid) FLEXENV_JSON(Floor) FLEXENV_JSON(Collider) FLEXENV_JSON(Ledge)
 FLEXENV_JSON(Bounds) FLEXENV_JSON(Mark) FLEXENV_JSON(Gate) FLEXENV_JSON(Parcel) FLEXENV_JSON(MapRiver) FLEXENV_JSON(MapLake) FLEXENV_JSON(Crossing) FLEXENV_JSON(GameData)
-FLEXENV_JSON(Standing)
+FLEXENV_JSON(Standing) FLEXENV_JSON(FacetNet) FLEXENV_JSON(FacetGround) FLEXENV_JSON(FacetSky) FLEXENV_JSON(FacetCloud) FLEXENV_JSON(FacetWater) FLEXENV_JSON(FacetThing) FLEXENV_JSON(FacetPlot)
 #undef FLEXENV_JSON
 
 /** Makes the library ready, which the first call does otherwise: some hundredths of a second. */

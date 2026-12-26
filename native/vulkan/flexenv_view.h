@@ -30,6 +30,7 @@
 #include <memory>
 
 namespace flexenv {
+class Facets;
 
 /** What was drawn in the last frame, and what it takes. */
 struct Drawing {
@@ -49,6 +50,8 @@ struct ViewOptions {
   int makers = 3;
   /** Metres to which the ground is at its finest; 0 for as many as go with the quality's `reach`. */
   float fine = 0;
+  /** Whether plants and rocks are drawn, in a look that draws them: without them the ground can be measured. */
+  bool things = true;
   /** Bytes that are sent to the card in one frame at the most, but always one thing. */
   uint32_t sent = 8u << 20;
 };
@@ -83,6 +86,9 @@ class View {
   void light(flex::Frame& frame, const State& state);
   /** Sends what is new, paints what moves and finds what is seen: once a frame after `stage.begin`, outside of any pass. */
   void prepare(VkCommandBuffer cmd);
+  /** Whether it has anything that throws shadows into the stage's maps, and what does so into one of them: between `stage.shadeBegin` and `stage.shadeEnd`, for each that is `due`. */
+  bool shades() const;
+  void shade(VkCommandBuffer cmd, int map);
   /** The ground; and after everything solid of the game's, the sky behind it and the water. */
   void draw(VkCommandBuffer cmd);
   void waters(VkCommandBuffer cmd);
@@ -90,7 +96,10 @@ class View {
 
  private:
   struct Inside;
+  /** One of the two: the look of flat triangles is drawn by a part of its own (facets.h). */
   std::unique_ptr<Inside> in;
+  std::unique_ptr<Facets> facets;
+  std::string look;
 };
 
 }  // namespace flexenv

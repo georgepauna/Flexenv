@@ -59,7 +59,7 @@ Mesh logMesh(const Species& s, int variant, const PlantOptions& of) {
   const Log& own = logOf(s, variant);
   const Plant& p = own.plant;
   Kit k(s, variant, look, lod);
-  const bool few = k.chunk > 0.7, hollow = variant % 3 == 1, facets = look.leaves == "facets";
+  const bool few = k.chunk > 0.7, hollow = variant % 3 == 1, facets = look.leaves == "facets" || look.leaves == "shards";
   Sink& bark = k.part("bark", {{.color = BARK, .varies = "#6f5b47", .turns = {}, .kind = "matte", .surface = s.bark}, {}});
   const int sides = k.at(few || look.facet ? 9 : 14, 7, 5), n = k.at(few ? 5 : 7, 4, 1);
   const auto knots = noise3(hash(k.seed, "bark"));

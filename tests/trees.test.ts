@@ -15,7 +15,7 @@ const NAMES = 'oak beech birch maple redmaple ash rowan linden poplar willow ald
 const trees = SPECIES.filter((s) => NAMES.includes(s.id)), of = (id: string): Species => trees.find((s) => s.id === id)!, LODS = [0, 1, 2] as const;
 const mesh = (s: Species, v: number, look: (typeof LOOKS)[number], lod: 0 | 1 | 2): Mesh => GROWERS[s.form].mesh(s, v, { look, lod }), plant = (s: Species, v: number) => GROWERS[s.form].plant(s, v);
 const parts = (m: Mesh): [string, Buffers][] => m.groups.flatMap((g) => Object.entries(g.parts));
-const MOST: Record<string, [number, number, number]> = { cards: [23000, 4000, 190], clumps: [8600, 2000, 190], blobs: [4500, 1300, 120], facets: [2300, 1100, 120] };
+const MOST: Record<string, [number, number, number]> = { cards: [23000, 4000, 190], clumps: [8600, 2000, 190], blobs: [4500, 1300, 120], facets: [2300, 1100, 120], shards: [2600, 900, 120] };
 
 describe('the list', () => {
   it('has every tree, each with a grower and numbers that hold together', () => {

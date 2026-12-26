@@ -1,0 +1,181 @@
+#include "things.h"
+#include "../flora/trees/wood.h"
+#include "../mesh/around.h"
+#include "../mesh/build.h"
+#include "../rng.h"
+#include "../scatter/index.h"
+#include "dome.h"
+
+namespace env::facet {
+namespace {
+uint8_t byte(double v) { return v <= 0 ? 0 : v >= 1 ? 255 : static_cast<uint8_t>(round(v * 255)); }
+int16_t short_(double v) { return static_cast<int16_t>(round(clamp(v, -1, 1) * 32767)); }
+
+void paintInto(Doubles& to, const Paint& p) {
+  for (int s = 0; s < 4; s++) {
+    // (a season without leaves is given the colour they had last or will have next, so that none turns black as it goes)
+    Str c = p.color;
+    bool there = true;
+    if (p.turns) {
+      const auto& t = *p.turns;
+      there = t[s].has_value();
+      for (const int k : {0, 3, 1, 2}) if (t[(s + k) % 4]) { c = *t[(s + k) % 4]; break; }
+    }
+    append(to, flora::trees::linearOf(c)), to.push_back(there ? 1 : 0);
+  }
+  const P3 own = flora::trees::linearOf(p.color), other = p.varies ? flora::trees::linearOf(*p.varies) : own;
+  for (int e = 0; e < 3; e++) to.push_back(other[e] / max(own[e], 1e-3));
+  to.push_back(p.kind == "leaf" ? 1 : p.kind == "glow" ? 2 : p.kind == "ice" || p.kind == "glass" ? 3 : 0);
+}
+/** Triangles as they come, before each has a corner of its own. */
+struct Heap {
+  Floats at, sway;
+  List<int> index;
+  struct Face { P3 way, tint; int paint = 0; };
+  List<Face> faces;
+};
+ThingFacets told(const Heap& h, Doubles paints) {
+  ThingFacets o;
+  o.paints = std::move(paints);
+  const Owned own = ownCorners(static_cast<int>(h.at.size() / 3), h.index);
+  const std::size_t n = own.from.size();
+  o.mid.resize(n * 3), o.normal.resize(n * 3), o.tint.resize(n * 4);
+  for (const int f : own.from) {
+    for (int e = 0; e < 3; e++) o.at.push_back(h.at[f * 3 + e]);
+    o.sway.push_back(byte(h.sway[f * 3] / SWAYS)), o.sway.push_back(byte(h.sway[f * 3 + 1] * 4)), o.sway.push_back(byte(h.sway[f * 3 + 2]));
+    o.wide = max(o.wide, sqrt(h.at[f * 3] * h.at[f * 3] + h.at[f * 3 + 2] * h.at[f * 3 + 2])), o.high = max(o.high, h.at[f * 3 + 1]);
+  }
+  for (std::size_t t = 0; t < h.faces.size(); t++) {
+    const Heap::Face& f = h.faces[t];
+    const int v = own.index[t * 3];
+    for (int e = 0; e < 3; e++) {
+      const int a = own.index[t * 3], b = own.index[t * 3 + 1], c = own.index[t * 3 + 2];
+      o.mid[v * 3 + e] = (o.at[a * 3 + e] + o.at[b * 3 + e] + o.at[c * 3 + e]) / 3 - o.at[v * 3 + e], o.normal[v * 3 + e] = short_(f.way[e]), o.tint[v * 4 + e] = byte(f.tint[e] * 128 / 255);
+    }
+    o.tint[v * 4 + 3] = static_cast<uint8_t>(f.paint);
+  }
+  for (const int i : own.index) o.index.push_back(static_cast<uint16_t>(i));
+  return o;
+}
+}  // namespace
+
+ThingFacets thingFacets(const Mesh& mesh) {
+  Heap h;
+  Doubles paints;
+  std::map<std::array<double, 6>, int> had;
+  int paint = 0;
+  for (const auto& [name, p] : mesh.paints) {
+    paintInto(paints, p);
+    for (const Group& g : mesh.groups) {
+      const Buffers* b = g.parts.find(name);
+      if (!b) continue;
+      const int many = static_cast<int>(b->index ? b->index->size() : b->position.size() / 3);
+      for (int t = 0; t < many; t += 3) {
+        Heap::Face f{.way = {}, .tint = {}, .paint = paint};
+        std::array<int, 3> c{};
+        for (int e = 0; e < 3; e++) {
+          const int v = b->index ? static_cast<int>((*b->index)[t + e]) : t + e;
+          std::array<double, 6> k{};
+          for (int q = 0; q < 3; q++) k[q] = b->position[v * 3 + q], k[q + 3] = b->sway ? double((*b->sway)[v * 3 + q]) : 0, f.way[q] += b->normal[v * 3 + q], f.tint[q] += b->color[v * 3 + q] / 3;
+          const auto [it, fresh] = had.try_emplace(k, static_cast<int>(h.at.size() / 3));
+          if (fresh) for (int q = 0; q < 3; q++) h.at.push_back(k[q]), h.sway.push_back(k[q + 3]);
+          c[e] = it->second;
+        }
+        if (c[0] == c[1] || c[1] == c[2] || c[2] == c[0]) continue;
+        f.way = mesh::unit(f.way), append(h.index, c), h.faces.push_back(f);
+      }
+    }
+    paint++;
+  }
+  return told(h, std::move(paints));
+}
+
+ThingFacets farFacets(const Mesh& mesh, uint32_t seed) {
+  // (what it is of: the paint that covers the most, seen from the side)
+  const Paint* most = nullptr;
+  const Buffers* shape = nullptr;
+  double best = 0;
+  P3 tint{};
+  for (const auto& [name, p] : mesh.paints) for (const Group& g : mesh.groups) if (const Buffers* b = g.parts.find(name)) {
+    const int many = static_cast<int>(b->index ? b->index->size() : b->position.size() / 3);
+    double all = 0;
+    P3 sum{};
+    for (int t = 0; t < many; t += 3) {
+      std::array<P3, 3> c{};
+      P3 own{};
+      for (int e = 0; e < 3; e++) { const int v = b->index ? static_cast<int>((*b->index)[t + e]) : t + e; for (int q = 0; q < 3; q++) c[e][q] = b->position[v * 3 + q], own[q] += b->color[v * 3 + q] / 3; }
+      const P3 n = mesh::cross({c[1][0] - c[0][0], c[1][1] - c[0][1], c[1][2] - c[0][2]}, {c[2][0] - c[0][0], c[2][1] - c[0][1], c[2][2] - c[0][2]});
+      const double area = sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+      all += area;
+      for (int q = 0; q < 3; q++) sum[q] += own[q] * area;
+    }
+    if (all > best) best = all, most = &p, shape = b, tint = {sum[0] / all, sum[1] / all, sum[2] / all};
+  }
+  Heap h;
+  Doubles paints;
+  if (!shape) return {};
+  paintInto(paints, *most);
+  double low = INF, high = -INF, bends = 0;
+  for (std::size_t v = 0; v < shape->position.size(); v += 3) low = min(low, shape->position[v + 1]), high = max(high, shape->position[v + 1]), bends = max(bends, shape->sway ? double((*shape->sway)[v]) : 0);
+  low = max(low, 0);
+  constexpr int SIDES = 5;
+  constexpr double AT[2] = {0.22, 0.6}, FROM[2] = {0, 0.42}, TO[2] = {0.5, 0.8};
+  // as wide as it is there for the most part, and its middle where that has it
+  std::array<P3, 2> ring{};
+  std::array<double, 2> wide{};
+  for (int r = 0; r < 2; r++) {
+    double n = 0;
+    P3 mid{0, lerp(low, high, AT[r]), 0};
+    const auto in = [&](std::size_t v) { const double k = (shape->position[v + 1] - low) / max(high - low, 1e-6); return k >= FROM[r] && k <= TO[r]; };
+    for (std::size_t v = 0; v < shape->position.size(); v += 3) if (in(v)) mid[0] += shape->position[v], mid[2] += shape->position[v + 2], n++;
+    if (n > 0) mid[0] /= n, mid[2] /= n;
+    double sum = 0;
+    for (std::size_t v = 0; v < shape->position.size(); v += 3) if (in(v)) { const double x = shape->position[v] - mid[0], z = shape->position[v + 2] - mid[2]; sum += x * x + z * z; }
+    ring[r] = mid, wide[r] = n > 0 ? 1.25 * sqrt(sum / n) : 0;
+  }
+  const auto put = [&](double x, double y, double z) { append(h.at, P3{x, y, z}), append(h.sway, P3{bends * (y / high) * (y / high), 0, 0.5}); };
+  for (int r = 0; r < 2; r++) for (int i = 0; i < SIDES; i++) {
+    const double a = (i + r * 0.5 + (roll2(seed, i, r) - 0.5) * 0.6) / SIDES * TAU, k = wide[r] * (0.85 + 0.3 * roll2(seed, i, r + 2));
+    put(ring[r][0] + cos(a) * k, ring[r][1] + (roll2(seed, i, r + 4) - 0.5) * 0.16 * (high - low), ring[r][2] + sin(a) * k);
+  }
+  put(ring[1][0], high, ring[1][2]);
+  // (its foot, that nothing shows under it)
+  put(ring[0][0], low, ring[0][2]);
+  const auto tri = [&](int a, int b, int c, double light) {
+    P3 p{}, q{};
+    for (int e = 0; e < 3; e++) p[e] = h.at[b * 3 + e] - h.at[a * 3 + e], q[e] = h.at[c * 3 + e] - h.at[a * 3 + e];
+    const double k = light * lerp(0.9, 1.1, roll2(seed, static_cast<int>(h.faces.size()), 9));
+    h.faces.push_back({.way = mesh::unit(mesh::cross(p, q)), .tint = {tint[0] * k, tint[1] * k, tint[2] * k}, .paint = 0}), append(h.index, std::array{a, b, c});
+  };
+  for (int i = 0; i < SIDES; i++) {
+    const int n = (i + 1) % SIDES;
+    tri(2 * SIDES + 1, i, n, 0.72), tri(i, SIDES + i, n, 0.92), tri(n, SIDES + i, SIDES + n, 1), tri(SIDES + i, 2 * SIDES, SIDES + n, 1.1);
+  }
+  return told(h, std::move(paints));
+}
+
+Floats aboutOf(const Land& land, const Strewn& s) {
+  Floats o(static_cast<std::size_t>(s.count) * 2);
+  const bool rock = s.layer == "rocks" || s.layer == "stones";
+  // (as it is in the middle of its eight metres)
+  constexpr int N = 8;
+  constexpr double SQUARE = double(PLOT) / N;
+  std::array<double, N * N> shut;
+  shut.fill(-1);
+  const auto at = [](double v) { return static_cast<int>(clamp(floor(v / SQUARE), 0, N - 1)); };
+  for (int k = 0; k < s.count; k++) {
+    const double x = s.at[k * 3], z = s.at[k * 3 + 2];
+    const int i = at(x - s.px * PLOT), j = at(z - s.pz * PLOT);
+    double& has = shut[j * N + i];
+    if (has < 0) { const double u = (s.px * N + i + 0.5) * SQUARE, v = (s.pz * N + j + 0.5) * SQUARE; has = scatter::treesOver(mesh::landAt(land, u, v), u, v)[0]; }
+    o[k * 2] = has;
+    if (rock) {
+      const Land& own = mesh::landAt(land, x, z);
+      const int a = static_cast<int>(clamp(round((x + own.model->size[0] / 2) / own.cell), 0, own.nx - 1)), b = static_cast<int>(clamp(round((z + own.model->size[1] / 2) / own.cell), 0, own.nz - 1));
+      o[k * 2 + 1] = clamp((land.model->climate.rain - 0.35) * 1.5 + (own.damp[b * own.nx + a] / 255.0 - 0.45) * 0.8 + (s.tint[k] - 0.5) * 0.5, 0, 1);
+    }
+  }
+  return o;
+}
+
+}  // namespace env::facet

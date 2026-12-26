@@ -2,7 +2,7 @@
 
 ## What there is
 
-Everything the [README](../README.md) names exists and runs together: the places, plants, rocks and surfaces of the [catalogue](CATALOGUE.md), six looks, five
+Everything the [README](../README.md) names exists and runs together: the places, plants, rocks and surfaces of the [catalogue](CATALOGUE.md), seven looks, five
 qualities, weather, seasons, snow and ice, water, game data, the view for three.js, and a page to walk about in (`demo/preview.html`).
 
 Five scenes were made with [Flexoid](https://github.com/georgepauna/Flexoid) and Flexitect as `CONTRACT.md` says (medieval, norse, a caravan's oasis, the south seas, another planet: houses with their yards on sites the land offered, ways between

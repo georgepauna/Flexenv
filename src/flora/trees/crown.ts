@@ -5,7 +5,7 @@ import type { Look } from '../../look';
 import { clamp, cos, lerp, pow, sin, smooth, TAU } from '../../maths';
 import { ball, cross, Sink, unit } from '../../mesh/build';
 import { noise3 } from '../../noise';
-import { hash, roll2 } from '../../rng';
+import { hash, hash2, rng, roll2 } from '../../rng';
 import { PLAIN } from '../../surface';
 import { RIM } from '../seen';
 import { GOLDEN, type Lobe, type Site, type Tree } from './grow';
@@ -200,6 +200,29 @@ export function lump(t: Tree, to: Sink, l: Lobe, cuts: number, o: { rough: numbe
   ways.forEach((w, i) => to.vertex(p[i], unit(n[i]), [p[i][0] + p[i][2], p[i][1]], o.tint(w, p[i]), [swayOf(t, p[i][1]), 0.02, phase]));
   for (const [a, b, c] of faces) to.tri(first + a, first + b, first + c);
 }
+/**
+ * A crown of single flat shards, three corners each, laid over the skins of its lumps as slates are over a roof that is too steep for them: none lies quite as the next, and at the rim their tips stand out in the air. `fill`: how many
+ * times over they cover it; `size`: how far their corners are from their middles, metres, or farther where that would take more than `most` of them; `reach`: how far out of its lump one may stand, in radii of it.
+ */
+export function shards(t: Tree, to: Sink, lumps: Lobe[], o: { most: number; size: number; fill: number; reach: number; tint: (way: P3, at: P3, i: number, tone: number) => P3 }): void {
+  // (none stands out of its lump by more than `reach`, or a tree would grow with each step back from it)
+  const held = (p: P3, l: Lobe): P3 => { const d = less(p, l.at), e = long([d[0] / l.wide, d[1] / l.high, d[2] / l.wide]); return e > o.reach ? plus(l.at, times(d, o.reach / e)) : p; };
+  const seed = hash(t.seed, 'shards'), room = lumps.map((l) => l.wide * (l.wide + 2 * l.high)), all = room.reduce((s, v) => s + v, 0), skin = (o.fill * all * 4.19) / 1.3, many = Math.min(o.most, skin / (o.size * o.size)), size = Math.sqrt(skin / many);
+  lumps.forEach((l, i) => {
+    const n = Math.max(3, Math.round((many * room[i]) / all)), r = rng(hash2(seed, i, 0)), turn = r() * TAU;
+    for (let q = 0; q < n; q++) {
+      // (evenly round it, by the golden angle)
+      const y = 1 - (2 * (q + r())) / n, a = turn + q * GOLDEN, s = Math.sqrt(1 - y * y), w: P3 = [cos(a) * s, y, sin(a) * s], k = 0.9 + 0.2 * r(), at: P3 = [l.at[0] + w[0] * l.wide * k, l.at[1] + w[1] * l.high * k * (y < 0 ? 0.8 : 1), l.at[2] + w[2] * l.wide * k];
+      const spin = r() * TAU, by = [r(), r(), r(), r(), r(), r(), r(), r()], big = Math.min(size * (0.72 + 0.5 * by[6]), l.wide);
+      if (lumps.some((c) => c !== l && long([(at[0] - c.at[0]) / c.wide, (at[1] - c.at[1]) / c.high, (at[2] - c.at[2]) / c.wide]) < 0.74)) continue;
+      const out = unit([w[0] / l.wide, w[1] / l.high, w[2] / l.wide]), u = unit(cross(Math.abs(out[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], out)), v = cross(out, u);
+      const p = [0, 1, 2].map((e): P3 => { const c = spin + (e / 3) * TAU + (by[e] - 0.5) * 0.9, d = big * (0.75 + 0.5 * by[e + 3]), f = e ? -0.12 : 0.55; return held(plus(at, plus(plus(times(u, cos(c) * d), times(v, sin(c) * d)), times(out, big * (f + (by[e] - 0.5) * 0.5)))), l); });
+      const own = unit(cross(less(p[1], p[0]), less(p[2], p[0]))), way = unit(plus(times(out, 0.55), times(own, 0.45))), tint = o.tint(way, at, i, by[7]), phase = roll2(seed, i, q);
+      const [f, g, h] = p.map((c, e) => to.vertex(c, way, [c[0] + c[2], c[1]], tint, [swayOf(t, c[1]), e ? 0.03 : 0.08, phase]));
+      to.tri(f, g, h);
+    }
+  });
+}
 /** A column as lumps one over another, each near as wide as the crown is there: the twig of a cypress fills more of its card than the round. */
 export const beads = (t: Tree, many: number): Lobe[] => Array.from({ length: many }, (_, i) => {
   const h = (i + 0.5) / many, low = t.clear * 0.8, y = lerp(low, t.height, h), c = t.axis(y);
@@ -214,12 +237,18 @@ export function drapes(t: Tree, many: number): Lobe[] {
   });
 }
 /** Skirts of a tree in tiers: from under the hem out over it and up to the peak. */
-export function skirts(t: Tree, to: Sink, o: { sides: number; grow: number; wave: number; tint: (h: number, i: number) => P3; many: number; droop: number; plain?: boolean }): void {
+export function skirts(t: Tree, to: Sink, o: { sides: number; grow: number; wave: number; tint: (h: number, i: number) => P3; many: number; droop: number; plain?: boolean; star?: number }): void {
   const low = t.skirts[0].hem, use = Math.min(o.many, t.skirts.length), hems = Array.from({ length: use + 1 }, (_, q) => lerp(low, t.height, 1 - (1 - q / use) * (1 - (0.22 * q) / use)));
   for (let q = 0; q < use; q++) {
     const a = { hem: hems[q] }, b = { peak: q === use - 1 ? t.height : lerp(hems[q + 1], hems[Math.min(use, q + 2)], 0.45) }, wide = t.crown * Math.max(0.16, t.outline(Math.max(t.p.wide, (a.hem - low) / (t.height - low)))) * o.grow, high = b.peak - a.hem, h = (a.hem - t.clear) / (t.height - t.clear), turn = roll2(t.seed, q, 31) * TAU, c = t.axis(a.hem), top = t.axis(b.peak), many = Math.max(3, Math.round(o.sides / 2.6)), drop = wide * o.droop;
     const rings = o.plain ? [{ at: plus(c, [0, -drop, 0]), wide }, { at: top, wide: 0 }] : [{ at: plus(c, [0, high * 0.1, 0]), wide: wide * 0.35 }, { at: plus(c, [0, -drop, 0]), wide }, { at: mixed(plus(c, [0, -drop * 0.3, 0]), top, 0.36), wide: wide * 0.66 }, { at: top, wide: 0 }];
-    lathe(to, rings, { sides: o.sides, shape: (x, i) => { const w = sin(x * many + turn) * 0.6 + sin(x * 2 + turn * 3) * 0.4, e = i === (o.plain ? 0 : 1) ? 1 : 0.4; return [1 + o.wave * w * e, -Math.abs(w) * o.wave * wide * 0.5 * e]; }, tint: (i) => o.tint(h, o.plain ? i * 2 + 1 : i), moves: (i) => [swayOf(t, rings[i].at[1]), 0.03 * (i === 1 ? 1 : 0), roll2(t.seed, q, 32)] });
+    lathe(to, rings, { sides: o.sides, shape: (x, i) => {
+      const e = i === (o.plain ? 0 : 1) ? 1 : 0.4;
+      // (every other point of a star is out and hangs, and none is as long as the next)
+      if (o.star) { const k = Math.round((x / TAU) * o.sides) % o.sides, w = k % 2 ? -1 : 1, by = roll2(hash(t.seed, `star${q}`), k, i) - 0.5; return [1 + (o.star * w + by * 0.24) * e, -Math.max(0, w + by) * o.star * wide * 0.5 * e]; }
+      const w = sin(x * many + turn) * 0.6 + sin(x * 2 + turn * 3) * 0.4;
+      return [1 + o.wave * w * e, -Math.abs(w) * o.wave * wide * 0.5 * e];
+    }, tint: (i) => o.tint(h, o.plain ? i * 2 + 1 : i), moves: (i) => [swayOf(t, rings[i].at[1]), 0.03 * (i === 1 ? 1 : 0), roll2(t.seed, q, 32)] });
   }
 }
 /** A crown as one tall shape: a flame, a column. */

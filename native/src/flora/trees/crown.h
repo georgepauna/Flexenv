@@ -37,6 +37,16 @@ struct Lump {
 };
 /** A lump as a ball drawn out of shape. */
 void lump(const Tree& t, Sink& to, const Lobe& l, int cuts, const Lump& o);
+struct Shards {
+  int most = 0;
+  double size = 0, fill = 0, reach = 1;
+  Call<P3(const P3& way, const P3& at, int i, double tone)> tint;
+};
+/**
+ * A crown of single flat shards, three corners each, laid over the skins of its lumps as slates are over a roof that is too steep for them: none lies quite as the next, and at the rim their tips stand out in the air. `fill`: how many
+ * times over they cover it; `size`: how far their corners are from their middles, metres, or farther where that would take more than `most` of them; `reach`: how far out of its lump one may stand, in radii of it.
+ */
+void shards(const Tree& t, Sink& to, const List<Lobe>& lumps, const Shards& o);
 /** A column as lumps one over another, each near as wide as the crown is there: the twig of a cypress fills more of its card than the round. */
 List<Lobe> beads(const Tree& t, int many);
 /** What hangs from a weeping crown, as so many long drops round it. */
@@ -48,6 +58,7 @@ struct Skirted {
   int many = 0;
   double droop = 0;
   bool plain = false;
+  double star = 0;
 };
 /** Skirts of a tree in tiers: from under the hem out over it and up to the peak. */
 void skirts(const Tree& t, Sink& to, const Skirted& o);

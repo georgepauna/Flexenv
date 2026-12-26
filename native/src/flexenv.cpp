@@ -1,11 +1,17 @@
 #include "../include/flexenv.h"
 #include "catalogue/places.h"
+#include "facet/clouds.h"
+#include "facet/dome.h"
+#include "facet/ground.h"
+#include "facet/things.h"
+#include "facet/water.h"
 #include "flora/index.h"
 #include "game/index.h"
 #include "json.h"
 #include "kept.h"
 #include "land/index.h"
 #include "look/index.h"
+#include "mesh/around.h"
 #include "mesh/country.h"
 #include "mesh/ground.h"
 #include "mesh/sheets.h"
@@ -68,7 +74,9 @@ FIELDS(Surface, deep, color, detail)
 FIELDS(Eye, at, over)
 FIELDS(Light, sunTo, sun, secondTo, second, above, below, fog, glow, hue, thick, thins, floor, exposure, film, wind, speed, gusts, run, drowned, level, murk, underColor, underFades, snow, line, wet, pools, seed, year, drift, cloudFrom, cloudTakes)
 FIELDS(Told, uShade, uShadowTint, uMore, uGrade, uPoster, uExpose, uAbove, uBelow, uLine, uGround, uShore, uWaves, uWaveAgo, uWaveTime, uFoam, uSurf, uSteep, uIceAt, uTint, uShadeOf, uTakes, uDrops, uWeed, uWind, uRun, uTide, uFlood, uTo, uLight, uSkyRay, uSkyMie, uSkyLost, uSkyNight, uSkyEdge, uSkyMore, uSkyMost, uOwnDay, uOwnEdge, uOwnDusk, uZenith, uHorizon, uGlow)
-FIELDS(Moment, light, told, turned, changed)
+FIELDS(Body, id, kind, to, color, size, full, rings)
+FIELDS(Overhead, lit, shade, shut, dark, bodies, stars, aurora, turned, falls, hard, haze)
+FIELDS(Moment, light, told, overhead, turned, changed)
 FIELDS(Finishing, line, lineColor, lineOwn, folds, hollows, corners, opens, bloom, smear, saturation, shadow, mixed, drawn)
 FIELDS(Water, kind, of, liquid, level, depth, flow, ice)
 FIELDS(GroundGrid, x, z, step, nx, nz)
@@ -84,6 +92,13 @@ FIELDS(MapLake, id, middle, level, deep, area)
 FIELDS(Crossing, id, way, of, at, turn, span, wide, reach, level, deep)
 FIELDS(GameData, bounds, marks, parcels, rivers, lakes, crossings)
 FIELDS(Standing, id, layer, kind, variant, at, turn, scale, lean, tint, stone)
+FIELDS(FacetNet, side, block, step, finest, highest)
+FIELDS(FacetGround, at, to, mid, over, normal, grid, kind, lies, lands, index, blocks, low, high)
+FIELDS(FacetSky, at, mid, tone, index)
+FIELDS(FacetCloud, at, mid, way, tone, index)
+FIELDS(FacetWater, at, to, mid, over, depth, flow, grid, kind, around, trees, index, blocks, low, high)
+FIELDS(FacetThing, at, mid, sway, normal, tint, index, paints, wide, high)
+FIELDS(FacetPlot, kinds, stones, kind, variant, stone, at, turn, scale, lean, tint, about)
 
 // (found by env::toJson and env::fromJson for what is of this namespace)
 template <class T> void write(std::string& out, const Named<T>& x) {
@@ -122,9 +137,9 @@ FLEXENV_JSON(AskedGone) FLEXENV_JSON(AskedState) FLEXENV_JSON(AskedClimateWind) 
 FLEXENV_JSON(ReportSoft) FLEXENV_JSON(Report) FLEXENV_JSON(Plan) FLEXENV_JSON(Facts) FLEXENV_JSON(Field) FLEXENV_JSON(Pictures) FLEXENV_JSON(HillShade)
 FLEXENV_JSON(Weather) FLEXENV_JSON(StateWind) FLEXENV_JSON(State) FLEXENV_JSON(Begins) FLEXENV_JSON(Passing) FLEXENV_JSON(Tile) FLEXENV_JSON(Seen) FLEXENV_JSON(Wet)
 FLEXENV_JSON(Over) FLEXENV_JSON(Chosen) FLEXENV_JSON(Ground) FLEXENV_JSON(Sheet) FLEXENV_JSON(Sheets) FLEXENV_JSON(Surface) FLEXENV_JSON(Eye) FLEXENV_JSON(Light)
-FLEXENV_JSON(Told) FLEXENV_JSON(Moment) FLEXENV_JSON(Finishing) FLEXENV_JSON(Water) FLEXENV_JSON(GroundGrid) FLEXENV_JSON(Floor) FLEXENV_JSON(Collider) FLEXENV_JSON(Ledge)
+FLEXENV_JSON(Told) FLEXENV_JSON(Body) FLEXENV_JSON(Overhead) FLEXENV_JSON(Moment) FLEXENV_JSON(Finishing) FLEXENV_JSON(Water) FLEXENV_JSON(GroundGrid) FLEXENV_JSON(Floor) FLEXENV_JSON(Collider) FLEXENV_JSON(Ledge)
 FLEXENV_JSON(Bounds) FLEXENV_JSON(Mark) FLEXENV_JSON(Gate) FLEXENV_JSON(Parcel) FLEXENV_JSON(MapRiver) FLEXENV_JSON(MapLake) FLEXENV_JSON(Crossing) FLEXENV_JSON(GameData)
-FLEXENV_JSON(Standing)
+FLEXENV_JSON(Standing) FLEXENV_JSON(FacetNet) FLEXENV_JSON(FacetGround) FLEXENV_JSON(FacetSky) FLEXENV_JSON(FacetCloud) FLEXENV_JSON(FacetWater) FLEXENV_JSON(FacetThing) FLEXENV_JSON(FacetPlot)
 
 struct Made {
   /** (nobody asks this one itself: each who holds it takes one apart from it) */
@@ -160,10 +175,13 @@ const env::Land& landOf(double place) {
   if (const env::LandPtr& land = of(place).land) return *land;
   throw env::Refused("place " + env::text(place) + " was held without its land");
 }
+/** Whether a look is of flat triangles, each of one colour. */
+bool facets(const env::Look& l) { return l.facet && l.leaves == "shards"; }
 /** A look by its name, or for none the place's own. Only what is drawn as it is. */
 env::Look looked(const Held& h, const std::string& name) {
   env::Look l = name.empty() ? env::lookOf(h.model->look) : env::lookOf(name);
-  if (l.surface != "real" || l.shade != "real" || l.water != "real" || l.sky != "real" || l.facet) throw env::Refused("the look \"" + l.id + "\" is not drawn by Vulkan yet: there are real and natural");
+  if (facets(l)) return l;
+  if (l.surface != "real" || l.shade != "real" || l.water != "real" || l.sky != "real" || l.facet) throw env::Refused("the look \"" + l.id + "\" is not drawn by Vulkan yet: there are real, natural and faceted");
   return l;
 }
 /** What `ask` gives, or what it says is wrong. */
@@ -409,6 +427,46 @@ Answer<std::vector<float>> woods(double place, double year, const std::string& l
   });
 }
 
+// ---- the look of flat triangles --------------------------------------------------------------------------
+Answer<bool> isFacets(double place, const std::string& look) { return answered([&] { return facets(looked(of(place), look)); }); }
+Answer<FacetNet> facetNet(double place) { return answered([&] { const env::Land& l = landOf(place); return FacetNet{env::facet::SIDE, env::facet::BLOCK, l.step, double(env::facet::finestOf(l)), env::facet::HIGHEST}; }); }
+Answer<FacetGround> facetGround(double place, const Tile& tile) {
+  return answered([&] {
+    env::facet::GroundFacets g = env::facet::groundFacets(landOf(place), tileOf(tile));
+    return FacetGround{.at = floats(g.at), .to = floats(g.to), .mid = floats(g.mid), .over = floats(g.over), .normal = std::move(g.normal), .grid = std::move(g.grid), .kind = std::move(g.kind), .lies = std::move(g.lies), .lands = std::move(g.place), .index = std::move(g.index), .blocks = numbers(g.blocks), .low = g.low, .high = g.high};
+  });
+}
+Answer<FacetWater> facetWater(double place, const Tile& tile) {
+  return answered([&] {
+    env::facet::WaterFacets w = env::facet::waterFacets(landOf(place), tileOf(tile));
+    return FacetWater{.at = floats(w.at), .to = floats(w.to), .mid = floats(w.mid), .over = floats(w.over), .depth = floats(w.depth), .flow = floats(w.flow), .grid = std::move(w.grid), .kind = std::move(w.kind), .around = std::move(w.around), .trees = std::move(w.trees), .index = std::move(w.index), .blocks = numbers(w.blocks), .low = w.low, .high = w.high};
+  });
+}
+Answer<FacetSky> facetSky(double place) { return answered([&] { env::facet::SkyFacets s = env::facet::skyFacets(of(place).model->seed); return FacetSky{floats(s.at), floats(s.mid), std::move(s.tone), std::move(s.index)}; }); }
+Answer<FacetCloud> facetCloud(double which, double cuts) {
+  return answered([&] { env::facet::CloudFacets c = env::facet::cloudFacets(static_cast<int>(which), static_cast<int>(cuts)); return FacetCloud{floats(c.at), floats(c.mid), floats(c.way), std::move(c.tone), std::move(c.index)}; });
+}
+Answer<FacetPlot> facetPlot(double place, const std::string& layer, double px, double pz) {
+  return answered([&] {
+    const env::Land& land = landOf(place);
+    layerOf(layer);
+    const env::StrewnPtr s = env::mesh::strewAround(land, layer, static_cast<int>(px), static_cast<int>(pz));
+    return FacetPlot{.kinds = s->kinds, .stones = s->stones ? *s->stones : std::vector<std::string>(), .kind = s->kind, .variant = s->variant, .stone = s->stone ? *s->stone : std::vector<uint8_t>(), .at = floats(s->at), .turn = floats(s->turn), .scale = floats(s->scale), .lean = floats(s->lean), .tint = floats(s->tint), .about = floats(env::facet::aboutOf(land, *s))};
+  });
+}
+Answer<FacetThing> facetThing(double place, const std::string& layer, const std::string& kind, double variant, const std::string& stone, const std::string& look, double lod) {
+  return answered([&] {
+    const env::Look l = looked(of(place), look);
+    const bool rock = layer == "rocks" || layer == "stones";
+    const int v = static_cast<int>(variant), of = static_cast<int>(lod), at = std::min(of, 2);
+    const env::Mesh m = rock ? env::rocks::rockMesh(kind, v, stone, {.look = l, .lod = at}) : env::flora::plantMesh(kind, v, {.look = l, .lod = at});
+    env::facet::ThingFacets t = of >= env::facet::LEAST ? env::facet::farFacets(m, env::hash(v, kind)) : env::facet::thingFacets(m);
+    return FacetThing{.at = floats(t.at), .mid = floats(t.mid), .sway = std::move(t.sway), .normal = std::move(t.normal), .tint = std::move(t.tint), .index = std::move(t.index), .paints = std::move(t.paints), .wide = t.wide, .high = t.high};
+  });
+}
+Answer<std::vector<uint8_t>> cloudShade(double place) { return answered([&] { of(place); return env::paint::cloudPicture().data; }); }
+const std::vector<std::string>& surfaces() { return env::surface::SURFACE_IDS(); }
+
 // ---- its moments -----------------------------------------------------------------------------------------
 Answer<State> stateAt(double place, const Begins& from) {
   return answered([&] {
@@ -460,6 +518,11 @@ Answer<Moment> moment(double place, const State& state, const std::string& look,
     o.snow = y.snow, o.line = y.line, o.wet = y.wet, o.pools = y.pools, o.seed = env::hash(model.seed, "snowline"), o.year = y.year;
     o.drift = clouds.drift, o.cloudFrom = clouds.cloud[0], o.cloudTakes = clouds.cloud[3];
 
+    Overhead& v = m.overhead;
+    v.lit = d.cloud.lit, v.shade = d.cloud.shade, v.shut = clouds.cloud[1], v.dark = clouds.cloud[2], v.stars = d.stars, v.aurora = d.aurora, v.turned = sky::starsTurn(model, n.state), v.falls = n.state.weather.falls, v.hard = n.state.weather.hard;
+    if (const auto& haze = n.state.weather.haze) v.haze = env::sky::lightOf(*haze);
+    for (const auto& b : d.bodies) v.bodies.push_back({.id = b.id, .kind = b.kind, .to = b.to, .color = b.color, .size = b.size, .full = b.full, .rings = b.rings.value_or(false)});
+
     Told& u = m.told;
     // (the haze is in how thick the air is told to be)
     u.uShade = numbers(t.shade), u.uShadowTint = {t.tint[0], t.tint[1], t.tint[2], shade.tinted}, u.uMore = {shade.fill, l.rim, 0, 0}, u.uGrade = {t.grade[0], t.grade[1], t.grade[2], 1}, u.uPoster = t.poster;
@@ -478,7 +541,7 @@ Answer<Finishing> finishing(double place, const std::string& look) {
   return answered([&] {
     const env::Look l = looked(of(place), look);
     const bool film = l.tone == "film";
-    return Finishing{.line = l.line, .lineColor = env::sky::lightOf(l.lineColor), .lineOwn = l.lineOwn, .folds = 0.5, .hollows = 0.85, .corners = film ? 0.16 : 0.05, .opens = film ? 0.9 : 0.35, .bloom = l.bloom, .smear = l.smear, .saturation = l.saturation, .shadow = env::sky::lightOf(l.shadow),
+    return Finishing{.line = l.line, .lineColor = env::sky::lightOf(l.lineColor), .lineOwn = l.lineOwn, .folds = 0.5, .hollows = facets(l) ? 0 : 0.85, .corners = film ? 0.16 : 0.05, .opens = film ? 0.9 : 0.35, .bloom = l.bloom, .smear = l.smear, .saturation = l.saturation, .shadow = env::sky::lightOf(l.shadow),
                      .mixed = l.poster != 0 || l.saturation != 1 || l.warm != 0 || l.shadowed != 0 || l.fill != 0, .drawn = l.rim != 0 || l.hatch != 0 || l.contrast != 1};
   });
 }
