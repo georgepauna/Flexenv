@@ -141,34 +141,14 @@ void ribbon(const Land& land, const Stream& r, double s, const Rect& rect, doubl
     if (lip && i) was.reset();
   }
 }
-/**
- * A fall: a sheet that leaves the lip as fast as the river runs and comes down clear of the rock, or over it where that slopes,
- * to the pool at its foot. It bows out in the middle, where the water is fastest.
- */
 void fall(const Land& land, const Stream& r, const River::Fall& f, double s, Sink& sink) {
-  const int i = f.at;
-  const double x = r.x[i], z = r.z[i], dx = r.x[i + 1] - x, dz = r.z[i + 1] - z, run = either(len(dx, dz), 1), half = r.half[i], drop = f.top - f.foot, v = clamp(r.river->speed[i], 0.6, 6), STEP = 0.12;
-  const V2 way{dx / run, dz / run};
-  const int cols = toInt(min(24, max(4, ceil((half * 2) / max(0.8, s * 0.8))))), rows = toInt(min(20, max(4, ceil(drop / max(0.8, s * 0.8))))), first = sink.count();
+  const int cols = toInt(min(24, max(4, ceil((r.half[f.at] * 2) / max(0.8, s * 0.8))))), rows = toInt(min(20, max(4, ceil((f.top - f.foot) / max(0.8, s * 0.8))))), first = sink.count();
+  const Strands o = strandsOf(land, r, f, cols);
   for (int c = 0; c <= cols; c++) {
-    const double u = (double(c) / cols) * 2 - 1, ax = x - way[1] * half * u, az = z + way[0] * half * u, fast = v * (1 - 0.45 * u * u);
-    Ring path{{0, f.top}};
-    // how far out it is at each height, taken as it goes: falling free, or lying on what it falls over
-    double y = f.top;
-    for (double e = STEP; y > f.foot && e < run + 12; e += STEP) {
-      const double t = e / fast, free = f.top - 4.905 * t * t, rock = land::groundAt(land, ax + way[0] * e, az + way[1] * e) + 0.1;
-      y = max(f.foot, min(y, max(free, rock))), path.push_back({e, y});
-    }
-    path.push_back({path.back()[0] + 0.02, f.foot - 0.05});
-    const int n = static_cast<int>(path.size());
-    Doubles l(n);
-    for (int q = 1; q < n; q++) l[q] = l[q - 1] + len(path[q][0] - path[q - 1][0], path[q][1] - path[q - 1][1]);
-    for (int q = 0, k = 0; q <= rows; q++) {
-      const double at = (l[n - 1] * q) / rows;
-      while (k + 2 < n && l[k + 1] < at) k++;
-      const double t = clamp((at - l[k]) / either(l[k + 1] - l[k], 1)), e = lerp(path[k][0], path[k + 1][0], t), y = lerp(path[k][1], path[k + 1][1], t), de = path[k + 1][0] - path[k][0], dy = path[k + 1][1] - path[k][1], d = either(len(de, dy), 1);
-      sink.vertex(ax + way[0] * e, az + way[1] * e, y, 0.35 * (1 - u * u) + 0.05, way[0] * v, way[1] * v, 2);
-      append(sink.way, P3{(way[0] * -dy) / d, de / d, (way[1] * -dy) / d}), append(sink.uv, V2{(double(c) / cols) * half * 2, at});
+    const Strand& a = o.strands[c];
+    for (const Step& p : stepsOn(a.path, rows)) {
+      sink.vertex(a.x + o.way[0] * p.e, a.z + o.way[1] * p.e, p.y, 0.35 * (1 - a.u * a.u) + 0.05, o.way[0] * o.v, o.way[1] * o.v, 2);
+      append(sink.way, P3{(o.way[0] * -p.up) / p.dist, p.out / p.dist, (o.way[1] * -p.up) / p.dist}), append(sink.uv, V2{(double(c) / cols) * o.half * 2, p.at});
     }
   }
   for (int c = 0; c < cols; c++) for (int q = 0; q < rows; q++) {
@@ -178,6 +158,43 @@ void fall(const Land& land, const Stream& r, const River::Fall& f, double s, Sin
 }
 }  // namespace
 
+Strands strandsOf(const Land& land, const Stream& r, const River::Fall& f, int cols) {
+  const int i = f.at;
+  const double x = r.x[i], z = r.z[i], dx = r.x[i + 1] - x, dz = r.z[i + 1] - z, run = either(len(dx, dz), 1), STEP = 0.12;
+  Strands o{.way = {dx / run, dz / run}, .v = clamp(r.river->speed[i], 0.6, 6), .half = r.half[i]};
+  const V2 way = o.way;
+  for (int c = 0; c <= cols; c++) {
+    const double u = (double(c) / cols) * 2 - 1, ax = x - way[1] * o.half * u, az = z + way[0] * o.half * u, fast = o.v * (1 - 0.45 * u * u);
+    Ring path{{0, f.top}};
+    // how far out it is at each height, taken as it goes: falling free, or lying on what it falls over
+    double y = f.top;
+    for (double e = STEP; y > f.foot && e < run + 12; e += STEP) {
+      const double t = e / fast, free = f.top - 4.905 * t * t, rock = land::groundAt(land, ax + way[0] * e, az + way[1] * e) + 0.1;
+      y = max(f.foot, min(y, max(free, rock))), path.push_back({e, y});
+    }
+    path.push_back({path.back()[0] + 0.02, f.foot - 0.05});
+    o.strands.push_back({ax, az, u, std::move(path)});
+  }
+  return o;
+}
+List<Step> stepsOn(const Ring& path, int rows) {
+  const int n = static_cast<int>(path.size());
+  Doubles l(n);
+  List<Step> out;
+  for (int q = 1; q < n; q++) l[q] = l[q - 1] + len(path[q][0] - path[q - 1][0], path[q][1] - path[q - 1][1]);
+  for (int q = 0, k = 0; q <= rows; q++) {
+    const double at = (l[n - 1] * q) / rows;
+    while (k + 2 < n && l[k + 1] < at) k++;
+    const double t = clamp((at - l[k]) / either(l[k + 1] - l[k], 1)), e = lerp(path[k][0], path[k + 1][0], t), y = lerp(path[k][1], path[k + 1][1], t), de = path[k + 1][0] - path[k][0], dy = path[k + 1][1] - path[k][1];
+    out.push_back({e, y, de, dy, either(len(de, dy), 1), at});
+  }
+  return out;
+}
+List<River::Fall> fallsOf(const River& r) {
+  List<River::Fall> out;
+  for (int n = 0; n < r.falls.size(); n = lastOf(r, n) + 1) { River::Fall f = r.falls[n]; f.foot = r.falls[lastOf(r, n)].foot; out.push_back(f); }
+  return out;
+}
 double reachOf(const River& r, const River::Fall& f, double y) { return max(len(r.line[f.at + 1][0] - r.line[f.at][0], r.line[f.at + 1][1] - r.line[f.at][1]), sqrt((f.top - y) / 4.905) * clamp(r.speed[f.at], 0.6, 6) * 0.8); }
 int lastOf(const River& r, int n) {
   const River::Fall& f = r.falls[n];
@@ -303,11 +320,9 @@ Opt<Mesh> waterMesh(const Land& land, const Tile& tile, const WaterOptions& o) {
   Sink falls;
   for (const Stream& r : streamsOf(land)) {
     if (slim) ribbon(land, r, s, rect, o.now && o.now->state.flood ? *o.now->state.flood : 0, sink);
-    // (one that shoots out over the ledges under it is one sheet from its lip to the last foot, and those are not drawn behind it)
-    for (int n = 0; n < static_cast<int>(r.river->falls.size()); n = lastOf(*r.river, n) + 1) {
-      River::Fall f = r.river->falls[n];
+    for (const River::Fall& f : fallsOf(*r.river)) {
       const double x = r.x[f.at], z = r.z[f.at];
-      if (x >= rect[0] && x < rect[2] && z >= rect[1] && z < rect[3]) f.foot = r.river->falls[lastOf(*r.river, n)].foot, fall(land, r, f, s, falls);
+      if (x >= rect[0] && x < rect[2] && z >= rect[1] && z < rect[3]) fall(land, r, f, s, falls);
     }
   }
   if (sink.index.empty() && falls.index.empty()) return {};

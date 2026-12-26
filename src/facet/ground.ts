@@ -12,7 +12,7 @@ import { lying } from '../mesh/tile';
 import { noise2 } from '../noise';
 import { hash, hash2, rng, roll2 } from '../rng';
 import { SURFACE_INFO } from '../surface/ids';
-import { BLOCK, finestOf, Net, netSeed, SIDE } from './net';
+import { BLOCK, finestOf, Net, netSeed, SIDE, STEEP } from './net';
 
 /** What is told of a triangle, by its number: which way it faces, its middle, and small numbers. */
 export interface GroundFacets {
@@ -56,7 +56,43 @@ const grassOf = (id: number): number => {
 
 interface Face { mid: P3; way: P3; kind: number[]; lies: Uint8Array; place: Uint8Array }
 /** A stretch of a level's ground: its net, how high its points are, and what each of its triangles is. */
-interface Stretch { net: Net; y: number[]; faces: Face[] }
+interface Stretch { net: Net; y: number[]; faces: Face[]; folds: number }
+const pointOf = (s: Stretch, k: number): P3 => [s.net.x[k], s.y[k], s.net.z[k]];
+/**
+ * Where an edge falls so far that its triangles would be drawn out into streaks, a point in its middle, a little beside it: nothing where it does not. It goes by the edge alone, so that both its triangles
+ * have the same, and the tiles on either side of it.
+ */
+function foldOf(s: Stretch, a: number, b: number): P3 | null {
+  const p = pointOf(s, a), q = pointOf(s, b), falls = Math.abs(p[1] - q[1]), { net } = s, m = net.n + 1;
+  if (falls <= STEEP * net.s) return null;
+  const h = hash2(s.folds, net.i0 * 2 + (a % m) + (b % m), net.j0 * 2 + ((a / m) | 0) + ((b / m) | 0)), by = (0.26 * net.s) / 255;
+  return [(p[0] + q[0]) / 2 + ((h & 255) - 127.5) * by, (p[1] + q[1]) / 2 + ((((h >>> 8) & 255) - 127.5) / 255) * 0.3 * falls, (p[2] + q[2]) / 2 + (((h >>> 16) & 255) - 127.5) * by];
+}
+/** The pieces that folds cut a triangle into: their corners (0 to 2 its own, 3 to 5 the folds of its edges, each after the corner of that number less three), and which piece each quarter of it lies in: those at its corners, and the middle one. */
+interface Cut { pieces: number[][]; quarters: number[] }
+const CUTS: Cut[] = Array.from({ length: 8 }, (_, m): Cut => {
+  const many = (m & 1) + ((m >> 1) & 1) + (m >> 2);
+  // (turned so that the folds come first)
+  let r = 0;
+  if (many === 1) while (!((m >> r) & 1)) r++;
+  if (many === 2) while ((m >> ((r + 2) % 3)) & 1) r++;
+  const a = r, b = (r + 1) % 3, c = (r + 2) % 3, ab = a + 3, bc = b + 3, quarters = [0, 0, 0, 0];
+  if (many === 0) return { pieces: [[0, 1, 2]], quarters };
+  if (many === 1) return (quarters[b] = 1), (quarters[3] = 1), { pieces: [[a, ab, c], [ab, b, c]], quarters };
+  if (many === 2) return (quarters[a] = 1), (quarters[c] = 2), (quarters[3] = 1), { pieces: [[ab, b, bc], [a, ab, bc], [a, bc, c]], quarters };
+  return { pieces: [[0, 3, 5], [3, 1, 4], [5, 4, 2], [3, 4, 5]], quarters: [0, 1, 2, 3] };
+});
+/** A triangle of a stretch with its folds: the places of its corners and of those, and what each of its pieces is. */
+interface Folded { at: (P3 | null)[]; cut: Cut; faces: Face[] }
+function foldedOf(s: Stretch, i: number, j: number, t: number): Folded {
+  const c = s.net.corners(i, j, t), f = s.faces[(j * s.net.n + i) * 2 + t], at: (P3 | null)[] = [...c.map((k) => pointOf(s, k)), ...c.map((k, e) => foldOf(s, k, c[(e + 1) % 3]))], m = (at[3] ? 1 : 0) | (at[4] ? 2 : 0) | (at[5] ? 4 : 0), cut = CUTS[m];
+  if (!m) return { at, cut, faces: [f] };
+  return { at, cut, faces: cut.pieces.map((p, k) => {
+    const a = at[p[0]]!, b = at[p[1]]!, d = at[p[2]]!, u: P3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v: P3 = [d[0] - a[0], d[1] - a[1], d[2] - a[2]];
+    const nx = u[1] * v[2] - u[2] * v[1], ny = u[2] * v[0] - u[0] * v[2], nz = u[0] * v[1] - u[1] * v[0], l = Math.sqrt(nx * nx + ny * ny + nz * nz), h = hash2(s.folds + 1, ((s.net.i0 + i) * 2 + t) * 4 + k, s.net.j0 + j);
+    return { ...f, mid: [a[0] + (u[0] + v[0]) / 3, a[1] + (u[1] + v[1]) / 3, a[2] + (u[2] + v[2]) / 3], way: [nx / l, ny / l, nz / l], kind: [f.kind[0], h & 255, (h >>> 8) & 255, f.kind[3]] };
+  }) };
+}
 /** How high the ground is at any place of a stretch: on the triangles that are walked, or on those as wide as this level's, which keep level what was built and do not bury a brook. */
 function highOf(land: Land, n: Net): (x: number, z: number) => number {
   const { level, s } = n, i0 = n.i0 - 1, j0 = n.j0 - 1, m = n.n + 3, half = aroundOf(land);
@@ -97,7 +133,7 @@ function stretchOf(land: Land, level: number, i0: number, j0: number, n: number)
   }
   const { lies, place } = lying(land, at, net.s, true, 0, new Array<number>(F).fill(-1), true);
   faces.forEach((f, k) => ((f.lies = lies.subarray(k * 4, k * 4 + 4)), (f.place = place.subarray(k * 4, k * 4 + 4))));
-  return { net, y, faces };
+  return { net, y, faces, folds: netSeed(land, 'facet folds', level) };
 }
 
 export function groundFacets(land: Land, tile: Tile): GroundFacets {
@@ -109,18 +145,38 @@ export function groundFacets(land: Land, tile: Tile): GroundFacets {
     (low = Math.min(low, a[1], b[1])), (high = Math.max(high, a[1], b[1]));
     return at.length / 3 - 1;
   };
-  const pointAt = (k: number): P3 => [net.x[k], own.y[k], net.z[k]], goesTo = (k: number): P3 => {
+  const pointAt = (k: number): P3 => pointOf(own, k), goesTo = (k: number): P3 => {
     const [p, q] = net.between(over, k % m, (k / m) | 0);
-    return [(over.x[p] + over.x[q]) / 2, (up.y[p] + up.y[q]) / 2, (over.z[p] + over.z[q]) / 2];
+    return (p !== q && foldOf(up, p, q)) || [(over.x[p] + over.x[q]) / 2, (up.y[p] + up.y[q]) / 2, (over.z[p] + over.z[q]) / 2];
   };
   for (let k = 0; k < m * m; k++) put(pointAt(k), goesTo(k), k % m, (k / m) | 0);
   // each triangle takes for its first corner one that is no other's, or a new one in the same place
-  const taken = new Uint8Array(m * m), tri = (c: number[], f: Face, g: Face): void => {
-    let e = 0, first: number;
-    while (e < 3 && taken[c[e]]) e++;
-    if (e < 3) (first = c[e]), (taken[first] = 1);
-    else (e = 0), (first = put(pointAt(c[0]), goesTo(c[0]), c[0] % m, (c[0] / m) | 0));
-    said.push([first, f, g]), index.push(first, c[(e + 1) % 3], c[(e + 2) % 3]);
+  // (of folds likewise: `foldAt` has the corner of each edge that has one)
+  const taken = new Set<number>(), foldAt = new Map<number, number>(), tri = (i: number, j: number, t: number): void => {
+    // what it goes to: the piece of the triangle over it that holds the quarter that it is
+    const c = net.corners(i, j, t), f = foldedOf(own, i, j, t), q = net.over(over, i, j, t), n = over.n, gi = (q >> 1) % n, gj = ((q >> 1) / n) | 0, g = foldedOf(up, gi, gj, q & 1), d = over.corners(gi, gj, q & 1);
+    let quarter = 3;
+    for (const k of c) { const b = net.between(over, k % m, (k / m) | 0); if (b[0] === b[1] && d.indexOf(b[0]) >= 0) quarter = d.indexOf(b[0]); }
+    const then = g.faces[g.cut.quarters[quarter]], { pieces } = f.cut;
+    // (a fold goes to the middle of what its edge goes to, at the time of that end of it that comes first)
+    const fresh = (v: number): number => {
+      if (v < 3) return put(f.at[v]!, goesTo(c[v]), c[v] % m, (c[v] / m) | 0);
+      const p = c[v - 3], r = c[(v - 2) % 3], a = goesTo(p), b = goesTo(r), end = Math.min(p, r);
+      return put(f.at[v]!, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2], end % m, (end / m) | 0);
+    };
+    const at = [...c, -1, -1, -1];
+    for (let e = 0; e < 3; e++) if (f.at[e + 3]) {
+      const a = c[e], b = c[(e + 1) % 3], key = Math.min(a, b) * m * m + Math.max(a, b);
+      if (!foldAt.has(key)) foldAt.set(key, fresh(e + 3));
+      at[e + 3] = foldAt.get(key)!;
+    }
+    pieces.forEach((p, k) => {
+      let e = 0, first: number;
+      while (e < 3 && taken.has(at[p[e]])) e++;
+      if (e < 3) (first = at[p[e]]), taken.add(first);
+      else (e = 0), (first = fresh(p[0]));
+      said.push([first, f.faces[k], then]), index.push(first, at[p[(e + 1) % 3]], at[p[(e + 2) % 3]]);
+    });
   };
   const finest = tile.level === finestOf(land), blades = netSeed(land, 'facet grass', tile.level);
   // a few blades of grass that stand up, each one triangle: where the squares are no longer the finest they have sunk into the ground
@@ -144,7 +200,7 @@ export function groundFacets(land: Land, tile: Tile): GroundFacets {
     blocks.push(index.length);
     for (let j = bj * BLOCK; j < (bj + 1) * BLOCK; j++) for (let i = bi * BLOCK; i < (bi + 1) * BLOCK; i++) for (let t = 0; t < 2; t++) {
       const k = (j * SIDE + i) * 2 + t;
-      tri(net.corners(i, j, t), own.faces[k], up.faces[net.over(over, i, j, t)]);
+      tri(i, j, t);
       if (finest) grass(i, j, t, k);
     }
   }

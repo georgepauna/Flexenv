@@ -9,6 +9,8 @@ namespace env::facet {
 inline constexpr int SIDE = 16, BLOCK = 4;
 /** How far a point lies from where a regular net has it, along x and along z, in squares: with a little more a triangle could turn over. */
 inline constexpr double LOOSE = 0.24;
+/** How far an edge may fall, in squares, before it is folded: a triangle twice as long as it is wide is still one and no streak. */
+inline constexpr double STEEP = 1.3;
 /** No level is higher than this: which way a square is cut goes by those over it. */
 inline constexpr int HIGHEST = 18;
 

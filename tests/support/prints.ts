@@ -103,6 +103,7 @@ export const MAKES: Record<string, { does: (q: Ask, land?: Land) => unknown; apa
     return { height: each(env.heightAt), ground: each(env.groundAt), bed: each(env.bedAt), ice: each(env.iceAt), body: each(env.bodyAt), normal: each(env.normalAt), open: each(env.openAt), water: each(env.waterAt), cover: at.map(([x, z]) => coverOf(l!, x, z)), country: each(env.countryAt) };
   } },
   ground: { does: job('ground'), apart: true }, country: { does: job('country'), apart: true }, rim: { does: job('rim') }, water: { does: job('water') }, sheets: { does: job('sheets'), apart: true },
+  facetfalls: { apart: true, does: (_q, l) => env.fallFacets(l!) },
   facetland: { apart: true, does: (q, l) => ({ ground: env.groundFacets(l!, q.tile), water: env.waterFacets(l!, q.tile), ...Object.fromEntries((['trees', 'rocks'] as const).map((layer) => [`about ${layer}`, env.aboutOf(l!, strewAround(l!, layer, q.tile.i, q.tile.j))])) }) },
   strew: { does: job('strew') },
   moment: { apart: true, does: (q, l) => {

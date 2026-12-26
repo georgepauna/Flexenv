@@ -107,10 +107,9 @@ export function waterMesh(land: Land, tile: Tile, o: WaterOptions = {}): Mesh | 
   const falls = new Sink();
   for (const r of streamsOf(land)) {
     if (slim) ribbon(land, r, s, rect, o.now?.state.flood ?? 0, sink);
-    // (one that shoots out over the ledges under it is one sheet from its lip to the last foot, and those are not drawn behind it)
-    for (let n = 0; n < r.river.falls.length; n = lastOf(r.river, n) + 1) {
-      const f = r.river.falls[n], x = r.x[f.at], z = r.z[f.at];
-      if (x >= rect[0] && x < rect[2] && z >= rect[1] && z < rect[3]) fall(land, r, { ...f, foot: r.river.falls[lastOf(r.river, n)].foot }, s, falls);
+    for (const f of fallsOf(r.river)) {
+      const x = r.x[f.at], z = r.z[f.at];
+      if (x >= rect[0] && x < rect[2] && z >= rect[1] && z < rect[3]) fall(land, r, f, s, falls);
     }
   }
   if (!sink.index.length && !falls.index.length) return null;
@@ -233,13 +232,15 @@ function ribbon(land: Land, r: Stream, s: number, rect: readonly [number, number
     if (lip && i) was = null;
   }
 }
+/** What comes down a fall: the way it goes and how fast it leaves the lip, half how wide it is, and its strands from one side to the other: where each begins, how far from the middle (-1 to 1), and its path, metres out and height. */
+export interface Strands { way: V2; v: number; half: number; strands: { x: number; z: number; u: number; path: V2[] }[] }
 /**
- * A fall: a sheet that leaves the lip as fast as the river runs and comes down clear of the rock, or over it where that slopes,
+ * A fall: water that leaves the lip as fast as the river runs and comes down clear of the rock, or over it where that slopes,
  * to the pool at its foot. It bows out in the middle, where the water is fastest.
  */
-function fall(land: Land, r: Stream, f: Stream['river']['falls'][number], s: number, sink: Sink): void {
-  const i = f.at, x = r.x[i], z = r.z[i], dx = r.x[i + 1] - x, dz = r.z[i + 1] - z, run = len(dx, dz) || 1, way: V2 = [dx / run, dz / run], half = r.half[i], drop = f.top - f.foot, v = clamp(r.river.speed[i], 0.6, 6), cols = Math.min(24, Math.max(4, Math.ceil((half * 2) / Math.max(0.8, s * 0.8)))), rows = Math.min(20, Math.max(4, Math.ceil(drop / Math.max(0.8, s * 0.8)))), first = sink.at.length / W, STEP = 0.12;
-  const lines = Array.from({ length: cols + 1 }, (_, c) => {
+export function strandsOf(land: Land, r: Stream, f: River['falls'][number], cols: number): Strands {
+  const i = f.at, x = r.x[i], z = r.z[i], dx = r.x[i + 1] - x, dz = r.z[i + 1] - z, run = len(dx, dz) || 1, way: V2 = [dx / run, dz / run], half = r.half[i], v = clamp(r.river.speed[i], 0.6, 6), STEP = 0.12;
+  return { way, v, half, strands: Array.from({ length: cols + 1 }, (_, c) => {
     const u = (c / cols) * 2 - 1, ax = x - way[1] * half * u, az = z + way[0] * half * u, fast = v * (1 - 0.45 * u * u), path: V2[] = [[0, f.top]];
     // how far out it is at each height, taken as it goes: falling free, or lying on what it falls over
     for (let e = STEP, y = f.top; y > f.foot && e < run + 12; e += STEP) {
@@ -247,17 +248,34 @@ function fall(land: Land, r: Stream, f: Stream['river']['falls'][number], s: num
       (y = Math.max(f.foot, Math.min(y, Math.max(free, rock)))), path.push([e, y]);
     }
     path.push([path[path.length - 1][0] + 0.02, f.foot - 0.05]);
-    return { ax, az, u, path };
-  });
-  lines.forEach(({ ax, az, u, path }, c) => {
-    const l = new Float64Array(path.length);
-    for (let q = 1; q < path.length; q++) l[q] = l[q - 1] + len(path[q][0] - path[q - 1][0], path[q][1] - path[q - 1][1]);
-    for (let q = 0, k = 0; q <= rows; q++) {
-      const at = (l[path.length - 1] * q) / rows;
-      while (k + 2 < path.length && l[k + 1] < at) k++;
-      const t = clamp((at - l[k]) / (l[k + 1] - l[k] || 1)), e = lerp(path[k][0], path[k + 1][0], t), y = lerp(path[k][1], path[k + 1][1], t), de = path[k + 1][0] - path[k][0], dy = path[k + 1][1] - path[k][1], d = len(de, dy) || 1;
-      sink.vertex(ax + way[0] * e, az + way[1] * e, y, 0.35 * (1 - u * u) + 0.05, way[0] * v, way[1] * v, 2);
-      sink.way.push((way[0] * -dy) / d, de / d, (way[1] * -dy) / d), sink.uv.push((c / cols) * half * 2, at);
+    return { x: ax, z: az, u, path };
+  }) };
+}
+/** Places evenly along a path, `rows` + 1 of them: metres out, height, the way it goes there, out and up, how long that is, and metres of path so far. */
+export interface Step { e: number; y: number; out: number; up: number; long: number; at: number }
+export function stepsOn(path: V2[], rows: number): Step[] {
+  const l = new Float64Array(path.length), out: Step[] = [];
+  for (let q = 1; q < path.length; q++) l[q] = l[q - 1] + len(path[q][0] - path[q - 1][0], path[q][1] - path[q - 1][1]);
+  for (let q = 0, k = 0; q <= rows; q++) {
+    const at = (l[path.length - 1] * q) / rows;
+    while (k + 2 < path.length && l[k + 1] < at) k++;
+    const t = clamp((at - l[k]) / (l[k + 1] - l[k] || 1)), e = lerp(path[k][0], path[k + 1][0], t), y = lerp(path[k][1], path[k + 1][1], t), de = path[k + 1][0] - path[k][0], dy = path[k + 1][1] - path[k][1];
+    out.push({ e, y, out: de, up: dy, long: len(de, dy) || 1, at });
+  }
+  return out;
+}
+/** The falls of a river that are drawn: one that shoots out over the ledges under it is one from its lip to the last foot, and those are not drawn behind it. */
+export function fallsOf(r: River): River['falls'] {
+  const out: River['falls'] = [];
+  for (let n = 0; n < r.falls.length; n = lastOf(r, n) + 1) out.push({ ...r.falls[n], foot: r.falls[lastOf(r, n)].foot });
+  return out;
+}
+function fall(land: Land, r: Stream, f: River['falls'][number], s: number, sink: Sink): void {
+  const cols = Math.min(24, Math.max(4, Math.ceil((r.half[f.at] * 2) / Math.max(0.8, s * 0.8)))), rows = Math.min(20, Math.max(4, Math.ceil((f.top - f.foot) / Math.max(0.8, s * 0.8)))), first = sink.at.length / W, { way, v, half, strands } = strandsOf(land, r, f, cols);
+  strands.forEach(({ x, z, u, path }, c) => {
+    for (const { e, y, out, up, long, at } of stepsOn(path, rows)) {
+      sink.vertex(x + way[0] * e, z + way[1] * e, y, 0.35 * (1 - u * u) + 0.05, way[0] * v, way[1] * v, 2);
+      sink.way.push((way[0] * -up) / long, out / long, (way[1] * -up) / long), sink.uv.push((c / cols) * half * 2, at);
     }
   });
   for (let c = 0; c < cols; c++) for (let q = 0; q < rows; q++) {

@@ -291,7 +291,11 @@ void main() {
   vec3 body = mix(own.tint.rgb * 0.34, bed, left) * light * 0.9 * (1.0 + (tone.x - 0.5) * 0.24), color = mix(body, seen, mirror);
   // white: where a shore is run up on, where it runs hard, and what a gale tears off
   float beat = 0.5 + 0.5 * sin(flex.eye.w * 0.8 + tone.x * 5.0), white = of < 0.5 ? smoothstep(0.5, 0.1, deep) * step(0.35, tone.y + 0.35 * beat) * clamp(own.waves.x * 6.0, 0.25, 1.0) : 0.0;
-  white = max(white, 0.75 * smoothstep(1.2, 2.2, runs) * step(1.0 - 0.42 * smoothstep(1.2, 5.0, runs), fract(tone.x * 3.0 + flex.eye.w * 0.35 * (0.6 + tone.y))));
+  if (runs > 1.2) {
+    // (in streaks along the way it runs, which go with it)
+    vec2 q = flow.xy * 8.0 / runs; float along = dot(m.xz, q) * 0.42 - flex.eye.w * min(runs, 5.0) * 0.42, beside = dot(m.xz, vec2(-q.y, q.x)) * 1.3, streak = 0.5 + 0.28 * sin(beside + 1.4 * sin(along * 0.45)) + 0.22 * sin(along + beside * 0.6) + 0.5 * (tone.x - 0.5);
+    white = max(white, (0.35 + 0.4 * tone.y) * smoothstep(1.2, 2.2, runs) * step(0.98 - 0.34 * smoothstep(1.2, 5.0, runs), streak));
+  }
   white = max(white, of < 1.5 ? step(1.0 - own.waves.z, fract(tone.x * 7.0 + flex.eye.w * 0.09)) * 0.8 * smoothstep(0.5, 2.0, deep) : 0.0);
   color = mix(color, light * 0.8 * (0.86 + 0.2 * tone.y), white * step(ice, 0.0));
   // a few of them flash
@@ -325,6 +329,29 @@ void main() {
     c += burning(normalize(vec3(w.x, 0.05, w.z))) * shut * own.burns.w * side * side * side * smoothstep(0.42, 0.04, w.y) * (0.12 + 0.3 * tone) * smoothstep(0.9, 0.3, thick);
   }
   vShade = max(flexAir(c, m), vec3(0.0));
+}`;
+/** Water that comes down a fall, and what leaps up at its foot: its triangles stand still, and the light and the dark of them run down as fast as water falls. */
+const tumble = /* glsl */ `${HEAD}${OWN}${LIT}
+layout(location = 0) in vec3 at; layout(location = 1) in vec3 mid; layout(location = 2) in vec3 way; layout(location = 3) in vec2 down; layout(location = 4) in vec2 tone;
+void main() {
+  float time = flex.eye.w, h = clamp(mid.y / 300.0, 0.0, 9.999), ice = smoothstep(0.35, 0.75, mix(own.ices[int(h) / 4][int(h) % 4], own.ices[(int(h) + 1) / 4][(int(h) + 1) % 4], fract(h)));
+  vec3 p = at, m = mid, n = way; float light, thin = 0.0;
+  if (tone.y > 0.5) {
+    // (one leaps, grows less as it goes, and leaps anew)
+    float k = fract(time / down.x + down.y), t = k * down.x * 2.0; vec3 go = way * t - vec3(0.0, 4.905 * t * t, 0.0);
+    p = mid + (at - mid) * (ice > 0.5 ? 0.0 : 1.0 - 0.75 * k) + go; m = mid + go; n = normalize(vec3(way.x * 0.4, 1.0, way.z * 0.4)); light = 0.95 + 0.3 * tone.x;
+  } else {
+    float left = time - down.x, run = sin(left * 5.2 + tone.x * 2.6) * 0.55 + sin(left * 8.7 + mid.x * 0.7 + mid.z * 0.9) * 0.45;
+    thin = clamp(0.5 - 0.35 * run * (1.0 - ice) - 0.9 * (tone.x - 0.5), 0.0, 1.0); light = 0.8 + 0.3 * tone.x + 0.1 * run * (1.0 - ice);
+  }
+  gl_Position = flex.clip * vec4(p, 1.0);
+  // (white where it is torn, of the water's own colour where it is whole, which is above; and hung with ice)
+  float torn = tone.y > 0.5 ? 1.0 : smoothstep(0.1, 1.1, down.x + 0.5 * (tone.x - 0.5));
+  vec3 color = mix(mix(own.tint.rgb * 0.5, vec3(0.62, 0.72, 0.76), 0.35 + 0.3 * light), vec3(0.8, 0.86, 0.88), torn);
+  // (and where it is thin, dark with what is behind it)
+  color = mix(color, color * vec3(0.4, 0.56, 0.68), 0.85 * thin * thin);
+  color = mix(color, mix(vec3(0.42, 0.58, 0.68), vec3(0.74, 0.83, 0.88), tone.x), ice) * light;
+  shine(color, m, n, 0.9, 0.55, 1.0);
 }`;
 const plain = /* glsl */ `${HEAD}
 layout(location = 0) flat in vec3 vShade;
@@ -393,6 +420,6 @@ void main() { color0 = flexOut(vVeil.rgb, vVeil.a); }`;
 
 export interface Facet { name: string; stage: 'vert' | 'frag'; text: string; defines?: string[] }
 const both = (name: string, text: string, ...more: string[]): Facet[] => [{ name: `${name}_frag`, stage: 'frag', text, defines: more }, { name: `${name}_ink_frag`, stage: 'frag', text, defines: ['INK', ...more] }];
-export const FACETS: Facet[] = [{ name: 'ground_vert', stage: 'vert', text: ground }, ...both('solid', solid), { name: 'thing_vert', stage: 'vert', text: thing }, ...both('thin', solid, 'FALLS'), { name: 'cast_vert', stage: 'vert', text: cast }, { name: 'cast_frag', stage: 'frag', text: thin }, { name: 'sky_vert', stage: 'vert', text: sky }, { name: 'cloud_vert', stage: 'vert', text: cloud }, { name: 'water_vert', stage: 'vert', text: water }, { name: 'veil_vert', stage: 'vert', text: veil }, { name: 'fall_vert', stage: 'vert', text: fall }, { name: 'veil_frag', stage: 'frag', text: veiled }, ...both('plain', plain)];
+export const FACETS: Facet[] = [{ name: 'ground_vert', stage: 'vert', text: ground }, ...both('solid', solid), { name: 'thing_vert', stage: 'vert', text: thing }, ...both('thin', solid, 'FALLS'), { name: 'cast_vert', stage: 'vert', text: cast }, { name: 'cast_frag', stage: 'frag', text: thin }, { name: 'sky_vert', stage: 'vert', text: sky }, { name: 'cloud_vert', stage: 'vert', text: cloud }, { name: 'tumble_vert', stage: 'vert', text: tumble }, { name: 'water_vert', stage: 'vert', text: water }, { name: 'veil_vert', stage: 'vert', text: veil }, { name: 'fall_vert', stage: 'vert', text: fall }, { name: 'veil_frag', stage: 'frag', text: veiled }, ...both('plain', plain)];
 /** By what the compiled shaders are known to be made of this text (`tests/shaders.test.ts`): it is written into their header. */
 export const facetsOf = (): string => hash(0, JSON.stringify([FACETS, readFileSync(new URL('./flex/flex_frame.glsl', import.meta.url), 'utf8')]).replaceAll('\\r\\n', '\\n')).toString(16);

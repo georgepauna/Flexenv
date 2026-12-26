@@ -19,10 +19,10 @@ native/build/bin/view road.png --place hills/1 --world medieval --look faceted -
 | # | Part | State |
 |---|---|---|
 | 1 | One place like picture 1 | Seen. Against the painting: the boughs of the oak are hidden, the tones are lighter and greener, and there is one valley where the painting has ridge behind ridge, so the blue of far hills hardly comes in |
-| 2 | Ground | Seen: grass, road, field, earth, sand, heath, snow, bare rock, flat shards of grass. On steep rock the triangles are drawn out downhill (`volcano`). Bare ground in the rain mirrors the sky, some triangles more than others. Not looked at: pebbles |
+| 2 | Ground | Seen: grass, road, field, earth, sand, heath, snow, bare rock, flat shards of grass. Where an edge falls more than 1.3 times its width it is folded: both triangles beside it get a point more, a little off the line, so that a cliff is broken rock and no streaks. A very steep slope seen along its face still shows some (`volcano`). Bare ground in the rain mirrors the sky, some triangles more than others. Not looked at: pebbles |
 | 3 | Trees and plants | Seen: broadleaves, conifers near and far, bushes, heather, reeds, bananas, bamboo, flowers, wheat. A crown has a side to the light and one away from it. Not every species was looked at. That each is whole and within its triangles is tested. No willow with hanging points was seen yet |
 | 4 | Rocks and cliffs | Seen: loose stones, a dry-stone wall, cliffs, spires, an arch. Not drawn: a forest path between boulders as in picture 2 |
-| 5 | Water | Seen: lake, river, sea with beach, frozen lake, foam. Each triangle takes the colour of what it mirrors: sky, cloud, or land and trees, whose height in eight directions it is told. **Not made:** the water that falls at a fall, rings of rain, the view from under water. Not looked at: a shore of pebbles |
+| 5 | Water | Seen: lake, river, sea with beach, frozen lake, foam, falls with what splashes at their foot, streaks where a river runs fast. The triangles of a fall stand still, and light and dark run down them as fast as water falls. Each triangle takes the colour of what it mirrors: sky, cloud, or land and trees, whose height in eight directions it is told. Written, not looked at: a fall hung with ice, and the running itself, which one picture does not show. **Not made:** rings of rain, the view from under water. Not looked at: a shore of pebbles |
 | 6 | Sky | Seen: dome by day, dusk and night, clouds, stars, sun low, moon with a halo, northern lights. A shut sky is a ceiling in rolls, dark where it is thick, and a low sun burns in under it. Written, not looked at: other heavens |
 | 7 | Weather and seasons | Seen: rain, falling snow, snow on ground and trees, bare trees, haze, mist, fog, curtains of rain far off, the light of a fire. Written, not looked at: hail, dust, ash, spores, embers. **Not made:** mist that lies in hollows, lightning; and rain also falls under roofs |
 | 8 | Every kind of place | Each of the 40 was drawn once, with one seed. In `savanna`, `marsh`, `delta` and `jungle` the eye stood in or under a plant and little was seen |
@@ -46,7 +46,11 @@ The paintings are still darker and have more dark blue in the shade, and their t
 ### Weather and hour
 
 ![Storm with curtains of rain, mist, snow, northern lights, sunset, rain](results/weather.jpg)
-![Water: a lake, a river, a beach, the sea from a hill (drawn before the last change of the light)](results/water.jpg)
+![Water: a fall 62 m wide and 20 m high from its pool and from above, a beach, a lake between spires](results/water.jpg)
+
+### Steep ground
+
+![A volcano, the wall of a gorge, cliffs, a canyon](results/steep.jpg)
 
 ### Places
 
@@ -72,16 +76,33 @@ Ground, water and sky of the same place, eye and hour, drawn by the same rendere
 | | `natural` | 420,710 | 68 | 327.4 | 357.4 |
 | | **`faceted`** | **24,301** | **5** | **29.5** | **51.4** |
 
-All were measured one after another in one go, `faceted` twice (its mean is given): this machine is slower at some hours than at others, so only numbers of one table can be compared. The ground has a tenth of the triangles or fewer, and its pass takes a ninth to a fifteenth of the time. Of what is left, 19 to 22 ms is the finish, which is shared code ([SHARED.md](SHARED.md)).
+All were measured one after another in one go, `faceted` twice (its mean is given): this machine is slower at some hours than at others, so only numbers of one table can be compared. The ground has a tenth of the triangles or fewer, and its pass takes a seventh (`gorge/1`, below) to a fifteenth of the time. Of what is left, 19 to 22 ms is the finish, which is shared code ([SHARED.md](SHARED.md)).
+
+After the folds and the falls were made, once more in one go (one run each):
+
+| Place | Look | Triangles | Draw calls | Ground pass, ms | Whole frame, ms |
+|---|---|---|---|---|---|
+| `hills/3` | `real` | 197,836 | 42 | 264.4 | 294.7 |
+|  | **`faceted`** | **17,996** | **5** | **22.1** | **43.9** |
+| `highlands/2` | `real` | 251,458 | 38 | 340.2 | 369.9 |
+|  | **`faceted`** | **17,500** | **5** | **25.0** | **46.3** |
+| `coast/2` | `real` | 420,710 | 68 | 331.6 | 361.2 |
+|  | **`faceted`** | **24,301** | **5** | **28.2** | **50.8** |
+| `gorge/1` | `real` | 194,374 | 39 | 187.0 | 220.5 |
+|  | **`faceted`** | **19,513** | **5** | **25.3** | **47.1** |
+
+Folds add 0.2 % to the triangles of the highlands and nothing to the hills.
 
 With plants, rocks and shadows the first picture has 317,000 triangles in 14 calls. There is no other look to measure that against in this renderer.
 
 ## How it is made
 
-- **Core** (`src/facet/` and, the same in C++, `native/src/facet/`; 760 new fingerprints hold the two to each other): an uneven net for ground and water in tiles whose triangles double in size with distance, a dome, heaps of cloud, and plants and rocks as triangles with the way they face, their own tone, and their colour in four seasons.
+- **Core** (`src/facet/` and, the same in C++, `native/src/facet/`; 768 new fingerprints hold the two to each other): an uneven net for ground and water in tiles whose triangles double in size with distance, folded where it is steep, a dome, heaps of cloud, falls, and plants and rocks as triangles with the way they face, their own tone, and their colour in four seasons.
 - **Renderer** (`native/vulkan/facets.cpp`, texts in `facet_texts.ts`): light, snow, wet and tone are worked out once a triangle, in the vertex shader. A pixel only looks up its shadow. No textures but the map of clouds and the shadow maps.
 
 ## Open
 
 - In three.js `faceted` is still drawn by the parts of the other looks: its plants and rocks are its own, its ground, water and sky are not.
 - Seen from under water nothing is different.
+- Falls are cut once, when a place is begun: works that are dug under one while a game runs do not change it.
+- In winter a broadleaf near by has bare boughs, and one far off is still a brown crown.

@@ -38,6 +38,7 @@ constexpr float WIDE = 64;
 struct Way { float at[3], mid[3]; uint8_t tone[4]; };
 struct Puff { float at[3], mid[3], way[3]; uint8_t tone[4]; };
 struct Heap { float foot[4], how[4]; };
+struct Tumble { float at[3], mid[3], way[3], down[2]; uint8_t tone[4]; };
 struct Veil { float at[4], color[4]; };
 /** What falls: metres a second down, metres a splinter is long and wide, how far it sways, how much of the wind takes it, how many there are in a box of the hardest, how much one hides, and whether it turns over, and glows. */
 struct Falling { const char* name; float down, high, wide, sway, blown, many, hides; bool flake, glows; };
@@ -132,6 +133,10 @@ struct Facets::Inside {
   Buffer dome, domeIndex;
   uint32_t domeCount = 0;
   Buffer puffs, puffIndex;
+  /** What comes down where rivers fall, all of the place's. */
+  Buffer tumbles;
+  /** Six to each of them, as `FallFacets` has them. */
+  std::vector<double> tumbled;
   struct Puffed { uint32_t first = 0, index = 0, count = 0; } puffed[HEAPS][2];
   /** Where clouds are, 256 a side. */
   std::vector<uint8_t> mass;
@@ -153,7 +158,7 @@ struct Facets::Inside {
   std::vector<std::array<float, 4>> tints = std::vector<std::array<float, 4>>(PAINTS * 3);
   uint32_t tintsOld = ~0u;
   double year = -1;
-  VkPipeline waterPipe = VK_NULL_HANDLE, groundPipe = VK_NULL_HANDLE, grassPipe = VK_NULL_HANDLE, skyPipe = VK_NULL_HANDLE, cloudPipe = VK_NULL_HANDLE, veilPipe = VK_NULL_HANDLE, fallPipe = VK_NULL_HANDLE, thingPipe = VK_NULL_HANDLE, thinPipe = VK_NULL_HANDLE, castPipe = VK_NULL_HANDLE, castThinPipe = VK_NULL_HANDLE;
+  VkPipeline waterPipe = VK_NULL_HANDLE, groundPipe = VK_NULL_HANDLE, grassPipe = VK_NULL_HANDLE, tumblePipe = VK_NULL_HANDLE, skyPipe = VK_NULL_HANDLE, cloudPipe = VK_NULL_HANDLE, veilPipe = VK_NULL_HANDLE, fallPipe = VK_NULL_HANDLE, thingPipe = VK_NULL_HANDLE, thinPipe = VK_NULL_HANDLE, castPipe = VK_NULL_HANDLE, castThinPipe = VK_NULL_HANDLE;
   VkPipelineLayout castPipes = VK_NULL_HANDLE, fallPipes = VK_NULL_HANDLE;
 
   Inside(Facets& f, Gpu& g, Stage& s, const Target& t, const std::string& model, const MadePtr& has, const ViewOptions& o)
@@ -165,7 +170,7 @@ struct Facets::Inside {
     dropPipes();
     for (Image* i : {&hills, &clouds}) gpu.dropLater(*i);
     for (auto* v : {&toldOf, &tintsOf, &coatsOf}) for (Buffer& b : *v) gpu.dropLater(b);
-    for (Buffer* b : {&dome, &domeIndex, &puffs, &puffIndex}) gpu.dropLater(*b);
+    for (Buffer* b : {&dome, &domeIndex, &puffs, &puffIndex, &tumbles}) gpu.dropLater(*b);
     gpu.later([g = &gpu, p = pool, l = set, o = pipes, c = castPipes, f = fallPipes] { const VkDevice d = g->host.device; g->vk.DestroyDescriptorPool(d, p, nullptr), g->vk.DestroyDescriptorSetLayout(d, l, nullptr), g->vk.DestroyPipelineLayout(d, o, nullptr), g->vk.DestroyPipelineLayout(d, c, nullptr), g->vk.DestroyPipelineLayout(d, f, nullptr); });
   }
 
@@ -209,6 +214,9 @@ struct Facets::Inside {
       c.inputs = {p.inputs[0], p.inputs[1], p.inputs[4], p.inputs[5], p.inputs[6], p.inputs[7]};
       c.vertex = shader(SPV(facet_shaders::cast_vert)), castPipe = c.make(gpu), c.fragment = shader(SPV(facet_shaders::cast_frag)), castThinPipe = c.make(gpu);
     }
+    p.runs = {{0, sizeof(Tumble), VK_VERTEX_INPUT_RATE_VERTEX}}, p.fragment = solid, p.vertex = shader(SPV(facet_shaders::tumble_vert));
+    p.inputs = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Tumble, at)}, {1, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Tumble, mid)}, {2, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Tumble, way)}, {3, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(Tumble, down)}, {4, 0, VK_FORMAT_R8G8_UNORM, offsetof(Tumble, tone)}};
+    tumblePipe = p.make(gpu);
     p.writes = false, p.runs = {{0, sizeof(Way), VK_VERTEX_INPUT_RATE_VERTEX}}, p.inputs = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Way, at)}, {1, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Way, mid)}, {2, 0, VK_FORMAT_R8G8_UNORM, offsetof(Way, tone)}};
     p.vertex = shader(SPV(facet_shaders::sky_vert)), p.fragment = plain, skyPipe = p.make(gpu);
     p.writes = true, p.cull = VK_CULL_MODE_BACK_BIT, p.runs = {{0, sizeof(Puff), VK_VERTEX_INPUT_RATE_VERTEX}, {1, sizeof(Heap), VK_VERTEX_INPUT_RATE_INSTANCE}};
@@ -219,7 +227,7 @@ struct Facets::Inside {
     p.runs.clear(), p.inputs.clear(), p.layout = fallPipes, p.vertex = shader(SPV(facet_shaders::fall_vert)), fallPipe = p.make(gpu);
     for (auto m : made) gpu.vk.DestroyShaderModule(gpu.host.device, m, nullptr);
   }
-  void dropPipes() { gpu.later([g = &gpu, ps = std::vector{waterPipe, groundPipe, grassPipe, skyPipe, cloudPipe, veilPipe, fallPipe, thingPipe, thinPipe, castPipe, castThinPipe}] { for (auto p : ps) if (p) g->vk.DestroyPipeline(g->host.device, p, nullptr); }); }
+  void dropPipes() { gpu.later([g = &gpu, ps = std::vector{waterPipe, groundPipe, grassPipe, tumblePipe, skyPipe, cloudPipe, veilPipe, fallPipe, thingPipe, thinPipe, castPipe, castThinPipe}] { for (auto p : ps) if (p) g->vk.DestroyPipeline(g->host.device, p, nullptr); }); }
   /** Sends a picture without smaller ones of itself. */
   void send(VkCommandBuffer cmd, Image& i, VkFormat format, uint32_t side, const void* from, size_t bytes) {
     const bool had = (bool)i;
@@ -256,7 +264,10 @@ struct Facets::Inside {
     const auto n = facetNet(land);
     auto s = facetSky(land);
     auto c = cloudShade(land);
-    if (!f || !n || !s || !c) return {{}, 0, f.why + n.why + s.why + c.why};
+    const auto w = facetFalls(land);
+    if (!f || !n || !s || !c || !w) return {{}, 0, f.why + n.why + s.why + c.why + w.why};
+    const auto water = std::make_shared<std::vector<Tumble>>(w->tone.size() / 2);
+    for (size_t i = 0; i < water->size(); i++) { Tumble& t = (*water)[i]; std::memcpy(t.at, &w->at[i * 3], 12), std::memcpy(t.mid, &w->mid[i * 3], 12), std::memcpy(t.way, &w->way[i * 3], 12), std::memcpy(t.down, &w->down[i * 2], 8), t.tone[0] = w->tone[i * 2], t.tone[1] = (uint8_t)(w->tone[i * 2 + 1] * 255), t.tone[2] = t.tone[3] = 0; }
     auto ways = std::make_shared<std::vector<Way>>(s->at.size() / 3);
     for (size_t i = 0; i < ways->size(); i++) { Way& w = (*ways)[i]; std::memcpy(w.at, &s->at[i * 3], 12), std::memcpy(w.mid, &s->mid[i * 3], 12), w.tone[0] = s->tone[i * 2], w.tone[1] = s->tone[i * 2 + 1], w.tone[2] = w.tone[3] = 0; }
     const auto heaps = std::make_shared<std::vector<Puff>>();
@@ -269,11 +280,12 @@ struct Facets::Inside {
       for (size_t i = 0; i < g->tone.size(); i++) { Puff p{}; std::memcpy(p.at, &g->at[i * 3], 12), std::memcpy(p.mid, &g->mid[i * 3], 12), std::memcpy(p.way, &g->way[i * 3], 12), p.tone[0] = g->tone[i], heaps->push_back(p); }
       turns->insert(turns->end(), g->index.begin(), g->index.end());
     }
-    return {[this, heaps, turns, where, f = *f, n = *n, ways, index = std::make_shared<std::vector<uint16_t>>(std::move(s->index)), c = std::make_shared<std::vector<uint8_t>>(std::move(*c))](VkCommandBuffer cmd) {
+    return {[this, heaps, turns, where, water, each = w->each, f = *f, n = *n, ways, index = std::make_shared<std::vector<uint16_t>>(std::move(s->index)), c = std::make_shared<std::vector<uint8_t>>(std::move(*c))](VkCommandBuffer cmd) {
       facts = f, net = n, begun = true, domeCount = (uint32_t)index->size();
       dome = gpu.buffer(ways->size() * sizeof(Way), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT), domeIndex = gpu.buffer(index->size() * 2, VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT);
       gpu.put(cmd, dome.buffer, 0, ways->data(), ways->size() * sizeof(Way)), gpu.put(cmd, domeIndex.buffer, 0, index->data(), index->size() * 2);
       send(cmd, clouds, VK_FORMAT_R8G8B8A8_UNORM, 256, c->data(), c->size());
+      if (tumbled = each; !water->empty()) tumbles = gpu.buffer(water->size() * sizeof(Tumble), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT), gpu.put(cmd, tumbles.buffer, 0, water->data(), water->size() * sizeof(Tumble));
       mass.resize(256 * 256);
       for (size_t i = 0; i < mass.size(); i++) mass[i] = (*c)[i * 4];
       puffs = gpu.buffer(heaps->size() * sizeof(Puff), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT), puffIndex = gpu.buffer(turns->size() * 2, VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT);
@@ -664,6 +676,11 @@ struct Facets::Inside {
     std::reverse(far_.begin(), far_.end());
     std::stable_sort(far_.begin(), far_.end(), [](const Run& a, const Run& b) { return a.tile.tile[3] < b.tile.tile[3]; });
     gpu.vk.CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, groundPipe), run(cmd, far_);
+    if (!tumbled.empty()) {
+      gpu.vk.CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, tumblePipe), gpu.vk.CmdBindVertexBuffers(cmd, 0, 1, &tumbles.buffer, &zero);
+      for (size_t i = 0; i < tumbled.size(); i += 6) if (const double* e = &tumbled[i]; stage.seen.ball({(float)e[2], (float)e[3], (float)e[4]}, (float)e[5])) gpu.vk.CmdDraw(cmd, (uint32_t)e[1], 1, (uint32_t)e[0], 0), out.told.draws++, out.told.triangles += (uint32_t)e[1] / 3;
+      gpu.vk.CmdBindVertexBuffers(cmd, 0, 1, &from, &zero);
+    }
     if (!wet_.empty()) out.told.sheets = (uint32_t)wet_.size(), gpu.vk.CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, waterPipe), run(cmd, wet_);
   }
   /** Heaps where the map of clouds has one, which go with the wind: the same map that shades the land. */

@@ -546,6 +546,9 @@ Answer<FacetSky> facetSky(double place);
 /** The water of the same tile, told in `WaterFacets` (src/facet/water.h): no vertices where there is none. */
 struct FacetWater { std::vector<float> at, to, mid, over, depth, flow; std::vector<uint8_t> grid, kind, around, trees; std::vector<uint16_t> index; std::vector<double> blocks; double low = 0, high = 0; };
 Answer<FacetWater> facetWater(double place, const Tile& tile);
+/** What comes down where its rivers fall, all of it, told in `FallFacets` (src/facet/falls.h): every three corners are a triangle. */
+struct FacetFalls { std::vector<float> at, mid, way, down; std::vector<uint8_t> tone; std::vector<double> each; };
+Answer<FacetFalls> facetFalls(double place);
 /** One of six heaps of cloud, the same for every place; finer or coarser (`cuts` 2 or 1). */
 Answer<FacetCloud> facetCloud(double which, double cuts);
 /** What stands in a plot, of a layer: `trees`, `under`, `rocks`, `stones`, `small` or `grass`. Anywhere, past the edge of the place too. */
@@ -604,7 +607,7 @@ FLEXENV_JSON(Weather) FLEXENV_JSON(StateWind) FLEXENV_JSON(State) FLEXENV_JSON(B
 FLEXENV_JSON(Over) FLEXENV_JSON(Chosen) FLEXENV_JSON(Ground) FLEXENV_JSON(Sheet) FLEXENV_JSON(Sheets) FLEXENV_JSON(Surface) FLEXENV_JSON(Eye) FLEXENV_JSON(Light)
 FLEXENV_JSON(Told) FLEXENV_JSON(Body) FLEXENV_JSON(Overhead) FLEXENV_JSON(Moment) FLEXENV_JSON(Finishing) FLEXENV_JSON(Water) FLEXENV_JSON(GroundGrid) FLEXENV_JSON(Floor) FLEXENV_JSON(Collider) FLEXENV_JSON(Ledge)
 FLEXENV_JSON(Bounds) FLEXENV_JSON(Mark) FLEXENV_JSON(Gate) FLEXENV_JSON(Parcel) FLEXENV_JSON(MapRiver) FLEXENV_JSON(MapLake) FLEXENV_JSON(Crossing) FLEXENV_JSON(GameData)
-FLEXENV_JSON(Standing) FLEXENV_JSON(FacetNet) FLEXENV_JSON(FacetGround) FLEXENV_JSON(FacetSky) FLEXENV_JSON(FacetCloud) FLEXENV_JSON(FacetWater) FLEXENV_JSON(FacetThing) FLEXENV_JSON(FacetPlot)
+FLEXENV_JSON(Standing) FLEXENV_JSON(FacetNet) FLEXENV_JSON(FacetGround) FLEXENV_JSON(FacetSky) FLEXENV_JSON(FacetCloud) FLEXENV_JSON(FacetWater) FLEXENV_JSON(FacetFalls) FLEXENV_JSON(FacetThing) FLEXENV_JSON(FacetPlot)
 #undef FLEXENV_JSON
 
 /** Makes the library ready, which the first call does otherwise: some hundredths of a second. */

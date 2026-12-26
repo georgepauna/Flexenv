@@ -69,7 +69,7 @@ function ofLand(land: string, q: LandAsk): Case[] {
     ...some(2, [to('country', tile(2, [2, 0])), to('country', tile(2, [-3, 1])), to('country', { ...tile(3, [-2, -1]), past: true }), to('country', { ...tile(3, [2, 0]), past: true })]), to('rim', {}),
     ...some(3, near.map((t) => to('water', tile(1, t)))), ...some(3, near.map((t) => to('sheets', tile(0, t))), wet), ...some(1, near.map((t) => to('sheets', tile(0, t))), (s: { fall?: unknown }) => !!s.fall), ...some(1, near.map((t) => to('sheets', tile(0, t))), (s: { open: unknown }) => !!s.open), ...some(2, near.map(([i, j]) => to('sheets', tile(-1, [i * 2 + 1, j * 2]))), wet),
     // (the finest, which has blades of grass; the next, where there is water; one far out; one over the edge)
-    ...[tile(env.finestOf(l), [0, 0]), tile(1, near.find((t) => env.waterFacets(l, tile(1, t).tile).index.length) ?? [0, 0]), tile(3, [-1, 0]), tile(2, [Math.ceil(half / (16 * env.facetStep(l, 2))), 0])].map((t) => to('facetland', t)),
+    ...[tile(env.finestOf(l), [0, 0]), tile(1, near.find((t) => env.waterFacets(l, tile(1, t).tile).index.length) ?? [0, 0]), tile(3, [-1, 0]), tile(2, [Math.ceil(half / (16 * env.facetStep(l, 2))), 0])].map((t) => to('facetland', t)), to('facetfalls', {}),
     ...env.LAYERS.flatMap((layer) => some(3, near.map(([px, pz]) => to('strew', { layer, px, pz })), (s: { count: number }) => s.count > 0)),
     ...[{ day: 172, hour: 12, weather: 'fair', time: 100 }, { day: 15, hour: 9, weather: 'snow', time: 5000, tide: 0.5 }, { day: 300, hour: 18, weather: 'storm', time: 77.5, flood: 0.3 }].map((state) => to('moment', { state, seed: 2, count: 400 })),
     to('derive', {}), to('solids', { rect: [-60, -60, 60, 60] }), to('heightfield', tile(0, [-2, 1])),

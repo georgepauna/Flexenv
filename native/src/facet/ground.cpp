@@ -34,7 +34,68 @@ struct Stretch {
   Doubles y;
   struct Face { P3 mid, way; std::array<uint8_t, 4> kind, lies, place; double trees = 0; };
   List<Face> faces;
+  P3 at(int k) const { return {net.x[k], y[k], net.z[k]}; }
+  /**
+   * Where an edge falls so far that its triangles would be drawn out into streaks, a point in its middle, a little beside it: nothing where it does not. It goes by the edge alone, so that both its triangles
+   * have the same, and the tiles on either side of it.
+   */
+  std::optional<P3> fold(int a, int b) const {
+    const P3 p = at(a), q = at(b);
+    const double falls = abs(p[1] - q[1]), m = net.n + 1;
+    if (falls <= STEEP * net.s) return std::nullopt;
+    const uint32_t h = hash2(folds, net.i0 * 2 + a % toInt(m) + b % toInt(m), net.j0 * 2 + a / toInt(m) + b / toInt(m));
+    const double by = 0.26 * net.s / 255;
+    return P3{(p[0] + q[0]) / 2 + ((h & 255) - 127.5) * by, (p[1] + q[1]) / 2 + ((h >> 8 & 255) - 127.5) / 255 * 0.3 * falls, (p[2] + q[2]) / 2 + ((h >> 16 & 255) - 127.5) * by};
+  }
+  uint32_t folds = 0;
 };
+/** The pieces that folds cut a triangle into: their corners (0 to 2 its own, 3 to 5 the folds of its edges, each after the corner of that number less three), and which piece each quarter of it lies in: those at its corners, and the middle one. */
+struct Cut { List<std::array<int, 3>> pieces; std::array<int, 4> quarters; };
+const Cut& cutOf(int folds) {
+  static const List<Cut> all = [] {
+    List<Cut> out;
+    for (int m = 0; m < 8; m++) {
+      const int many = (m & 1) + (m >> 1 & 1) + (m >> 2);
+      // (turned so that the folds come first)
+      int r = 0;
+      if (many == 1) while (!(m >> r & 1)) r++;
+      if (many == 2) while (m >> ((r + 2) % 3) & 1) r++;
+      const int a = r, b = (r + 1) % 3, c = (r + 2) % 3, ab = a + 3, bc = b + 3;
+      Cut o;
+      if (many == 0) o = {{{0, 1, 2}}, {0, 0, 0, 0}};
+      if (many == 1) o.pieces = {{a, ab, c}, {ab, b, c}}, o.quarters[a] = 0, o.quarters[b] = 1, o.quarters[c] = 0, o.quarters[3] = 1;
+      if (many == 2) o.pieces = {{ab, b, bc}, {a, ab, bc}, {a, bc, c}}, o.quarters[a] = 1, o.quarters[b] = 0, o.quarters[c] = 2, o.quarters[3] = 1;
+      if (many == 3) o = {{{0, 3, 5}, {3, 1, 4}, {5, 4, 2}, {3, 4, 5}}, {0, 1, 2, 3}};
+      out.push_back(std::move(o));
+    }
+    return out;
+  }();
+  return all[folds];
+}
+/** A triangle of a stretch with its folds: the places of its corners and of those, and what each of its pieces is. */
+struct Folded { std::array<P3, 6> at; const Cut* cut; List<Stretch::Face> faces; };
+Folded foldedOf(const Stretch& s, int i, int j, int t) {
+  const auto c = s.net.corners(i, j, t);
+  const Stretch::Face& f = s.faces[(j * s.net.n + i) * 2 + t];
+  Folded o;
+  int m = 0;
+  for (int e = 0; e < 3; e++) {
+    o.at[e] = s.at(c[e]);
+    if (const auto p = s.fold(c[e], c[(e + 1) % 3])) o.at[e + 3] = *p, m |= 1 << e;
+  }
+  o.cut = &cutOf(m);
+  if (!m) { o.faces = {f}; return o; }
+  for (int k = 0; k < o.cut->pieces.size(); k++) {
+    const auto& p = o.cut->pieces[k];
+    const P3 &a = o.at[p[0]], &b = o.at[p[1]], &d = o.at[p[2]], u{b[0] - a[0], b[1] - a[1], b[2] - a[2]}, v{d[0] - a[0], d[1] - a[1], d[2] - a[2]};
+    const double nx = u[1] * v[2] - u[2] * v[1], ny = u[2] * v[0] - u[0] * v[2], nz = u[0] * v[1] - u[1] * v[0], l = sqrt(nx * nx + ny * ny + nz * nz);
+    const uint32_t h = hash2(s.folds + 1, ((s.net.i0 + i) * 2 + t) * 4 + k, s.net.j0 + j);
+    Stretch::Face g = f;
+    g.mid = {a[0] + (u[0] + v[0]) / 3, a[1] + (u[1] + v[1]) / 3, a[2] + (u[2] + v[2]) / 3}, g.way = {nx / l, ny / l, nz / l}, g.kind[1] = static_cast<uint8_t>(h & 255), g.kind[2] = static_cast<uint8_t>(h >> 8 & 255);
+    o.faces.push_back(g);
+  }
+  return o;
+}
 /** How high the ground is at any place of a stretch: on the triangles that are walked, or on those as wide as this level's, which keep level what was built and do not bury a brook. */
 struct High {
   const Land& land;
@@ -62,6 +123,7 @@ Stretch stretchOf(const Land& land, int level, int i0, int j0, int n) {
   const High high(land, net);
   const int M = (n + 1) * (n + 1), F = n * n * 2;
   const uint32_t rough = netSeed(land, "facet bumps", level), pick = netSeed(land, "facet kinds", level), tones = netSeed(land, "facet tones", level);
+  o.folds = netSeed(land, "facet folds", level);
   land::CoverOptions how;
   how.wide = net.s;
   o.y = Doubles(M);
@@ -121,22 +183,47 @@ GroundFacets groundFacets(const Land& land, const Tile& tile) {
     o.normal[v * 4] = short_(f.way[0]), o.normal[v * 4 + 1] = short_(f.way[2]), o.normal[v * 4 + 2] = short_(g.way[0]), o.normal[v * 4 + 3] = short_(g.way[2]);
     for (int e = 0; e < 4; e++) o.kind[v * 8 + e] = f.kind[e], o.kind[v * 8 + 4 + e] = g.kind[e], o.lies[v * 8 + e] = f.lies[e], o.lies[v * 8 + 4 + e] = g.lies[e], o.place[v * 8 + e] = f.place[e], o.place[v * 8 + 4 + e] = g.place[e];
   };
-  const auto pointAt = [&](int k) { return P3{net.x[k], own.y[k], net.z[k]}; };
+  const auto pointAt = [&](int k) { return own.at(k); };
   const auto goesTo = [&](int k) {
     const auto b = net.between(over, k % m, k / m);
+    if (b[0] != b[1]) if (const auto f = up.fold(b[0], b[1])) return *f;
     return P3{(over.x[b[0]] + over.x[b[1]]) / 2, (up.y[b[0]] + up.y[b[1]]) / 2, (over.z[b[0]] + over.z[b[1]]) / 2};
   };
   for (int k = 0; k < m * m; k++) put(pointAt(k), goesTo(k), k % m, k / m);
   // each triangle takes for its first corner one that is no other's, or a new one in the same place
+  // (of folds likewise: `foldAt` has the corner of each edge that has one)
   Bytes taken(m * m);
-  const auto tri = [&](std::array<int, 3> c, const Stretch::Face& f, const Stretch::Face& g) {
-    int e = 0;
-    while (e < 3 && taken[c[e]]) e++;
-    int first;
-    if (e < 3) first = c[e], taken[first] = 1;
-    else e = 0, first = put(pointAt(c[0]), goesTo(c[0]), c[0] % m, c[0] / m);
-    say(first, f, g);
-    for (const int v : {first, c[(e + 1) % 3], c[(e + 2) % 3]}) o.index.push_back(static_cast<uint16_t>(v));
+  List<int> foldAt(m * m * 4, -1);
+  const auto tri = [&](int i, int j, int t) {
+    const auto c = net.corners(i, j, t);
+    const Folded f = foldedOf(own, i, j, t);
+    // what it goes to: the piece of the triangle over it that holds the quarter that it is
+    const int q = net.over(over, i, j, t), n = over.n;
+    const Folded g = foldedOf(up, q / 2 % n, q / 2 / n, q & 1);
+    const auto d = over.corners(q / 2 % n, q / 2 / n, q & 1);
+    int quarter = 3;
+    for (const int k : c) { const auto b = net.between(over, k % m, k / m); if (b[0] == b[1]) for (int e = 0; e < 3; e++) if (d[e] == b[0]) quarter = e; }
+    const Stretch::Face& then = g.faces[g.cut->quarters[quarter]];
+    // (a fold goes to the middle of what its edge goes to, at the time of that end of it that comes first)
+    const auto end = [&](int e) { return min(c[e], c[(e + 1) % 3]); };
+    const auto goes = [&](int e) { const P3 a = goesTo(c[e]), b = goesTo(c[(e + 1) % 3]); return P3{(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2}; };
+    const auto fresh = [&](int v) { return v < 3 ? put(f.at[v], goesTo(c[v]), c[v] % m, c[v] / m) : put(f.at[v], goes(v - 3), end(v - 3) % m, end(v - 3) / m); };
+    std::array<int, 6> at{c[0], c[1], c[2], -1, -1, -1};
+    for (int e = 0; e < 3; e++) if (f.cut->pieces.size() > 1) if (const int a = c[e], b = c[(e + 1) % 3]; own.fold(a, b)) {
+      int& had = foldAt[min(a, b) * 4 + (abs(a - b) == 1 ? 0 : abs(a - b) == m - 1 ? 1 : abs(a - b) == m ? 2 : 3)];
+      if (had < 0) had = fresh(e + 3), taken.resize(max(static_cast<int>(taken.size()), had + 1));
+      at[e + 3] = had;
+    }
+    for (int k = 0; k < f.cut->pieces.size(); k++) {
+      const auto& p = f.cut->pieces[k];
+      int e = 0;
+      while (e < 3 && taken[at[p[e]]]) e++;
+      int first;
+      if (e < 3) first = at[p[e]], taken[first] = 1;
+      else e = 0, first = fresh(p[0]);
+      say(first, f.faces[k], then);
+      for (const int v : {first, at[p[(e + 1) % 3]], at[p[(e + 2) % 3]]}) o.index.push_back(static_cast<uint16_t>(v));
+    }
   };
   const bool finest = tile.level == finestOf(land);
   const uint32_t blades = netSeed(land, "facet grass", tile.level);
@@ -171,7 +258,7 @@ GroundFacets groundFacets(const Land& land, const Tile& tile) {
     o.blocks.push_back(static_cast<int>(o.index.size()));
     for (int j = bj * BLOCK; j < (bj + 1) * BLOCK; j++) for (int i = bi * BLOCK; i < (bi + 1) * BLOCK; i++) for (int t = 0; t < 2; t++) {
       const int k = (j * SIDE + i) * 2 + t;
-      tri(net.corners(i, j, t), own.faces[k], up.faces[net.over(over, i, j, t)]);
+      tri(i, j, t);
       if (finest) grass(i, j, t, k);
     }
   }
