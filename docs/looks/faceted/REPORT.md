@@ -43,6 +43,50 @@ The three numbers, by [results/measure.py](results/measure.py), a measure of my 
 
 Light on the average, of 255: ours 101, 50, 59, 45, 98, 49; the paintings 82, 31, 62, 25, 67, 27 (they have a frame of shade), and a step grows with the light it is a part of. Still off: in 1 and 2 leaves stand against deep shade harder than in the paintings, near ground is a little less flat than theirs, and in 6 the blades of the crop differ more from one another (13.0 in the field alone, the painting 9.7; the sky alone 10.3 and 8.0).
 
+### The light is that of the other looks
+
+Asked for ahead of everything else: the same place, hour and weather (`hills/3`, 17:00, fair) was a bright, sunny meadow in `real` and a dusky scene here. It is one scene now, cut into triangles:
+
+![Noon, 17:00, dusk and midnight: "real" left, "faceted" right](results/by-name.jpg)
+
+**The cause was not an eye with too few frames to get used to the light.** At the quality those pictures are drawn at there is no such eye, and where there is one it opens at once and by one law for both looks. It was what I had painted in to get near the dark frames of the paintings. All of that is out:
+
+- the look's own numbers: brightness 1 where `real` has 1.35, more contrast and colour, a lighter and bluer shade; they are those of `real` now;
+- the light of the sky by day was cut to 0.5, 0.65 and 0.8 of its red, green and blue, and a shade turned blue: that made the crowns black and blue;
+- under the sun the light of a surface was raised to the power 1.5, which took 40 % of it from level ground under a low sun;
+- crowns were darkened by a quarter and once more with distance, and none had light come through it; the sky was deepened overhead; the two greens of a meadow had a mean under 1; water had a third of its own colour and mirrored too much of the sky where one looks down into it; a fire painted all in orange.
+
+What is instead: the light of the other looks, term for term (`shine` in `facet_texts.ts`). A crown lets light through and has no deeper shade than leaves have. Grass turns to a low sun. Water has the colour, the bed, the mirror and the breakers of the other looks, by their numbers. The paintings give the size, the step and the grain and no longer the exposure.
+
+**The clouds** were a dozen heaps of my own. They are gone (as is `cloudFacets`, in both languages). There is one sky over a place now: each triangle of the dome looks up, at its middle, the two sheets of clouds that `SkyView` paints for all looks, and is cloud or sky. They stand in the same places, cover as much, and go by and change in step. Water mirrors the same.
+
+How many times as light as `real` the look is, by [results/light.py](results/light.py) (mean lightness as shown, of the sky, of the plants, of the ground, and of the whole picture), `hills/3`, quality `low`:
+
+| | noon, clear | noon, fair | 17:00 | dusk, 20:12 | midnight | 15:00, storm | noon, overcast |
+|---|---|---|---|---|---|---|---|
+| sky, as it was | 0.84 | 0.74 | 0.75 | 0.96 | 0.56 | 0.85 | 0.97 |
+| **sky, now** | 1.00 | 1.00 | 1.00 | 1.02 | 0.97 | 1.05 | 1.08 |
+| plants, as they were | 0.54 | 0.55 | 0.45 | 0.65 | 0.83 | 0.64 | 0.61 |
+| **plants, now** | 0.94 | 0.96 | 0.98 | 1.00 | 1.22 | 1.07 | 1.10 |
+| ground, as it was | 0.75 | 0.73 | 0.51 | 0.75 | 0.73 | 0.45 | 0.65 |
+| **ground, now** | 0.98 | 0.98 | 0.96 | 0.98 | 1.08 | 0.90 | 1.01 |
+| all, as it was | 0.78 | 0.72 | 0.64 | 0.88 | 0.64 | 0.73 | 0.84 |
+| **all, now** | 0.99 | 0.99 | 0.99 | 1.01 | 1.03 | 1.01 | 1.05 |
+
+Looking with the light behind (`--way 80`) and into it (`--way 260`), at noon, 17:00 and midnight: sky 0.98 to 1.01, plants 0.93 to 1.05, ground 0.93 to 1.08; the plants with the moon behind the viewer 1.25.
+
+Other country, at noon, 17:00 or dusk, and storm or night:
+
+| | sky | plants | ground or water | all |
+|---|---|---|---|---|
+| `falls/2`, a river in a wood | 0.95 to 1.02 | 0.72 to 0.86 | 0.90 to 1.00 (was up to 2.1) | 0.89 to 0.93 |
+| `range/5`, snow | 1.02 to 1.05 | 0.81 to 0.91 | 0.97 to 1.10 | 0.93 to 0.97 |
+| `moor/4` | 1.01 to 1.02 | 0.86 to 0.92 | 1.01 to 1.07 | 0.99 to 1.01 |
+| `plains/2`, fields | 1.00 to 1.01 | 0.90 to 0.98 | 0.95 to 1.16 | 0.97 to 1.06 |
+| `coast/2`, sea and beach | 0.98 to 1.01 | 0.88 to 0.90 | 0.84 to 1.08 (was 0.64 to 0.72) | 0.91 to 1.00 |
+
+What is farther off than a tenth, and why: *plants in moonlight* (`hills/3`) are 46 where `real` has 38, eight steps of 255. *Willows and poplars by the river* are darker because in `real` the bright sky shows between their leaves and is counted with them; a crown here is a closed skin. *The sea in a storm* has its breakers in rows and fewer of them. By a fire there is no number: `real` with a lamp gives no picture in software within four minutes, neither with this branch nor before it; the light of a fire is now the formula of the other looks, and was looked at in this look alone.
+
 ### The third judgement
 
 Of b647588, by the same session; what it named, and what is there now. All of it was seen drawn.

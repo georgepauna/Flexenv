@@ -11,7 +11,8 @@ namespace flexenv {
 class SkyView {
  public:
   /** `steps` that a ray takes through the clouds the eye sees; 0 to paint them on the sky alone, less than 0 for as many as go with the quality. */
-  SkyView(flex::Gpu& gpu, flex::Stage& stage, int steps);
+  /** `alone`: it paints the clouds of the whole sky for one who draws the sky otherwise (facets.cpp), and nothing else: `wish`, `take`, `prepare` and `seen`. */
+  SkyView(flex::Gpu& gpu, flex::Stage& stage, int steps, bool alone = false);
   ~SkyView();
   SkyView(const SkyView&) = delete;
   SkyView& operator=(const SkyView&) = delete;
@@ -23,6 +24,11 @@ class SkyView {
   void prepare(VkCommandBuffer cmd, const State& state, const Moment& now, VkImageView none, VkImageView clouds, bool changed);
   /** All of it, behind what is drawn already. How many calls that took, and triangles. */
   std::array<uint32_t, 2> draw(VkCommandBuffer cmd);
+  /** The painted clouds, the last and the one before it: how far each has gone since, in kilometres, and how much of the last is seen; nothing where there are none. */
+  struct Seen { VkImageView was = VK_NULL_HANDLE, is = VK_NULL_HANDLE; std::array<double, 2> wasGone{}, isGone{}; float mix = 1; bool there = false; };
+  const Seen& seen() const { return shows_; }
+  /** By which they are looked at: they go on round the sky, and end overhead. */
+  VkSampler turning() const { return turning_; }
   /** What water mirrors. */
   const kit::Painted& mirror() const { return mirror_; }
 
@@ -31,7 +37,9 @@ class SkyView {
   struct Sheet : kit::Painted { std::array<double, 2> drift{}; flex::V3 eye; };
   flex::Gpu& gpu;
   flex::Stage& stage;
+  bool only_;
   int asked_, steps_ = 0, slices_ = 0;
+  Seen shows_;
   kit::Sets sets_;
   VkPipelineLayout pipes_ = VK_NULL_HANDLE;
   VkRenderPass strips_ = VK_NULL_HANDLE, whole_ = VK_NULL_HANDLE;
@@ -55,6 +63,7 @@ class SkyView {
   std::vector<std::pair<int, Row>> shown_;
   bool dark_ = false, starry_ = false, cloudy_ = false;
 
+  void wishPainter(kit::Wishes& wishes);
   Sheet& sheet(int k) { return sheets_[(turn_ + k) % 3]; }
   std::array<double, 2> gone(const Sheet& s, const std::array<double, 2>& drift) const;
 };

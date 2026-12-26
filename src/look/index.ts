@@ -98,8 +98,8 @@ export const LOOKS: Look[] = [
     saturation: 1.1, contrast: 1, warm: 0.45, poster: 0.8, tone: 'plain', bright: 1.4, bloom: 0.25, smear: 0, sky: 'flat', clouds: 'puffs', water: 'toon', haze: 1,
   }),
   look('faceted', 'Faceted', 'Everything from small triangles that can be seen, each a brushed patch of a tone of its own, in light as it is', {
-    leaves: 'shards', chunk: 0.8, facet: true, rough: 1, grass: 'spikes', surface: 'flat', grain: 0, relief: 0, shade: 'real', bands: 0, edge: 1, shadow: '#33456e', shadowed: 0, fill: 0, rim: 0, line: 0, lineColor: '#000000', lineOwn: 0, hatch: 0,
-    saturation: 1.04, contrast: 1.14, warm: 0, poster: 0, tone: 'film', bright: 1, bloom: 0.2, smear: 0, sky: 'flat', clouds: 'puffs', water: 'toon', haze: 1,
+    leaves: 'shards', chunk: 0.8, facet: true, rough: 1, grass: 'spikes', surface: 'flat', grain: 0, relief: 0, shade: 'real', bands: 0, edge: 1, shadow: '#1a2230', shadowed: 0, fill: 0, rim: 0, line: 0, lineColor: '#000000', lineOwn: 0, hatch: 0,
+    saturation: 1, contrast: 1, warm: 0, poster: 0, tone: 'film', bright: 1.35, bloom: 0.35, smear: 0, sky: 'flat', clouds: 'puffs', water: 'toon', haze: 1,
   }),
 ];
 

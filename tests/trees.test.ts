@@ -1,7 +1,7 @@
 // Trees: each is one tree whatever it is drawn as, stands on its own feet, and costs no more than was agreed.
 import { describe, expect, it } from 'vitest';
 import { GROWERS, SPECIES } from '../src/flora/registry';
-import '../src/flora/trees';
+import { PALE } from '../src/flora/trees';
 import { STALK } from '../src/flora/trees/crown';
 import { frameOf, treeOf } from '../src/flora/trees/grow';
 import { grewClose, VARIANTS_AT, type Species } from '../src/flora/types';
@@ -297,4 +297,8 @@ describe('colours of wood', () => {
     expect(c[1]).toBeCloseTo(0.21586, 4);
     expect(c[2]).toBe(0);
   });
+});
+it('a crown without a picture is as much paler as the picture of its leaf is', () => {
+  const light = (id: string): number => { const { color } = leafPicture(id, { size: 64, style: 'real' }); let sum = 0, n = 0; for (let i = 0; i < color.length; i += 4) if (color[i + 3] > 101) { const v = color[i + 1] / 255; (sum += v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4), n++; } return sum / n; };
+  for (const [id, by] of Object.entries(PALE)) expect(Math.abs(light(id) / light('oak') - by), id).toBeLessThan(0.03);
 });

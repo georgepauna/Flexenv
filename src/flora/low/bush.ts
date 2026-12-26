@@ -348,6 +348,13 @@ function splinter(k: Kit, b: Bush, out: Sink, foot: P3, up: P3, l: number, wide:
   for (const q of [-0.5, 0.5]) out.vertex(add(foot, side, wide * q), face, [q + 0.5, 0], grey(v * 0.55), [s0, 0, 0.5]);
   out.vertex(add(foot, up, l), face, [0.5, 1], grey(v * 1.1), [s0 + 0.02, 0.02, roll2(k.seed, i, 72)]), out.tri(n, n + 1, n + 2);
 }
+/** A low peak that rises from the skin of a mass, lit as that is and as broad from every side: what stood off it by itself would be a spike to whoever sees it from its edge. */
+function peak(k: Kit, b: Bush, to: Sink, at: P3, out: P3, l: number, i: number): void {
+  const x = square(out), y = cross(out, x), a0 = roll2(k.seed, i, 71) * TAU, foot = add(at, out, -0.3 * l), move: P3 = [swayAt(b, Math.max(0, at[1])), 0.01, roll2(k.seed, i, 72)], v = lerp(0.6, 1.12, smooth(-0.1, 0.9, at[1] / b.plant.height)) * lerp(0.74, 1.05, smooth(-0.9, 0.5, out[1])), n = to.count;
+  for (let e = 0; e < 3; e++) { const a = a0 + (e * TAU) / 3; to.vertex(add(add(foot, x, 0.85 * l * cos(a)), y, 0.85 * l * sin(a)), out, [e * 0.5, 0], grey(v), move); }
+  to.vertex(add(at, unit(add(out, UP, 0.25)), 0.26 * l), out, [0.5, 1], grey(v * 1.08), move);
+  for (let e = 0; e < 3; e++) to.tri(n + e, n + ((e + 1) % 3), n + 3);
+}
 /** What is no higher than a knee, of shards: no lump, but an open tuft of splinters that point up, and at its edge outward. `bloom`: how many in ten are of its flowers. */
 function tuft(k: Kit, b: Bush, leaves: Sink, flowers: Sink | undefined, bloom: number): void {
   const n = k.at(120, 44, 15), H = b.plant.height, R = b.plant.crown;
@@ -432,8 +439,8 @@ const shrub: Grower = {
     const fine = (i: number): number => (lod || (look.facet && i) || k.spent + 300 + 70 * (list.length - i) + (f ? 220 : 0) > 1480 ? 1 : 2), rough = look.facet ? 0.3 : 0.09;
     if (bloom) drawMasses(k, b, flowers!, list.filter((_, i) => i % 3 !== 1), fine, rough, list), drawMasses(k, b, leaves, list.filter((_, i) => i % 3 === 1), fine, rough, list);
     else drawMasses(k, b, leaves, list, fine, rough);
-    // (and out of the skin of what is higher some stand, or it would be a boulder)
-    if (look.leaves === 'shards' && !p.head) upon(list, hash(k.seed, 'splinters'), k.at(28, 9, Math.min(6, 40 - k.spent)), 0).forEach(({ at, out }, i) => { const l = b.plant.height * k.at(1, 0.7, 0.9) * lerp(0.1, 0.17, roll2(k.seed, i, 78)); splinter(k, b, leaves, add(at, out, -l * 0.25), unit(add(add(out, UP, 0.8), way(roll2(k.seed, i, 79) * TAU), 0.3)), l, l * k.at(0.95, 1.05, 1.2), i, 1); });
+    // (and in places the skin of what is higher rises, or it would be a boulder)
+    if (look.leaves === 'shards' && !p.head) upon(list, hash(k.seed, 'splinters'), k.at(14, 6, Math.min(3, Math.floor((40 - k.spent) / 3))), 0).forEach(({ at, out }, i) => peak(k, b, leaves, at, out, b.plant.height * lerp(0.12, 0.2, roll2(k.seed, i, 78)), i));
     // (what is white in May and black in September is not drawn where one tint has to do for all the year)
     if (f && !bloom && (!lod || !f.turns || p.head)) {
       // (on a crumpled skin a round button is a ball that somebody threw there: twice as many small splinters)

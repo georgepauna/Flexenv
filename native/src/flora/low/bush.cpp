@@ -524,6 +524,15 @@ void splinter(const Kit& k, const Bush& b, Sink& out, const P3& foot, const P3& 
   for (const double q : {-0.5, 0.5}) out.vertex(add(foot, side, wide * q), face, {q + 0.5, 0}, grey(v * 0.55), P3{s0, 0, 0.5});
   out.vertex(add(foot, up, l), face, {0.5, 1}, grey(v * 1.1), P3{s0 + 0.02, 0.02, roll2(k.seed, i, 72)}), out.tri(n, n + 1, n + 2);
 }
+/** A low peak that rises from the skin of a mass, lit as that is and as broad from every side: what stood off it by itself would be a spike to whoever sees it from its edge. */
+void peak(const Kit& k, const Bush& b, Sink& to, const P3& at, const P3& out, double l, int i) {
+  const P3 x = square(out), y = cross(out, x), foot = add(at, out, -0.3 * l), move{swayAt(b, max(0, at[1])), 0.01, roll2(k.seed, i, 72)};
+  const double a0 = roll2(k.seed, i, 71) * TAU, v = lerp(0.6, 1.12, smooth(-0.1, 0.9, at[1] / b.plant.height)) * lerp(0.74, 1.05, smooth(-0.9, 0.5, out[1]));
+  const int n = static_cast<int>(to.count());
+  for (int e = 0; e < 3; e++) { const double a = a0 + (e * TAU) / 3; to.vertex(add(add(foot, x, 0.85 * l * cos(a)), y, 0.85 * l * sin(a)), out, {e * 0.5, 0}, grey(v), move); }
+  to.vertex(add(at, unit(add(out, UP, 0.25)), 0.26 * l), out, {0.5, 1}, grey(v * 1.08), move);
+  for (int e = 0; e < 3; e++) to.tri(n + e, n + (e + 1) % 3, n + 3);
+}
 /** What is no higher than a knee, of shards: no lump, but an open tuft of splinters that point up, and at its edge outward. `bloom`: how many in ten are of its flowers. */
 void tuft(const Kit& k, const Bush& b, Sink& leaves, Sink* flowers, double bloom) {
   const int n = static_cast<int>(k.at(120, 44, 15));
@@ -671,13 +680,10 @@ Mesh shrubMesh(const Species& s, int variant, const PlantOptions& of) {
   // (a heath in flower is more flower than leaf: whole masses of it are)
   if (bloom) drawMasses(k, b, petals, bright, fine, rough, all), drawMasses(k, b, leaves, green, fine, rough, all);
   else drawMasses(k, b, leaves, all, fine, rough, all);
-  // (and out of the skin of what is higher some stand, or it would be a boulder)
+  // (and in places the skin of what is higher rises, or it would be a boulder)
   if (look.leaves == "shards" && !head) {
     int i = 0;
-    for (const Place& on : upon(list, hash(k.seed, "splinters"), static_cast<int>(k.at(28, 9, min(6, 40 - k.spent()))), 0)) {
-      const double l = H * k.at(1, 0.7, 0.9) * lerp(0.1, 0.17, roll2(k.seed, i, 78));
-      splinter(k, b, leaves, add(on.at, on.out, -l * 0.25), unit(add(add(on.out, UP, 0.8), way(roll2(k.seed, i, 79) * TAU), 0.3)), l, l * k.at(0.95, 1.05, 1.2), i, 1), i++;
-    }
+    for (const Place& on : upon(list, hash(k.seed, "splinters"), static_cast<int>(k.at(14, 6, min(3, floor((40 - k.spent()) / 3.0)))), 0)) peak(k, b, leaves, on.at, on.out, H * lerp(0.12, 0.2, roll2(k.seed, i, 78)), i), i++;
   }
   // (what is white in May and black in September is not drawn where one tint has to do for all the year)
   if (f && !bloom && (!lod || !f->turns || head)) {

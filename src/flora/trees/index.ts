@@ -103,6 +103,8 @@ function woodOf(t: Tree, o: Required<PlantOptions>, lod: Level, within?: Lobe[])
 }
 /** The colour that a tree of a kind may lean to beside its fellows: lighter and a little warmer, and never that of another season. */
 const cousin = (hex: string): string => tinted(hex, [1.7, 1.45, 1.25]);
+/** How much lighter the picture of a leaf is than most of them, where that is much: a crown without a picture has it from its paint. */
+export const PALE: Record<string, number> = { willow: 1.4, cypress: 1.28, hazel: 1.1 };
 /**
  * Leaves as a look would paint them. Where they are one mass and not many with shade between them they are fresh and light, as in a picture book: what is green all the year stays the deeper and cooler of the two, and what is not
  * green keeps its hue. A look that lays on more colour takes the blue out of a dark green, and what is left is yellow: it is given more of it to begin with.
@@ -112,7 +114,8 @@ function drawnAs(s: Species, look: Look): Species['leaves'] {
   if (look.leaves === 'cards') return s.leaves;
   const by: P3 = !solid ? [0.94, 1.02, 1 + (look.saturation - 1) * (s.leaves[3] ? 2 : 4)] : s.leaves[3] ? [0.9, 1.25, 1.5] : [1.2, 1.42, 2], to = s.leaves[3] ? '#3f9a62' : '#5fae44';
   // (in flat pieces it is olive, as leaves are with the sun on them, but no farther than it is green yet)
-  if (cut) return s.leaves.map((c) => { if (!c || !green(c)) return c && tinted(c, [1.1, 1.6, 1.5]); const l = linearOf(c); return tinted(c, [Math.min(1.35, (0.84 * 1.12 * l[1]) / l[0]), 1.12, 1.2]); }) as Species['leaves'];
+  const k = PALE[s.leaf] ?? 1;
+  if (cut) return s.leaves.map((c) => { if (!c || !green(c)) return c && tinted(c, [1.1, 1.6, 1.5]); const l = linearOf(c); return tinted(c, [Math.min(1.22, (0.84 * 1.12 * l[1]) / l[0]) * k, 1.12 * k, 1.2 * k]); }) as Species['leaves'];
   return s.leaves.map((c) => c && (green(c) ? between(tinted(c, by), to, solid ? 0.25 : 0) : solid ? tinted(c, [1.1, 1.6, 1.5]) : c)) as Species['leaves'];
 }
 /** From afar a season without leaves is the brown of its twigs, so that a bare wood is a haze and not a gap. */

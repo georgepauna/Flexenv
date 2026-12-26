@@ -1,6 +1,5 @@
 #include "../include/flexenv.h"
 #include "catalogue/places.h"
-#include "facet/clouds.h"
 #include "facet/dome.h"
 #include "facet/falls.h"
 #include "facet/ground.h"
@@ -100,7 +99,6 @@ FIELDS(Standing, id, layer, kind, variant, at, turn, scale, lean, tint, stone, o
 FIELDS(FacetNet, side, block, step, finest, highest)
 FIELDS(FacetGround, at, to, normal, grid, kind, other, lies, lands, index, blocks, low, high)
 FIELDS(FacetSky, at, on, index)
-FIELDS(FacetCloud, at, way, index)
 FIELDS(FacetCloth, data, side, wide, reach)
 FIELDS(FacetFalls, at, mid, way, down, tone, each)
 FIELDS(FacetWater, at, to, depth, flow, grid, kind, around, trees, index, blocks, low, high)
@@ -146,7 +144,7 @@ FLEXENV_JSON(Weather) FLEXENV_JSON(StateWind) FLEXENV_JSON(State) FLEXENV_JSON(B
 FLEXENV_JSON(Over) FLEXENV_JSON(Chosen) FLEXENV_JSON(Ground) FLEXENV_JSON(Sheet) FLEXENV_JSON(Sheets) FLEXENV_JSON(Surface) FLEXENV_JSON(Eye) FLEXENV_JSON(Light)
 FLEXENV_JSON(Told) FLEXENV_JSON(Body) FLEXENV_JSON(Overhead) FLEXENV_JSON(Moment) FLEXENV_JSON(Finishing) FLEXENV_JSON(Water) FLEXENV_JSON(GroundGrid) FLEXENV_JSON(Floor) FLEXENV_JSON(Collider) FLEXENV_JSON(Ledge)
 FLEXENV_JSON(Bounds) FLEXENV_JSON(Mark) FLEXENV_JSON(Gate) FLEXENV_JSON(Parcel) FLEXENV_JSON(MapRiver) FLEXENV_JSON(MapLake) FLEXENV_JSON(Crossing) FLEXENV_JSON(GameData)
-FLEXENV_JSON(Standing) FLEXENV_JSON(FacetNet) FLEXENV_JSON(FacetGround) FLEXENV_JSON(FacetSky) FLEXENV_JSON(FacetCloud) FLEXENV_JSON(FacetCloth) FLEXENV_JSON(FacetWater) FLEXENV_JSON(FacetFalls) FLEXENV_JSON(FacetThing) FLEXENV_JSON(FacetPlot)
+FLEXENV_JSON(Standing) FLEXENV_JSON(FacetNet) FLEXENV_JSON(FacetGround) FLEXENV_JSON(FacetSky) FLEXENV_JSON(FacetCloth) FLEXENV_JSON(FacetWater) FLEXENV_JSON(FacetFalls) FLEXENV_JSON(FacetThing) FLEXENV_JSON(FacetPlot)
 
 struct Made {
   /** (nobody asks this one itself: each who holds it takes one apart from it) */
@@ -531,9 +529,6 @@ Answer<FacetWater> facetWater(double place, const Tile& tile) {
 Answer<FacetFalls> facetFalls(double place) { return answered([&] { env::facet::FallFacets f = env::facet::fallFacets(landOf(place)); return FacetFalls{floats(f.at), floats(f.mid), floats(f.way), floats(f.down), std::move(f.tone), std::move(f.each)}; }); }
 Answer<FacetSky> facetSky(bool shut) { return answered([&] { env::facet::SkyFacets s = env::facet::skyFacets(shut); return FacetSky{floats(s.at), floats(s.on), std::move(s.index)}; }); }
 Answer<FacetCloth> facetCloth(double side) { return answered([&] { return FacetCloth{env::facet::shardCloth(static_cast<int>(side)).data, side, double(env::facet::CLOTH), env::facet::REACH}; }); }
-Answer<FacetCloud> facetCloud(double which, double cuts) {
-  return answered([&] { env::facet::CloudFacets c = env::facet::cloudFacets(static_cast<int>(which), static_cast<int>(cuts)); return FacetCloud{floats(c.at), floats(c.way), std::move(c.index)}; });
-}
 Answer<FacetPlot> facetPlot(double place, const std::string& layer, double px, double pz) {
   return answered([&] {
     const env::Land& land = landOf(place);

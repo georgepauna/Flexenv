@@ -64,7 +64,14 @@ function told(h: Heap, paints: number[]): ThingFacets {
     tint[v * 4 + 3] = h.paint[v];
     (wide = Math.max(wide, Math.sqrt(at[v * 3] * at[v * 3] + at[v * 3 + 2] * at[v * 3 + 2]))), (high = Math.max(high, at[v * 3 + 1]));
   }
-  return { at, sway, normal, tint, index: Uint16Array.from(h.index), paints, wide, high };
+  // (the cloth of a triangle is laid by its first corner: the one that looks most as the triangle itself does, or it is drawn out into stripes)
+  const index = Uint16Array.from(h.index);
+  for (let t = 0; t < index.length; t += 3) {
+    const v = [index[t], index[t + 1], index[t + 2]], p = v.map((i): P3 => [at[i * 3], at[i * 3 + 1], at[i * 3 + 2]]), g = cross([p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2]], [p[2][0] - p[0][0], p[2][1] - p[0][1], p[2][2] - p[0][2]]);
+    const by = v.map((i) => Math.abs(normal[i * 3] * g[0] + normal[i * 3 + 1] * g[1] + normal[i * 3 + 2] * g[2])), e = by[1] > by[0] && by[1] >= by[2] ? 1 : by[2] > by[0] ? 2 : 0;
+    for (let q = 0; q < 3; q++) index[t + q] = v[(e + q) % 3];
+  }
+  return { at, sway, normal, tint, index, paints, wide, high };
 }
 const cornerOf = (b: Buffers, i: number): number => (b.index ? b.index[i] : i), cornersIn = (b: Buffers): number => (b.index ? b.index.length : b.position.length / 3);
 

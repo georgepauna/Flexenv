@@ -270,20 +270,14 @@ void hull(const Tree& t, Sink& to, const List<Lobe>& lumps, const Hull& o) {
   if (o.hangs != 0 && low > 0) for (int i = 0; i < n; i++) { const double k = clamp((from[1] - at[i][1]) / (from[1] - low)); at[i][1] -= low * o.hangs * k * k * lerp(0.6, 1.1, roll2(seed, i, 8)), at[i][0] += (at[i][0] - from[0]) * o.hangs * k, at[i][2] += (at[i][2] - from[2]) * o.hangs * k; }
   for (const auto& f : b.faces) { const P3 g = cross(less(at[f[1]], at[f[0]]), less(at[f[2]], at[f[0]])); for (const int q : f) nor[q] = plus(nor[q], g); }
   for (int i = 0; i < n; i++) { nor[i] = unit(nor[i]); to.vertex(at[i], nor[i], {at[i][0] + at[i][2], at[i][1]}, o.tint(nor[i], at[i]), P3{swayOf(t, at[i][1]), 0.02, phase}); }
-  for (const auto& f : b.faces) to.tri(first + f[0], first + f[1], first + f[2]);
-  for (int k = 0; k < o.leaves; k++) {
-    const int i = toInt(roll2(seed, k, 11) * n);
-    // (none in a fold: it would lie dark on what is lit)
-    if (dot(nor[i], unit(ways[i])) < 0.75) continue;
-    const P3 &p = at[i], &out = nor[i], u = square(wild(seed, k, 12), out), v = cross(out, u);
-    const double big = o.leaf * lerp(0.6, 1.2, roll2(seed, k, 15)), leans = roll2(seed, k, 16) - 0.5;
-    std::array<P3, 3> c{plus(plus(p, out, -0.15 * big), u, -0.36 * big), plus(plus(p, out, -0.15 * big), u, 0.36 * big), plus(plus(plus(p, out, 0.62 * big), v, 0.5 * big), u, leans * big)};
-    // (its outer side is that which looks out of the crown)
-    if (dot(cross(less(c[1], c[0]), less(c[2], c[0])), out) < 0) std::swap(c[0], c[1]);
-    const P3 way = unit(plus(times(out, 0.8), unit(cross(less(c[1], c[0]), less(c[2], c[0]))), 0.35)), tint = o.tint(out, p);
-    std::array<int, 3> at_{};
-    for (int e = 0; e < 3; e++) at_[e] = to.vertex(c[e], way, {c[e][0] + c[e][2], c[e][1]}, tint, P3{swayOf(t, p[1]), e == 2 ? 0.07 : 0.02, phase});
-    to.tri(at_[0], at_[1], at_[2]);
+  // (a leaf that stood off by itself would be a dark spike to whoever sees it from its edge: so it is a piece of the skin that rises to a low peak, broad at its foot from every side. None in a fold, where it would lie dark on what is lit)
+  for (int i = 0; i < static_cast<int>(b.faces.size()); i++) {
+    const auto& f = b.faces[i];
+    const P3 out = unit(plus(plus(nor[f[0]], nor[f[1]]), nor[f[2]]));
+    if (roll2(seed, i, 11) * static_cast<double>(b.faces.size()) >= o.leaves || dot(out, unit(ways[f[0]])) < 0.75) { to.tri(first + f[0], first + f[1], first + f[2]); continue; }
+    const P3 p = plus(times(plus(plus(at[f[0]], at[f[1]]), at[f[2]]), 1.0 / 3), out, o.leaf * lerp(0.2, 0.45, roll2(seed, i, 15)));
+    const int top = to.vertex(p, out, {p[0] + p[2], p[1]}, o.tint(out, p), P3{swayOf(t, p[1]), 0.04, phase});
+    for (int e = 0; e < 3; e++) to.tri(first + f[e], first + f[(e + 1) % 3], top);
   }
 }
 List<Lobe> beads(const Tree& t, int many) {

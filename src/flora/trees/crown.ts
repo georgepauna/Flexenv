@@ -201,8 +201,8 @@ export function lump(t: Tree, to: Sink, l: Lobe, cuts: number, o: { rough: numbe
   for (const [a, b, c] of faces) to.tri(first + a, first + b, first + c);
 }
 /**
- * One closed and crumpled skin over all the lumps of a crown: as far out from its middle every way as the last of them goes. A few leaves stand off it, so that its outline is not that of a stone. `cuts`: how often the ball it is
- * made of is cut; `rough`: how uneven it is besides; `leaves`: how many of them, and `leaf`: how long, metres; `hangs`: how much of the way from its lowest leaves to the ground it goes down before its stem.
+ * One closed and crumpled skin over all the lumps of a crown: as far out from its middle every way as the last of them goes. Here and there it stands up in leaves, so that its outline is not that of a stone. `cuts`: how often the ball it is
+ * made of is cut; `rough`: how uneven it is besides; `leaves`: how many of them, and `leaf`: how large, metres; `hangs`: how much of the way from its lowest leaves to the ground it goes down before its stem.
  */
 export function hull(t: Tree, to: Sink, lumps: Lobe[], o: { cuts: number; rough: number; leaves: number; leaf: number; hangs: number; tint: (way: P3, at: P3) => P3 }): void {
   const seed = hash(t.seed, 'hull');
@@ -228,18 +228,13 @@ export function hull(t: Tree, to: Sink, lumps: Lobe[], o: { cuts: number; rough:
   for (const f of b.faces) { const g = cross(less(at[f[1]], at[f[0]]), less(at[f[2]], at[f[0]])); for (const q of f) sum[q] = plus(sum[q], g); }
   const nor = sum.map(unit);
   at.forEach((p, i) => to.vertex(p, nor[i], [p[0] + p[2], p[1]], o.tint(nor[i], p), [swayOf(t, p[1]), 0.02, phase]));
-  for (const f of b.faces) to.tri(first + f[0], first + f[1], first + f[2]);
-  for (let k = 0; k < o.leaves; k++) {
-    const i = (roll2(seed, k, 11) * n) | 0;
-    // (none in a fold: it would lie dark on what is lit)
-    if (dot(nor[i], unit(ways[i])) < 0.75) continue;
-    const p = at[i], out = nor[i], u = square(wild(seed, k, 12), out), v = cross(out, u), big = o.leaf * lerp(0.6, 1.2, roll2(seed, k, 15)), leans = roll2(seed, k, 16) - 0.5;
-    const c = [plus(plus(p, out, -0.15 * big), u, -0.36 * big), plus(plus(p, out, -0.15 * big), u, 0.36 * big), plus(plus(plus(p, out, 0.62 * big), v, 0.5 * big), u, leans * big)];
-    // (its outer side is that which looks out of the crown)
-    if (dot(cross(less(c[1], c[0]), less(c[2], c[0])), out) < 0) [c[0], c[1]] = [c[1], c[0]];
-    const way = unit(plus(times(out, 0.8), unit(cross(less(c[1], c[0]), less(c[2], c[0]))), 0.35)), tint = o.tint(out, p), [f, g, h] = c.map((w, e) => to.vertex(w, way, [w[0] + w[2], w[1]], tint, [swayOf(t, p[1]), e === 2 ? 0.07 : 0.02, phase]));
-    to.tri(f, g, h);
-  }
+  // (a leaf that stood off by itself would be a dark spike to whoever sees it from its edge: so it is a piece of the skin that rises to a low peak, broad at its foot from every side. None in a fold, where it would lie dark on what is lit)
+  b.faces.forEach((f, i) => {
+    const out = unit(plus(plus(nor[f[0]], nor[f[1]]), nor[f[2]]));
+    if (roll2(seed, i, 11) * b.faces.length >= o.leaves || dot(out, unit(ways[f[0]])) < 0.75) return void to.tri(first + f[0], first + f[1], first + f[2]);
+    const p = plus(times(plus(plus(at[f[0]], at[f[1]]), at[f[2]]), 1 / 3), out, o.leaf * lerp(0.2, 0.45, roll2(seed, i, 15))), top = to.vertex(p, out, [p[0] + p[2], p[1]], o.tint(out, p), [swayOf(t, p[1]), 0.04, phase]);
+    for (let e = 0; e < 3; e++) to.tri(first + f[e], first + f[(e + 1) % 3], top);
+  });
 }
 /** A column as lumps one over another, each near as wide as the crown is there: the twig of a cypress fills more of its card than the round. */
 export const beads = (t: Tree, many: number): Lobe[] => Array.from({ length: many }, (_, i) => {

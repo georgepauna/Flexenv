@@ -148,6 +148,8 @@ Wood woodOf(const Tree& t, const PlantOptions& o, const List<Lobe>* within) {
 }
 /** The colour that a tree of a kind may lean to beside its fellows: lighter and a little warmer, and never that of another season. */
 Str cousin(const Str& colour) { return tinted(colour, {1.7, 1.45, 1.25}); }
+/** How much lighter the picture of a leaf is than most of them, where that is much: a crown without a picture has it from its paint. */
+double paleOf(const Str& leaf) { return leaf == "willow" ? 1.4 : leaf == "cypress" ? 1.28 : leaf == "hazel" ? 1.1 : 1; }
 /**
  * Leaves as a look would paint them. Where they are one mass and not many with shade between them they are fresh and light, as in a picture book: what is green all the year stays the deeper and cooler of the two, and what is not
  * green keeps its hue. A look that lays on more colour takes the blue out of a dark green, and what is left is yellow: it is given more of it to begin with.
@@ -156,11 +158,12 @@ std::array<Opt<Str>, 4> drawnAs(const Species& s, const Look& look) {
   if (look.leaves == "cards") return s.leaves;
   const bool cut = look.leaves == "shards", solid = cut || look.leaves == "blobs" || look.leaves == "facets", always = s.leaves[3].has_value();
   const P3 by = !solid ? P3{0.94, 1.02, 1 + (look.saturation - 1) * (always ? 2 : 4)} : always ? P3{0.9, 1.25, 1.5} : P3{1.2, 1.42, 2};
+  const double k = paleOf(s.leaf);
   std::array<Opt<Str>, 4> out = s.leaves;
   for (Opt<Str>& c : out) if (c) {
     const P3 l = linearOf(*c);
     // (in flat pieces it is olive, as leaves are with the sun on them, but no farther than it is green yet)
-    if (cut && l[1] > l[0] && l[1] > l[2]) c = tinted(*c, {min(1.35, (0.84 * 1.12 * l[1]) / l[0]), 1.12, 1.2});
+    if (cut && l[1] > l[0] && l[1] > l[2]) c = tinted(*c, {min(1.22, (0.84 * 1.12 * l[1]) / l[0]) * k, 1.12 * k, 1.2 * k});
     else if (l[1] > l[0] && l[1] > l[2]) c = between(tinted(*c, by), always ? "#3f9a62" : "#5fae44", solid ? 0.25 : 0);
     else if (solid) c = tinted(*c, {1.1, 1.6, 1.5});
   }

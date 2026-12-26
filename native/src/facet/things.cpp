@@ -51,7 +51,16 @@ ThingFacets told(const Heap& h, Doubles paints) {
     o.tint.push_back(static_cast<uint8_t>(h.paint[v]));
     o.wide = max(o.wide, sqrt(h.at[v * 3] * h.at[v * 3] + h.at[v * 3 + 2] * h.at[v * 3 + 2])), o.high = max(o.high, h.at[v * 3 + 1]);
   }
-  for (const int i : h.index) o.index.push_back(static_cast<uint16_t>(i));
+  // (the cloth of a triangle is laid by its first corner: the one that looks most as the triangle itself does, or it is drawn out into stripes)
+  for (std::size_t t = 0; t < h.index.size(); t += 3) {
+    const std::array<int, 3> v{h.index[t], h.index[t + 1], h.index[t + 2]};
+    const auto spot = [&](int e, int q) { return static_cast<double>(o.at[v[e] * 3 + q]); };
+    const P3 g = mesh::cross({spot(1, 0) - spot(0, 0), spot(1, 1) - spot(0, 1), spot(1, 2) - spot(0, 2)}, {spot(2, 0) - spot(0, 0), spot(2, 1) - spot(0, 1), spot(2, 2) - spot(0, 2)});
+    const auto by = [&](int e) { return abs(o.normal[v[e] * 3] * g[0] + o.normal[v[e] * 3 + 1] * g[1] + o.normal[v[e] * 3 + 2] * g[2]); };
+    const double a = by(0), b = by(1), c = by(2);
+    const int e = b > a && b >= c ? 1 : c > a ? 2 : 0;
+    for (int q = 0; q < 3; q++) o.index.push_back(static_cast<uint16_t>(v[(e + q) % 3]));
+  }
   return o;
 }
 /** How much a stone's tone may be another than that of the next it lies on. */

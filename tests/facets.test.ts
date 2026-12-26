@@ -1,6 +1,6 @@
 // The ground, the water, the sky and what stands on the land as meshes of few triangles: whole, without cracks, told alike on both sides of a seam; and the cloth of small ones that lies over them.
 import { describe, expect, it } from 'vitest';
-import { CLOTH, cloudFacets, farFacets, finestOf, groundFacets, lookOf, plan, plantMesh, REACH, shape, shardCloth, skyFacets, thingFacets, waterFacets, type GroundFacets, type Land, type Tile } from '../src/core';
+import { CLOTH, farFacets, finestOf, groundFacets, lookOf, plan, plantMesh, REACH, shape, shardCloth, skyFacets, thingFacets, waterFacets, type GroundFacets, type Land, type Tile } from '../src/core';
 import { LIFT } from '../src/facet/net';
 
 const land = shape(plan({ place: 'gorge', seed: 1, size: 512 }).model), river = shape(plan({ place: 'river', seed: 2, size: 512 }).model);
@@ -96,9 +96,6 @@ it('the sky is closed, and its cloth lies on it as long as it is wide', () => {
     const [p, q] = [1, 2].map((e) => at(v[e]).map((w, c) => w - at(v[0])[c])), [r, s] = [1, 2].map((e) => [0, 1].map((c) => a.on[v[e] * 2 + c] - a.on[v[0] * 2 + c]));
     expect(Math.abs(dot(p, q) / Math.sqrt(dot(p, p) * dot(q, q)) - dot(r, s) / Math.sqrt(dot(r, r) * dot(s, s)))).toBeLessThan(0.2);
   }
-});
-it('a heap of cloud is one closed skin', () => {
-  for (const cuts of [1, 2]) { const c = cloudFacets(1, cuts); expect(rims(c.index, String).size).toBe(0), expect(c.index.length / 3).toBe(20 * 4 ** cuts); }
 });
 it('the cloth covers all of itself, goes on over its edge, and says where the triangle under a pixel lies', () => {
   const S = 160, { data, side: n } = shardCloth(S), k = CLOTH / S, on = (i: number, j: number): [number, number] => { const o = ((((j % S) + S) % S) * S + (((i % S) + S) % S)) * 4; return [(i + 0.5) * k + (data[o + 2] / 255 - 0.5) * 2 * REACH, (j + 0.5) * k + (data[o + 3] / 255 - 0.5) * 2 * REACH]; };

@@ -29,7 +29,7 @@ land.draw(cmd);      // … and whatever is solid of the game's own
 land.waters(cmd);    // … and what of it is seen through
 ```
 
-`native/vulkan/test/view.cpp` is such a game and does not know of this look: the two pictures below are one program, called twice.
+`native/vulkan/test/view.cpp` is such a game and does not know of this look: the pictures below are one program, called with the one name and with the other, at four hours of a day.
 
 ```bash
 npm run native -- view a.png --place hills/3 --hour 17 --weather fair --quality low --look real
@@ -40,6 +40,7 @@ npm run native -- view b.png --place hills/3 --hour 17 --weather fair --quality 
 
 What a game may notice, beside the picture:
 
+- The light is the same: a place, an hour and a weather are as light in this look as in `real`, and of the same colour (the numbers stand under the pictures and in [REPORT.md](REPORT.md#the-light-is-that-of-the-other-looks)). Its clouds are those of the other looks.
 - The finish draws no shade in corners in this look. `View::finish` tells it so; that is why the name stands there too.
 - `tread` (grass that gives way) and `ViewOptions::clouds` (clouds that are marched through) do nothing in this look. Both may be called and set.
 - `ViewOptions::things = false` leaves plants and rocks out, for measuring; in this look alone.
