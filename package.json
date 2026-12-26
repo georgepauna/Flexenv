@@ -28,6 +28,7 @@
     "dev": "vite",
     "typecheck": "tsc --noEmit -p .",
     "test": "vitest run",
+    "check": "tsx scripts/check.ts",
     "sheet": "node scripts/shot.cjs",
     "measure": "node scripts/measure.cjs",
     "maps": "tsx scripts/maps.ts",

@@ -15,8 +15,8 @@ Rules that make places: a request becomes a model (plain data), the model become
 
 ```bash
 npm ci
-npm run typecheck
-npm test                       # `npx vitest run tests/land.test.ts` for one file
+npm run check                  # after a change: types, the tests it can have touched, and the C++ if that is due (docs/DEVELOPMENT.md)
+npm test                       # every test, everything made anew, as GitHub does; `npx vitest run tests/land.test.ts` for one file
 npm run sheet -- looks         # a contact sheet into sheets/ (names in scripts/sheets/)
 npm run prints                 # fingerprints of what the core makes, after a change that is meant to alter it
 npm run native                 # the core in C++, held to those fingerprints

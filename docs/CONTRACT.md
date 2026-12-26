@@ -1,7 +1,7 @@
 # What a game is given
 
 Field by field: what Flexenv hands a game of a place, what the game may ask while it runs, and how a place, a structure
-(Flexitect) and a body (Flexoid) go together in one scene. `tests/game.test.ts` holds the numbers here, and
+(Flexitect) and a body (Flexoid) go together in one scene. `tests/game.test.ts`, `bodies` and `sites` hold the numbers here, and
 `tests/meet.test.ts` the meeting, with the code of this page.
 
 Everything on this page but [the view for three.js](#drawn-with-threejs) is the core: plain data and functions of a `Land`, the same to the last digit

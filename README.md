@@ -118,6 +118,6 @@ view.change(change);                      // only what was touched is drawn anew
 
 ## For whoever changes the library
 
-`npm ci`, `npm run typecheck`, `npm test`, `npm run sheet -- lookshills` (a contact sheet into `sheets/`), `npm run maps -- hills,fjord 1,2,3`
+`npm ci`, `npm run check` (types and tests), `npm test`, `npm run sheet -- lookshills` (a contact sheet into `sheets/`), `npm run maps -- hills,fjord 1,2,3`
 (lands from above). `npm run dev` and `http://localhost:5200/preview.html` is a page to walk about in any place, change it, build on it and copy its request as code; `npm run build:preview` makes files of it. How it is built: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); how to work on it: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md); why it is as it is: [docs/PLAN.md](docs/PLAN.md); what is
 wanted next: [docs/WANTED.md](docs/WANTED.md).

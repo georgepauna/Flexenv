@@ -5,7 +5,8 @@
 | Command | Does |
 |---|---|
 | `npm run typecheck` | types of everything, tests and pages too |
-| `npm test` | all tests, two and a half minutes with 32 threads and nothing else running; `npx vitest run tests/land.test.ts` for one file. On Windows `tests/fullspeed.ts` keeps them off the slow cores |
+| `npm run check` | what to run after a change: the types, the tests that read anything which is other than when they last passed, and the core in C++ likewise ([below](#what-is-tested-after-a-change)). `-- --list` says what is due, `-- land scatter` keeps to files of these names, `-- --all` leaves nothing out |
+| `npm test` | all tests, everything made anew, as GitHub does it at every push: two minutes with nothing else running; `npx vitest run tests/land.test.ts` for one file. On Windows `tests/fullspeed.ts` keeps them off the slow cores |
 | `npm run sheet -- <name> [file.png] [--scale 2]` | a contact sheet into `sheets/`, by a browser without a graphics card: seconds to minutes. A JSON file of the same shape does as well as a name |
 | `npm run maps -- hills,fjord 1,2,3` | lands from above, by seed: quick, no browser |
 | `npm run measure -- [places] [looks] [sizes] [moments]` | what a frame costs on this machine's graphics card, against the budgets of [BUDGETS.md](BUDGETS.md): ten minutes for all but the last, with nothing else running. `--only jungle,high` for one |
@@ -13,10 +14,30 @@
 | `npm run survey` | what `derive` finds in every place: where levels, ways and water are missing |
 | `npm run catalogue` | writes `docs/CATALOGUE.md` from the registries. A test fails while it is out of date |
 | `npm run prints` | writes `tests/prints.json`, the [fingerprints](#fingerprints) of what the core makes, and says of how many kinds it is other than before: a minute |
-| `npm run native` | builds the core in C++ and holds it to those fingerprints ([NATIVE.md](NATIVE.md#the-core)): seven to ten minutes the first time, for the compiler |
+| `npm run native` | builds the core in C++ and holds it to those fingerprints ([NATIVE.md](NATIVE.md#the-core)): one to two minutes the first time, for the compiler, and then five to ten seconds and what it takes to compile what is new. On Windows it builds with the Ninja that comes with Visual Studio's tools, if it is there and `CMAKE_GENERATOR` and `CXX` say nothing else |
 | `npm run dev` | the pages: `/sheet.html`, `/preview.html` |
 | `npm run build:preview` | the preview page as files, into `dist-preview/`. In its console `flexenv` has the view, the land and the game data |
 | `node scripts/shots-preview.cjs <folder> [walk build water phone panel gallery]` | uses that page as a person would, and keeps pictures of it. After a change to land look at `gallery`: its views are fixed places |
+
+## What is tested after a change
+
+`npm run check` leaves out no test that could give another answer than it gave, and tests nothing twice. Two things are kept for that, both in `node_modules/.cache/flexenv`, which may be thrown away at any time:
+
+- **Which test passed with what.** A test reads its own text, that of all it imports, directly or not, and the files whose paths are written in it. While all of them are letter for letter what they were when it last passed, it is not run again. So where `check` says that all is well, all tests have passed as things stand. A test that asks the disk for more than that (a folder, another program) says for what in a line of its own, `// reads: ../docs`, or it is run every time. What is written over while it is tested is due again.
+- **Lands.** Making lands is half of all the tests do. `shape` takes one from the disk if it was made before from the same model by the same rules, that is, with every file under `src/land/index.ts` as it was. The second time a file of tests asks for the same land it is made, so that two makings held to each other are two (`tests/support/kept.ts`).
+
+| Changed | Due | Takes |
+|---|---|---|
+| nothing | the links | 1 s |
+| a document | the documents, the links | 3 s |
+| the core in C++, one file | `npm run native` | 8 s |
+| `src/three/` | nine files of tests | 20 s |
+| `src/game/` | most files, with the lands as they are | 1 min |
+| `src/scatter/` | the same, and the C++ | 1½ min |
+| `src/land/` | the same, with every land made anew | 1½ min |
+| `npm test`, for comparison | all, everything made anew | 2 min |
+
+(On 32 threads with little else to do.) Two long runs side by side can take eight times as long as one, and tests run out of their time that have no fault: `check` waits up to ten minutes until the processor has room for it, and says so; with `-- --now` it does not. `npm test` waits for nobody. A file of tests should not take much longer than the others, for the longest of them is what one waits for: part it, with what its parts share in `tests/support/`.
 
 ## How to go about a change
 

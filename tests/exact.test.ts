@@ -1,5 +1,6 @@
 // The land must be the same to the last digit on every machine of a game, so what decides it may use only arithmetic that
 // the language promises. This reads the sources for anything that is each engine's own.
+// reads: ../src
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';

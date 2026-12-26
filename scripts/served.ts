@@ -13,7 +13,7 @@ const REQUESTS: Request[] = [
   },
   { place: 'lakeland', seed: 4, size: 512 }, { place: 'island', seed: 2, size: 512 }, { place: 'cliffs', seed: 5, size: 512 }, { place: 'valley', world: 'fantasy', seed: 6, size: 512 }, { place: 'downs', world: 'ironage', seed: 7, size: 512 },
 ];
-export const asked = REQUESTS.map(({ works, ...request }) => JSON.stringify(request) + (works ? `\t${JSON.stringify(works)}` : '')).join('\n');
+export const asked = REQUESTS.map(({ works, ...request }) => JSON.stringify(request) + (works ? `\t${JSON.stringify(works)}` : ''));
 
 /** As `things` in the C++: a tree felled, and a stump put where it stood. */
 function thingsOf(land: Land): unknown {
@@ -42,11 +42,11 @@ function other(a: unknown, b: unknown, at: string): string | null {
   return null;
 }
 /** What the program said of each request, beside the TypeScript: what is wrong with it, and how much was looked at. */
-export function held(said: string): { wrong: string[]; told: string } {
-  const lines = said.trim().split(/\r?\n/), wrong: string[] = [], n = { heights: 0, wet: 0, colliders: 0, ledges: 0, marks: 0, things: 0 };
-  if (lines.length !== REQUESTS.length) return { wrong: [`${lines.length} answers to ${REQUESTS.length} requests: ${said.slice(0, 300)}`], told: '' };
+export function held(said: string[], known: (what: string, make: () => string) => string = (_, make) => make()): { wrong: string[]; told: string } {
+  const lines = said.flatMap((s) => s.trim().split(/\r?\n/)), wrong: string[] = [], n = { heights: 0, wet: 0, colliders: 0, ledges: 0, marks: 0, things: 0 };
+  if (lines.length !== REQUESTS.length) return { wrong: [`${lines.length} answers to ${REQUESTS.length} requests: ${said.join('\n').slice(0, 300)}`], told: '' };
   REQUESTS.forEach((request, i) => {
-    const a = JSON.parse(lines[i]), is = other(a, JSON.parse(JSON.stringify(toldOf(request))), `${request.place}/${request.seed}`);
+    const a = JSON.parse(lines[i]), is = other(a, JSON.parse(known(`${i}`, () => JSON.stringify(toldOf(request)))), `${request.place}/${request.seed}`);
     if (is) wrong.push(is);
     const { before, felled } = a.things, of = before.tree.id, its = (at: typeof before): number => at.solid.filter((c: { of: string }) => c.of === of).length;
     if (!its(before) || its(felled) || felled.tree || felled.near.length !== before.near.length - 1) wrong.push(`${request.place}/${request.seed}: ${of} was felled and is not gone`);
