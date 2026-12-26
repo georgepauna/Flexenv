@@ -62,6 +62,13 @@ struct ViewOptions {
   uint32_t sent = 8u << 20;
   /** Steps a ray takes through the clouds that the eye sees, marched anew in each frame; 0 for clouds that are only painted on the sky, which costs next to nothing; less than 0 for as many as go with the quality: 24 at `high`, 48 at `ultra`, else none. */
   int clouds = -1;
+  /**
+   * Metres to which trees, bushes, rocks and loose stones are drawn, and no farther than goes with the quality; 0 for none, less than 0 for as far as goes with it. Beyond, the ground is painted as woods where there are any.
+   * This and the two below say what is drawn and nothing else: what stands where, and what one runs into, is the same for every machine.
+   */
+  float things = -1;
+  /** Metres to which there is grass, with its flowers, and how thick it stands, 0 to 1; 0 in either for none, less than 0 for what goes with the quality: 18 and 0.25 at `phone`, 110 and 1 at `ultra`. */
+  float grass = -1, thick = -1;
 };
 
 class View {

@@ -235,7 +235,7 @@ struct View::Inside {
   VkPipelineLayout shadePipes = VK_NULL_HANDLE;
   VkPipeline shadePipe = VK_NULL_HANDLE;
 
-  Inside(Gpu& g, Stage& s, const Target& t, const std::string& m, const MadePtr& has, const ViewOptions& o) : gpu(g), stage(s), to(t), options(o), model(m), land(has), mine(has), corners(g, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, {sizeof(Corner)}), places(g, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, {sizeof(shaders::Placed)}), triangles(g, VK_BUFFER_USAGE_INDEX_BUFFER_BIT, {2}), drops(g, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, {sizeof(Drop)}), waves(g, VK_BUFFER_USAGE_INDEX_BUFFER_BIT, {4}), sky(g, s, o.clouds), things(g, s, o.look, {.ask = [this](double near, ThingsView::Make make) { make_(near, std::move(make)); }, .layer = [this](const std::string& id, double near) { return layer(id, near); }, .there = [this](uint32_t l) { return kinds[l * 4 + 3] > 0; }}), fall(g, s, o.look, [this](double near, ThingsView::Make make) { make_(near, std::move(make)); }) {
+  Inside(Gpu& g, Stage& s, const Target& t, const std::string& m, const MadePtr& has, const ViewOptions& o) : gpu(g), stage(s), to(t), options(o), model(m), land(has), mine(has), corners(g, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, {sizeof(Corner)}), places(g, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, {sizeof(shaders::Placed)}), triangles(g, VK_BUFFER_USAGE_INDEX_BUFFER_BIT, {2}), drops(g, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, {sizeof(Drop)}), waves(g, VK_BUFFER_USAGE_INDEX_BUFFER_BIT, {4}), sky(g, s, o.clouds), things(g, s, o.look, {.things = o.things, .grass = o.grass, .thick = o.thick}, {.ask = [this](double near, ThingsView::Make make) { make_(near, std::move(make)); }, .layer = [this](const std::string& id, double near) { return layer(id, near); }, .there = [this](uint32_t l) { return kinds[l * 4 + 3] > 0; }}), fall(g, s, o.look, [this](double near, ThingsView::Make make) { make_(near, std::move(make)); }) {
     const auto p = land ? hold(land) : hold(model, false);
     if (!p) throw Refused(p.why);
     place = *p;
@@ -276,6 +276,8 @@ struct View::Inside {
     });
   }
 
+  /** Metres to which trees stand; beyond them the ground is painted as woods. */
+  float treesTo() const { return options.things > 0 ? std::min(options.things, stage.quality().reach) : stage.quality().reach; }
   float fineTo() const { return options.fine > 0 ? options.fine : std::round(96 * std::pow(stage.quality().reach / 1600, 0.6f)); }
   float wetTo() const { return fineTo() * (facts.open ? 0.6f : 1.0f); }
 
@@ -639,7 +641,7 @@ struct View::Inside {
       // where there is nothing yet, first of all the coarsest there is of the place, so that nobody looks through a hole for long
       if (whole || r.country || names.count(k) || failed.count(k)) continue;
       const double side = facts.side * std::pow(2, r.tile.level);
-      r.wood = fineTo() * std::pow(2, r.tile.level) + side * 1.5 > stage.quality().reach * woodsAt[0];
+      r.wood = fineTo() * std::pow(2, r.tile.level) + side * 1.5 > treesTo() * woodsAt[0];
       kept.insert(k);
       if (const auto at = plots.find(k); at == plots.end() || at->second->stale) seek(k, r);
     }
@@ -858,7 +860,7 @@ struct View::Inside {
     const Told& t = now->told;
     const Light& l = now->light;
     const Frame& f = stage.frame;
-    const float under = l.drowned ? std::min(1.0f, std::max(0.0f, (float)l.sunTo[1] * 4)) : 0, fine = fineTo(), reach = stage.quality().reach;
+    const float under = l.drowned ? std::min(1.0f, std::max(0.0f, (float)l.sunTo[1] * 4)) : 0, fine = fineTo(), reach = treesTo();
     shaders::Ground g{};
     put(g.uEye, std::array{(double)eye.x, std::max({facts.low - eye.y, 0.0, eye.y - facts.high}), (double)eye.z, (double)fine}), put(g.uFrom, std::array{eye.x, eye.y, eye.z});
     put(g.uFarWood, std::array{reach * woodsAt[0], reach * woodsAt[1]}), put(g.uPlace, facts.around), put(g.uShade, t.uShade), put(g.uShadowTint, t.uShadowTint), put(g.uMore, t.uMore), put(g.uAbove, t.uAbove), put(g.uBelow, t.uBelow), put(g.uLine, t.uLine), put(g.uGrade, t.uGrade), put(g.uGround, t.uGround), put(g.uShore, t.uShore);

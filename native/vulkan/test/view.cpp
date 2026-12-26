@@ -1,6 +1,6 @@
 // Draws a place without a window, writes the picture and says how long it took: what the renderer is looked at with, on a desk and
 // on a phone. `view out.png [--place hills/3] [--world fantasy] [--wide 256] [--size 960x600] [--eye x,z] [--up 1.7] [--way 200] [--tilt -12] [--to x,z] [--fov 55]
-// [--day 196] [--hour 10] [--weather clear] [--hard 0.6] [--wind 8] [--time 0] [--clear 3] [--going x,y,z] [--heavens twins] [--look real] [--quality medium] [--shadow 0] [--plain] [--flat] [--still] [--check] [--frames 60] [--card 0] [--run] [--fly 40] [--bare] [--samples 4] [--counts] [--fine 60] [--close 47] [--own]`
+// [--day 196] [--hour 10] [--weather clear] [--hard 0.6] [--wind 8] [--time 0] [--clear 3] [--going x,y,z] [--heavens twins] [--look real] [--quality medium] [--shadow 0] [--plain] [--flat] [--still] [--check] [--frames 60] [--card 0] [--run] [--fly 40] [--bare] [--samples 4] [--things 0] [--grass 0] [--thick 0.5] [--counts] [--fine 60] [--close 47] [--own]`
 // `--own`: the view makes the land itself, and is asked how high it is wherever another land of the same place is asked.
 // `--works file.json`: with these works on it; `--later`: they are built once all is there, and the picture is taken when that is there too; `--undo`: and then they are taken away again; `--stir`: they come and go, and a tree with them, in every
 // second frame of a flight (`--fly`), and stand at its end. The picture is that of a place
@@ -9,6 +9,7 @@
 // `--lamp x,z,up,reach,strength,flicker`: a lamp of the frame, so high over ground or water; `--slab x,z,half as wide,r,g,b`: a slab of the buildings' material on the ground, to hold the light there to; `--person x,z`: somebody of three boxes who stands there and treads the grass. Either as often as wanted.
 // `--hard`: how hard it falls, 0 to 1; `--wind`: m/s of a wind that blows the way the eye looks; `--time`: what the clock says; `--clear`: metres before the eye with little of what falls in them; `--going`: how the eye goes, by which drops are drawn out.
 // `--counts`: what the card's driver says of each pipeline it makes (instructions, registers), where it can.
+// `--things`, `--grass`, `--thick`: `ViewOptions` has them: how far what stands on the land is drawn, how far grass, and how thick.
 // `--flat`: no shade in corners; `--still`: an eye that does not get used to the light; `--run`: the waves go on; `--fly`: and the eye goes so many metres a second. The eye stands `up` metres over what is under it; it looks to a place, or a way in degrees from north, clockwise, and up.
 #include "../flexenv_view.h"
 #include "slab.h"
@@ -123,6 +124,7 @@ int main(int argc, char** argv) {
   int frames = 60, shadow = -1, samples = 0, clouds = -1;
   double x = 0, z = 0, up = 1.7, bearing = 0, tilt = 0, tx = 0, tz = 0, fly = 0, wide = 0, fine = 0;
   float fov = 55, close = 0;
+  flexenv::ViewOptions options;
   bool validate = false, plain = false, hollows = true, still = false, to = false, tilted = false, run = false, bare = false, counts = false, own = false, later = false, undo = false, stir = false;
   struct Stands { double x, z, up; Lamp lamp; };
   std::vector<Stands> stands;
@@ -174,6 +176,9 @@ int main(int argc, char** argv) {
     else if (k == "--fine") fine = std::atof(v);
     else if (k == "--samples") samples = std::atoi(v);
     else if (k == "--clouds") clouds = std::atoi(v);
+    else if (k == "--things") options.things = (float)std::atof(v);
+    else if (k == "--grass") options.grass = (float)std::atof(v);
+    else if (k == "--thick") options.thick = (float)std::atof(v);
     else if (k == "--eye") std::sscanf(v, "%lf,%lf", &x, &z);
     else if (k == "--close") close = (float)std::atof(v);
     else if (k == "--up") up = std::atof(v);
@@ -287,7 +292,6 @@ int main(int argc, char** argv) {
   {
   Gpu gpu(host);
   Stage stage(gpu, q);
-  flexenv::ViewOptions options;
   options.look = look, options.fine = (float)fine, options.clouds = clouds;
   // (the finish is there before the view that is drawn into it)
   Look finishing;

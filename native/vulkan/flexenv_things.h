@@ -23,8 +23,10 @@ class ThingsView {
   /** What it is told in each frame. `net`: how much of the light that plays on a bed under water. */
   struct Seeing { double place = 0; const State* state = nullptr; const Moment* now = nullptr; const Facts* facts = nullptr; float net = 0; VkImageView colors = VK_NULL_HANDLE, details = VK_NULL_HANDLE, ripple = VK_NULL_HANDLE; };
   struct Drawn { uint32_t draws = 0; uint64_t triangles = 0; };
+  /** `ViewOptions` has them: metres to which there are trees, bushes and rocks, and to which there is grass, and how thick it stands; less than 0 for what goes with the quality. */
+  struct Limits { float things = -1, grass = -1, thick = -1; };
 
-  ThingsView(flex::Gpu& gpu, flex::Stage& stage, const std::string& look, Helps helps);
+  ThingsView(flex::Gpu& gpu, flex::Stage& stage, const std::string& look, const Limits& limits, Helps helps);
   ~ThingsView();
   ThingsView(const ThingsView&) = delete;
   ThingsView& operator=(const ThingsView&) = delete;
@@ -130,6 +132,8 @@ class ThingsView {
   Helps help;
   Finishing finishing_;
   Fineness fine_;
+  /** Metres beyond which a game lets nothing be seen. */
+  double most_;
   bool begun_ = false, asked_ = false;
   float reach_[4]{};
   std::string stone_;
@@ -186,6 +190,9 @@ class ThingsView {
   VkPipeline bound_ = VK_NULL_HANDLE;
   uint32_t boundSet_ = ~0u;
 
+  bool none() const { return most_ <= 0 && fine_.grass <= 0; }
+  /** Metres to which plants of a layer are drawn as pictures. */
+  double lastOf(int layer) const { return std::min(fine_.far * (layer == 0 ? 1 : 0.32), most_); }
   void ask(double near, Make make) { help.ask(near, std::move(make)); }
   void begin();
   Kind* kindOf(const Known& k);
