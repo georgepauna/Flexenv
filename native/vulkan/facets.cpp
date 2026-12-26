@@ -130,7 +130,8 @@ struct Facets::Inside {
 
   // ---- what stands on it
   /** `bare`: in which seasons some of it is not there, a bit for each. */
-  struct Shape { uint32_t first = 0, corners = 0, index = 0, count = 0, paints = 0, bare = 0; bool there = false; };
+  /** `closed`: a body, of which nobody sees the inner side. */
+  struct Shape { uint32_t first = 0, corners = 0, index = 0, count = 0, paints = 0, bare = 0; bool there = false, closed = false; };
   /** `came`, `grew`: how many shapes there were when its last one came, and when one last made it notably larger. */
   struct Sort { int layer; std::string kind, stone, ore; int variant; Shape shapes[4]; float wide = 0, high = 0; uint32_t came = 0, grew = 0; bool known = false, asked[4]{}, wall = kind == "drystone", crop = kind == "wheat" || kind == "barley" || kind == "maize" || kind == "rice"; };
   std::vector<std::unique_ptr<Sort>> sorts;
@@ -222,7 +223,7 @@ struct Facets::Inside {
   std::vector<std::array<float, 4>> tints = std::vector<std::array<float, 4>>(PAINTS * 3);
   uint32_t tintsOld = ~0u;
   double year = -1;
-  VkPipeline waterPipe = VK_NULL_HANDLE, groundPipe = VK_NULL_HANDLE, grassPipe = VK_NULL_HANDLE, tumblePipe = VK_NULL_HANDLE, skyPipe = VK_NULL_HANDLE, cloudPipe = VK_NULL_HANDLE, veilPipe = VK_NULL_HANDLE, fallPipe = VK_NULL_HANDLE, thingPipe = VK_NULL_HANDLE, thinPipe = VK_NULL_HANDLE, castPipe = VK_NULL_HANDLE, castThinPipe = VK_NULL_HANDLE;
+  VkPipeline waterPipe = VK_NULL_HANDLE, groundPipe = VK_NULL_HANDLE, grassPipe = VK_NULL_HANDLE, tumblePipe = VK_NULL_HANDLE, skyPipe = VK_NULL_HANDLE, cloudPipe = VK_NULL_HANDLE, veilPipe = VK_NULL_HANDLE, fallPipe = VK_NULL_HANDLE, thingPipe = VK_NULL_HANDLE, bodyPipe = VK_NULL_HANDLE, thinPipe = VK_NULL_HANDLE, castPipe = VK_NULL_HANDLE, castThinPipe = VK_NULL_HANDLE;
   VkPipelineLayout castPipes = VK_NULL_HANDLE, fallPipes = VK_NULL_HANDLE;
 
   Inside(Facets& f, Gpu& g, Stage& s, const Target& t, const std::string& model, const MadePtr& has, const ViewOptions& o)
@@ -272,9 +273,11 @@ struct Facets::Inside {
     p.runs = {{0, sizeof(Point), VK_VERTEX_INPUT_RATE_VERTEX}, {1, sizeof(Stood), VK_VERTEX_INPUT_RATE_INSTANCE}};
     p.inputs = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Point, at)}, {1, 0, small, offsetof(Point, sway)}, {3, 0, VK_FORMAT_R16G16B16A16_SNORM, offsetof(Point, faces)}, {4, 0, small, offsetof(Point, tint)}, {5, 1, VK_FORMAT_R32G32B32A32_SFLOAT, 0}, {6, 1, VK_FORMAT_R32G32B32A32_SFLOAT, 16}, {7, 1, VK_FORMAT_R32G32B32A32_SFLOAT, 32}, {2, 1, VK_FORMAT_R32_SFLOAT, offsetof(Stood, until)}};
     p.vertex = shader(SPV(facet_shaders::thing_vert)), thingPipe = p.make(gpu);
+    p.cull = VK_CULL_MODE_BACK_BIT, bodyPipe = p.make(gpu), p.cull = VK_CULL_MODE_NONE;
     p.fragment = to.ink ? shader(SPV(facet_shaders::thin_ink_frag)) : shader(SPV(facet_shaders::thin_frag)), thinPipe = p.make(gpu);
     if (stage.maps()) {
       Pipe c;
+      // (both sides, of bodies too: one that reaches out of a map has its side to the light cut off there)
       c.pass = stage.shadePass, c.samples = VK_SAMPLE_COUNT_1_BIT, c.layout = castPipes, c.cull = VK_CULL_MODE_NONE, c.blends.clear(), c.runs = p.runs;
       c.inputs = {p.inputs[0], p.inputs[1], p.inputs[3], p.inputs[4], p.inputs[5], p.inputs[6], p.inputs[7]};
       c.vertex = shader(SPV(facet_shaders::cast_vert)), castPipe = c.make(gpu), c.fragment = shader(SPV(facet_shaders::cast_frag)), castThinPipe = c.make(gpu);
@@ -292,7 +295,7 @@ struct Facets::Inside {
     p.runs.clear(), p.inputs.clear(), p.layout = fallPipes, p.vertex = shader(SPV(facet_shaders::fall_vert)), fallPipe = p.make(gpu);
     for (auto m : made) gpu.vk.DestroyShaderModule(gpu.host.device, m, nullptr);
   }
-  void dropPipes() { gpu.later([g = &gpu, ps = std::vector{waterPipe, groundPipe, grassPipe, tumblePipe, skyPipe, cloudPipe, veilPipe, fallPipe, thingPipe, thinPipe, castPipe, castThinPipe}] { for (auto p : ps) if (p) g->vk.DestroyPipeline(g->host.device, p, nullptr); }); }
+  void dropPipes() { gpu.later([g = &gpu, ps = std::vector{waterPipe, groundPipe, grassPipe, tumblePipe, skyPipe, cloudPipe, veilPipe, fallPipe, thingPipe, bodyPipe, thinPipe, castPipe, castThinPipe}] { for (auto p : ps) if (p) g->vk.DestroyPipeline(g->host.device, p, nullptr); }); }
   /** Sends a picture: every smaller one of itself that is told lies behind it. */
   void send(VkCommandBuffer cmd, Image& i, VkFormat format, uint32_t side, const void* from, size_t bytes, uint32_t levels = 1) {
     const bool had = (bool)i;
@@ -428,6 +431,21 @@ struct Facets::Inside {
       b->used = frame, b->made = ++bedsMade, beds[key] = b, joins(*b, layer, px, pz), stage.touch();
     }, 0, {}};
   }
+  /** Whether triangles close a body in, with their outer sides out: every edge has two of them, but for those at its foot, which stands on the ground, and the three where a stem ends within a crown. */
+  static bool closes(const std::vector<Point>& c, const std::vector<uint16_t>& index, float high) {
+    using At = std::array<float, 3>;
+    std::map<std::pair<At, At>, int> edges;
+    float within = 0;
+    const auto at = [&](size_t i) { const Point& p = c[index[i]]; return At{p.at[0], p.at[1], p.at[2]}; };
+    for (size_t t = 0; t + 2 < index.size(); t += 3) {
+      const At p = at(t), q = at(t + 1), r = at(t + 2);
+      within += p[0] * (q[1] * r[2] - q[2] * r[1]) + p[1] * (q[2] * r[0] - q[0] * r[2]) + p[2] * (q[0] * r[1] - q[1] * r[0]);
+      for (const auto& [a, b] : {std::pair{p, q}, std::pair{q, r}, std::pair{r, p}}) if (a != b) edges[a < b ? std::pair{a, b} : std::pair{b, a}] += a < b ? 1 : -1;
+    }
+    int open = 0;
+    for (const auto& [e, n] : edges) open += n && std::max(e.first[1], e.second[1]) > 0.03f * high + 0.02f;
+    return within > 0 && open <= 3;
+  }
   Makers::Made shaped(double land, int sort, int lod, const Sort& of) {
     auto t = facetThing(land, LAYERS[of.layer].id, of.kind, of.variant, of.stone, options.look, lod, of.ore);
     if (!t) return {{}, 0, t.why};
@@ -440,10 +458,10 @@ struct Facets::Inside {
       p.sway[3] = (uint8_t)((own - std::floor(own)) * 255);
     }
     const auto index = std::make_shared<std::vector<uint16_t>>(std::move(t->index));
-    return {[this, sort, lod, c, index, paints = std::move(t->paints), wide = (float)t->wide, high = (float)t->high](VkCommandBuffer cmd) {
+    return {[this, sort, lod, c, index, closed = closes(*c, *index, (float)t->high), paints = std::move(t->paints), wide = (float)t->wide, high = (float)t->high](VkCommandBuffer cmd) {
       Sort& s = *sorts[(size_t)sort];
       Shape& h = s.shapes[lod];
-      h.corners = (uint32_t)c->size(), h.count = (uint32_t)index->size(), h.there = true;
+      h.corners = (uint32_t)c->size(), h.count = (uint32_t)index->size(), h.there = true, h.closed = closed;
       if (h.count) h.first = points.take(cmd, h.corners), points.put(cmd, h.first, c->data(), h.corners), h.index = sides.take(cmd, h.count), sides.put(cmd, h.index, index->data(), h.count);
       const auto [at, fresh] = coatsHad.try_emplace(paints, (uint32_t)coats.size() / 5);
       if (fresh) for (size_t i = 0; i < paints.size(); i += 4) coats.push_back({(float)paints[i], (float)paints[i + 1], (float)paints[i + 2], (float)paints[i + 3]});
@@ -676,7 +694,7 @@ struct Facets::Inside {
   }
   std::vector<int> outside;
   /** Sends what was found to the card, sort by sort, and draws it: with one pipeline what is whole at this time of the year, and with the other what sheds its leaves, for one that can leave out points is drawn slower. */
-  void stood(VkCommandBuffer cmd, bool cast, VkPipeline whole, VkPipeline thin) {
+  void stood(VkCommandBuffer cmd, bool cast, VkPipeline whole, VkPipeline body, VkPipeline thin) {
     if (found.empty() || !points.buffer()) return;
     each.assign(sorts.size() * 4 + 1, 0), spans.resize(found.size());
     size_t all = 0;
@@ -686,26 +704,26 @@ struct Facets::Inside {
     // (now each tells where those of its sort end)
     const Gpu::Sent at = gpu.sent(all * sizeof(Stood)), c = gpu.sent(sorts.size() * 4 * sizeof(VkDrawIndexedIndirectCommand));
     auto* call = (VkDrawIndexedIndirectCommand*)c.at;
-    uint32_t from = 0, k = 0, solid = 0;
-    // (the finest first, for they are the nearest)
-    for (const bool sheds : {false, true}) for (uint32_t l = 0; l < 4; l++) for (uint32_t q = 0; q < sorts.size(); q++) {
+    uint32_t from = 0, k = 0, many[3]{};
+    // (leaves, that have two sides; bodies; what sheds something. Of each the finest first, for they are the nearest)
+    for (int way = 0; way < 3; way++) for (uint32_t l = 0; l < 4; l++) for (uint32_t q = 0; q < sorts.size(); q++) {
       const uint32_t of = q * 4 + l, begin = of ? each[of - 1] : 0, end = each[of];
       if (begin == end) continue;
       const Shape& h = sorts[q]->shapes[l];
-      if (!h.count || shedding(h) != sheds) continue;
+      if (!h.count || (shedding(h) ? 2 : h.closed ? 1 : 0) != way) continue;
       const uint32_t first = from;
       for (uint32_t p = begin; p < end; p++) {
         if (p + 8 < spans.size()) fetch(spans[p + 8].at, std::min(spans[p + 8].many, 8u) * sizeof(Stood));
         std::memcpy(at.at + from * sizeof(Stood), spans[p].at, spans[p].many * sizeof(Stood)), from += spans[p].many;
       }
-      solid += !sheds, call[k++] = {h.count, from - first, h.index, (int32_t)h.first, first};
+      many[way]++, call[k++] = {h.count, from - first, h.index, (int32_t)h.first, first};
       if (!cast) out.told.triangles += h.count / 3 * (from - first);
     }
     if (!k) return;
     const VkBuffer b[2] = {points.buffer(), at.buffer};
     const VkDeviceSize o[2] = {0, at.offset};
     gpu.vk.CmdBindVertexBuffers(cmd, 0, 2, b, o), gpu.vk.CmdBindIndexBuffer(cmd, sides.buffer(), 0, VK_INDEX_TYPE_UINT16);
-    for (const auto& [pipe, begin, end] : {std::tuple{whole, 0u, solid}, std::tuple{thin, solid, k}}) {
+    for (const auto& [pipe, begin, end] : {std::tuple{whole, 0u, many[0]}, std::tuple{body, many[0], many[0] + many[1]}, std::tuple{thin, many[0] + many[1], k}}) {
       if (begin == end) continue;
       gpu.vk.CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
       if (gpu.host.features.multiDrawIndirect && gpu.host.features.drawIndirectFirstInstance) gpu.vk.CmdDrawIndexedIndirect(cmd, c.buffer, c.offset + begin * sizeof(VkDrawIndexedIndirectCommand), end - begin, sizeof(VkDrawIndexedIndirectCommand)), out.told.draws += !cast;
@@ -740,7 +758,7 @@ struct Facets::Inside {
     const VkDescriptorSet d[2] = {stage.set(), sets[stage.slot()]};
     gpu.vk.CmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, castPipes, 0, 2, d, 0, nullptr);
     gpu.vk.CmdPushConstants(cmd, castPipes, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, 64, &to.clip);
-    stood(cmd, true, castPipe, castThinPipe), keeps.swap(found);
+    stood(cmd, true, castPipe, castPipe, castThinPipe), keeps.swap(found);
   }
 
   // ---- which triangles are drawn --------------------------------------------------------------------------------------------
@@ -934,7 +952,7 @@ struct Facets::Inside {
     if (!corners.buffer()) return;
     bind(cmd);
     // (what stands there hides ground)
-    stood(cmd, false, thingPipe, thinPipe);
+    stood(cmd, false, thingPipe, bodyPipe, thinPipe);
     const VkBuffer from = corners.buffer();
     const VkDeviceSize zero = 0;
     gpu.vk.CmdBindVertexBuffers(cmd, 0, 1, &from, &zero), gpu.vk.CmdBindIndexBuffer(cmd, triangles.buffer(), 0, VK_INDEX_TYPE_UINT16);

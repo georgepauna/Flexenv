@@ -261,14 +261,14 @@ void main() {
   float tip = 0.0;
   if (about.y < 0.0) {
     way = normalize(mix(way, vec3(0.0, 1.0, 0.0), 0.65)), tip = clamp(at.y / max(fract(about.w) * 128.0, 0.05), 0.0, 1.0), tip *= tip;
-    float dry = smoothstep(0.28, 0.72, 0.65 * uneven(foot.xz * 0.11) + 0.35 * uneven(foot.zx * 0.31 + 9.0)); tip *= tip * (0.15 + 0.85 * dry) * step(0.55, one + 0.35 * dry);
+    float dry = smoothstep(0.28, 0.72, 0.65 * uneven(foot.xz * 0.11) + 0.35 * uneven(foot.zx * 0.31 + 9.0)); tip *= tip * (0.15 + 0.85 * dry) * smoothstep(0.3, 1.0, one + 0.35 * dry);
     color *= mix(vec3(0.66, 0.77, 0.90), vec3(1.2, 1.08, 0.80), dry);
   }
   if (about.y > 0.0) color = mix(color, vec3(0.09, 0.115, 0.027) * (0.7 + 0.6 * one), smoothstep(0.45, 0.6, way.y * 0.6 + about.y * 0.45 + (one - 0.5) * 0.3) * min(1.0, about.y * 1.6));
   float wet = flex.lying.z; color *= 1.0 - (leaf ? 0.12 : 0.35) * wet;
   if (flex.lying.x > 0.0) {
     float on = flex.lying.y < -5e5 ? 1.0 : smoothstep(-45.0, 110.0, m.y - flex.lying.y), deep = flex.lying.x * on * smoothstep(leaf ? 0.25 : 0.35, leaf ? 0.7 : 0.75, way.y) * 3.0;
-    color = mix(color, vec3(0.80, 0.86, 0.94) * (0.93 + 0.12 * one), smoothstep(0.012, 0.07, deep + (one - 0.5) * 0.06 * min(1.0, deep * 20.0)));
+    float lie = smoothstep(0.012, 0.07, deep + (one - 0.5) * 0.06 * min(1.0, deep * 20.0)); color = mix(color, vec3(0.80, 0.86, 0.94) * (0.93 + 0.12 * one), lie), tip *= 1.0 - smoothstep(0.0, 0.02, flex.lying.x * on);
   }
   float high = clamp((m.y - foot.y) * 0.12, 0.0, 1.0), open = 1.0 - about.x * (1.0 - high) * 0.6, sun = 1.0;
   if (leaf) {
@@ -282,7 +282,7 @@ void main() {
   shine(color, m, way, open, leaf ? 0.3 : 0.0, sun, about.y < 0.0 ? 0.15 : leaf ? 0.4 : 0.8);
   if (tip > 0.0) {
     float burns = own.burns.w * smoothstep(0.1, 0.75, own.cloudDim.w) * tip;
-    vShade.rgb = mix(vShade.rgb, flexAir(dot(color, vec3(0.45, 0.8, 0.25)) * vec3(1.0, 0.95, 0.12) * own.burns.rgb * 13.0, m), 0.8 * burns), vSun.w += 0.6 * tip * smoothstep(0.5, 0.15, flex.sunTo.y);
+    vShade.rgb = mix(vShade.rgb, flexAir(dot(color, vec3(0.45, 0.8, 0.25)) * vec3(1.0, 0.95, 0.12) * own.burns.rgb * 8.0, m), 0.8 * burns), vSun.w += 0.6 * tip * smoothstep(0.5, 0.15, flex.sunTo.y);
   }
   if (what.a == 2.0) vShade.rgb += flexAir(color * 1.7, m) - flexAir(vec3(0.0), m);
   // (its shadow is that of a coarser shape: what looks at the sun is not in the shade of its own)

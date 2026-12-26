@@ -4,7 +4,7 @@ Branch `look/faceted`. The request is [REQUEST.md](REQUEST.md); what is wanted o
 
 Everything called *seen* below was drawn by the C++ renderer on Vulkan, in software (llvmpipe, 4 cores, no graphics card), and looked at.
 
-**On a graphics card** it was drawn twice by another session on a PC, as it stood at e78a460 and at 054f05b; what that found stands under [On a card](#on-a-card). 88870a5 is being measured there; what has changed since then has been seen on no card. Nothing has run on a handheld. It is ready to be measured there, in the C++ renderer on Vulkan. In three.js it is not ready: its ground, water and sky there are still those of the other looks.
+**On a graphics card** it was drawn twice by another session on a PC, as it stood at e78a460 and at 054f05b; what that found stands under [On a card](#on-a-card). 88870a5 and b647588 are being measured there; what has changed since b647588 (the [third judgement](#the-third-judgement)) has been seen on no card. Nothing has run on a handheld. It is ready to be measured there, in the C++ renderer on Vulkan. In three.js it is not ready: its ground, water and sky there are still those of the other looks.
 
 ![Reference 1 and the same subject drawn](results/1-hills-and-road.jpg)
 
@@ -30,22 +30,61 @@ What was asked ([REQUEST.md](REQUEST.md#correction-of-26-december)), and what is
 - **Inside a triangle** it goes slowly from light to dark one way, has streaks brushed one way, and on some of its edges a crease. All that lies on the surface.
 - **Shape.** Irregular, about as long as wide also where one looks flat along the ground. Rows were found and mended on the way: all ways of laying the cloth were turned about the middle of the world, so that who stood there saw one piece of it again and again side by side, on ice and on the sea.
 
-The three numbers, by [results/measure.py](results/measure.py), a measure of my own after what the note says of its: how far apart edges are (mean, % of the width), the median step in lightness from one triangle to the next, and the grain (spread of lightness in 5 x 5 pixels, what is smooth over 9 x 9 taken off), both of 255. 054f05b is after that correction, 88870a5 after the [first judgement](#the-first-judgement), *now* after the [second](#the-second-judgement).
+The three numbers, by [results/measure.py](results/measure.py), a measure of my own after what the note says of its: how far apart edges are (mean, % of the width), the median step in lightness from one triangle to the next, and the grain (spread of lightness in 5 x 5 pixels, what is smooth over 9 x 9 taken off), both of 255. 88870a5 is after the [first judgement](#the-first-judgement), b647588 after the second, *now* after the [second](#the-second-judgement).
 
-| Sheet | Size: painting | 054f05b | 88870a5 | now | Step: painting | 054f05b | 88870a5 | now | Grain: painting | 054f05b | 88870a5 | now |
+| Sheet | Size: painting | 88870a5 | b647588 | now | Step: painting | 88870a5 | b647588 | now | Grain: painting | 88870a5 | b647588 | now |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 1 hills and road | 2.3 | 2.4 | 2.7 | **2.6** | 13.6 | 15.2 | 15.6 | **16.6** | 6.4 | 5.0 | 4.0 | **5.0** |
-| 2 forest edge | 2.4 | 2.4 | 2.7 | **2.6** | 11.0 | 14.2 | 13.5 | **14.3** | 4.4 | 4.7 | 3.7 | **4.2** |
-| 3 river and shore | 2.3 | 2.5 | 2.9 | **2.6** | 13.5 | 12.4 | 11.5 | **14.3** | 5.8 | 4.1 | 3.0 | **4.2** |
-| 4 hill by night | 2.8 | 2.9 | 3.6 | **2.8** | 8.6 | 9.1 | 8.2 | **9.1** | 3.1 | 2.4 | 1.7 | **2.4** |
-| 5 mountains in snow | 2.4 | 2.2 | 2.5 | **2.4** | 14.9 | 14.3 | 12.5 | **13.7** | 5.6 | 5.7 | 3.9 | **4.7** |
-| 6 storm over fields | 2.9 | 2.4 | 2.9 | **2.8** | 8.9 | 10.6 | 9.4 | **9.5** | 3.2 | 4.0 | 2.7 | **3.0** |
+| 1 hills and road | 2.3 | 2.7 | 2.6 | **2.6** | 13.6 | 15.6 | 16.6 | **16.3** | 6.4 | 4.0 | 5.0 | **4.9** |
+| 2 forest edge | 2.4 | 2.7 | 2.6 | **2.6** | 11.0 | 13.5 | 14.3 | **13.9** | 4.4 | 3.7 | 4.2 | **4.1** |
+| 3 river and shore | 2.3 | 2.9 | 2.6 | **2.8** | 13.5 | 11.5 | 14.3 | **11.3** | 5.8 | 3.0 | 4.2 | **3.2** |
+| 4 hill by night | 2.8 | 3.6 | 2.8 | **2.8** | 8.6 | 8.2 | 9.1 | **9.1** | 3.1 | 1.7 | 2.4 | **2.4** |
+| 5 mountains in snow | 2.4 | 2.5 | 2.4 | **2.4** | 14.9 | 12.5 | 13.7 | **12.2** | 5.6 | 3.9 | 4.7 | **4.1** |
+| 6 storm over fields | 2.9 | 2.9 | 2.8 | **3.0** | 8.9 | 9.4 | 9.5 | **11.5** | 3.2 | 2.7 | 3.0 | **2.9** |
 
-Light on the average, of 255: ours 102, 52, 59, 45, 99, 55; the paintings 82, 31, 62, 25, 67, 27 (they have a frame of shade), and a step grows with the light it is a part of. Still off: in 1 and 2 leaves stand against deep shade harder than in the paintings, and near ground is now a little less flat than theirs.
+Light on the average, of 255: ours 101, 50, 59, 45, 98, 49; the paintings 82, 31, 62, 25, 67, 27 (they have a frame of shade), and a step grows with the light it is a part of. Still off: in 1 and 2 leaves stand against deep shade harder than in the paintings, near ground is a little less flat than theirs, and in 6 the blades of the crop differ more from one another (13.0 in the field alone, the painting 9.7; the sky alone 10.3 and 8.0).
+
+### The third judgement
+
+Of b647588, by the same session; what it named, and what is there now. All of it was seen drawn.
+
+1. **Water was too loud: calm.** What a triangle has for itself (its tone, how it leans, how light it is) now grows with how much the water moves: next to nothing on a pond, all of it in rapids and in a storm. What is mirrored lies in broad bands, by waves ten to thirty metres long that many triangles share; the wood behind a bank stands in the water as one shape, dark, or gold where the sun is on it. White is only where water breaks: rapids, falls, a shore with waves, crests in a storm; besides, a few flashes towards the sun. The step from triangle to triangle on sheet 3 went from 14.3 to 11.3.
+2. **A shut sky was one flat sheet: made anew.** It is one ceiling in masses that the wind draws out: dark bellies, paler rolls, light on the side of each that is turned to the sun. Where it is thin towards a low sun, that burns through. Its edge has no cut: a triangle is open and the next is not, and what hangs just over it has its light. It is drawn by the dome alone. Before, heaps of cloud were drawn one before the other until they shut the sky, and between two of them was the hole.
+3. **Far ground seen flat was bars: calm.** They were not triangles but what the bars were painted with: puddles some steps wide, the ups and downs of the ground, and facets of the mesh, all drawn together by the angle. Where it is seen flatter than about 1 in 4 these fade, and what is left are a few broad tones of ground and sky. In the enlarged piece of sheet 6 triangles there are still two to three times as wide as high, but side by side they differ little.
+4. **A field of crop, and reeds**, are lighter and darker by patches some ten metres wide, and their tips catch a light that comes from the side, in gold, blade by blade; the feet stay dark. Not where snow lies. Under the storm of sheet 6, whose light comes through cloud, that gold is faint: more beige than the painting's.
+5. **Small ones.** Splinters of bushes are two thirds as long and as wide as they are long, and fewer (28, 9 and 6 by distance; there were 44, 12 and 8). From some way off the crown of a tree and the skins of a bush go down before their stems, so there is no ball on a stick; and there they are darker and bluer, the dark between light fields. The shaded side of a cloud by day is darker and bluer.
+
+**What it costs**, in software, b647588 and now in turn, ms a frame (960 x 640, `medium`, world `medieval`; the least of four runs each, for the machine is not alone and that can only add):
+
+| | ground pass: b647588 | now | whole frame: b647588 | now |
+|---|---|---|---|---|
+| `hills/3`, ground, water and sky alone | 41 | **41** | 59 | **58** |
+| `highlands/2`, the same | 47 | **48** | 65 | **65** |
+| `coast/2`, the same, **half of it water** | 65 | **62** | 85 | **81** |
+| `falls/2`, the same, a fast white river | 81 | **74** | 98 | **93** |
+| `plains/2`, the same, **shut sky of a storm** | 62 | **39** | 81 | **58** |
+| `ocean/1`, the same, a storm at sea | 98 | **65** | 119 | **87** |
+| `hills/3`, with plants | 236 | **167** | 273 | **200** |
+| `moor/3`, with plants | 139 | **117** | 185 | **163** |
+| `meadow/2`, with plants | 361 | **316** | 424 | **380** |
+| `falls/2`, with plants, half of it water | 224 | **198** | 255 | **226** |
+| `plains/2`, with plants, the storm of sheet 6 | 216 | **137** | 254 | **173** |
+
+*Water* throws fewer dice in a pixel. *The shut sky* saves more than a third of the ground pass, for no heaps lie before it. Its dome has four times the triangles (3,200) and is drawn only when the sky is shut: under an open one it would have cost 5 % for nothing. *With plants* the larger crowns had cost 6 %. What pays for that and more: until now everything that stands there was drawn from both sides. A body that is closed (all rocks, everything far off, trees from their third shape on) is now drawn from its outer side alone. Three pictures were held against the same with both sides: 0.001 to 0.006 % of the points differ. In shadow maps both sides stay, for there a few shadows were lost by it.
+
+**Motion** (the lowest third of the picture, % a frame, as counted [below](#the-first-judgement)):
+
+| | 88870a5 | b647588 | now |
+|---|---|---|---|
+| walking by a wide water, `coast/2`, nothing on the land | 2.9 | 2.9 | **0.4** |
+| walking by a pool with a wood round it, `falls/2` | 4.6 | 6.2 | **2.9** |
+| walking over bare ground, `hills/3` | 4.8 | 3.7 | **3.7** |
+| flying over it at 40 m a second | 11.3 | 12.0 | **11.1** |
+| walking with plants | 8.7 | 7.5 | **7.4** |
+| flying with plants | 32.0 | 32.3 | **32.0** |
 
 ### The second judgement
 
-Of 88870a5, by the same session; what it named, and what is there now. All of it was seen drawn.
+Of 88870a5, by the same session; what it named, and what b647588 had. All of it was seen drawn.
 
 1. **Near ground seen flat was slivers: mended.** Two faults: triangles were meant to be twice as wide as high there, and the cloth was drawn out by whole doublings only from 2.8 times on, so that between 3 and 10 m before the eye it was not drawn out at all. Now they are meant to be as wide as high at every angle, up to 32 times. Counted on the path before the eye of sheet 1 (how many edges a line down the picture meets for one that a line across meets): painting 1.45, 88870a5 1.9, now **1.15**; in the enlarged piece 1.7, 2.1, **1.2**.
 2. **Water has the sky in it: made anew.** What a triangle mirrors is worked out in its pixels, once for all of it, from where that triangle leans to: the sky, deeper in colour the higher it looks; a cloud; or what stands round the water, crown beside crown, dark, or gold where the sun is on it. One tone each, a little darker than the thing itself, and a few with more light. Before, this was worked out at the corners of the mesh, and lay on the water as smears. White water is told by the triangle too: one is foam and the next is not. It is not a mirror of what is drawn: the height of the banks in eight directions and how much of them is wood is all it knows.
@@ -55,9 +94,9 @@ Of 88870a5, by the same session; what it named, and what is there now. All of it
 
 And of the first judgement's five: a dry-stone wall is its stones, each of a tone of its own.
 
-**What it costs**, in software, 88870a5 and now in turn, two runs each, ms a frame (960 x 640, `medium`, world `medieval`):
+**What it cost**, in software, 88870a5 and b647588 in turn, two runs each, ms a frame (960 x 640, `medium`, world `medieval`):
 
-| | ground pass: 88870a5 | now | whole frame: 88870a5 | now |
+| | ground pass: 88870a5 | b647588 | whole frame: 88870a5 | b647588 |
 |---|---|---|---|---|
 | `hills/3`, ground, water and sky alone | 56 | **58** | 81 | **82** |
 | `highlands/2`, the same | 65 | **68** | 88 | **93** |
@@ -70,7 +109,7 @@ And of the first judgement's five: a dry-stone wall is its stones, each of a ton
 
 Water is what costs more, by a fifth of the ground pass where it fills half of the picture; the rest is about the same, and less where many trees stand far off. It has no loop but for lamps, one look into the cloth (two where one size gives way to another), and no other picture.
 
-**Motion**, counted as below (the lowest third, % a frame, 88870a5 and now: walking over bare ground 4.8 and **3.7**, flying 11.3 and 12.0, walking with plants 8.7 and **7.5**, walking by a wide water 2.9 and 2.9, by a pool with a wood round it 4.6 and **6.2**). Where a dark bank lies on near water it is more restless than it was, for there triangles side by side now differ much.
+**Motion**, counted as below (the lowest third, % a frame, 88870a5 and b647588: walking over bare ground 4.8 and **3.7**, flying 11.3 and 12.0, walking with plants 8.7 and **7.5**, walking by a wide water 2.9 and 2.9, by a pool with a wood round it 4.6 and **6.2**). Where a dark bank lies on near water it is more restless than it was, for there triangles side by side now differ much.
 
 ### The first judgement
 
@@ -103,10 +142,10 @@ So walking over near ground is hardly better, and that is not the paint: with no
 |---|---|---|
 | 1 | One place like picture 1 | Seen. Against the painting: the boughs of the oak are hidden, the greens are fresher, and there is one valley where the painting has ridge behind ridge, so the blue of far hills hardly comes in |
 | 2 | Ground | Seen: grass, road, field, earth, sand, heath, snow, bare rock, blades of grass. The mesh under it is a net of loose triangles that double with distance; what is seen as triangles is a cloth laid over it. Where an edge of the mesh falls more than 1.3 times its width it is folded, so that a cliff is broken rock and no streaks, and from about a hundred metres on every slope is. Two surfaces meet in teeth, triangle by triangle. Meadows go from gold to dark green a field at a time. Bare ground in the rain mirrors the sky in puddles some steps wide. Between two tiles the sky shone through at single pixels (8 of them in a picture of 1536 x 1024 of `plains/2` with a low sun behind, as many at e78a460); now 2 are left there that look the same, and it was not found out whether they are such holes. Not looked at: pebbles |
-| 3 | Trees and plants | Seen: broadleaves, conifers near and far, bushes, heather, reeds, bananas, bamboo, flowers, wheat. The crown of a broadleaf is one closed, crumpled skin over all its lumps, whose triangles share their edges, with a few loose leaves near by (110, then 34, far off none); a bush is a few such skins with splinters standing out of them, and its blossom small ones; what never grows over a metre is an open tuft. Crowns in plates (acacia, cedar) are several skins, columns and tiers of a conifer what they were. A tree that sheds its leaves stands in winter with its boughs, up to sixty of them near by. Far off, what has its leaves to the ground stands without a stem. Not every species was looked at. That each is whole and within its triangles is tested. No willow with hanging points was seen yet |
+| 3 | Trees and plants | Seen: broadleaves, conifers near and far, bushes, heather, reeds, bananas, bamboo, flowers, wheat. The crown of a broadleaf is one closed, crumpled skin over all its lumps, whose triangles share their edges, with a few loose leaves near by (110, then 34, far off none); a bush is a few such skins with short, wide splinters standing out of them, and its blossom small ones; from some way off both reach down before their stems; what never grows over a metre is an open tuft. Crowns in plates (acacia, cedar) are several skins, columns and tiers of a conifer what they were. A tree that sheds its leaves stands in winter with its boughs, up to sixty of them near by. Far off, what has its leaves to the ground stands without a stem. Not every species was looked at. That each is whole and within its triangles is tested. No willow with hanging points was seen yet |
 | 4 | Rocks and cliffs | Seen: loose stones, a dry-stone wall (each stone with a tone of its own), cliffs, spires, an arch. Not drawn: a forest path between boulders as in picture 2 |
-| 5 | Water | Seen: lake, river, sea with beach, frozen lake, foam, falls with what splashes at their foot, streaks where a river runs fast. The triangles of a fall stand still, and light and dark run down them as fast as water falls. Each triangle takes the colour of what it mirrors: sky, cloud, or land and trees, whose height in eight directions it is told; a bank with the sun on it lies on the water as gold. One tone a triangle, worked out in the pixels. Water leans with waves that many triangles share, and each only a little by itself: when each leaned much, white, blue and black lay side by side as a chequer. Ice is bare and blue in patches, with drifts of snow between. White caps lie on the crests of waves. The running was looked at in pictures of three moments, the waves in six, half a second apart. Written, not looked at: a fall hung with ice. **Not made:** rings of rain, the view from under water. Not looked at: a shore of pebbles |
-| 6 | Sky | Seen: dome by day, dusk and night, clouds (over the lowest ground of a place: over a lake among mountains they had lain in the valley), stars, sun low, moon with a halo, northern lights. The dome's triangles are about 3 % of the picture's width overhead and near the horizon alike. A cloud is one closed skin with the sky's net on it, warm where the sun is on it, blue-grey below, and ragged at its rim. A shut sky is a ceiling in rolls, dark where it is thick, and a low sun burns in under it. Written, not looked at: other heavens |
+| 5 | Water | Seen: lake, river, sea with beach, frozen lake, foam, falls with what splashes at their foot, streaks where a river runs fast. The triangles of a fall stand still, and light and dark run down them as fast as water falls. Each triangle takes the colour of what it mirrors: sky, cloud, or land and trees, whose height in eight directions it is told; a bank with the sun on it lies on the water as gold. One tone a triangle, worked out in the pixels. Water leans with waves that many triangles share, and each by itself only as much as the water moves: when each leaned much, white, blue and black lay side by side as a chequer. White is where it breaks and nowhere else. Ice is bare and blue in patches, with drifts of snow between. White caps lie on the crests of waves. The running was looked at in pictures of three moments, the waves in six, half a second apart. Written, not looked at: a fall hung with ice. **Not made:** rings of rain, the view from under water. Not looked at: a shore of pebbles |
+| 6 | Sky | Seen: dome by day, dusk and night, clouds (over the lowest ground of a place: over a lake among mountains they had lain in the valley), stars, sun low, moon with a halo, northern lights. The dome's triangles are about 3 % of the picture's width overhead and near the horizon alike. A cloud is one closed skin with the sky's net on it, warm where the sun is on it, blue-grey below, and ragged at its rim. A shut sky is one ceiling in masses, dark bellies and paler rolls between them, and burns towards a low sun where it is thin; no cloud stands before it, and its dome is twice as fine each way. Written, not looked at: other heavens |
 | 7 | Weather and seasons | Seen: rain, falling snow, snow on ground and trees, bare trees, haze, mist, fog, curtains of rain far off, the light of a fire on ground, plants and water. Lamps light by the formula of the buildings' material that `main` has now for ground and water: held to a slab of that material under a lamp, at 1, 4 and 7 metres. Written, not looked at: hail, dust, ash, spores, embers. Mist is thicker low down than on a hill, but lies in no banks. **Not made:** lightning (no renderer on Vulkan has it); and rain also falls under roofs |
 | 8 | Every kind of place | Each of the 40 was drawn and seen, one view of each (seed 1; of `savanna`, `delta` and `marsh` another, since the eye stood in a plant there). None is missing the look. Worlds were not gone through one by one |
 | 9 | Near and far | Seen in motion, as pictures a step apart that a program compared with one another, and what differed most by eye; nobody has watched it run at speed. With the cloth: walking, 24 pictures 0.4 m apart in `hills/1` and 12 pictures 0.25 m apart over grass in `meadow/2`; flying, 24 pictures 9 m apart over a lake towards mountains in `range/1` ([as a loop](results/flight.gif)). Triangles stay where they are on the ground, and one size goes over into the next without a jump. Before it: 15 pictures 1.5 m apart in `meadow/2` and 24 pictures 10 m apart over bare ground in `canyon/1`, where slopes are folded. Two jumps of plants were found while walking and mended: a tree's next shape grew from its foot, as a small crown under the large one, and what is wide and low had a far shape with a pointed foot. Not looked at: driving, and turning quickly |
@@ -249,7 +288,7 @@ npm run native
 
 ## How it is made
 
-- **Core** (`src/facet/` and, the same in C++, `native/src/facet/`; 777 fingerprints hold the two to each other): meshes of loose triangles that carry what is smooth, and the cloth.
+- **Core** (`src/facet/` and, the same in C++, `native/src/facet/`; 778 fingerprints hold the two to each other): meshes of loose triangles that carry what is smooth, and the cloth.
   - Meshes: an uneven net for ground and water in tiles whose triangles double in size with distance, folded where it is steep; a dome; heaps of cloud; falls; plants and rocks as closed skins. Each corner says how the land faces there, what lies there and in what colour, now and on the next level.
   - The cloth (`shards.ts`): an uneven net of 400 points that repeats for ever, as a picture of 1024 x 1024. Each of its triangles has a tone, a little warmth or coolness, a slope from light to dark one way (about 7 %), and apart from these its paint: short dabs across one another, and here and there a crease. Every pixel of it says besides where the middle of its triangle is.
 - **Renderer** (`native/vulkan/facets.cpp`, texts in `facet_texts.ts`): light, snow and wet are worked out at the corners of the mesh. The vertex shader lays the cloth over each surface, so that a triangle is about 1.65 % of its distance from the eye and never under about 5 cm, and about as long as wide on the picture however flat one looks at it (up to 32 times). The pixel shader reads the cloth and takes the light and the shadow not where it is but at the middle of its triangle: so a triangle is one patch. Water and clouds have a pixel shader of their own (`wet`, `heap`), which work out for the middle of a triangle what it mirrors, or whether it is cloud, and how light it is.

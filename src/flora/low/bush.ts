@@ -433,7 +433,7 @@ const shrub: Grower = {
     if (bloom) drawMasses(k, b, flowers!, list.filter((_, i) => i % 3 !== 1), fine, rough, list), drawMasses(k, b, leaves, list.filter((_, i) => i % 3 === 1), fine, rough, list);
     else drawMasses(k, b, leaves, list, fine, rough);
     // (and out of the skin of what is higher some stand, or it would be a boulder)
-    if (look.leaves === 'shards' && !p.head) upon(list, hash(k.seed, 'splinters'), k.at(44, 12, Math.min(8, 40 - k.spent)), 0).forEach(({ at, out }, i) => { const l = b.plant.height * k.at(1, 0.7, 0.9) * lerp(0.1, 0.17, roll2(k.seed, i, 78)); splinter(k, b, leaves, add(at, out, -l * 0.25), unit(add(add(out, UP, 0.8), way(roll2(k.seed, i, 79) * TAU), 0.3)), l, l * k.at(0.95, 1.05, 1.2), i, 1); });
+    if (look.leaves === 'shards' && !p.head) upon(list, hash(k.seed, 'splinters'), k.at(28, 9, Math.min(6, 40 - k.spent)), 0).forEach(({ at, out }, i) => { const l = b.plant.height * k.at(1, 0.7, 0.9) * lerp(0.1, 0.17, roll2(k.seed, i, 78)); splinter(k, b, leaves, add(at, out, -l * 0.25), unit(add(add(out, UP, 0.8), way(roll2(k.seed, i, 79) * TAU), 0.3)), l, l * k.at(0.95, 1.05, 1.2), i, 1); });
     // (what is white in May and black in September is not drawn where one tint has to do for all the year)
     if (f && !bloom && (!lod || !f.turns || p.head)) {
       // (on a crumpled skin a round button is a ball that somebody threw there: twice as many small splinters)

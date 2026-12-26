@@ -674,7 +674,7 @@ Mesh shrubMesh(const Species& s, int variant, const PlantOptions& of) {
   // (and out of the skin of what is higher some stand, or it would be a boulder)
   if (look.leaves == "shards" && !head) {
     int i = 0;
-    for (const Place& on : upon(list, hash(k.seed, "splinters"), static_cast<int>(k.at(44, 12, min(8, 40 - k.spent()))), 0)) {
+    for (const Place& on : upon(list, hash(k.seed, "splinters"), static_cast<int>(k.at(28, 9, min(6, 40 - k.spent()))), 0)) {
       const double l = H * k.at(1, 0.7, 0.9) * lerp(0.1, 0.17, roll2(k.seed, i, 78));
       splinter(k, b, leaves, add(on.at, on.out, -l * 0.25), unit(add(add(on.out, UP, 0.8), way(roll2(k.seed, i, 79) * TAU), 0.3)), l, l * k.at(0.95, 1.05, 1.2), i, 1), i++;
     }
