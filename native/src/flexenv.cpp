@@ -14,6 +14,7 @@
 #include "land/index.h"
 #include "look/index.h"
 #include "mesh/around.h"
+#include "rocks/ore.h"
 #include "mesh/country.h"
 #include "mesh/ground.h"
 #include "mesh/sheets.h"
@@ -62,7 +63,7 @@ FIELDS(Pictures, blots, crowns, foam, clouds, shore, country, ripples, chop)
 FIELDS(HillShade, points, data, from, wide)
 FIELDS(Weather, cloud, dark, falls, hard, sight, lies, haze, tints, wind, gusts, thunder)
 FIELDS(StateWind, to, speed)
-FIELDS(State, time, day, hour, weather, wind, run, tide, flood, snow, wet, ice)
+FIELDS(State, time, day, hour, weather, wind, run, drift, tide, flood, snow, wet, ice)
 FIELDS(Begins, day, hour, weather)
 FIELDS(Passing, hoursPerSecond, wander)
 FIELDS(Tile, level, i, j)
@@ -76,7 +77,8 @@ FIELDS(Sheets, here, open)
 FIELDS(Surface, deep, color, detail)
 FIELDS(Eye, at, over)
 FIELDS(Light, sunTo, sun, secondTo, second, above, below, fog, glow, hue, thick, thins, floor, exposure, film, wind, speed, gusts, run, drowned, level, murk, underColor, underFades, snow, line, wet, pools, seed, year, drift, cloudFrom, cloudTakes)
-FIELDS(Told, uShade, uShadowTint, uMore, uGrade, uPoster, uExpose, uAbove, uBelow, uLine, uGround, uShore, uWaves, uWaveAgo, uWaveTime, uFoam, uSurf, uSteep, uIceAt, uTint, uShadeOf, uTakes, uDrops, uWeed, uWind, uRun, uTide, uFlood, uTo, uLight, uSkyRay, uSkyMie, uSkyLost, uSkyNight, uSkyEdge, uSkyMore, uSkyMost, uOwnDay, uOwnEdge, uOwnDusk, uZenith, uHorizon, uGlow)
+FIELDS(Told::Body, kind, rings, seen, to, right, up, color, lamp, size, bright)
+FIELDS(Told, uShade, uShadowTint, uMore, uGrade, uPoster, uExpose, uAbove, uBelow, uLine, uGround, uShore, uWaves, uWaveAgo, uWaveTime, uFoam, uSurf, uSteep, uIceAt, uTint, uShadeOf, uTakes, uDrops, uWeed, uWind, uRun, uTide, uFlood, uTo, uLight, uSkyRay, uSkyMie, uSkyLost, uSkyNight, uSkyEdge, uSkyMore, uSkyMost, uOwnDay, uOwnEdge, uOwnDusk, uZenith, uHorizon, uGlow, uNight, uTurn, uHidden, uCloudLit, uCloudShade, uCloudHigh, uHigh, uCloud, bodies, mood)
 FIELDS(Body, id, kind, to, color, size, full, rings)
 FIELDS(Overhead, lit, shade, shut, dark, bodies, stars, aurora, turned, falls, hard, haze)
 FIELDS(Moment, light, told, overhead, turned, changed)
@@ -162,7 +164,6 @@ struct Held {
   /** What was worked out once: the hills under the sun's sweep, and the paint of each look's leaves. */
   std::optional<env::paint::Hills> hills;
   std::map<std::string, env::Named<env::Paint>> leaves;
-  env::paint::Drift drift;
   /** What the hills' shade and the painted sky were last asked for at. */
   env::P3 sun{9, 9, 9};
   std::vector<double> mood;
@@ -203,12 +204,12 @@ Tile told(const env::Tile& t) { return {double(t.level), double(t.i), double(t.j
 env::Weather weatherOf(const Weather& w) { return {.cloud = w.cloud, .dark = w.dark, .falls = w.falls, .hard = w.hard, .sight = w.sight, .lies = w.lies, .haze = w.haze, .tints = w.tints, .wind = w.wind, .gusts = w.gusts, .thunder = w.thunder}; }
 Weather told(const env::Weather& w) { return {.cloud = w.cloud, .dark = w.dark, .falls = w.falls, .hard = w.hard, .sight = w.sight, .lies = w.lies, .haze = w.haze, .tints = w.tints, .wind = w.wind, .gusts = w.gusts, .thunder = w.thunder}; }
 env::State stateOf(const State& s) {
-  env::State o{.time = s.time, .day = s.day, .hour = s.hour, .weather = weatherOf(s.weather), .run = s.run, .tide = s.tide, .flood = s.flood, .snow = s.snow, .wet = s.wet, .ice = s.ice};
+  env::State o{.time = s.time, .day = s.day, .hour = s.hour, .weather = weatherOf(s.weather), .run = s.run, .drift = s.drift, .tide = s.tide, .flood = s.flood, .snow = s.snow, .wet = s.wet, .ice = s.ice};
   if (s.wind) o.wind = env::Blows{s.wind->to, s.wind->speed};
   return o;
 }
 State told(const env::State& s) {
-  State o{.time = s.time, .day = s.day, .hour = s.hour, .weather = told(s.weather), .run = s.run, .tide = s.tide, .flood = s.flood, .snow = s.snow, .wet = s.wet, .ice = s.ice};
+  State o{.time = s.time, .day = s.day, .hour = s.hour, .weather = told(s.weather), .run = s.run, .drift = s.drift, .tide = s.tide, .flood = s.flood, .snow = s.snow, .wet = s.wet, .ice = s.ice};
   if (s.wind) o.wind = StateWind{s.wind->to, s.wind->speed};
   return o;
 }
@@ -340,6 +341,12 @@ Answer<Pictures> pictures(double place) {
     return p;
   });
 }
+SkyPictures skyPictures() {
+  SkyPictures p{.block = env::paint::cloudBlock(), .high = env::paint::highPicture()};
+  const env::paint::StarField stars = env::paint::starField();
+  for (std::size_t i = 0; i < stars.at.size(); i += 3) for (const env::Floats* f : {&stars.at, &stars.of}) for (std::size_t k = 0; k < 3; k++) p.stars.push_back((*f)[i + k]);
+  return p;
+}
 Answer<HillShade> hillShade(double place, const Vec3& to) {
   return answered([&] {
     using env::paint::SWEEP;
@@ -411,6 +418,80 @@ Answer<Surface> surface(double place, const std::string& id, double size, const 
     return Surface{m.deep, std::move(m.color), std::move(m.detail)};
   });
 }
+
+// ---- what stands on it -----------------------------------------------------------------------------------
+namespace {
+env::paint::Fineness fineOf(const Fineness& f) { return {f.plants, f.far, f.grass, f.thick, f.calls}; }
+/** How it is drawn at its edge too, where the country goes on. */
+env::StrewnPtr strewnAt(double place, const std::string& layer, double px, double pz) { return env::mesh::strewAround(landOf(place), layerOf(layer), static_cast<int>(px), static_cast<int>(pz)); }
+std::vector<uint8_t> bytes(const env::Opt<env::Bytes>& b) { return b ? *b : std::vector<uint8_t>(); }
+}  // namespace
+Answer<Sort> sortOf(const std::string& layer, const std::string& kind, const Fineness& fine) {
+  return answered([&] {
+    const env::paint::Sizes s = env::paint::sizesOf(layerOf(layer), kind);
+    const env::paint::Ranges r = env::paint::rangesOf(layer, s.high, fineOf(fine));
+    return Sort{s.size, r.near, r.far, r.pictured, env::paint::variantsOf(layer, fineOf(fine)), layer == "trees" ? env::paint::boleOf(kind) : layer == "under" ? Vec3{0, 0, env::flora::speciesOf(kind).leaves[3] ? 0.0 : 1.0} : Vec3{}};
+  });
+}
+Answer<std::vector<std::string>> kindsIn(double place, const std::string& layer) { return answered([&] { return env::paint::kindsIn(*of(place).model, layerOf(layer)); }); }
+Answer<Strewn> strewn(double place, const std::string& layer, double px, double pz) {
+  return answered([&] {
+    const env::StrewnPtr made = strewnAt(place, layer, px, pz);
+    const env::Strewn& s = *made;
+    Strewn o{.kinds = s.kinds, .kind = s.kind, .variant = s.variant, .stone = bytes(s.stone), .ore = bytes(s.ore), .at = floats(s.at), .turn = floats(s.turn), .scale = floats(s.scale), .lean = floats(s.lean), .tint = floats(s.tint), .own = floats(env::paint::ownOf(landOf(place), s)), .number = s.number};
+    if (s.stones) o.stones = *s.stones;
+    for (const auto& x : env::rocks::ORES()) o.ores.push_back(x.id);
+    return o;
+  });
+}
+Answer<Tufts> tufts(double place, const std::string& layer, double px, double pz, double square, double thick, const std::string& look) {
+  return answered([&] {
+    const std::string grass = looked(of(place), look).grass;
+    Tufts o;
+    if (grass == "none" && layer == "grass") return o;
+    const env::StrewnPtr s = strewnAt(place, layer, px, pz);
+    const env::V2 h = env::paint::heightsIn(*s, static_cast<int>(square));
+    if (h[0] > h[1]) return o;
+    env::paint::Tufts t = env::paint::tuftsIn(landOf(place), *s, static_cast<int>(square), {.blades = grass == "blades", .thick = thick});
+    for (const env::paint::Run& r : t.runs) o.runs.push_back({s->kinds[r.kind], static_cast<uint32_t>(r.from), static_cast<uint32_t>(r.n)});
+    o.at = floats(t.at), o.turn = floats(t.turn), o.scale = floats(t.scale), o.lean = floats(t.lean), o.size = floats(t.size), o.tint = floats(t.tint), o.by = floats(t.by), o.variant = std::move(t.variant), o.ground = std::move(t.ground), o.low = h[0], o.high = h[1];
+    return o;
+  });
+}
+Answer<Shape> shape(double place, const std::string& layer, const std::string& kind, double variant, const std::string& stone, const std::string& ore, double lod, const std::string& look) {
+  return answered([&] {
+    const env::Look l = looked(of(place), look);
+    const int v = static_cast<int>(variant), level = static_cast<int>(lod);
+    env::Mesh m = layerOf(layer) == "rocks" || layer == "stones" ? env::rocks::rockMesh(kind, v, stone, {.look = l, .lod = level, .ore = ore.empty() ? env::Opt<env::Str>() : ore}) : env::flora::plantMesh(kind, v, {.look = l, .lod = level});
+    Shape o;
+    for (env::Group& g : m.groups) for (auto& [name, b] : g.parts) {
+      const env::Paint& p = *m.paints.find(name);
+      Shape::Part part{.paint = {.color = p.color, .kind = p.kind, .varies = p.varies, .surface = p.surface, .picture = p.picture, .both = p.both.value_or(false)}, .position = floats(b.position), .normal = floats(b.normal), .color = floats(b.color), .uv = floats(b.uv)};
+      const env::paint::Nature n = env::paint::natureOf(p.kind, p.picture);
+      part.paint.leafy = n.leafy, part.paint.rough = n.rough, part.paint.metal = n.metal, part.paint.lines = n.lines, part.paint.through = n.through;
+      if (p.turns) part.paint.turns.assign(p.turns->begin(), p.turns->end());
+      if (b.sway) part.sway = floats(*b.sway);
+      if (b.index) part.index = std::move(*b.index);
+      else for (uint32_t i = 0; i < part.position.size() / 3; i++) part.index.push_back(i);
+      o.parts.push_back(std::move(part));
+    }
+    return o;
+  });
+}
+Leaves leavesNow(const std::vector<std::optional<std::string>>& turns, double year) {
+  if (turns.size() < 4) return {};
+  const env::paint::Leaves l = env::paint::leavesNow({turns[0], turns[1], turns[2], turns[3]}, year);
+  return {l.any, l.all};
+}
+Answer<Leaf> leaf(double place, const std::string& picture, double size, const std::string& look) {
+  return answered([&] {
+    Leaf o;
+    for (env::LeafPicture& p : env::surface::leafMips(env::surface::leafPicture(picture, {.size = static_cast<int>(size), .style = looked(of(place), look).surface}))) o.levels.push_back({static_cast<uint32_t>(p.size), std::move(p.color), std::move(p.ways)});
+    return o;
+  });
+}
+Answer<Coat> coatOf(const std::string& surface) { return answered([&] { const env::SurfaceInfo& i = env::surface::surfaceInfo(surface); return Coat{i.metres, i.on == "ground", i.color}; }); }
+
 Answer<std::vector<float>> woods(double place, double year, const std::string& look) {
   return answered([&] {
     Held& h = of(place);
@@ -502,8 +583,8 @@ Answer<Moment> moment(double place, const State& state, const std::string& look,
     const double floor = env::max(0, low);
     const paint::LookTold t = paint::lookTold(l);
     const paint::ShadeTold shade = paint::shadeTold(l, n, floor);
-    h.drift = paint::drifted(h.drift, n);
-    const paint::CloudsTold clouds = paint::cloudsTold(model, n, h.drift);
+    const paint::CloudsTold clouds = paint::cloudsTold(model, n);
+    const paint::SkyTold up = paint::skyTold(model, l, n, shade.fill);
     const paint::SwellTold swell = paint::swellTold(n, static_cast<int>(few));
     const paint::LiquidTold liquid = paint::liquidTold(model);
     const paint::SkyLights lamps = paint::skyLights(n);
@@ -518,7 +599,7 @@ Answer<Moment> moment(double place, const State& state, const std::string& look,
     if (m.changed) h.mood = std::move(mood);
 
     Light& o = m.light;
-    o.sunTo = d.to, o.sun = d.sun, o.above = paint::paled(d.above), o.below = d.below, o.fog = d.fog.color, o.glow = d.glow, o.hue = d.fog.hue;
+    o.sunTo = d.to, o.sun = d.sun, o.above = paint::paled(d.above), o.below = d.below, o.fog = up.fog, o.glow = up.glow, o.hue = d.fog.hue;
     if (!d.others.empty()) o.secondTo = d.others[0].to, o.second = d.others[0].sun;
     o.thick = d.fog.dense * l.haze, o.thins = d.fog.thins, o.floor = floor, o.exposure = d.expose * l.bright, o.film = l.tone == "film";
     o.wind = w.to, o.speed = w.speed, o.gusts = w.gusts, o.run = w.run;
@@ -542,7 +623,9 @@ Answer<Moment> moment(double place, const State& state, const std::string& look,
     u.uWind = {w.to[0], w.to[1], w.speed, w.gusts}, u.uRun = w.run - env::floor(w.run / sky::GUST_LOOP) * sky::GUST_LOOP, u.uTide = state.tide.value_or(0), u.uFlood = state.flood.value_or(0);
     u.uTo = {lamps.to[0], lamps.to[1]}, u.uLight = {lamps.light[0], lamps.light[1]};
     u.uSkyRay = s.ray, u.uSkyMie = s.mie, u.uSkyLost = s.lost, u.uSkyNight = s.night, u.uSkyEdge = s.edge, u.uSkyMore = {s.ozone, s.gain, s.own ? s.own->low : 0, s.own ? 1.0 : 0.0}, u.uSkyMost = s.most;
-    u.uOwnDay = s.own ? s.own->day : none, u.uOwnEdge = s.own ? s.own->edge : none, u.uOwnDusk = s.own ? s.own->dusk : none, u.uZenith = d.zenith, u.uHorizon = d.horizon, u.uGlow = d.glow;
+    u.uOwnDay = s.own ? s.own->day : none, u.uOwnEdge = s.own ? s.own->edge : none, u.uOwnDusk = s.own ? s.own->dusk : none, u.uZenith = up.zenith, u.uHorizon = up.horizon, u.uGlow = up.glow;
+    u.uNight = numbers(up.night), u.uTurn = {up.turn.begin(), up.turn.end()}, u.uHidden = {up.hidden.begin(), up.hidden.end()}, u.uCloudLit = up.lit, u.uCloudShade = up.shade, u.uCloudHigh = up.high, u.uHigh = up.veils, u.uCloud = numbers(clouds.cloud), u.mood = numbers(paint::cloudMood(n));
+    for (const paint::BodyTold& b : up.bodies) u.bodies.push_back({.kind = b.kind, .rings = b.rings, .seen = b.seen, .to = b.to, .right = b.right, .up = b.up, .color = b.color, .lamp = b.lamp, .size = b.size, .bright = b.bright});
     return m;
   });
 }
@@ -551,7 +634,7 @@ Answer<Finishing> finishing(double place, const std::string& look) {
     const env::Look l = looked(of(place), look);
     const bool film = l.tone == "film";
     return Finishing{.line = l.line, .lineColor = env::sky::lightOf(l.lineColor), .lineOwn = l.lineOwn, .folds = 0.5, .hollows = facets(l) ? 0 : 0.85, .corners = film ? 0.16 : 0.05, .opens = film ? 0.9 : 0.35, .bloom = l.bloom, .smear = l.smear, .saturation = l.saturation, .shadow = env::sky::lightOf(l.shadow),
-                     .mixed = l.poster != 0 || l.saturation != 1 || l.warm != 0 || l.shadowed != 0 || l.fill != 0, .drawn = l.rim != 0 || l.hatch != 0 || l.contrast != 1};
+                     .mixed = l.poster != 0 || l.saturation != 1 || l.warm != 0 || l.shadowed != 0 || l.fill != 0, .drawn = l.rim != 0 || l.hatch != 0 || l.contrast != 1, .grain = l.grain, .relief = l.relief, .leaf = l.surface == "real" ? 1 : env::max(l.grain, 0.5)};
   });
 }
 // ---- what a body meets -----------------------------------------------------------------------------------

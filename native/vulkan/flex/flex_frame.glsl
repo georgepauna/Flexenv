@@ -99,46 +99,6 @@ vec3 flexAir(vec3 color, vec3 at) {
   return mix(air, color, pow(vec3(1.0 - gone), flex.hue.rgb));
 }
 
-#ifdef FLEX_FRAGMENT
-layout(set = 0, binding = 2) uniform highp sampler2DArrayShadow flexShade;
-layout(constant_id = 0) const bool FLEX_SHADOWS = true;
-layout(constant_id = 1) const bool FLEX_STRAIGHT = false;
-layout(constant_id = 2) const int FLEX_TAPS = 5;
-
-float flexLook(int k, vec3 at, vec2 off) {
-  vec4 s = flex.shade[k] * vec4(at, 1.0);
-  return texture(flexShade, vec4(s.xy + off, float(k), s.z));
-}
-/** How much of the sun the shadow maps leave to a place, `n` the way its face lies. The place is lifted off its own shade by as much as a point of the map is wide. */
-float flexMapped(vec3 at, vec3 n) {
-  if (!FLEX_SHADOWS) return 1.0;
-  float far = -(flex.view * vec4(at, 1.0)).z;
-  int maps = int(flex.count.x), k = 0;
-  while (k < maps - 1 && far > flex.shadeAt[k].x) k++;
-  float end = flex.shadeAt[maps - 1].x;
-  if (far >= end) return 1.0;
-  float wide = flex.shadeAt[k].y, slope = 1.0 - max(dot(n, flex.sunTo.xyz), 0.0);
-  vec3 p = at + n * wide * (0.6 + 1.6 * slope) + flex.sunTo.xyz * wide * 0.5;
-  float one = 1.0 / float(textureSize(flexShade, 0).x), r = one * 1.1, lit;
-  // (each look is four points already, blended by the card)
-  if (FLEX_TAPS <= 1) lit = flexLook(k, p, vec2(0.0));
-  else {
-    lit = flexLook(k, p, vec2(-0.35, -0.94) * r) + flexLook(k, p, vec2(0.94, -0.35) * r) + flexLook(k, p, vec2(0.35, 0.94) * r) + flexLook(k, p, vec2(-0.94, 0.35) * r);
-    if (FLEX_TAPS <= 4) lit *= 0.25;
-    else if (FLEX_TAPS <= 5) lit = (lit + flexLook(k, p, vec2(0.0))) * 0.2;
-    else {
-      // (where the nearest all say the same the others would too)
-      if (lit > 0.001 && lit < 3.999) lit = (lit + flexLook(k, p, vec2(0.0)) + flexLook(k, p, vec2(-1.7, -0.7) * r) + flexLook(k, p, vec2(0.7, -1.7) * r) + flexLook(k, p, vec2(1.7, 0.7) * r) + flexLook(k, p, vec2(-0.7, 1.7) * r)) / 9.0;
-      else lit *= 0.25;
-    }
-  }
-  return mix(lit, 1.0, smoothstep(end * 0.85, end, far));
-}
-/** How much of the sun comes to a place: past what stands near it, and past the hills. (The clouds are `flexClouds`, best asked for at the corners.) */
-float flexSunlit(vec3 at, vec3 n) {
-  float lit = flexHills(at);
-  return lit > 0.0 ? lit * flexMapped(at, n) : 0.0;
-}
 // Chance that stays where it is: numbers that a place in the world gives.
 uint flexHash(uint s, ivec2 p) { uint h = s ^ (uint(p.x) * 0x27d4eb2du) ^ (uint(p.y) * 0x165667b1u); h = (h ^ (h >> 15)) * 0x85ebca6bu; h = (h ^ (h >> 13)) * 0xc2b2ae35u; return h ^ (h >> 16); }
 float flexSlope(uint s, ivec2 p, vec2 d) { float a = float(flexHash(s, p) & 15u) * 0.392699082; return cos(a) * d.x + sin(a) * d.y; }
@@ -209,6 +169,47 @@ vec3 flexDusk(vec3 c, vec2 uv, float corners, float open, vec4 dim) {
     c = mix(c, l * dim.rgb, k * 0.72) * (1.0 + 0.6 * k);
   }
   return c;
+}
+
+#ifdef FLEX_FRAGMENT
+layout(set = 0, binding = 2) uniform highp sampler2DArrayShadow flexShade;
+layout(constant_id = 0) const bool FLEX_SHADOWS = true;
+layout(constant_id = 1) const bool FLEX_STRAIGHT = false;
+layout(constant_id = 2) const int FLEX_TAPS = 5;
+
+float flexLook(int k, vec3 at, vec2 off) {
+  vec4 s = flex.shade[k] * vec4(at, 1.0);
+  return texture(flexShade, vec4(s.xy + off, float(k), s.z));
+}
+/** How much of the sun the shadow maps leave to a place, `n` the way its face lies. The place is lifted off its own shade by as much as a point of the map is wide. */
+float flexMapped(vec3 at, vec3 n) {
+  if (!FLEX_SHADOWS) return 1.0;
+  float far = -(flex.view * vec4(at, 1.0)).z;
+  int maps = int(flex.count.x), k = 0;
+  while (k < maps - 1 && far > flex.shadeAt[k].x) k++;
+  float end = flex.shadeAt[maps - 1].x;
+  if (far >= end) return 1.0;
+  float wide = flex.shadeAt[k].y, slope = 1.0 - max(dot(n, flex.sunTo.xyz), 0.0);
+  vec3 p = at + n * wide * (0.6 + 1.6 * slope) + flex.sunTo.xyz * wide * 0.5;
+  float one = 1.0 / float(textureSize(flexShade, 0).x), r = one * 1.1, lit;
+  // (each look is four points already, blended by the card)
+  if (FLEX_TAPS <= 1) lit = flexLook(k, p, vec2(0.0));
+  else {
+    lit = flexLook(k, p, vec2(-0.35, -0.94) * r) + flexLook(k, p, vec2(0.94, -0.35) * r) + flexLook(k, p, vec2(0.35, 0.94) * r) + flexLook(k, p, vec2(-0.94, 0.35) * r);
+    if (FLEX_TAPS <= 4) lit *= 0.25;
+    else if (FLEX_TAPS <= 5) lit = (lit + flexLook(k, p, vec2(0.0))) * 0.2;
+    else {
+      // (where the nearest all say the same the others would too)
+      if (lit > 0.001 && lit < 3.999) lit = (lit + flexLook(k, p, vec2(0.0)) + flexLook(k, p, vec2(-1.7, -0.7) * r) + flexLook(k, p, vec2(0.7, -1.7) * r) + flexLook(k, p, vec2(1.7, 0.7) * r) + flexLook(k, p, vec2(-0.7, 1.7) * r)) / 9.0;
+      else lit *= 0.25;
+    }
+  }
+  return mix(lit, 1.0, smoothstep(end * 0.85, end, far));
+}
+/** How much of the sun comes to a place: past what stands near it, and past the hills. (The clouds are `flexClouds`, best asked for at the corners.) */
+float flexSunlit(vec3 at, vec3 n) {
+  float lit = flexHills(at);
+  return lit > 0.0 ? lit * flexMapped(at, n) : 0.0;
 }
 /** What a material does with its light where no finish comes after: all that the finish does to colour alone, in the same order. (Its picture begins at 0, 0.) */
 vec3 flexTone(vec3 c) {

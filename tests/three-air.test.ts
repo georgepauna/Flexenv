@@ -108,7 +108,7 @@ describe('a dressed material', () => {
     for (const from of ['depth', 'distance'] as const) {
       const m = shadeOf(from, air, FULL), shade = made(m);
       expect(part(shade.vertex, 'vec4 placeAt', 'vPlace = placeAt')).toBe(part(lit.vertex, 'vec4 placeAt', 'vPlace = placeAt'));
-      expect(part(shade.fragment, 'float spotted', '#ifdef USE_ALPHATEST')).toBe(part(lit.fragment, 'float spotted', '#ifdef USE_ALPHATEST'));
+      for (const [a, b] of [['float spotted', 'bool shedAt'], ['vec4 turnA, turnB', '#ifdef USE_ALPHATEST']]) expect(part(shade.fragment, a, b).length).toBeGreaterThan(40), expect(part(shade.fragment, a, b)).toBe(part(lit.fragment, a, b));
       expect(shade.fragment).not.toContain('lookDirect'), expect(twice(shade.vertex)).toEqual([]), expect(twice(shade.fragment)).toEqual([]);
       expect((shade.uniforms.uTurns.value as THREE.Vector4[]).map((v) => v.w)).toEqual([1, 1, 1, 0]);
     }

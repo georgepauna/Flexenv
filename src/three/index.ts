@@ -4,7 +4,7 @@ import { shape, waterAt, type Changed, type Land } from '../land';
 import { lookOf, type Look } from '../look';
 import { makeHere, type Maker } from '../make';
 import type { Model } from '../model';
-import { advance, now, stateOf, waveOver, type Now, type State, type StateLike } from '../sky';
+import { advance, blown, now, stateOf, waveOver, type Now, type State, type StateLike } from '../sky';
 import { dress, makeAir, shadeOf, TREADS, type Air, type Dress } from './air';
 import { makeFinish, type Finish } from './finish';
 import { groundView } from './ground';
@@ -220,9 +220,9 @@ export class View {
     // (another card, or the same one after its context was lost: what is drawn once and kept, as the pictures of trees, is to be drawn again)
     if (!this.cards.has(renderer.properties)) this.cards.add(renderer.properties), this.known && this.restyle(true), (this.known = true);
     if (!this.moved && !still(this.object)) (this.moved = true), console.warn('flexenv: the view, or what it is in, is moved, turned or scaled. The metres of the land are those of the scene: move the camera and the rest of the scene instead');
-    // (how far the wind has gone, from what it had gone: a state that says nothing of it has had this wind all along)
+    // (how far the wind has gone, and the clouds with it, from what it had gone: a state that says nothing of it has had this wind all along)
     const { wander, hoursPerSecond } = this, gone = wander || hoursPerSecond ? advance(this.land.model, this.state, dt, { wander, hoursPerSecond }) : this.state;
-    this.state = { ...gone, time, run: this.now.wind.run + this.now.wind.speed * dt };
+    this.state = { ...gone, time, run: this.now.wind.run + this.now.wind.speed * dt, drift: blown(this.now.wind, dt) };
     this.now = now(this.land.model, this.state);
     renderer.getDrawingBufferSize(size);
     const eye = camera.getWorldPosition(at), water = waterAt(this.land, eye.x, eye.z, this.now), under = water && eye.y < water.level + waveOver(this.land, eye.x, eye.z, this.now) && eye.y > water.level - water.depth ? water.level : null;

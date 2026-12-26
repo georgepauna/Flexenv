@@ -13,7 +13,8 @@ const BENT = 17, BENDS = 0.023, SPAN = 1.3;
 export function windOf(model: Model, s: State): Wind {
   // (a storm is a storm in a calm country too: what is over the usual counts partly by itself)
   const c = model.climate.wind, k = s.weather.wind, own = c.speed * k + Math.max(0, k - 1) * (4 - c.speed * 0.5), w = s.wind ?? { to: c.to, speed: model.heavens?.air === 0 ? 0 : Math.max(0, own) };
-  return { to: w.to, speed: w.speed, gusts: s.weather.gusts, run: s.run ?? w.speed * s.time };
+  const run = s.run ?? w.speed * s.time;
+  return { to: w.to, speed: w.speed, gusts: s.weather.gusts, run, drift: s.drift ?? [w.to[0] * run, w.to[1] * run] };
 }
 /** How hard it blows at a place just now, beside the wind's own speed: about 1 on the whole, more in a gust, less behind it, never under 0. */
 export function gustAt(n: Pick<Now, 'wind'>, x: number, z: number): number {

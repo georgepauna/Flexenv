@@ -33,14 +33,24 @@ Floats evened(const Floats& f);
 struct CloudPicture { Bytes data; Floats mass; };
 CloudPicture cloudPicture();
 
-/** How far clouds have gone, metres along x and z, and how much air had gone by then. They go with the air, and as the wind turns they turn from where they are. */
-struct Drift { V2 at{}; double gone = 0; };
-Drift drifted(const Drift& d, const Now& n);
+/** Points along each side of the block of heads, and of the picture of high clouds. */
+inline constexpr int CLOUD_BLOCK = 64, HIGH_CLOUDS = 384;
+/** Heads in space, two numbers a point: large ones with small ones on them, and finer ones to wear edges with. */
+Bytes cloudBlock();
+/**
+ * The high clouds, as thin as pictures, two numbers a point. The first: ice that falls out of small heads and is drawn out by winds that turn, so that no two of its fibres
+ * run the same way for long. The second: fleece, small round clouds side by side in rows that bend.
+ */
+Bytes highPicture();
 /** The clouds of a moment for a shader: how far they have gone, in maps (a hundred of them on, at all the scales the map is looked at, things are where they were); the number on the map over which there is cloud, how far the sky is shut, how thick and dark it is, and how much of the sun's light the shade of one takes. */
 struct CloudsTold { V2 drift{}; std::array<double, 4> cloud{}; };
-CloudsTold cloudsTold(const Model& model, const Now& n, const Drift& d);
+FIELDS(CloudsTold, drift, cloud)
+CloudsTold cloudsTold(const Model& model, const Now& n);
 /** What of a moment makes a painted sky another, and whether it has changed by enough to be seen. */
 List<double> skyMood(const Now& n);
+/** What makes the picture of clouds another: the way to the light (where there is any: from the sun it goes over to the moon while neither gives light), and how much cloud there is and of what light, as bright as it is shown; and whether any of it is other by more than a share. */
+List<double> cloudMood(const Now& n);
+bool moodsApart(const List<double>& a, const List<double>& b, double by);
 bool sameMood(const List<double>& a, const List<double>& b);
 /** The one or two lights that shine through the air, as the shader of the sky takes them: always two, the second dark where there is one. */
 struct SkyLights { std::array<P3, 2> to{}, light{}; };

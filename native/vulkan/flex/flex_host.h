@@ -5,11 +5,11 @@
 // Vulkan 1.1 is the floor and no extension is asked for. The game owns the device, the window and the frame; a library makes its
 // own buffers and pictures and records into the game's command buffers. Nothing here submits anything.
 #pragma once
-#if defined(FLEX_HOST_H) && FLEX_HOST_H != 0xc305bcbf
+#if defined(FLEX_HOST_H) && FLEX_HOST_H != 0x1e1dbc4b
 #error "Two libraries of this program carry different copies of the shared files in flex/. Give all of them the same copy."
 #endif
 #ifndef FLEX_HOST_H
-#define FLEX_HOST_H 0xc305bcbf
+#define FLEX_HOST_H 0x1e1dbc4b
 #ifndef VK_NO_PROTOTYPES
 #define VK_NO_PROTOTYPES
 #endif
@@ -21,7 +21,7 @@
 #include <cstring>
 
 namespace flex {
-inline namespace v1_c305bcbf {
+inline namespace v1_1e1dbc4b {
 
 // ---- the qualities ----------------------------------------------------------------------------------------------------
 
@@ -248,6 +248,12 @@ struct Look {
   float opens = 0.9f;
 };
 
+/**
+ * What a lens does: at how many metres before the eye the picture is sharp, 0 for everywhere; and how wide a disc it makes of a point of light that is far off, as a part of the picture's height (0.03 at the most). What is nearer or further is
+ * soft by as much more as it is further from there; what is nearer than a third of the way there no more than that. The finish does it (flex_finish.h), and only there: without one a picture is sharp everywhere.
+ */
+struct Focus { float at = 0, soft = 0.012f; };
+
 /** What a game says of a frame. Light is counted as three.js counts it: a white wall that the sun shines on squarely is `sun / pi` bright. */
 struct Frame {
   uint32_t slot = 0;
@@ -278,6 +284,7 @@ struct Frame {
    * the eye that opens need the whole picture, and are the finish's. Read in `Stage::begin`; none leaves colours as they are.
    */
   const Look* look = nullptr;
+  Focus focus;
   Wind wind;
   Hills hills;
   Clouds clouds;
@@ -288,6 +295,13 @@ struct Frame {
 };
 
 inline float lightness(V3 c) { return 0.2126f * c.x + 0.7152f * c.y + 0.0722f * c.z; }
+/** How light the screen shows a grey light of `x`, exposure counted in, by `Tone::film`: `flexPrint` in GLSL. */
+inline float printed(float x) {
+  if (x >= 0.4435f) return 1 - 0.52f * std::exp(-2.2115f * (x - 0.4435f));
+  if (x >= 0.2f) return 1.15f * x - 0.03f;
+  const float u = std::max(x, 0.0f) * 5, s = std::sqrt(u);
+  return u * (0.016140f + s * (0.111074f + s * (0.133204f + s * (0.113117f - s * 0.174042f))));
+}
 /** How light a grey card lies that has the open sky over it. */
 inline float openLight(const Frame& f) {
   const V3 up = f.sky[0] + f.sky[1] - f.sky[6] - f.sky[8];
@@ -323,6 +337,6 @@ template <class Of> std::array<V3, 9> skyOf(Of of) {
   return o;
 }
 
-}  // namespace v1_c305bcbf
+}  // namespace v1_1e1dbc4b
 }  // namespace flex
 #endif  // FLEX_HOST_H

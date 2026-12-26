@@ -1,10 +1,11 @@
 // The moment: the light of an hour, the weather by name, the wind, what lies on the land and how the sea stands. A game keeps
 // a `State` and settles it once a frame (`now`); every question that depends on the moment takes the `Now` it gives.
+import type { V2 } from '../geom';
 import type { Model } from '../model';
 import { EARTH } from './heavens';
 import { daylight } from './light';
 import { lyingOf } from './lying';
-import type { Now, State, Weather } from './types';
+import type { Now, State, Weather, Wind } from './types';
 import { swellOf } from './waves';
 import { weatherAt, WEATHERS } from './weather';
 import { windOf } from './wind';
@@ -37,6 +38,8 @@ export function now(model: Model, s: State): Now {
   const wind = windOf(model, s);
   return { state: s, light: daylight(model, s), wind, lying: lyingOf(model, s), swell: swellOf(model, wind) };
 }
+/** Where the clouds are some seconds later. */
+export const blown = ({ to, speed, drift: [x, z] }: Wind, seconds: number): V2 => [x + to[0] * speed * seconds, z + to[1] * speed * seconds];
 export interface AdvanceOptions {
   /** Hours of the day that go by in a second of the game; left out, as fast as real ones. */
   hoursPerSecond?: number;
@@ -46,5 +49,5 @@ export interface AdvanceOptions {
 /** The state some seconds later: the clock, the hour and the day go on, and the air by as much as the wind has blown. */
 export function advance(model: Model, s: State, seconds: number, o: AdvanceOptions = {}): State {
   const hours = s.hour + seconds * (o.hoursPerSecond ?? 24 / ((model.heavens ?? EARTH).hours * 3600)), days = Math.floor(hours / 24), hour = hours - days * 24, day = s.day + days, wind = windOf(model, s);
-  return { ...s, time: s.time + seconds, hour, day, run: wind.run + wind.speed * seconds, ...(o.wander ? { weather: weatherAt(model, day, hour) } : {}) };
+  return { ...s, time: s.time + seconds, hour, day, run: wind.run + wind.speed * seconds, drift: blown(wind, seconds), ...(o.wander ? { weather: weatherAt(model, day, hour) } : {}) };
 }

@@ -199,7 +199,14 @@ So a game that wants the paintings by day sets the sun about 20 to 30 degrees hi
 
 ## Numbers
 
-Ground, water and sky of the same place, eye and hour, drawn by the same renderer. (The Vulkan renderer draws no plants for the other looks yet, so plants are left out of `faceted` here: `view --land`.) World `medieval`, 960 x 640, quality `medium`, in software (llvmpipe): these times say how the looks compare here, and nothing of a handheld. All were measured one after another in one go with nothing else running, `faceted` twice each (the mean is given), "before" by a build of e78a460.
+**With everything on the land**, since `main` draws plants for the other looks: `hills/3` at 17 h as [a game asks for it by name](SHARED.md), 640 x 400, quality `low`, in software:
+
+| Look | Triangles | Draw calls | Shadows, ms | Ground and what stands on it, ms | Whole frame, ms | On the card, MB | All there after, s |
+|---|---|---|---|---|---|---|---|
+| `real` | 833,919 | 293 | 19.9 | 318.8 | 338.9 | 410 | 38.7 |
+| **`faceted`** | **92,732** | **16** | **10.2** | **79.3** | **87.7** | **96** | **2.7** |
+
+**Ground alone.** Ground, water and sky of the same place, eye and hour, drawn by the same renderer. (This was measured before that renderer drew plants for the other looks, so plants are left out of `faceted` here: `view --land`.) World `medieval`, 960 x 640, quality `medium`, in software (llvmpipe): these times say how the looks compare here, and nothing of a handheld. All were measured one after another in one go with nothing else running, `faceted` twice each (the mean is given), "before" by a build of e78a460.
 
 | Place | Look | Triangles | Draw calls | Ground pass, ms | Whole frame, ms |
 |---|---|---|---|---|---|
@@ -223,7 +230,7 @@ So the ground costs 2.0 to 2.2 times what it did and is still 3.6 to 8 times as 
 
 *Since then* (smaller triangles, paint in a channel of its own, the sky lit triangle by triangle; both builds in turn, two runs each): the ground pass takes 2 to 6 % longer than with the cloth of 054f05b, the whole frame 0 to 5 %, with plants the same.
 
-With plants, rocks and shadows, before and now (one run each): `hills/3` 163 → 286 ms, `meadow/2` 272 → 424, `highlands/2` 80 → 129. There is no other look to measure that against in this renderer.
+With plants, rocks and shadows, before and now (one run each): `hills/3` 163 → 286 ms, `meadow/2` 272 → 424, `highlands/2` 80 → 129. 
 
 By size of the picture (`hills/3`, ground pass): 480 x 320 11.1 → 20.7 ms, 960 x 640 21.7 → 46.1, 1920 x 1280 56.3 → 116.1.
 
@@ -298,7 +305,7 @@ npm run native
 
 ## Open
 
-- **The other looks.** After taking `main` in (26 December), `real` and `natural` were drawn by this branch and by `main` in the same five moments (day, dusk, rain at falls, snow, a lamp by night): not one pixel differs. The looks that only three.js draws were not drawn again; nothing in `src/three`, `src/sky` or `src/paint` differs from `main` as it was taken in, and of the 2631 fingerprints it had, one is another: the list of looks, which has a new name in it.
+- **The other looks**, after `main` (689491f) was taken in with its plants, its sky and its newer shared files. Of the 2,957 fingerprints that `main` has, all are here and one is another: the list of looks, which has a new name in it. `src/three`, `src/sky`, `src/paint`, `native/vulkan/flex` and the compiled shaders of the other looks are `main`'s byte for byte. `main` and this branch, each built here, drew ten scenes in `real` and `natural` with everything on them (day, dusk with grass trodden down, rain, snow, storm, night with a moon, dunes under clouds that are marched through, at `low`; a canyon at `medium`), and the ten pictures are the same byte for byte. All tests passed (902), and the C++ core gives all 3,735 fingerprints. **Not done here:** anything on a graphics card; the qualities `high` and `ultra`; a lamp by night in `real`, which took `main` itself longer than its three minutes in software (before `main` had plants it was drawn, and was the same); the looks that only three.js draws, whose code is `main`'s.
 - In three.js `faceted` is still drawn by the parts of the other looks: its plants and rocks are its own (their new closed crowns as well), its ground, water and sky are not, and it has no cloth: its triangles are as large there as they were, and plain.
 - Seen from under water nothing is different.
 - Falls are cut once, when a place is begun: works that are dug under one while a game runs do not change it.

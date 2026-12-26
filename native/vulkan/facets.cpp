@@ -1,6 +1,6 @@
 #include "facets.h"
 #include "facet_shaders.h"
-#include "moment.h"
+#include "flexenv_kit.h"
 #include <cmath>
 #include <algorithm>
 #include <cstring>
@@ -10,10 +10,9 @@
 
 namespace flexenv {
 using namespace flex;
+using namespace kit;
 namespace {
 
-constexpr VkImageLayout READ = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, TAKES = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, NEW = VK_IMAGE_LAYOUT_UNDEFINED;
-constexpr VkPipelineStageFlags LOOKS = VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, SENDS = VK_PIPELINE_STAGE_TRANSFER_BIT;
 constexpr uint64_t BEGIN = 1, HILLS = 2, GROUND = 1ull << 62, PLOT = 1ull << 61, THING = 1ull << 60;
 /** To how many of its own squares from the eye a level of ground is drawn: a square is seen as wide everywhere, between this and twice as much. */
 constexpr float FAR_SQUARES = 24;

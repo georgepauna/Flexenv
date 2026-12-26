@@ -14,7 +14,9 @@ Wind windOf(const Model& model, const State& s) {
   // (a storm is a storm in a calm country too: what is over the usual counts partly by itself)
   const Blows& c = model.climate.wind;
   const double k = s.weather.wind, own = c.speed * k + max(0, k - 1) * (4 - c.speed * 0.5), speed = s.wind ? s.wind->speed : model.heavens && model.heavens->air == 0 ? 0 : max(0, own);
-  return {.to = s.wind ? s.wind->to : c.to, .speed = speed, .gusts = s.weather.gusts, .run = orElse(s.run, speed * s.time)};
+  const V2 to = s.wind ? s.wind->to : c.to;
+  const double run = orElse(s.run, speed * s.time);
+  return {.to = to, .speed = speed, .gusts = s.weather.gusts, .run = run, .drift = s.drift ? *s.drift : V2{to[0] * run, to[1] * run}};
 }
 double gustAt(const Wind& wind, double x, double z) {
   const V2& to = wind.to;

@@ -68,7 +68,7 @@ export function stampOf(folder = HERE) {
   return { stamp, files, wrong };
 }
 
-const FINISH = ['whole.vert', 'keep.frag', 'hollow.frag', 'down.frag', 'up.frag', 'eye.frag', 'last.frag'].map((f) => [`flex_${f.replace('.', '_')}`, `flex_${f}`]);
+const FINISH = ['whole.vert', 'keep.frag', 'hollow.frag', 'down.frag', 'up.frag', 'eye.frag', 'soft.frag', 'round.frag', 'last.frag'].map((f) => [`flex_${f.replace('.', '_')}`, `flex_${f}`]);
 FINISH.push(['flex_keep_many_frag', 'flex_keep.frag', '-DMANY'], ['flex_keep_ink_frag', 'flex_keep.frag', '-DINK'], ['flex_keep_ink_many_frag', 'flex_keep.frag', '-DINK', '-DMANY']);
 const SHADERS = 'flex_finish_shaders.h';
 /** What is not as it should be in such a folder, or nothing. */

@@ -2,22 +2,20 @@
 // stars, the moon and other bodies, northern lights and clouds; and the lamps of the moment. All of it is drawn behind
 // everything else, at no distance, so a game's camera may see as far or as near as it likes.
 import * as THREE from 'three';
-import { rng } from '../rng';
-import type { P3 } from '../geom';
 import { skyLights } from '../paint/clouds';
-import { capped, SKY_GLSL, starsTurn, type Daylight } from '../sky';
+import { skyTold, starField, type BodyTold } from '../paint/sky';
+import { SKY_GLSL } from '../sky';
 import { AIR_GLSL } from './air';
 import { cloudsView, cloudUniforms, FLASH_GLSL, type Clouds } from './clouds';
-import { eyeOf, tallOf, type Frame, type Piece, type Stage } from './types';
+import { eyeOf, tallOf, type Frame, type Piece, type Quality, type Stage } from './types';
 
-const UP = new THREE.Vector3(0, 1, 0);
 const V = (): { value: THREE.Vector3 } => ({ value: new THREE.Vector3() });
 /** Drawn at the far end of everything, and turned with the eye but never moved by it. A camera without perspective looks one way only, which is no sky: it is shown what one with a common lens would see. */
-const FAR_GLSL = `vec4 lensed(vec3 v) { return isOrthographic ? vec4(v.x * 2.0 * projectionMatrix[0][0] / projectionMatrix[1][1], v.y * 2.0, -v.z - 0.02, -v.z) : projectionMatrix * vec4(v, 1.0); }
+export const FAR_GLSL = `vec4 lensed(vec3 v) { return isOrthographic ? vec4(v.x * 2.0 * projectionMatrix[0][0] / projectionMatrix[1][1], v.y * 2.0, -v.z - 0.02, -v.z) : projectionMatrix * vec4(v, 1.0); }
 vec4 farAway(vec3 way) { return lensed(mat3(viewMatrix) * way).xyww; }`;
-const OUT_GLSL = '#include <tonemapping_fragment>\n#include <colorspace_fragment>';
+export const OUT_GLSL = '#include <tonemapping_fragment>\n#include <colorspace_fragment>';
 /** What is left of a light from the far end of the sky, after the haze of the moment. */
-const CLEAR_GLSL = 'vec3 past(vec3 w) { vec3 p = cameraPosition + vec3(w.x, max(w.y, 0.0), w.z) * 1e6; return throughAir(vec3(1.0), p) - throughAir(vec3(0.0), p); }';
+export const CLEAR_GLSL = 'vec3 past(vec3 w) { vec3 p = cameraPosition + vec3(w.x, max(w.y, 0.0), w.z) * 1e6; return throughAir(vec3(1.0), p) - throughAir(vec3(0.0), p); }';
 
 /** Rows close together at the horizon, where the colour of the sky changes most. */
 function domeShape(): THREE.BufferGeometry {
@@ -40,7 +38,9 @@ void main() {
   airAlong(w, uTo[0], uLight[0], vRay, vMist, vEven); airAlong(w, uTo[1], uLight[1], vRay2, vMist2, vEven2);
   gl_Position = farAway(position);
 }`;
-const DOME_FRAGMENT = /* glsl */ `${AIR_GLSL}${SKY_GLSL}${FLASH_GLSL}
+/** Steps up through the northern lights: they are most of a frame on a card for the hand. */
+export const foldsOf = (q: Quality): number => (q.texture <= 128 ? 8 : q.texture <= 256 ? 12 : 18);
+export const DOME_FRAGMENT = /* glsl */ `${AIR_GLSL}${SKY_GLSL}${FLASH_GLSL}
 uniform vec3 uTo[2]; uniform vec3 uZenith, uHorizon, uGlow; uniform vec4 uNight; uniform mat3 uStarry; uniform float uTime;
 varying vec3 vWay, vRay, vMist, vEven, vRay2, vMist2, vEven2;
 float speck(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
@@ -91,15 +91,15 @@ vec3 curtains(vec3 w, float start) {
   // northern lights: folds of a sheet that hangs from a hundred to three hundred km up, green below, red and violet above
   if (w.y < 0.03) return vec3(0.0);
   vec3 sum = vec3(0.0); float north = uNight.z;
-  for (int i = 0; i < 18; i++) {
-    float f = (float(i) + start) / 18.0, h = 95.0 + 190.0 * f * f, y = 6360.0 * w.y, t = sqrt(y * y + 12720.0 * h + h * h) - y; vec2 p = vec2(w.x, w.z * north) * t;
+  for (int i = 0; i < FOLDS; i++) {
+    float f = (float(i) + start) / float(FOLDS), h = 95.0 + 190.0 * f * f, y = 6360.0 * w.y, t = sqrt(y * y + 12720.0 * h + h * h) - y; vec2 p = vec2(w.x, w.z * north) * t;
     p.y += 420.0;
     float bend = texture2D(uCloudMap, vec2(p.x / 2600.0 + uTime * 0.0006, 0.31)).a * 420.0 + texture2D(uCloudMap, vec2(p.x / 760.0 - uTime * 0.0011, 0.72)).a * 130.0 - 275.0, d1 = p.y - bend, d2 = p.y - bend * 1.4 + 210.0, d3 = p.y - bend * 0.7 - 260.0;
     float rays = 0.35 + 0.65 * texture2D(uCloudMap, vec2(p.x / 330.0 + uTime * 0.002, 0.5)).r, sheet = exp(-abs(d1) / 11.0) + 0.6 * exp(-abs(d2) / 15.0) + 0.35 * exp(-abs(d3) / 20.0);
     vec3 hue = mix(mix(vec3(0.12, 1.0, 0.42), vec3(0.1, 0.75, 0.62), smoothstep(0.1, 0.45, f)), vec3(0.62, 0.16, 0.6), smoothstep(0.35, 0.95, f));
     sum += hue * sheet * rays * exp(-3.2 * f) * smoothstep(0.0, 0.05, f);
   }
-  return sum * 0.075 * smoothstep(0.03, 0.16, w.y) * uNight.y;
+  return sum * 1.35 / float(FOLDS) * smoothstep(0.03, 0.16, w.y) * uNight.y;
 }
 #endif
 void main() {
@@ -114,20 +114,11 @@ ${OUT_GLSL}
   if (linearToOutputTexel(vec4(0.25)).r > 0.4) gl_FragColor.rgb += (dots - 0.5) / 255.0;
 }`;
 
-/** Two thousand stars, thicker along the milky way: a place, how bright, how warm its light, and when it twinkles. */
 function starShape(): THREE.BufferGeometry {
-  const r = rng(20011), n = 2400, at = new Float32Array(n * 3), of = new Float32Array(n * 3), pole = new THREE.Vector3(-0.8677, 0.456, 0.1981), v = new THREE.Vector3();
-  for (let i = 0; i < n; i++) {
-    do v.set(r.range(-1, 1), r.range(-1, 1), r.range(-1, 1)); while (v.lengthSq() > 1 || v.lengthSq() < 0.01);
-    v.normalize();
-    if (i % 3 === 0) v.addScaledVector(pole, -v.dot(pole) * r.range(0.75, 1)).normalize();
-    v.toArray(at, i * 3);
-    // (for every star of one size there are three of the next)
-    of.set([Math.pow(r() + 0.0012, -0.62) * 0.018, r(), r()], i * 3);
-  }
+  const { at, of } = starField();
   return new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(at, 3)).setAttribute('star', new THREE.BufferAttribute(of, 3));
 }
-const STARS_VERTEX = /* glsl */ `${AIR_GLSL}${FAR_GLSL}${CLEAR_GLSL}
+export const STARS_VERTEX = /* glsl */ `${AIR_GLSL}${FAR_GLSL}${CLEAR_GLSL}
 attribute vec3 star; uniform mat3 uTurn; uniform vec4 uNight; uniform vec4 uHidden[4]; uniform float uTime, uPixels; varying vec3 vColor; varying float vSoft;
 void main() {
   vec3 w = uTurn * position; float shown = uNight.x * smoothstep(0.0, 0.22, w.y + 0.02);
@@ -139,11 +130,11 @@ void main() {
   vColor *= bright * (size < 1.4 ? size * size / 1.96 : 1.0) * STAR_LIGHT * past(w); gl_PointSize = max(size, 1.4) + 1.0; vSoft = gl_PointSize;
   gl_Position = shown > 0.002 ? farAway(w) : vec4(2.0, 2.0, 2.0, 1.0);
 }`;
-const STARS_FRAGMENT = `varying vec3 vColor; varying float vSoft; void main() { float d = length(gl_PointCoord - 0.5) * vSoft; gl_FragColor = vec4(vColor * smoothstep(vSoft * 0.5, vSoft * 0.5 - 1.2, d), 1.0);\n${OUT_GLSL}\n}`;
+export const STARS_FRAGMENT = `varying vec3 vColor; varying float vSoft; void main() { float d = length(gl_PointCoord - 0.5) * vSoft; gl_FragColor = vec4(vColor * smoothstep(vSoft * 0.5, vSoft * 0.5 - 1.2, d), 1.0);\n${OUT_GLSL}\n}`;
 
 /** A sun, a moon or a planet: a card turned to the eye, on which a ball stands in the light it has. */
-const BODY_VERTEX = `${FAR_GLSL} uniform vec3 uAt, uRight, uUp; uniform float uSize; varying vec2 vP; varying vec3 vWay; void main() { vP = position.xy * CARD; vWay = normalize(uAt + (uRight * vP.x + uUp * vP.y) * uSize); gl_Position = farAway(uAt + (uRight * vP.x + uUp * vP.y) * uSize); }`;
-const BODY_FRAGMENT = /* glsl */ `${AIR_GLSL}${CLEAR_GLSL}
+export const BODY_VERTEX = `${FAR_GLSL} uniform vec3 uAt, uRight, uUp; uniform float uSize; varying vec2 vP; varying vec3 vWay; void main() { vP = position.xy * CARD; vWay = normalize(uAt + (uRight * vP.x + uUp * vP.y) * uSize); gl_Position = farAway(uAt + (uRight * vP.x + uUp * vP.y) * uSize); }`;
+export const BODY_FRAGMENT = /* glsl */ `${AIR_GLSL}${CLEAR_GLSL}
 uniform vec3 uAt, uRight, uUp, uColor, uLamp; uniform float uBright; uniform sampler2D uCloudMap; varying vec2 vP; varying vec3 vWay;
 void main() {
   float r = length(vP), e = fwidth(r); vec3 c = vec3(0.0); float lies = smoothstep(-0.03, 0.02, vWay.y), whole = 0.0;
@@ -214,7 +205,7 @@ export function skyView(stage: Stage): Piece {
     return m;
   };
   let domes: THREE.Mesh[] = [], stars!: THREE.Points, cover: Clouds | undefined, bodies: { mesh: THREE.Mesh; own: Record<string, THREE.IUniform>; id: string }[] = [];
-  const domeOf = (night: boolean): THREE.ShaderMaterial => material({ side: THREE.DoubleSide, vertexShader: DOME_VERTEX, fragmentShader: DOME_FRAGMENT, defines: { MANNER: manner(), ...(night ? { NIGHT: 1 } : {}) } });
+  const domeOf = (night: boolean): THREE.ShaderMaterial => material({ side: THREE.DoubleSide, vertexShader: DOME_VERTEX, fragmentShader: DOME_FRAGMENT, defines: { MANNER: manner(), ...(night ? { NIGHT: 1, FOLDS: foldsOf(stage.quality) } : {}) } });
   const build = (): void => {
     for (const m of mats) m.dispose();
     mats.clear(), cover?.dispose(), [...domes, stars, ...bodies.map((b) => b.mesh)].forEach((o) => o && object.remove(o)), (bodies = []);
@@ -225,7 +216,7 @@ export function skyView(stage: Stage): Piece {
     cover = cloudsView(stage, object, u, clouds, shapes.dome, FAR_GLSL, first + 5);
   };
   build();
-  const dressBody = (b: Daylight['bodies'][number], i: number): (typeof bodies)[number] => {
+  const dressBody = (b: BodyTold, i: number): (typeof bodies)[number] => {
     const kind = b.kind === 'sun' ? 0 : b.kind === 'moon' ? 1 : 2, own = { uAt: V(), uRight: V(), uUp: V(), uColor: V(), uLamp: V(), uSize: { value: 0.01 }, uBright: { value: 1 } };
     // (light added to the sky behind it, but for the face of a sun, which hides it: orange on blue would be pink)
     const m = material({ blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, uniforms: { ...u, ...own }, vertexShader: BODY_VERTEX, fragmentShader: BODY_FRAGMENT, side: THREE.DoubleSide, defines: { KIND: kind, MANNER: manner(), CARD: kind === 0 && !manner() ? '22.0' : b.rings ? '2.6' : kind === 0 ? '2.2' : '1.1', ...(b.rings ? { RINGS: 1 } : {}) } });
@@ -240,48 +231,31 @@ export function skyView(stage: Stage): Piece {
   object.add(sun, sun.target, sky);
   if ((stage.land.model.heavens?.bodies.filter((b) => b.kind === 'sun').length ?? 1) > 1) object.add(second, second.target);
 
-  const quat = new THREE.Quaternion(), m4 = new THREE.Matrix4(), pole = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3();
   return {
     object,
     update(f: Frame) {
       eyeOf(f, stage.air.uniforms.uStands.value);
-      const { light: l, state } = f.now, s = l.sky, set = (x: { value: THREE.Vector3 }, v: readonly number[]): THREE.Vector3 => x.value.set(v[0], v[1], v[2]), model = stage.land.model, lamps = skyLights(f.now);
+      const { light: l } = f.now, s = l.sky, set = (x: { value: THREE.Vector3 }, v: readonly number[]): THREE.Vector3 => x.value.set(v[0], v[1], v[2]), model = stage.land.model, lamps = skyLights(f.now);
       for (let i = 0; i < 2; i++) u.uTo.value[i].set(...lamps.to[i]), u.uLight.value[i].set(...lamps.light[i]);
       set(u.uSkyRay, s.ray), set(u.uSkyMie, s.mie), set(u.uSkyLost, s.lost), set(u.uSkyNight, s.night), set(u.uSkyEdge, s.edge), u.uSkyMore.value.set(s.ozone, s.gain, s.own?.low ?? 0, s.own ? 1 : 0), (u.uSkyMost.value = s.most);
       if (s.own) set(u.uOwnDay, s.own.day), set(u.uOwnEdge, s.own.edge), set(u.uOwnDusk, s.own.dusk);
-      // a picture laid out plainly shows nothing over white, and an orange that is brighter than that would come out yellow
-      // (and where a look keeps shade lighter than it is, under a shut sky that is everything but the sky: it is kept so too, or snow would glow under slate)
-      const lift = 1 + 0.5 * stage.air.uniforms.uMore.value.x * (model.heavens?.air === 0 ? 0 : THREE.MathUtils.smoothstep(state.weather.cloud, 0.42, 1)), shown = (c: P3): P3 => { const up: P3 = [c[0] * lift, c[1] * lift, c[2] * lift]; return stage.look.tone === 'plain' ? capped(up, 1.02 / l.expose) : up; }, { uFogColor, uFogGlow } = stage.air.uniforms;
-      uFogColor.value.set(...shown(l.fog.color)), uFogGlow.value.set(...shown(l.glow));
-      set(u.uZenith, shown(l.zenith)), set(u.uHorizon, shown(l.horizon)), set(u.uGlow, shown(l.glow)), set(u.uCloudLit, shown(l.cloud.lit)), set(u.uCloudShade, shown(l.cloud.shade)), set(u.uCloudHigh, shown(l.cloud.high)), set(u.uFrom, l.to);
-      u.uNight.value.set(l.stars * (model.heavens?.air === 0 ? Math.pow(5 / l.expose, 0.8) : 1), l.aurora, model.climate.latitude < 0 ? -1 : 1, l.night ? 0 : Math.min(1, Math.max(...l.sun) * 6));
+      const t = skyTold(model, stage.look, f.now, stage.air.uniforms.uMore.value.x), [x, y, z] = t.turn;
+      stage.air.uniforms.uFogColor.value.set(...t.fog), stage.air.uniforms.uFogGlow.value.set(...t.glow);
+      set(u.uZenith, t.zenith), set(u.uHorizon, t.horizon), set(u.uGlow, t.glow), set(u.uCloudLit, t.lit), set(u.uCloudShade, t.shade), set(u.uCloudHigh, t.high), set(u.uFrom, l.to), u.uNight.value.set(...t.night);
       const night = l.stars > 0.01 || l.aurora > 0;
       (domes[0].visible = !night), (domes[1].visible = night);
       stars.visible = l.stars > 0.01;
-      quat.set(...starsTurn(model, state)), turn.uTurn.value.setFromMatrix4(m4.makeRotationFromQuaternion(quat)), turn.uStarry.value.copy(turn.uTurn.value).transpose(), pole.set(0, 1, 0).applyQuaternion(quat);
+      turn.uTurn.value.set(x[0], y[0], z[0], x[1], y[1], z[1], x[2], y[2], z[2]), turn.uStarry.value.copy(turn.uTurn.value).transpose();
       const pixel = tallOf(f.camera) / f.size[1];
       (size.uPixel.value = pixel), (size.uPixels.value = f.size[1] / 900);
 
-      // suns, moons and planets, drawn larger than they are: on a screen the true moon is a crumb
-      if (l.bodies.length !== bodies.length || l.bodies.some((x, i) => x.id !== bodies[i].id)) bodies.forEach((x) => object.remove(x.mesh)), (bodies = l.bodies.map(dressBody));
-      const big = [1.7, 3, 4.2][manner()];
-      l.bodies.forEach((x, i) => {
-        const { own, mesh } = bodies[i], at = set(own.uAt as { value: THREE.Vector3 }, x.to), wide = Math.tan(((x.size * (x.size > 4 ? 1 : x.kind === 'sun' ? big : big * 1.3)) / 360) * Math.PI);
-        mesh.visible = x.to[1] > -0.03 - wide * 2.6;
-        a.crossVectors(model.heavens?.bodies[i]?.fixed ? UP : pole, at).normalize(), b.crossVectors(at, a), own.uRight.value.copy(a).negate(), own.uUp.value.copy(b), (own.uSize.value = wide), set(own.uColor as { value: THREE.Vector3 }, x.color);
-        const lamp = l.bodies.find((y) => y.kind === 'sun');
-        if (lamp) set(own.uLamp as { value: THREE.Vector3 }, lamp.to);
-        own.uBright.value = x.kind === 'sun' ? (manner() ? 1.25 / l.expose : 6) : 0.16 / Math.pow(l.expose, 0.2);
-        if (x.kind === 'sun') {
-          // (of the colour its light has when it is through the air; what has no light any more is behind cloud or under the hills)
-          const beam = lamp === x || !l.others.length ? l.sun : l.others[0].sun, most = Math.max(...beam);
-          own.uColor.value.set(...beam).multiplyScalar(Math.min(1, most * 4 + 0.05) / Math.max(most, 0.02));
-        }
-        if (i < 4) u.uHidden.value[i].set(...x.to, x.kind === 'sun' ? 2 : Math.cos(Math.atan(wide)));
+      if (t.bodies.length !== bodies.length || t.bodies.some((b, i) => b.id !== bodies[i].id)) bodies.forEach((b) => object.remove(b.mesh)), (bodies = t.bodies.map(dressBody));
+      t.bodies.forEach((b, i) => {
+        const { own, mesh } = bodies[i], put = (k: string, v: readonly number[]): THREE.Vector3 => set(own[k] as { value: THREE.Vector3 }, v);
+        (mesh.visible = b.seen), put('uAt', b.to), put('uRight', b.right), put('uUp', b.up), put('uColor', b.color), put('uLamp', b.lamp), (own.uSize.value = b.size), (own.uBright.value = b.bright);
       });
-
-      const w = state.weather, open = model.heavens?.air === 0 ? 0 : 1 - THREE.MathUtils.smoothstep(w.cloud, 0.8, 1);
-      u.uHigh.value.set(open * (0.35 + 0.5 * THREE.MathUtils.smoothstep(w.cloud, 0, 0.5)), open * 0.8 * THREE.MathUtils.smoothstep(w.cloud, 0.05, 0.6), 1 / THREE.MathUtils.clamp(w.sight / 700, 6, 70), 0), cover!.update(f);
+      t.hidden.forEach((h, i) => u.uHidden.value[i].set(...h));
+      u.uHigh.value.set(...t.veils, 0), cover!.update(f);
       sun.color.setRGB(...l.sun), sky.color.setRGB(...l.above), sky.groundColor.setRGB(...l.below);
       sun.target.position.copy(f.camera.position), sun.position.set(...l.to).multiplyScalar(500).add(f.camera.position);
       if (second.parent) second.color.setRGB(...(l.others[0]?.sun ?? [0, 0, 0])), second.target.position.copy(f.camera.position), second.position.set(...(l.others[0]?.to ?? l.to)).multiplyScalar(500).add(f.camera.position);

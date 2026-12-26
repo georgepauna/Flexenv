@@ -71,6 +71,8 @@ function ofLand(land: string, q: LandAsk): Case[] {
     // (the finest, which has blades of grass; the next, where there is water; one far out; one over the edge)
     ...[tile(env.finestOf(l), [0, 0]), tile(1, near.find((t) => env.waterFacets(l, tile(1, t).tile).index.length) ?? [0, 0]), tile(3, [-1, 0]), tile(4, [1, -1]), tile(2, [Math.ceil(half / (16 * env.facetStep(l, 2))), 0])].map((t) => to('facetland', t)), to('facetfalls', {}),
     ...env.LAYERS.flatMap((layer) => some(3, near.map(([px, pz]) => to('strew', { layer, px, pz })), (s: { count: number }) => s.count > 0)),
+    ...(['trees', 'under', 'rocks', 'stones'] as const).flatMap((layer) => [[0, 0], [-1, 0], [edge * side >= 64 ? Math.round(half / 64) : 1, 0]].map(([px, pz]) => to('own', { layer, px, pz }))),
+    ...(['grass', 'small'] as const).flatMap((layer) => [[0, 0, 5], [-1, 0, 14], [-1, -1, 0]].map(([px, pz, square], i) => to('tufts', { layer, px, pz, square, o: { blades: i === 1, thick: [0.6, 1, 0.25][i] } }))),
     ...[{ day: 172, hour: 12, weather: 'fair', time: 100 }, { day: 15, hour: 9, weather: 'snow', time: 5000, tide: 0.5 }, { day: 300, hour: 18, weather: 'storm', time: 77.5, flood: 0.3 }].map((state) => to('moment', { state, seed: 2, count: 400 })),
     to('derive', {}), to('solids', { rect: [-60, -60, 60, 60] }), to('heightfield', tile(0, [-2, 1])),
     // (the longest to make, and the same rules in all)
@@ -94,6 +96,8 @@ function asked(lands: Prints['lands']): Case[] {
   for (const place of ['hills', 'jungle', 'dunes', 'icefield']) put('weather', { request: { place, seed: 1 }, days: 120, every: 3 });
   Object.keys(env.WEATHERS).forEach((weather, i) => put('now', { request: { place: 'coast', seed: 1 }, state: { day: (i * 53) % 365, hour: (i * 7) % 24, weather, time: i * 41 } }));
   Object.keys(env.HEAVENS).forEach((heavens, i) => put('now', { request: { place: 'craters', heavens, seed: 1 }, state: { day: i * 30, hour: 8 + (i % 3) * 5, weather: 'clear', time: 0 } }));
+  put('clouds', {});
+  Object.keys(env.HEAVENS).forEach((heavens, i) => [3, 7.2, 13, 19.5].forEach((hour, k) => put('sky', { request: { place: ['coast', 'craters', 'moor'][(i + k) % 3], heavens, seed: 1 }, state: { day: i * 41 + k * 90, hour, weather: Object.keys(env.WEATHERS)[(i * 5 + k * 3) % Object.keys(env.WEATHERS).length], time: k * 900 }, ...(k % 2 ? { goes: 37.5 } : {}) })));
   for (const [land, q] of Object.entries(lands)) out.push(...(q.cell ? [{ of: 'land', land, ask: {} }] : ofLand(land, q)));
   env.SPECIES.forEach(({ id: species }, i) => {
     put('plantOf', { species });
@@ -119,6 +123,9 @@ function asked(lands: Prints['lands']): Case[] {
     for (const lod of [0, 1, 2]) put('rock', { ...q, variant: (i + k + lod) % env.ROCK_VARIANTS, lod, look: 'natural' });
     for (const [n, look] of ['real', 'ink', 'toon', 'lowpoly'].entries()) put('rock', { ...q, variant: (i + k + n) % env.ROCK_VARIANTS, lod: n % 2, look });
   }));
+  const fine: env.Fineness[] = [[0, 18, 70, 500, 18, 0.25, 250], [25, 70, 200, 1600, 45, 0.6, 1200], [80, 200, 520, 5000, 110, 1, 4000]].map(([a, b, c, far, grass, thick, calls]) => ({ plants: [a, b, c], far, grass, thick, calls }));
+  for (const { layer, id: kind } of [...env.SPECIES, ...env.ROCKS]) put('things', { layer, kind, fine });
+  put('coats', { kinds: ['matte', 'leaf', 'glass', 'ice', 'water', 'glow', 'metal', 'ground'], pictures: [null, 'grass', 'round'], turns: Array.from({ length: 16 }, (_, b) => [0, 1, 2, 3].map((i) => (b & (1 << i) ? '#ffffff' : null))), years: Array.from({ length: 33 }, (_, k) => k / 8) });
   for (const id of env.SURFACE_IDS) put('surface', { id, size: 64, style: 'real' }), ['painted', 'ink', 'flat'].forEach((style) => put('surface', { id, size: 32, style }));
   for (const shape of env.LEAF_SHAPES) for (const style of ['real', 'painted', 'ink', 'flat']) put('leaf', { shape, size: 64, style });
   // (a tile may be chosen for two reasons)

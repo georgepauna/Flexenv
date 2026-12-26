@@ -515,6 +515,7 @@ One clock, numbers alone: a `State` is plain JSON, and what a server sends.
 | `day`, 0 to 365 | the season, the sun's height, the snow line | |
 | `weather`, a word of `WEATHERS` or the numbers of one | cloud, rain, sight, wind | the wind and the wet of clothes, if the game wants them |
 | `time`, seconds | waves and gusts are the same on every machine with the same `time` and `run` | |
+| `drift`, metres east and south | how far the wind has carried the clouds: the same `drift`, the same clouds overhead. `advance` carries it on; left out, it follows from `time` and the wind | |
 
 `now(land.model, state)` settles a state into a `Now`, once a frame, and every question on this page that takes one means that. `advance(model, state, seconds, { hoursPerSecond, wander })` is the state some seconds later.
 

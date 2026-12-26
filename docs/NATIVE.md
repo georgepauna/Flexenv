@@ -23,7 +23,7 @@ It is C++20 as one writes it by hand, in `native/src`: a file for each file of `
 
 **One land for all who ask.** A land is made once, by whichever thread has the time (`hold(model, true)`), and handed on: `made(place)` gives it, `hold(made)` holds it on another thread, `bring(place, made)` puts it under a place that was held without one, and the view takes it instead of a model. All of them read the same heights and rivers and may do so at the same time; it stays until the last lets go of it. Without a view and without a graphics card it is the same land. A view that was given a model makes the land itself: `ready()` says when, and from then on `heightOver(view.place(), x, z)` answers.
 
-GCC 13 and MSVC 19.44 on Windows, Clang 14 on Linux and the Clang of Android's NDK 29 for a 64-bit ARM build it. The first three give all 2,631 fingerprints, each on its processor; the ARM one gave the 2,518 there were before ore, and the 113 of ore have not been asked of it yet. On Windows `npm run native` builds with Ninja, where Visual Studio's tools have brought it along: with nothing changed that is known in a fifth of a second, and a changed file is compiled in four. Whatever the compiler, `-ffp-contract=off` (`/fp:precise`) belongs to it: `CMakeLists.txt` sets it for the library, and a build of one's own has to.
+GCC 13 and MSVC 19.44 on Windows, Clang 14 on Linux and the Clang of Android's NDK 29 for a 64-bit ARM build it, and all of them give the 2,660 fingerprints, each on its processor. On Windows `npm run native` builds with Ninja, where Visual Studio's tools have brought it along: with nothing changed that is known in a fifth of a second, and a changed file is compiled in four. Whatever the compiler, `-ffp-contract=off` (`/fp:precise`) belongs to it: `CMakeLists.txt` sets it for the library, and a build of one's own has to.
 
 | In `native/` | |
 |---|---|
@@ -67,22 +67,26 @@ npm run native -- view picture.png --place island/2 --eye -402,294 --up 1.7 --wa
 
 draws a place without a window and says what it cost; what else it can be told stands at the top of `vulkan/test/view.cpp`. `--check` has Vulkan's validation look on, `--bare` leaves the ground out, and `--counts` prints what the driver tells of each pipeline, where it can: instructions, registers, how busy the card can be with it. How a game draws a place in a frame of its own stands at the top of `vulkan/flexenv_view.h`.
 
-**What there is**: the ground with its surfaces, woods from afar, snow, wet and the shade of far hills and clouds on it; sea, lakes, rivers and brooks with their waves, from above and from below; the sky; two suns; and the finish. Ground and water are made by threads of their own, nearest first, and what is coarser stands in until they are there.
+**What there is**: the ground with its surfaces, snow, wet and the shade of far hills and clouds on it; trees, bushes, grass, flowers, rocks and loose stones through the seasons, ore in the rocks too, with their shadows and the land's own; sea, lakes, rivers and brooks with their waves, from above and from below; the sky with its clouds, suns, moons, planets, stars and northern lights, and water that mirrors it; two suns; and the finish. Ground and water are made by threads of their own, nearest first, and what is coarser stands in until they are there.
 
 **The land may change while it is drawn.** `View::setGone` and `View::setWorks` take the lists that `setGone` and `setWorks` take ([CONTRACT.md](CONTRACT.md#in-c-and-on-a-server)), for the view's place and for its threads. Only the ground and the water that a change touches are made anew, and
 until they are there one sees them as they were. Once all is there the picture is, point for point, that of a place that had those works from the beginning: tried in eight scenes, and after flights in which works came and went two hundred times. `--works`, `--later`, `--undo` and `--stir` of the test program do that again.
 The call takes 0.3 to 0.6 ms on the machine above and up to 2.3 ms on a handheld, and the new ground is seen some 30 to 200 ms later.
 
-**The frame's lamps light ground and water** (`flex::Frame::lamps`), by the formula and the fall-off of the buildings' material, so that a wall and the ground before it agree. A tile or a sheet of water that no lamp reaches is drawn as without them, and costs what it did. On a handheld at `phone`, 1920x1080, a lamp near by costs 0.1 to 0.3 ms, four of them 0.7 to 1 ms.
+**What grows and lies there** stands where the library's rules put it and is as the three.js view draws it, from the same shapes and the same words of the shaders: a shape with twigs and leaves near the eye, two plainer ones farther off, and past those a picture of the plant from many ways, which the view paints itself when it begins. The season is the state's: bare in winter, with snow on what looks up; blossom, leaves, their colours, and what has fallen. The wind of the state moves it all.
+- **Shadows** want one call more in a frame: `View::shade`, in the loop that fills the stage's shadow maps, before or after whatever of the game's throws one. What is near throws the shadow of its shape, a plant farther off that of its picture. How far the nearest map goes is the frame's `close`; a game that leaves it alone gets the quality's.
+- **`View::tread`** says where somebody stands or walks: grass and flowers give way there. Up to eight places at once.
+- **The same picture for the same moment**: where the eye rests and nothing is on its way any more (`Drawing::coming`), the picture is that of the state and the eye alone, point for point on one machine, whatever way one came there: held in four places after flights, with works and trees that came and went on the way, and in six scenes drawn twelve times each.
+- It is not told apart by itself: which one stands where, and what a game may do with it, says the core (`collidersIn` and `thingOf` in [CONTRACT.md](CONTRACT.md)).
+
+**The frame's lamps light ground, water and all that stands there** (`flex::Frame::lamps`), by the formula and the fall-off of the buildings' material, so that a wall and the ground before it agree. A tile or a sheet of water that no lamp reaches is drawn as without them, and costs what it did. On a handheld at `phone`, 1920x1080, a lamp near by costs 0.1 to 0.3 ms, four of them 0.7 to 1 ms.
 Held to a slab of that material which has the ground's colour by day (`--lamp` and `--slab` of the test program): under a lamp by night the two are as light as one another within 1.3 of 100 steps in the `real` look, from its foot to nine metres off; by day it is 1.7. In `natural`, whose nights are lighter on the ground, it is 1.1 as far as the lamp outshines the night.
 Water has a shader of its own for it. With a switch in the one there was, the sea was a twentieth slower on that handheld while no lamp was near.
 
 **What there is not**, though the three.js view has it:
 
-- shadows, plants, rocks and grass: the next steps;
-- clouds, sun, moon and stars in the sky, and so in the water that mirrors it. An overcast sky is blue;
-- falls, spray, wakes, rain, falling snow, and shafts of light under water;
-- looks other than `real` and `natural`, and seas of lava and tar. Both are refused, with a reason;
+- falls, spray, wakes, rain, falling snow, lightning, and shafts of light under water;
+- clouds in strokes, and looks other than `real` and `natural`, and seas of lava and tar. Both are refused, with a reason;
 - walls of ground that was built on;
 - water that sees through to its bed at `medium`. It guesses the bed by its depth at every quality, as the three.js view does at `phone`; seeing through is meant for `high` and `ultra`.
 
@@ -90,18 +94,34 @@ Water has a shader of its own for it. With a switch in the one there was, the se
 
 **Colours without a finish.** At `phone` and `low` nothing comes after the materials, and they do themselves what a finish does to colour (`frame.look`): so these are 1 to 5 of 255 off `medium`, where they used to be 6 to 16.
 
-**How like it is.** Thirteen views were held beside the three.js view's, and every place of the catalogue was drawn once. On dry land the two are 0.5 to 5 of 255 apart: hills from the ground and from above, in both looks, sand, snow, dusk under two suns. Where water fills the picture they are 4 to 23 apart, and one sees why: no clouds in it, and a bed that is guessed. The validation had nothing to say in any of them, nor while flying.
+**How like it is.** Thirteen views were held beside the three.js view's, and every place of the catalogue was drawn once. On dry land the two are 0.5 to 5 of 255 apart: hills from the ground and from above, in both looks, sand, snow, dusk under two suns. Where water fills the picture they were 4 to 23 apart before it mirrored clouds, and its bed is guessed. Twelve skies (hours, weathers, two suns, a ringed planet, a place without air) were held beside the three.js view's since, by eye: the same clouds stand in the same places. The validation had nothing to say in any of them, nor while flying.
 
-**What it costs**, 1920 × 1080 at 4 samples, on the card of [BUDGETS.md](BUDGETS.md); ms, the middle of 4,000 frames:
+**The sky.** Every quality paints the clouds of the whole sky on a sheet, a strip of it to a frame, and fades from the last sheet into the next. After a jump of the hour, the weather or the eye, and while the clock stands, it is painted at once. `high` and `ultra` march the clouds that the eye sees anew in each frame, in a picture of half the size, wherever the clock runs or the eye moves; `ViewOptions::clouds` sets the steps of that, and 0 leaves it out.
+Where everything in it stands is a function of the state. Two runs that come to a state by the same frames give the same picture, byte for byte. While the clock runs a painted cloud is a mix of two sheets, so how the frames fell shows at its edges by a hair. A view's first frame, and one whose clock has gone back, paint from the state alone.
+What a sky is painted from is the same over every place and takes a tenth of a second to make, on a thread of the view's.
+
+What the sky costs, 1920 × 1080 at 4 samples, two thirds of the picture sky, in ms of the card: what is painted beforehand, on the strong card and on that of a handheld.
+
+| | fair | grey | on a handheld: fair | grey | the whole sky at once, there |
+|---|---|---|---|---|---|
+| `phone` | 0.14 | 0.12 | 0.5 | 0.5 | 8 |
+| `low` | 0.20 | 0.17 | 1.2 | 1.3 | 29 |
+| `medium` | 0.22 | 0.18 | 1.2 | 1.3 | 29 |
+| `high` | 0.92 | 1.48 | | 17 | |
+| `ultra` | 1.75 | 2.61 | | 31 | |
+
+Laying it into the picture comes on top: 0.2 on the strong card; on the handheld 1.4 for clear air, 1.1 for the clouds before it and up to 0.5 for stars and milky way. Northern lights add nothing there that could be told from a dark night without them. The steps of `high` and `ultra` are not for a handheld: there, set `clouds` to 0 with them.
+
+**What ground, water and sky cost** without what stands on the land, 1920 × 1080 at 4 samples, on the card of [BUDGETS.md](BUDGETS.md); ms, the middle of 4,000 frames:
 
 | | hills, from 60 m: card | processor | all there after | shore of an island: card | processor | all there after |
 |---|---|---|---|---|---|---|
-| `low` | 1.0 | 0.12 | 2 s | 1.1 | 0.14 | 2 s |
-| `medium` | 1.5 | 0.22 | 2 s | 1.7 | 0.27 | 3 s |
-| `high` | 1.5 | 0.25 | 3 s | 1.8 | 0.30 | 4 s |
-| `ultra` | 2.2 | 0.22 | 4 s | 2.3 | 0.29 | 7 s |
+| `low` | 1.1 | 0.21 | 1 s | 1.1 | 0.24 | 2 s |
+| `medium` | 1.3 | 0.23 | 1 s | 1.5 | 0.25 | 2 s |
+| `high` | 2.1 | 0.26 | 2 s | 2.7 | 0.32 | 2 s |
+| `ultra` | 3.5 | 0.32 | 6 s | 4.8 | 0.28 | 6 s |
 
-These are no budgets, and not to be held against the numbers there: most of what a frame costs is not drawn yet. The card had so little to do that it went down to a fraction of its clock, so it could be faster than this.
+These are no budgets: plants, rocks and grass come on top. A fair sky is in them. The card had so little to do that it went down to a fraction of its clock, so it could be faster than this.
 
 **On a handheld.** A card for the hand draws a picture in tiles and is some thirty times weaker than that one. The ground alone, 1920 × 1080 at 4 samples, 4 m over it: ms of the card, a frame with it less a frame without it (`--bare`):
 
@@ -120,7 +140,23 @@ Before its shader was gone through with such a card in mind these were 20.7 and 
 
 **Long shaders cost by themselves.** Where the fragment shader for rock grew from 2,900 instructions to 3,000 the cliffs took 2.5 ms more at once, and lost them again when it shrank: past some length it no longer fits where that card keeps it. `low` is past it still, with its shadows. `--counts` tells how long each is.
 
-What is left: rock from its sides is half of what mountains cost. Of the 6 ms on the hills some 3 go to the edges of triangles, which 4 samples make the card work out twice: far tiles have triangles hardly larger than a point.
+**With all that stands on it**, on the same handheld, 1920 × 1080 at 4 samples, a clear summer morning, the eye 1.7 m over the ground; ms of the card / of the processor, and how long until all is there:
+
+| | a lake with trees | a wood in the highlands | a meadow before a wood |
+|---|---|---|---|
+| `phone` | 13.8 / 1.4; 4 s | 22.7 / 1.5; 5 s | 14.8 / 1.3; 4 s |
+| `low` | 27.4 / 2.0; 6 s | 42.0 / 2.1; 8 s | 30.8 / 1.9; 6 s |
+| `medium` | 53 / 3.3; 18 s | 65 / 3.3; 22 s | 60 / 2.9; 17 s |
+| `high` | 100 / 4.3; 75 s | | 117 / 3.8; 71 s |
+
+- `phone` is the quality for such a card, and `medium` and above are not: at `ultra` not all was there after two and a half minutes. In winter `phone` takes 3 ms more by the lake, for snow.
+- What a game can choose there: 2 samples take 1.8 ms less at `phone` and none 3.5 less, 1280 × 720 takes a third off.
+- **Leaves are drawn twice**: cut out of the depth first, by a short shader, and lit after that only where they are seen. A wood hides most of its own leaves. Lit at once, that wood took 31 ms at `phone` and 61 at `low`.
+- **The corners tell where in its season a leaf is** at `phone` and `low`, and not every point: two noises in space were the dearest thing in it.
+- **`centroid` is dear there.** With two of the values between corners and points marked so, every shader that read them was half as slow again. What runs past the edge of a triangle is held to its range instead.
+- Short numbers, which made the ground twice as fast, bring nothing here: a crown's price is how often it covers itself, not how it is reckoned.
+
+What is left of the ground: rock from its sides is half of what mountains cost. Of the 6 ms on the hills some 3 go to the edges of triangles, which 4 samples make the card work out twice: far tiles have triangles hardly larger than a point.
 
 **A trap.** Where the shader of the corners and that of the points both read what is pushed with a draw, the driver of that card reckoned the corners wrongly in one pipeline of many, and woods vanished from far hills. Nothing complains of it, and no other card shows it. So the points alone are pushed anything, and what corners need to know of their tile is a row that goes with the draw (`Placed`). After a change here, look at pictures from such a card too and not at its times alone.
 
@@ -299,7 +335,7 @@ A thing's level and all distances are for a screen of 1080 lines.
 2. Water and ground of one place, drawn at `medium` with one sun and no shadow. *Done, and with it surfaces, the second sun, the other qualities' distances and the finish of the look `real`.*
 3. Shadow maps, rocks.
 4. Plants: shapes, then pictures, then grass.
-5. Sky, weather, water that mirrors.
+5. Sky, weather, water that mirrors. *The sky is done.*
 6. The finish and the drawn looks.
 7. The other qualities, each measured.
 

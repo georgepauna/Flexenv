@@ -1,7 +1,8 @@
-// Draws a place with Vulkan: its ground, its water and the sky over it. A game says where the place is from (a model: `planned`), what
+// Draws a place with Vulkan: its ground with all that grows and lies on it, its water and the sky over it. A game says where the place is from (a model: `planned`), what
 // moment it is and where the eye stands, and draws in a frame of its own beside whatever else it has (flex/flex_stage.h says how a frame goes).
 //
 //   flexenv::View land(gpu, stage, target, flexenv::planned({.place = "island", .seed = 2})->model);
+//   … or in a look of the game's choice, and nothing below is another: flexenv::View land(gpu, stage, target, model, {.look = "faceted"});
 //   State now = *flexenv::stateAt(land.place(), {.hour = 10, .weather = "clear"});
 //   const flex::Look look = land.finish(); frame.look = &look;   // so that colours are the look's where no finish comes after, too
 //   each frame, `frame` with its slot, its picture and its camera:
@@ -9,11 +10,12 @@
 //     land.light(frame, now);                         // the sun, the sky, the air, what lies on things: for all that is drawn
 //     gpu.begin(slot); stage.begin(cmd, frame);
 //     land.prepare(cmd); houses…; people…;
-//     … the shadow maps, then the pass …
+//     for (int k = 0; k < stage.maps(); k++) if (stage.due(k)) { stage.shadeBegin(cmd, k); land.shade(cmd, k); houses…; people…; stage.shadeEnd(cmd, k); }
+//     … then the pass …
 //     land.draw(cmd); houses.draw(cmd); people…;      // all that is solid
 //     land.waters(cmd); houses.panes(cmd);            // the sky behind it, and what is seen through
 //
-// The frame's lamps (`frame.lamps`) light ground and water as they light houses and people: nothing is to be asked for.
+// The frame's lamps (`frame.lamps`) light the ground, what stands on it and the water as they light houses and people: nothing is to be asked for.
 //
 // Threads of its own make the ground, as many places at once as there are threads. The land is there once for all of them and for the game:
 // the view makes it, and from then on (`ready`) `heightOver(land.place(), x, z)` and its like answer; or the game has it already and gives it:
@@ -21,10 +23,16 @@
 // The thread that holds `held` may go on asking while the view's threads use that land, and may let go of it before the view does.
 // Everything here is called from the thread that records the frame.
 //
+// Where sun, moon, stars and clouds stand is a function of the state, not of how long the program has run. Clouds go by `State::drift`, which `later` carries on:
+// a game that sends a state, or keeps one, sends and keeps that too. One without it stands where the clock and the wind of now put it.
+//
 // A finish (`flex::Finish`) is there before the view that draws into it, and yet is told what the view's look asks of it: that is `View::finish(model)`.
 //
-// There are no plants and no rocks yet, no walls of ground that was built on, no shadow, no cloud in the sky, no sun, moon or star to be seen, and no fall, spray or wake yet; water hides its bed by its
-// colour alone; looks other than real and natural, and seas of lava and tar, are refused.
+// How far plants, rocks and grass go, and how thick grass is, follows from the quality the stage had when the view was made (`Quality::closer`, `reach`, `shade`).
+//
+// There are no walls of ground that was built on yet, no rain or snow in the air, and no fall, spray or wake; water hides its bed by its
+// colour alone; seas of lava and tar are refused, and looks other than real, natural and faceted. That last one is drawn by a part of its own (facets.h), which has rain, snow, falls and spray, but no
+// grass that gives way (`tread`), and no clouds that are marched through (`ViewOptions::clouds`).
 #pragma once
 #include "flex/flex_finish.h"
 #include "flex/flex_stage.h"
@@ -52,10 +60,12 @@ struct ViewOptions {
   int makers = 3;
   /** Metres to which the ground is at its finest; 0 for as many as go with the quality's `reach`. */
   float fine = 0;
-  /** Whether plants and rocks are drawn, in a look that draws them: without them the ground can be measured. */
+  /** Of the look `faceted` alone: whether plants and rocks are drawn. Without them the ground can be measured. */
   bool things = true;
   /** Bytes that are sent to the card in one frame at the most, but always one thing. */
   uint32_t sent = 8u << 20;
+  /** Steps a ray takes through the clouds that the eye sees, marched anew in each frame; 0 for clouds that are only painted on the sky, which costs next to nothing; less than 0 for as many as go with the quality: 24 at `high`, 48 at `ultra`, else none. */
+  int clouds = -1;
 };
 
 class View {
@@ -88,10 +98,11 @@ class View {
   void light(flex::Frame& frame, const State& state);
   /** Sends what is new, paints what moves and finds what is seen: once a frame after `stage.begin`, outside of any pass. */
   void prepare(VkCommandBuffer cmd);
-  /** Whether it has anything that throws shadows into the stage's maps, and what does so into one of them: between `stage.shadeBegin` and `stage.shadeEnd`, for each that is `due`. */
-  bool shades() const;
+  /** What throws a shadow, the land itself too, into one of the stage's maps: between `shadeBegin` and `shadeEnd`. */
   void shade(VkCommandBuffer cmd, int map);
-  /** The ground; and after everything solid of the game's, the sky behind it and the water. */
+  /** Where grass and flowers are pushed aside and down, from the next `prepare` on: x and z, to how many metres round it, and how many metres they give way there. The first eight count. */
+  void tread(const std::vector<std::array<float, 4>>& places);
+  /** The ground and what stands on it; and after everything solid of the game's, the sky behind it and the water. */
   void draw(VkCommandBuffer cmd);
   void waters(VkCommandBuffer cmd);
   const Drawing& drawing() const;
