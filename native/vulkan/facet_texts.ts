@@ -183,7 +183,15 @@ const MOVED = /* glsl */ `
 layout(location = 0) in vec3 at; layout(location = 1) in vec4 sway;
 layout(location = 5) in vec4 foot;  // where it stands, and how far it is turned
 layout(location = 6) in vec4 how;   // how large it is; how its upright leans along x and z; where between its two colours it is
-layout(location = 7) in vec4 about; // how much of the sky is shut out over it; moss; how much of it there is by now (a level that comes or goes grows out of the other, or shrinks into it, and is told less than nothing: that is from its middle, where the other hides it, and not from its foot); the first of its paints, and behind the point how high its mesh is, in 128 m
+layout(location = 7) in vec4 about; // how much of the sky is shut out over it; moss; from how many metres of the eye on it has this shape; the first of its paints, and behind the point how high its mesh is, in 128 m
+layout(location = 2) in float until; // to how many metres; less than nothing where no other shape comes after that
+/** How much of it there is where the eye is now: before a shape gives way to the next that one grows within it, and then it goes back into that. Less than nothing for one that grows from its middle, where the other hides it, and not from its foot. */
+float grownNow() {
+  float d = distance(foot.xyz, flex.eye.xyz), comes = about.z > 0.0 ? clamp((d / about.z - 0.86) / 0.14, 0.0, 1.0) : 1.0, goes = clamp((d / abs(until) - 0.86) / 0.14, 0.0, 1.0);
+  if (comes <= 0.0 || goes >= 1.0) return 0.0;
+  if (comes < 1.0) return comes < 0.5 ? -0.65 - comes * 0.7 : 1.0;
+  return until < 0.0 ? 1.0 - goes * goes : goes > 0.5 ? (goes - 0.5) * 0.7 - 1.0 : 1.0;
+}
 vec2 spin; vec3 up;
 vec3 turned(vec3 v) {
   v = vec3(spin.x * v.x + spin.y * v.z, v.y, spin.x * v.z - spin.y * v.x);
@@ -193,8 +201,8 @@ vec3 turned(vec3 v) {
 vec3 placed() {
   spin = vec2(cos(foot.w), sin(foot.w)), up = normalize(vec3(how.y, 1.0, how.z));
   // (one that hides in the other keeps its foot on the ground, and is only thinner there)
-  float grown = abs(about.z), middle = 0.6 * fract(about.w) * 128.0;
-  vec3 p = turned(about.z < 0.0 ? vec3(at.x * grown, min(at.y, mix(middle, at.y, grown)), at.z * grown) : at * grown) * how.x, by = vec3(0.0);
+  float now = grownNow(), grown = abs(now), middle = 0.6 * fract(about.w) * 128.0;
+  vec3 p = turned(now < 0.0 ? vec3(at.x * grown, min(at.y, mix(middle, at.y, grown)), at.z * grown) : at * grown) * how.x, by = vec3(0.0);
   if (sway.x + sway.y > 0.0) {
     float t = flex.eye.w, q = sway.z * 6.2831853, speed = length(flex.wind.xy), force = speed / 17.0 * flexGust(foot.xz);
     float lean = sway.x * 2.0 * force * (0.86 + 0.2 * sin(t * 1.7 + q) + 0.1 * sin(t * 3.1 + q * 2.7)), side = sway.x * 0.32 * force * sin(t * 1.3 + q * 1.9);
@@ -208,7 +216,6 @@ vec3 placed() {
 `;
 /** The year of one plant, which is a little before or behind that of the next: between which seasons it is, and how far. */
 const YEAR = /* glsl */ `
-float specks(int i) { return fract(float((i * 1973) & 1023) * 0.6180339 + float(i & 7) * 0.13); }
 vec3 yearOf() { float y = own.more.z - 0.5 + (how.w - 0.5) * 0.26; y -= floor(y * 0.25) * 4.0; return vec3(floor(y), mod(floor(y) + 1.0, 4.0), fract(y)); }
 `;
 const thing = /* glsl */ `${HEAD}${OWN}${LIT}${MOVED}${YEAR}
@@ -217,7 +224,7 @@ layout(location = 9) flat out float vLeft;
 void main() {
   vec3 m = placed(), way = turned(faces.xyz);
   gl_Position = flex.clip * vec4(m, 1.0);
-  int k = (int(about.w) + int(tint.w * 255.0 + 0.5)) * 5; vec4 what = paints[k + 4]; float one = specks(gl_VertexIndex);
+  int k = (int(about.w) + int(tint.w * 255.0 + 0.5)) * 5; vec4 what = paints[k + 4]; float one = sway.w;
   vec3 y = yearOf(); vec4 a = paints[k + int(y.x)], b = paints[k + int(y.y)];
   vec3 color = mix(a.rgb, b.rgb, smoothstep(0.22, 0.78, y.z + (one - 0.5) * 0.36)) * mix(vec3(1.0), what.rgb, how.w) * tint.rgb * (255.0 / 128.0);
   vLeft = mix(a.a, b.a, smoothstep(0.32, 0.68, y.z)) - one * 0.98 - 0.01;
@@ -255,7 +262,7 @@ layout(location = 0) flat out float vLeft;
 void main() {
   gl_Position = map.clip * vec4(placed(), 1.0);
   int k = (int(about.w) + int(tint.w * 255.0 + 0.5)) * 5; vec3 y = yearOf();
-  vLeft = mix(paints[k + int(y.x)].a, paints[k + int(y.y)].a, smoothstep(0.32, 0.68, y.z)) - specks(gl_VertexIndex) * 0.98 - 0.01;
+  vLeft = mix(paints[k + int(y.x)].a, paints[k + int(y.y)].a, smoothstep(0.32, 0.68, y.z)) - sway.w * 0.98 - 0.01;
 }`;
 const thin = `#version 450\nlayout(location = 0) flat in float vLeft; void main() { if (vLeft < 0.0) discard; }`.slice(13);
 /** What a pixel finds of the cloth: of one laying of it, and of two where the one gives way to the other. */

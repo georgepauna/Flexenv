@@ -32,12 +32,24 @@ static_assert(sizeof(Corner) == 60);
 /** A corner of a thing; one that stands there, as the card has it. */
 struct Point { float at[3]; uint8_t sway[4]; int16_t faces[4]; uint8_t tint[4]; };
 static_assert(sizeof(Point) == 28);
-struct Stood { float foot[4], how[4], about[4]; };
+/** `about[2]` and `until`: from how many metres to how many of the eye it is drawn in this shape; less than nothing where it has no other after that. */
+struct Stood { float foot[4], how[4], about[4], until; };
 /** The layers there are, and beside how high a thing stands to how many times that it is at its first three levels: what is fine is not to be cut to pieces under one's nose. */
 struct Layer { const char* id; float near[3]; float last; bool shades; };
 constexpr Layer LAYERS[6] = {{"trees", {3.4f, 7, 15}, 135, true}, {"under", {5, 11, 24}, 110, true}, {"rocks", {5, 11, 26}, 120, true}, {"stones", {6, 14, 30}, 70, false}, {"small", {7, 16, 34}, 60, false}, {"grass", {6, 14, 28}, 50, false}};
 /** Metres along a plot. */
 constexpr float WIDE = 64;
+/** How far the eye goes before it is asked again which plots are within reach. */
+constexpr float ROAMS = 8;
+/** The sides of what is seen, for balls and for boxes that stand straight; all at once, and two that everything is within, for processors reckon with four or eight numbers at a time. */
+struct Sides {
+  float x[8]{}, y[8]{}, z[8]{}, w[8]{0, 0, 0, 0, 0, 0, 1, 1}, a[8]{}, b[8]{}, c[8]{};
+  explicit Sides(const flex::Seen& s) { for (int i = 0; i < 6; i++) x[i] = s.side[i][0], y[i] = s.side[i][1], z[i] = s.side[i][2], w[i] = s.side[i][3], a[i] = std::fabs(x[i]), b[i] = std::fabs(y[i]), c[i] = std::fabs(z[i]); }
+  bool ball(V3 m, float r) const { int out = 0; for (int i = 0; i < 8; i++) out |= x[i] * m.x + y[i] * m.y + z[i] * m.z + w[i] < -r; return !out; }
+  bool box(V3 m, V3 h) const { int out = 0; for (int i = 0; i < 8; i++) out |= x[i] * m.x + y[i] * m.y + z[i] * m.z + w[i] < -(a[i] * h.x + b[i] * h.y + c[i] * h.z); return !out; }
+  /** Which of them go through a box, a bit for each. */
+  int cuts(V3 m, V3 h) const { int out = 0; for (int i = 0; i < 6; i++) out |= (x[i] * m.x + y[i] * m.y + z[i] * m.z + w[i] < a[i] * h.x + b[i] * h.y + c[i] * h.z) << i; return out; }
+};
 struct Way { float at[3], on[2]; };
 struct Puff { float at[3], way[3]; };
 struct Heap { float foot[4], how[4]; };
@@ -119,11 +131,44 @@ struct Facets::Inside {
   // ---- what stands on it
   /** `bare`: in which seasons some of it is not there, a bit for each. */
   struct Shape { uint32_t first = 0, corners = 0, index = 0, count = 0, paints = 0, bare = 0; bool there = false; };
-  struct Sort { int layer; std::string kind, stone, ore; int variant; Shape shapes[4]; float wide = 0, high = 0; bool known = false, asked[4]{}; std::vector<Stood> seen[4]; std::vector<Stood> cast[4]; };
+  struct Sort { int layer; std::string kind, stone, ore; int variant; Shape shapes[4]; float wide = 0, high = 0; bool known = false, asked[4]{}, crop = kind == "wheat" || kind == "barley" || kind == "maize" || kind == "rice"; };
   std::vector<std::unique_ptr<Sort>> sorts;
   std::map<std::tuple<int, std::string, std::string, std::string, int>, int> sortOf;
-  struct Bed { FacetPlot plot; std::vector<int> sort; std::vector<Stood> stood; float low = 0, high = 0; uint64_t used = 0; bool stale = false; };
+  /** What is drawn in one shape, all of a bed together: `of` counts four to a sort; `only`: for which shadow maps, all, the first or all but that. */
+  struct Row { uint32_t of, from, many; int only = 0; };
+  /** A list of what stands in a bed as seen from `at`, which holds good until the eye is farther than `room` from there. `with`: how many shapes there were then. It lies in the bed. */
+  struct Choice { V3 at{}; float room = -1; uint32_t with = 0, rows = 0, many = 0; const Row* row = nullptr; const Stood* things = nullptr; const float* asks = nullptr; bool lacks = false; };
+  /** `asks`: what is asked of each of the things, number by number and not thing by thing, `many` of each: the middle of what it fills, how far it goes from there, how high its foot is, how far off it comes and goes (squared), and how high it is. */
+  struct Listed { std::vector<Row> rows; std::vector<Stood> things; std::vector<float> asks; };
+  static constexpr size_t ASKS = 8;
+  struct Bed {
+    FacetPlot plot; std::vector<int> sort; std::vector<Stood> stood; float low = 0, high = 0; uint64_t used = 0; bool stale = false;
+    /** Which one it is of all there have been: another may come to lie where this one lay. */
+    uint32_t made = 0;
+    /** What is to be seen of it, some of it in two shapes; and what throws shadows. */
+    Listed seen, casts;
+  };
   std::unordered_map<uint64_t, std::shared_ptr<Bed>> beds;
+  /** A bed within reach, and what was chosen of it. */
+  struct Near { Bed* bed; uint32_t made; int layer, x, z; Choice seen, casts; };
+  /** The least that is asked of a bed: where the eye was when it was gone through and how far it may go from there, the box round what is to be seen of it, whether a shape is missing that it asked for, and the middle of the plot and half of how much its ground rises. */
+  struct Short { V3 lies; float rises; V3 at{}; float room = -1; V3 mid{}; uint32_t with = 0; V3 half{}; bool any = false, lacks = false; };
+  /** Those of a layer, row by row, as seen from `at`, and how many are `coming` still. What is asked of each in every frame stands side by side, for beds lie all over the memory. */
+  struct Round { std::vector<Near> beds; std::vector<Short> shorts; V3 at{}; float reach = 0; uint32_t coming = 0; bool anew = true; } around[6];
+  std::vector<Near> was;
+  std::vector<Short> wasShort;
+  std::vector<const Choice*> shown;
+  std::vector<int> cut;
+  size_t turnOf = 0;
+  /** How many shapes have come, and how many had when one last made its sort notably larger. */
+  uint32_t shapesMade = 1, sizesMade = 1, bedsMade = 0;
+  /** Whether a choice was made with fewer shapes than it would now be made with: only what lacked one is the better for one that has come. */
+  bool old(uint32_t with, bool lacks) const { return with < (lacks ? shapesMade : sizesMade); }
+  std::vector<std::pair<uint64_t, Stood>> picked;
+  /** What of the lists is drawn: first as it is found, and then sort by sort. */
+  struct Span { uint32_t of, many; const Stood* at; };
+  std::vector<Span> found, spans, keeps;
+  std::vector<uint32_t> each;
   Store points, sides;
   std::vector<std::array<float, 4>> coats;
   std::map<std::vector<double>, uint32_t> coatsHad;
@@ -210,13 +255,13 @@ struct Facets::Inside {
     p.vertex = shader(SPV(facet_shaders::water_vert)), p.fragment = plain, waterPipe = p.make(gpu), p.fragment = solid;
     // (what stands there is seen from both sides: a leaf has two)
     p.runs = {{0, sizeof(Point), VK_VERTEX_INPUT_RATE_VERTEX}, {1, sizeof(Stood), VK_VERTEX_INPUT_RATE_INSTANCE}};
-    p.inputs = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Point, at)}, {1, 0, small, offsetof(Point, sway)}, {3, 0, VK_FORMAT_R16G16B16A16_SNORM, offsetof(Point, faces)}, {4, 0, small, offsetof(Point, tint)}, {5, 1, VK_FORMAT_R32G32B32A32_SFLOAT, 0}, {6, 1, VK_FORMAT_R32G32B32A32_SFLOAT, 16}, {7, 1, VK_FORMAT_R32G32B32A32_SFLOAT, 32}};
+    p.inputs = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Point, at)}, {1, 0, small, offsetof(Point, sway)}, {3, 0, VK_FORMAT_R16G16B16A16_SNORM, offsetof(Point, faces)}, {4, 0, small, offsetof(Point, tint)}, {5, 1, VK_FORMAT_R32G32B32A32_SFLOAT, 0}, {6, 1, VK_FORMAT_R32G32B32A32_SFLOAT, 16}, {7, 1, VK_FORMAT_R32G32B32A32_SFLOAT, 32}, {2, 1, VK_FORMAT_R32_SFLOAT, offsetof(Stood, until)}};
     p.vertex = shader(SPV(facet_shaders::thing_vert)), thingPipe = p.make(gpu);
     p.fragment = to.ink ? shader(SPV(facet_shaders::thin_ink_frag)) : shader(SPV(facet_shaders::thin_frag)), thinPipe = p.make(gpu);
     if (stage.maps()) {
       Pipe c;
-      c.pass = stage.shadePass, c.samples = VK_SAMPLE_COUNT_1_BIT, c.layout = castPipes, c.cull = VK_CULL_MODE_NONE, c.biased = true, c.blends.clear(), c.runs = p.runs;
-      c.inputs = {p.inputs[0], p.inputs[1], p.inputs[3], p.inputs[4], p.inputs[5], p.inputs[6]};
+      c.pass = stage.shadePass, c.samples = VK_SAMPLE_COUNT_1_BIT, c.layout = castPipes, c.cull = VK_CULL_MODE_NONE, c.blends.clear(), c.runs = p.runs;
+      c.inputs = {p.inputs[0], p.inputs[1], p.inputs[3], p.inputs[4], p.inputs[5], p.inputs[6], p.inputs[7]};
       c.vertex = shader(SPV(facet_shaders::cast_vert)), castPipe = c.make(gpu), c.fragment = shader(SPV(facet_shaders::cast_frag)), castThinPipe = c.make(gpu);
     }
     p.runs = {{0, sizeof(Tumble), VK_VERTEX_INPUT_RATE_VERTEX}}, p.fragment = solid, p.vertex = shader(SPV(facet_shaders::tumble_vert));
@@ -261,7 +306,7 @@ struct Facets::Inside {
     if (boxes.empty()) return;
     dirt.push_back({makers.version(), boxes});
     for (auto& [k, p] : plots) if (touched(boxes, k)) p.stale = true;
-    for (auto& [k, b] : beds) if (touched(boxes, k)) b->stale = true;
+    for (auto& [k, b] : beds) if (touched(boxes, k)) b->stale = true, around[k >> 56 & 7].anew = true;
     left = std::max(left, 1u), stage.touch();
   }
 
@@ -344,10 +389,10 @@ struct Facets::Inside {
     const FacetPlot& s = b->plot;
     b->low = 1e9f, b->high = -1e9f, b->stood.resize(s.kind.size());
     for (size_t i = 0; i < s.kind.size(); i++) {
-      b->stood[i] = {{s.at[i * 3], s.at[i * 3 + 1], s.at[i * 3 + 2], s.turn[i]}, {s.scale[i], s.lean[i * 2], s.lean[i * 2 + 1], s.tint[i]}, {s.about[i * 2], layer > 3 ? -1 : s.about[i * 2 + 1], 1, 0}};
+      b->stood[i] = {{s.at[i * 3], s.at[i * 3 + 1], s.at[i * 3 + 2], s.turn[i]}, {s.scale[i], s.lean[i * 2], s.lean[i * 2 + 1], s.tint[i]}, {s.about[i * 2], layer > 3 ? -1 : s.about[i * 2 + 1], 0, 0}, 1e9f};
       b->low = std::min(b->low, s.at[i * 3 + 1]), b->high = std::max(b->high, s.at[i * 3 + 1]);
     }
-    return {[this, b, key, layer](VkCommandBuffer) {
+    return {[this, b, key, layer, px, pz](VkCommandBuffer) {
       const FacetPlot& s = b->plot;
       for (size_t i = 0; i < s.kind.size(); i++) {
         const std::string stone = s.stones.empty() ? "" : s.stones[s.stone[i]], ore = s.ore.empty() || !s.ore[i] ? "" : s.ores[s.ore[i] - 1u];
@@ -355,7 +400,7 @@ struct Facets::Inside {
         if (fresh) sorts.push_back(std::make_unique<Sort>(Sort{layer, s.kinds[s.kind[i]], stone, ore, s.variant[i]}));
         b->sort.push_back(at->second);
       }
-      b->used = frame, beds[key] = b, stage.touch();
+      b->used = frame, b->made = ++bedsMade, beds[key] = b, joins(*b, layer, px, pz), stage.touch();
     }, 0, {}};
   }
   Makers::Made shaped(double land, int sort, int lod, const Sort& of) {
@@ -364,7 +409,10 @@ struct Facets::Inside {
     const auto c = std::make_shared<std::vector<Point>>(t->at.size() / 3);
     for (size_t i = 0; i < c->size(); i++) {
       Point& p = (*c)[i];
-      std::memcpy(p.at, &t->at[i * 3], 12), std::memcpy(p.sway, &t->sway[i * 3], 3), std::memcpy(p.faces, &t->normal[i * 3], 6), std::memcpy(p.tint, &t->tint[i * 4], 4), p.sway[3] = 0, p.faces[3] = 0;
+      std::memcpy(p.at, &t->at[i * 3], 12), std::memcpy(p.sway, &t->sway[i * 3], 3), std::memcpy(p.faces, &t->normal[i * 3], 6), std::memcpy(p.tint, &t->tint[i * 4], 4), p.faces[3] = 0;
+      // (what it has of its own comes with it: the place of a point among all there are is another in every run)
+      const float own = (float)(i * 1973 & 1023) * 0.6180339f + (float)(i & 7) * 0.13f;
+      p.sway[3] = (uint8_t)((own - std::floor(own)) * 255);
     }
     const auto index = std::make_shared<std::vector<uint16_t>>(std::move(t->index));
     return {[this, sort, lod, c, index, paints = std::move(t->paints), wide = (float)t->wide, high = (float)t->high](VkCommandBuffer cmd) {
@@ -376,7 +424,9 @@ struct Facets::Inside {
       if (fresh) for (size_t i = 0; i < paints.size(); i += 4) coats.push_back({(float)paints[i], (float)paints[i + 1], (float)paints[i + 2], (float)paints[i + 3]});
       if (coats.size() > COATS * 5) coats.resize(COATS * 5), out.told.why = "there are more paints in this place than the look has room for";
       for (size_t i = 0; i + 19 < paints.size(); i += 20) for (int q = 0; q < 4; q++) h.bare |= paints[i + (size_t)q * 4 + 3] < 1 ? 1u << q : 0;
-      h.paints = at->second, coatsOld = ~0u, s.wide = std::max(s.wide, wide), s.high = std::max(s.high, high), s.known = true, stage.touch();
+      h.paints = at->second, coatsOld = ~0u, shapesMade++, stage.touch();
+      if (s.known && (wide > s.wide * 1.05f || high > s.high * 1.05f)) sizesMade = shapesMade;
+      s.wide = std::max(s.wide, wide), s.high = std::max(s.high, high), s.known = true;
     }, c->size() * sizeof(Point) + index->size() * 2, {}};
   }
   void wish(int sort, int lod, double away) {
@@ -390,82 +440,236 @@ struct Facets::Inside {
     for (int d = 0; d < 4; d++) for (const int l : {lod + d, lod - d}) if (l >= 0 && l < 4 && s.shapes[l].there) return l;
     return -1;
   }
-  void stands() {
-    for (auto& s : sorts) for (auto& l : s->seen) l.clear();
-    sharp = now ? lens * stage.quality().closer : 1;
-    for (int layer = 0; layer < 6; layer++) {
-      const Layer& l = LAYERS[layer];
-      float most = 0;
-      for (const auto& s : sorts) if (s->layer == layer) most = std::max(most, s->known ? s->high * 1.5f : 0.5f);
-      constexpr float FIRST[6] = {600, 200, 300, 60, 30, 30};
-      const float reach = std::min(stage.quality().reach, std::max(FIRST[layer], most * l.last) * sharp);
-      const int i0 = (int)std::floor((eye.x - reach) / WIDE), i1 = (int)std::floor((eye.x + reach) / WIDE), j0 = (int)std::floor((eye.z - reach) / WIDE), j1 = (int)std::floor((eye.z + reach) / WIDE);
-      for (int j = j0; j <= j1; j++) for (int i = i0; i <= i1; i++) {
-        const float dx = std::max({i * WIDE - eye.x, 0.0f, eye.x - (i + 1) * WIDE}), dz = std::max({j * WIDE - eye.z, 0.0f, eye.z - (j + 1) * WIDE}), away = std::sqrt(dx * dx + dz * dz);
-        if (away > reach) continue;
-        const uint64_t k = PLOT | (uint64_t)layer << 56 | (uint64_t)(uint32_t)(i + (1 << 23)) << 28 | (uint64_t)(uint32_t)(j + (1 << 23));
-        const auto at = beds.find(k);
-        if ((at == beds.end() || at->second->stale) && !makers.asked.count(k)) makers.ask({k, away + (at == beds.end() ? 0.0 : -1000.0), [this, layer, i, j, k](double land) { return plant(land, layer, i, j, k); }});
-        if (at == beds.end()) { left++; continue; }
-        Bed& b = *at->second;
-        b.used = frame;
-        if (b.stale) left++;
-        if (b.stood.empty() || !stage.seen.box({(i + 0.5f) * WIDE, (b.low + b.high + most) / 2, (j + 0.5f) * WIDE}, {WIDE * 0.7f, 0, 0}, {0, (b.high + most - b.low) / 2 + 1, 0}, {0, 0, WIDE * 0.7f})) continue;
-        for (size_t t = 0; t < b.stood.size(); t++) {
-          const int of = b.sort[t];
-          Sort& s = *sorts[(size_t)of];
-          // (the ground has shards of its own: of what grows on it a part is enough)
-          const bool crop = s.kind == "wheat" || s.kind == "barley" || s.kind == "maize" || s.kind == "rice";
-          if (layer == 5 && (t * 40503u >> 4) % 100 >= (crop ? 60u : 30u)) continue;
-          if (!s.known) { wish(of, 3, away), left++; continue; }
-          const Stood& o = b.stood[t];
-          const float x = o.foot[0] - eye.x, y = o.foot[1] - eye.y, z = o.foot[2] - eye.z, size = s.high * o.how[0], tall = std::max(size, s.wide * o.how[0] * 0.8f) * sharp, d = std::sqrt(x * x + y * y + z * z);
-          if (d > tall * l.last || !stage.seen.ball({o.foot[0], o.foot[1] + size * 0.5f, o.foot[2]}, std::max(size * 0.6f, s.wide * o.how[0]) * 1.15f)) continue;
-          // (corn is stalks as fine as straw: near by too it is told by the shapes that others have a little farther off)
-          const float fine = layer == 5 && crop ? 0.22f : 1;
-          int lod = 0;
-          while (lod < 3 && d > tall * l.near[lod] * fine) lod++;
-          const auto put = [&](int want, float grown) {
-            if (!s.shapes[want].there) wish(of, want, d), left++;
-            const int has = nearest(s, want);
-            if (has < 0) return;
-            Stood& p = s.seen[has].emplace_back(o);
-            p.about[2] = grown, p.about[3] = (float)s.shapes[has].paints + std::min(s.high / 128, 0.95f);
-          };
-          // before a level gives way to the next that one grows within it, and then it goes back into that
-          const float end = lod < 3 ? tall * l.near[lod] * fine : tall * l.last, t1 = std::clamp((d / end - 0.86f) / 0.14f, 0.0f, 1.0f);
-          if (lod == 3) { put(3, 1 - t1 * t1); continue; }
-          put(lod, t1 > 0.5f ? (t1 - 0.5f) * 0.7f - 1 : 1);
-          if (t1 > 0) put(lod + 1, t1 < 0.5f ? -0.65f - t1 * 0.7f : 1);
-        }
+  /** Which beds of a layer are within reach, and asks for those that are not there. */
+  void round(int layer) {
+    Round& r = around[layer];
+    const Layer& l = LAYERS[layer];
+    r.anew = false, r.at = eye, r.coming = 0;
+    // (what had been chosen of a bed that is still there stays good)
+    was.swap(r.beds), r.beds.clear(), wasShort.swap(r.shorts), r.shorts.clear();
+    float most = 0;
+    for (const auto& s : sorts) if (s->layer == layer) most = std::max(most, s->known ? s->high * 1.5f : 0.5f);
+    constexpr float FIRST[6] = {600, 200, 300, 60, 30, 30};
+    const float reach = std::min(stage.quality().reach, std::max(FIRST[layer], most * l.last) * sharp) + ROAMS * 2;
+    r.reach = reach;
+    const int i0 = (int)std::floor((eye.x - reach) / WIDE), i1 = (int)std::floor((eye.x + reach) / WIDE), j0 = (int)std::floor((eye.z - reach) / WIDE), j1 = (int)std::floor((eye.z + reach) / WIDE);
+    size_t w = 0;
+    for (int j = j0; j <= j1; j++) for (int i = i0; i <= i1; i++) {
+      const float away = awayFrom(i, j);
+      if (away > reach) continue;
+      const uint64_t k = PLOT | (uint64_t)layer << 56 | (uint64_t)(uint32_t)(i + (1 << 23)) << 28 | (uint64_t)(uint32_t)(j + (1 << 23));
+      const auto at = beds.find(k);
+      if ((at == beds.end() || at->second->stale) && !makers.asked.count(k)) makers.ask({k, away + (at == beds.end() ? 0.0 : -1000.0), [this, layer, i, j, k](double land) { return plant(land, layer, i, j, k); }});
+      r.coming += at == beds.end() || at->second->stale;
+      if (at == beds.end()) continue;
+      Bed& b = *at->second;
+      b.used = frame;
+      if (b.stood.empty()) continue;
+      while (w < was.size() && (was[w].z < j || (was[w].z == j && was[w].x < i))) w++;
+      if (w < was.size() && was[w].made == b.made) r.beds.push_back(was[w]), r.shorts.push_back(wasShort[w]); else r.beds.push_back({&b, b.made, layer, i, j, {}, {}}), r.shorts.push_back(shortOf(b, i, j));
+    }
+  }
+  static Short shortOf(const Bed& b, int i, int j) { return {{((float)i + 0.5f) * WIDE, (b.low + b.high) / 2, ((float)j + 0.5f) * WIDE}, (b.high - b.low) / 2}; }
+  /** A bed that has come takes its place among those within reach: also one that by now is out of it, where there was one before, for that is gone. */
+  void joins(Bed& b, int layer, int i, int j) {
+    Round& r = around[layer];
+    if (r.anew) return;
+    r.coming -= r.coming > 0;
+    const auto at = std::lower_bound(r.beds.begin(), r.beds.end(), std::pair{j, i}, [](const Near& n, const std::pair<int, int>& to) { return std::pair{n.z, n.x} < to; });
+    const bool there = at != r.beds.end() && at->x == i && at->z == j;
+    if (!there && awayFrom(i, j) > r.reach) return;
+    const auto near = r.shorts.begin() + (at - r.beds.begin());
+    if (b.stood.empty()) { if (there) r.beds.erase(at), r.shorts.erase(near); return; }
+    const Near n{&b, b.made, layer, i, j, {}, {}};
+    const Short is = shortOf(b, i, j);
+    if (there) *at = n, *near = is; else r.shorts.insert(near, is), r.beds.insert(at, n);
+  }
+  /** How far the eye is from a plot, in plan. */
+  float awayFrom(int i, int j) const {
+    const float dx = std::max({(float)i * WIDE - eye.x, 0.0f, eye.x - (float)(i + 1) * WIDE}), dz = std::max({(float)j * WIDE - eye.z, 0.0f, eye.z - (float)(j + 1) * WIDE});
+    return std::sqrt(dx * dx + dz * dz);
+  }
+  bool roams(V3 at, float room) const { const V3 d = eye - at; return room < 0 || dot(d, d) > room * room; }
+  /** What was picked, shape by shape, as a list in a bed. */
+  void list(Choice& c, Listed& to, float room) {
+    std::sort(picked.begin(), picked.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    to.rows.clear(), to.things.clear();
+    uint32_t last = ~0u;
+    for (const auto& [k, o] : picked) {
+      if (const uint32_t of = (uint32_t)(k >> 32); of != last) last = of, to.rows.push_back({of >> 2, (uint32_t)to.things.size(), 0, (int)(of & 3)});
+      to.things.push_back(o), to.rows.back().many++;
+    }
+    const size_t n = to.things.size();
+    to.asks.resize(n * ASKS);
+    for (const Row& r : to.rows) for (size_t i = r.from; i < r.from + r.many; i++) {
+      const Sort& s = *sorts[r.of >> 2];
+      const Stood& o = to.things[i];
+      const float size = s.high * o.how[0], comes = o.about[2] * 0.86f, all[ASKS] = {o.foot[0], o.foot[1] + size * 0.5f, o.foot[2], std::max(size * 0.6f, s.wide * o.how[0]) * 1.15f, o.foot[1], comes * comes, o.until * o.until, size};
+      for (size_t a = 0; a < ASKS; a++) to.asks[a * n + i] = all[a];
+    }
+    c = {eye, room, shapesMade, (uint32_t)to.rows.size(), (uint32_t)n, to.rows.data(), to.things.data(), to.asks.data()};
+  }
+  void takes(int sort, int has, int only, const Stood& o, float from, float until) {
+    const Sort& s = *sorts[(size_t)sort];
+    Stood& p = picked.emplace_back((uint64_t)((uint32_t)sort << 4 | (uint32_t)has << 2 | (uint32_t)only) << 32 | picked.size(), o).second;
+    p.about[2] = from, p.about[3] = (float)s.shapes[has].paints + std::min(s.high / 128, 0.95f), p.until = until;
+  }
+  /** Chooses the shapes in which what stands in a bed is drawn, each from where to where: the shader knows how far it has grown out of the one before or gone back into the next. */
+  void pick(Near& n, Short& to) {
+    Bed& b = *n.bed;
+    const Layer& l = LAYERS[n.layer];
+    const float away = awayFrom(n.x, n.z), margin = std::max(3.0f, away * 0.05f);
+    to.lacks = false, picked.clear();
+    V3 low{1e9f, 1e9f, 1e9f}, high{-1e9f, -1e9f, -1e9f};
+    for (size_t t = 0; t < b.stood.size(); t++) {
+      const int of = b.sort[t];
+      const Sort& s = *sorts[(size_t)of];
+      // (the ground has shards of its own: of what grows on it a part is enough)
+      if (n.layer == 5 && (t * 40503u >> 4) % 100 >= (s.crop ? 60u : 30u)) continue;
+      if (!s.known) { wish(of, 3, away), to.lacks = true; continue; }
+      const Stood& o = b.stood[t];
+      const float x = o.foot[0] - eye.x, y = o.foot[1] - eye.y, z = o.foot[2] - eye.z, size = s.high * o.how[0], tall = std::max(size, s.wide * o.how[0] * 0.8f) * sharp, d = std::sqrt(x * x + y * y + z * z);
+      if (d > tall * l.last + margin) continue;
+      // (corn is stalks as fine as straw: near by too it is told by the shapes that others have a little farther off)
+      const float fine = n.layer == 5 && s.crop ? 0.22f : 1;
+      for (int lod = 0; lod < 4; lod++) {
+        const float from = lod ? tall * l.near[lod - 1] * fine : 0, until = lod < 3 ? tall * l.near[lod] * fine : tall * l.last;
+        if (d > until + margin || d < from * 0.86f - margin) continue;
+        if (!s.shapes[lod].there) wish(of, lod, d), to.lacks = true;
+        if (const int has = nearest(s, lod); has >= 0) takes(of, has, 0, o, from, lod < 3 ? until : -until);
+      }
+      const float r = std::max(size * 0.6f, s.wide * o.how[0]) * 1.15f, m = o.foot[1] + size * 0.5f;
+      low = {std::min(low.x, o.foot[0] - r), std::min(low.y, m - r), std::min(low.z, o.foot[2] - r)}, high = {std::max(high.x, o.foot[0] + r), std::max(high.y, m + r), std::max(high.z, o.foot[2] + r)};
+    }
+    // (not all beds have to be gone through again at one and the same step)
+    list(n.seen, b.seen, margin * (0.6f + 0.4f * dice((uint32_t)frame, (uint32_t)n.x, (uint32_t)n.z)));
+    to.at = n.seen.at, to.room = n.seen.room, to.with = n.seen.with, to.any = n.seen.rows, to.mid = (low + high) * 0.5f, to.half = (high - low) * 0.5f;
+  }
+  /** The same for what throws shadows: one shape for all maps, and for the first a finer one where the eye is near. */
+  void pickCasts(Near& n) {
+    Bed& b = *n.bed;
+    bool lacks = false;
+    picked.clear();
+    for (size_t t = 0; t < b.stood.size(); t++) {
+      const Sort& s = *sorts[(size_t)b.sort[t]];
+      if (!s.known) { lacks = true; continue; }
+      const Stood& o = b.stood[t];
+      const float x = o.foot[0] - eye.x, z = o.foot[2] - eye.z, tall = std::max(s.high, s.wide * 0.8f) * o.how[0] * sharp;
+      const bool close = x * x + z * z < tall * tall * 9;
+      for (int want = close ? 1 : 2; want < 3; want++) {
+        if (!s.shapes[want].there) wish((int)b.sort[t], want, 100), lacks = true;
+        if (const int has = nearest(s, want); has >= 0) takes(b.sort[t], has, close ? want : 0, o, 0, 1e9f);
       }
     }
-    if (frame % 64) return;
-    std::erase_if(beds, [&](const auto& b) { return b.second->used + 600 < frame; });
+    list(n.casts, b.casts, std::max(3.0f, awayFrom(n.x, n.z) * 0.1f));
+    n.casts.lacks = lacks;
   }
-  /** Sends one of the lists of every sort to the card and draws it: with one pipeline what is whole at this time of the year, and with the other what sheds its leaves, for one that can leave out points is drawn slower. */
-  void stood(VkCommandBuffer cmd, bool cast, VkPipeline whole, VkPipeline thin) {
-    size_t all = 0;
-    uint32_t calls = 0;
-    for (const auto& s : sorts) for (int l = 0; l < 4; l++) if (const auto& v = cast ? s->cast[l] : s->seen[l]; !v.empty() && s->shapes[l].count) all += v.size(), calls++;
-    if (!all || !points.buffer()) return;
-    const Gpu::Sent at = gpu.sent(all * sizeof(Stood)), c = gpu.sent(calls * sizeof(VkDrawIndexedIndirectCommand));
-    auto* call = (VkDrawIndexedIndirectCommand*)c.at;
-    uint32_t from = 0, k = 0, many = 0;
-    // (the finest first, for they are the nearest)
-    for (const bool sheds : {false, true}) for (int l = 0; l < 4; l++) for (const auto& s : sorts) {
-      const auto& v = cast ? s->cast[l] : s->seen[l];
-      const Shape& h = s->shapes[l];
-      if (v.empty() || !h.count || shedding(h) != sheds) continue;
-      many += !sheds;
-      std::memcpy(at.at + from * sizeof(Stood), v.data(), v.size() * sizeof(Stood));
-      call[k++] = {h.count, (uint32_t)v.size(), h.index, (int32_t)h.first, from}, from += (uint32_t)v.size();
-      if (!cast) out.told.triangles += h.count / 3 * (uint32_t)v.size();
+  /** What is seen of what stands there: from lists that each bed keeps, for to go over every single plant in every frame took the processor longer than all else. */
+  void stands() {
+    found.clear();
+    const float as = now ? lens * stage.quality().closer : 1;
+    if (as != sharp) { sharp = as; for (Round& r : around) r.beds.clear(), r.shorts.clear(), r.anew = true; }
+    // (the eye has gone on: a layer a frame is looked round for)
+    bool went = false;
+    for (int l = 0; l < 6; l++) {
+      Round& r = around[l];
+      const V3 d = eye - r.at;
+      const bool far = !went && dot(d, d) > ROAMS * ROAMS;
+      if (r.anew || far || (int)(frame % 64) == l * 8) round(l);
+      went = went || far, left += r.coming;
     }
+    const Sides seen(stage.seen);
+    // (a shape that has come changes what some beds show: they are looked through again a part at a time)
+    size_t some = 6000, i = 0, stopped = 0;
+    shown.clear(), cut.clear();
+    for (Round& r : around) for (size_t q = 0; q < r.shorts.size(); q++) {
+      Short& n = r.shorts[q];
+      const bool gone = roams(n.at, n.room);
+      if (i++; gone || old(n.with, n.lacks)) {
+        if (gone || (some && i > turnOf)) pick(r.beds[q], n), some -= std::min(some, r.beds[q].bed->stood.size());
+        if (!some && !stopped) stopped = i;
+        left += old(n.with, n.lacks);
+      }
+      left += n.lacks;
+      if (n.any && seen.box(n.mid, n.half)) shown.push_back(&r.beds[q].seen), cut.push_back(seen.cuts(n.mid, n.half));
+    }
+    finds(seen, 0, 0);
+    turnOf = stopped;
+    if (frame % 64 == 63) std::erase_if(beds, [&](const auto& b) { return b.second->used + 600 < frame; });
+  }
+  /** Has what is `shown` looked through: the lists lie all over the memory, and are sent for before they are wanted. */
+  void finds(const Sides& in, float least, int map) {
+    for (size_t i = 0; i < shown.size(); i++) {
+      if (i + 6 < shown.size()) { const Choice& c = *shown[i + 6]; fetch(c.asks, c.many * ASKS * 4), fetch(c.row, c.rows * sizeof(Row)); }
+      find(*shown[i], in, cut[i], least, map);
+    }
+  }
+  static void fetch([[maybe_unused]] const void* at, [[maybe_unused]] size_t bytes) {
+#ifdef __GNUC__
+    for (size_t i = 0; i < bytes; i += 64) __builtin_prefetch((const char*)at + i);
+#endif
+  }
+  /**
+   * What of a list is within sides, runs of it at once. A list is of a little more than there is to see: what is not is left out one by one, for a shape costs the card more than it costs to ask. `cuts`: which of the
+   * sides go through what the list fills; `least`: how large something is at the least; `map`: which shadow map, counted from 1, or 0 for the picture.
+   */
+  void find(const Choice& c, const Sides& in, int cuts, float least, int map) {
+    const size_t n = c.many;
+    if (outside.size() < n) outside.resize(n);
+    int* const __restrict out = outside.data();
+    const float *x = c.asks, *y = x + n, *z = y + n, *r = z + n, *foot = r + n, *comes = foot + n, *goes = comes + n, *size = goes + n;
+    if (map) for (size_t i = 0; i < n; i++) out[i] = size[i] < least;
+    else for (size_t i = 0; i < n; i++) {
+      const float dx = x[i] - eye.x, dy = foot[i] - eye.y, dz = z[i] - eye.z, d = dx * dx + dy * dy + dz * dz;
+      out[i] = (d < comes[i]) | (d >= goes[i]);
+    }
+    for (int k = 0; k < 6; k++) if (cuts >> k & 1) {
+      const float a = in.x[k], b = in.y[k], e = in.z[k], w = in.w[k];
+      for (size_t i = 0; i < n; i++) out[i] |= a * x[i] + b * y[i] + e * z[i] + w < -r[i];
+    }
+    for (const Row* p = c.row; p < c.row + c.rows; p++) {
+      if (map && p->only && (p->only == 1) != (map == 1)) continue;
+      const uint32_t end = p->from + p->many;
+      for (uint32_t i = p->from; i < end;) {
+        while (i < end && out[i]) i++;
+        const uint32_t from = i;
+        while (i < end && !out[i]) i++;
+        if (i > from) found.push_back({p->of, i - from, c.things + from});
+      }
+    }
+  }
+  std::vector<int> outside;
+  /** Sends what was found to the card, sort by sort, and draws it: with one pipeline what is whole at this time of the year, and with the other what sheds its leaves, for one that can leave out points is drawn slower. */
+  void stood(VkCommandBuffer cmd, bool cast, VkPipeline whole, VkPipeline thin) {
+    if (found.empty() || !points.buffer()) return;
+    each.assign(sorts.size() * 4 + 1, 0), spans.resize(found.size());
+    size_t all = 0;
+    for (const Span& p : found) each[p.of + 1]++, all += p.many;
+    for (size_t k = 1; k < each.size(); k++) each[k] += each[k - 1];
+    for (const Span& p : found) spans[each[p.of]++] = p;
+    // (now each tells where those of its sort end)
+    const Gpu::Sent at = gpu.sent(all * sizeof(Stood)), c = gpu.sent(sorts.size() * 4 * sizeof(VkDrawIndexedIndirectCommand));
+    auto* call = (VkDrawIndexedIndirectCommand*)c.at;
+    uint32_t from = 0, k = 0, solid = 0;
+    // (the finest first, for they are the nearest)
+    for (const bool sheds : {false, true}) for (uint32_t l = 0; l < 4; l++) for (uint32_t q = 0; q < sorts.size(); q++) {
+      const uint32_t of = q * 4 + l, begin = of ? each[of - 1] : 0, end = each[of];
+      if (begin == end) continue;
+      const Shape& h = sorts[q]->shapes[l];
+      if (!h.count || shedding(h) != sheds) continue;
+      const uint32_t first = from;
+      for (uint32_t p = begin; p < end; p++) {
+        if (p + 8 < spans.size()) fetch(spans[p + 8].at, std::min(spans[p + 8].many, 8u) * sizeof(Stood));
+        std::memcpy(at.at + from * sizeof(Stood), spans[p].at, spans[p].many * sizeof(Stood)), from += spans[p].many;
+      }
+      solid += !sheds, call[k++] = {h.count, from - first, h.index, (int32_t)h.first, first};
+      if (!cast) out.told.triangles += h.count / 3 * (from - first);
+    }
+    if (!k) return;
     const VkBuffer b[2] = {points.buffer(), at.buffer};
     const VkDeviceSize o[2] = {0, at.offset};
     gpu.vk.CmdBindVertexBuffers(cmd, 0, 2, b, o), gpu.vk.CmdBindIndexBuffer(cmd, sides.buffer(), 0, VK_INDEX_TYPE_UINT16);
-    for (const auto& [pipe, begin, end] : {std::tuple{whole, 0u, many}, std::tuple{thin, many, k}}) {
+    for (const auto& [pipe, begin, end] : {std::tuple{whole, 0u, solid}, std::tuple{thin, solid, k}}) {
       if (begin == end) continue;
       gpu.vk.CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
       if (gpu.host.features.multiDrawIndirect && gpu.host.features.drawIndirectFirstInstance) gpu.vk.CmdDrawIndexedIndirect(cmd, c.buffer, c.offset + begin * sizeof(VkDrawIndexedIndirectCommand), end - begin, sizeof(VkDrawIndexedIndirectCommand)), out.told.draws += !cast;
@@ -484,29 +688,23 @@ struct Facets::Inside {
   void shade(VkCommandBuffer cmd, int map) {
     if (!castPipe || !now) return;
     const Shade& to = stage.shade(map);
-    for (auto& s : sorts) for (auto& l : s->cast) l.clear();
-    for (const auto& [k, b] : beds) {
-      const int layer = (int)(k >> 56 & 7);
-      if (!LAYERS[layer].shades || b->stood.empty()) continue;
-      const float x = std::floor(b->stood[0].foot[0] / WIDE), z = std::floor(b->stood[0].foot[2] / WIDE);
-      if (!to.seen.box({(x + 0.5f) * WIDE, (b->low + b->high) / 2 + 12, (z + 0.5f) * WIDE}, {WIDE * 0.7f, 0, 0}, {0, (b->high - b->low) / 2 + 14, 0}, {0, 0, WIDE * 0.7f})) continue;
-      for (size_t t = 0; t < b->stood.size(); t++) {
-        Sort& s = *sorts[(size_t)b->sort[t]];
-        const Stood& o = b->stood[t];
-        const float size = s.high * o.how[0];
-        if (!s.known || size < to.point * 5 || !to.seen.ball({o.foot[0], o.foot[1] + size * 0.5f, o.foot[2]}, std::max(size * 0.6f, s.wide * o.how[0]) * 1.1f)) continue;
-        const float x1 = o.foot[0] - eye.x, z1 = o.foot[2] - eye.z, tall = std::max(size, s.wide * o.how[0] * 0.8f) * sharp;
-        const int want = map == 0 && x1 * x1 + z1 * z1 < tall * tall * 9 ? 1 : map == 0 ? 2 : 2;
-        if (!s.shapes[want].there) wish((int)b->sort[t], want, 100);
-        const int has = nearest(s, want);
-        if (has < 0) continue;
-        s.cast[has].push_back(o), s.cast[has].back().about[3] = (float)s.shapes[has].paints;
-      }
+    // (what is seen was found before, and is drawn after the maps)
+    keeps.swap(found), found.clear();
+    shown.clear(), cut.clear();
+    const Sides seen(to.seen);
+    for (int l = 0; l < 6; l++) if (LAYERS[l].shades) for (size_t q = 0; q < around[l].beds.size(); q++) {
+      const Short& is = around[l].shorts[q];
+      const V3 mid = is.lies + V3{0, 12, 0}, half{WIDE * 0.7f, is.rises + 14, WIDE * 0.7f};
+      if (!seen.box(mid, half)) continue;
+      Near& n = around[l].beds[q];
+      if (roams(n.casts.at, n.casts.room) || old(n.casts.with, n.casts.lacks)) pickCasts(n);
+      shown.push_back(&n.casts), cut.push_back(seen.cuts(mid, half));
     }
+    finds(seen, to.point * 5, map + 1);
     const VkDescriptorSet d[2] = {stage.set(), sets[stage.slot()]};
     gpu.vk.CmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, castPipes, 0, 2, d, 0, nullptr);
     gpu.vk.CmdPushConstants(cmd, castPipes, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, 64, &to.clip);
-    stood(cmd, true, castPipe, castThinPipe);
+    stood(cmd, true, castPipe, castThinPipe), keeps.swap(found);
   }
 
   // ---- which triangles are drawn --------------------------------------------------------------------------------------------
@@ -608,7 +806,7 @@ struct Facets::Inside {
       // (one that was begun before the last change serves until there is a newer one)
       if (d.key >= PLOT && !dirt.empty() && old(d.version, d.key)) {
         if (const auto p = plots.find(d.key); p != plots.end()) p->second.stale = true;
-        if (const auto b = beds.find(d.key); b != beds.end()) b->second->stale = true;
+        if (const auto b = beds.find(d.key); b != beds.end()) b->second->stale = true, around[d.key >> 56 & 7].anew = true;
       }
       if (d.made.why.empty()) makers.asked.erase(d.key);
       arrived.pop_front();

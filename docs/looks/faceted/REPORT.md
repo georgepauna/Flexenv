@@ -4,7 +4,7 @@ Branch `look/faceted`. The request is [REQUEST.md](REQUEST.md); what is wanted o
 
 Everything called *seen* below was drawn by the C++ renderer on Vulkan, in software (llvmpipe, 4 cores, no graphics card), and looked at.
 
-**On a graphics card** it was drawn once, as it stood at e78a460, by another session on a PC; what that found stands under [On a card](#on-a-card). What has changed since (smaller triangles, the cloth, closed crowns) has run on no card, and nothing has run on a handheld. It is ready to be measured on both, in the C++ renderer on Vulkan. In three.js it is not ready: its ground, water and sky there are still those of the other looks.
+**On a graphics card** it was drawn twice by another session on a PC, as it stood at e78a460 and at 054f05b; what that found stands under [On a card](#on-a-card). Nothing has run on a handheld. It is ready to be measured there, in the C++ renderer on Vulkan. In three.js it is not ready: its ground, water and sky there are still those of the other looks.
 
 ![Reference 1 and the same subject drawn](results/1-hills-and-road.jpg)
 
@@ -41,7 +41,7 @@ The three numbers, by [results/measure.py](results/measure.py), a measure of my 
 
 Our pictures are lighter than the paintings but for the third (99, 52, 49, 41, 103, 58 of 255 on the average, against 82, 31, 62, 25, 67, 27), and a step grows with the light it is a part of. Still off: in 2 and 1 leaves stand against deep shade harder than in the paintings.
 
-**What it costs.** In software the ground takes about twice as long as before, and the whole frame about 1.6 times ([Numbers](#numbers)). That is more than a little. **No size is free**: triangles half, twice and four times as large cost within 12 % of the same, because what costs is that every pixel looks into the cloth and asks for light and shadow at another place than its own, and not how many triangles there are. What it costs on a card or a handheld is not known.
+**What it costs.** In software the ground takes about twice as long as before, and the whole frame about 1.6 times ([Numbers](#numbers)). That is more than a little. **No size is free**: triangles half, twice and four times as large cost within 12 % of the same, because what costs is that every pixel looks into the cloth and asks for light and shadow at another place than its own, and not how many triangles there are. On a card the ground takes 1.3 times as long at `medium` and 2.2 times at `low`, and the whole look still about half as long as `real` ([On a card](#on-a-card)). On a handheld it is not known.
 
 **`discard`** (asked for in a second note): the shaders of ground, water, sky, clouds, falls, rain, rocks and plants have none. That was read from the compiled shaders. It stands in one separate shader, and in its twin for shadows, for a plant that has shed some of its leaves or is about to. Since this round only those kinds are drawn with it which shed something at that time of the year; before, all plants and rocks were, from autumn to spring.
 
@@ -140,18 +140,40 @@ The cloth is a picture of 1024 x 1024 with its smaller ones, 5.6 MB on the card,
 
 ## On a card
 
-Drawn and measured at e78a460, before what is above, by another session on a PC with a graphics card; it was not seen here. The processor of that PC was 86 to 90 % busy with other work, so the numbers are for comparing. It builds there, and the six pictures looked at were right. Middle values, one place, ms on the card / on the processor:
+Measured by another session on a PC with a graphics card, in two rounds, e78a460 (before the cloth) and 054f05b (with it) in turn; not seen here. `hills/3`, `medieval`, standing. Milliseconds of the card at full clock, in brackets the pass of the ground alone:
 
-| | `faceted` | `real` |
-|---|---|---|
-| 1280 x 800, `medium` | 1.29 / 4.36 | 0.76 / 0.16 |
-| 1280 x 800, `low` | 0.84 / 2.20 | 0.49 / 0.13 |
-| 1920 x 1080, `medium` | 1.73 / 4.43 | 1.28 / 0.18 |
-| 1920 x 1080, `low` | 0.97 / 2.58 | 0.76 / 0.15 |
+| | whole look: before | with the cloth | ground, water, sky (`--land`): before | with the cloth | `real`, which draws no plants there |
+|---|---|---|---|---|---|
+| 1280 x 800, `medium` | 0.30 (0.16) | **0.34** (0.20) | 0.19 (0.060) | **0.21** (0.079) | 0.69 |
+| 1280 x 800, `low` | 0.17 (0.12) | **0.23** (0.18) | 0.073 (0.039) | **0.12** (0.083) | 0.40 |
+| 1920 x 1080, `medium` | 0.51 (0.27) | **0.54** (0.34) | 0.33 (0.104) | **0.36** (0.138) | 0.72 |
+| 1920 x 1080, `low` | 0.25 (0.19) | **0.36** (0.28) | 0.12 (0.062) | **0.20** (0.141) | 0.66 |
 
-`real` draws no plants there, so the card's times are not yet a fair comparison. The processor's are the fault that was found: with `--land` it needs 0.12 to 0.15 ms, so 2 to 4 ms went into choosing plants and rocks in every frame. That is mended next.
+So with all its plants it costs about half of `real` without any. The shadows take 0.01 to 0.03 ms there: they are dear in software only. (Numbers that stood here before, 1.29 ms and the like, were taken while the card ran at a part of its clock.)
 
-In motion nothing wrong was measured there. Share of points that flash in a frame (in brackets: drawn 16 times as fine, so what is real movement): flying at 40 m/s 0.98 % (0.84), the ground alone 0.046 % (0.040), `real` 0.032 % (0.020); walking 0.23 % (0.19); mountains at 40 m/s 0.097 % (0.031), where a good part is shimmer; wind, sea and falls while standing 0.002 % or less.
+**In motion**, share of points that go one way and back by more than 6 of 255 within two frames, before and with the cloth: flying at 40 m/s over bare ground 0.40 % and 3.3 %, with plants 2.9 and 5.6, over mountains 0.39 and 0.90; walking 0.22 and 1.5, with plants 1.0 and 2.8. Far off it stays at 0 to 0.2 %: there it does not shimmer. What is new lies in the lowest third of the picture, where the paint near the eye goes past. Nothing jumps where one size goes over into the next.
+
+### The processor
+
+The same session found that the processor took 2 to 4 ms a frame for plants and rocks, where `real` takes 0.2. That is mended.
+
+**What it was.** In every frame the renderer went over every plant within reach, some 107,000 in 770 plots, to choose the 9,000 that are seen, and then again over all of them for each shadow map. Most of the time went by waiting for the memory they lie in.
+
+**What it is now.** Each plot keeps the list of what is to be seen of it, in which shape and from how far to how far, with a little more than that, and the list holds good until the eye has gone some metres (a twentieth of the way to the plot, 3 m at the least). How far a plant has grown out of one shape into the next is worked out on the card. Lists for shadows are kept the same way. What is left to do in a frame is to ask of some 600 lists what lies within the picture.
+
+Milliseconds of this machine's processor (2.1 GHz) to look round, middle values of 300 frames, with a picture so small that drawing it in software does not get in the way:
+
+| | standing: before | now | flying at 40 m/s: before | now | `real`, without plants |
+|---|---|---|---|---|---|
+| `hills/3` | 4.9 | **0.72** | 4.8 | **1.6** | 0.13 |
+| `meadow/2` | 3.4 | **0.64** | 2.6 | **1.3** | 0.12 |
+| `highlands/2` | 4.1 | **0.50** | 3.9 | **1.4** | 0.13 |
+| `range/1` | 2.0 | **0.43** | 2.6 | **0.78** | 0.13 |
+| `jungle/1` | 4.4 | **0.75** | 4.2 | **1.7** | 0.13 |
+
+So it is a seventh of what it was, and not yet `real`'s. About 0.2 ms of what is left is copying what is seen into the card's memory, once for the picture and once for each shadow map. To have that gone the card would have to choose for itself, which this renderer has no means for yet.
+
+**That nothing else changed** was tried by drawing the ends of four flights with lists that are kept and with lists that are made anew in every frame: the same number of triangles each time, and no more points differ than between two runs of the same program. Trees felled at run time and the four seasons were looked at as well. On the way two faults were mended: the shadows were drawn with an offset in depth that was never set (nothing here, anything on a card), and two runs drew plants in slightly different tones, by the order in which their shapes had come (3.5 % of the points; now 0.2 %).
 
 ## To check on a card
 
@@ -162,7 +184,7 @@ npm run native
 ./native/build/bin/view c.png --place hills/3 --world medieval --look real --size 1280x800 --frames 120
 ```
 
-`--land` leaves plants and rocks out, which the other looks do not draw in this renderer: **b** beside **c** is the ground alone, **a** is the whole look. The line `card` says what each pass took. Worth a look there and not possible here: the cloth as one walks and flies at speed (`--fly 40`), above all whether it shimmers far off, and what it costs (the build of e78a460 has none); and the time of the shadow pass (`before the pass`), which in software is a larger part of a picture with plants than it may be there.
+`--land` leaves plants and rocks out, which the other looks do not draw in this renderer: **b** beside **c** is the ground alone, **a** is the whole look. The line `card` says what each pass took. Worth a look there and not possible here: what the processor of that machine now takes to look round, standing and with `--fly 40`, beside 054f05b; and all of it on a handheld.
 
 ## How it is made
 
@@ -178,7 +200,6 @@ npm run native
 
 - **The other looks.** After taking `main` in (26 December), `real` and `natural` were drawn by this branch and by `main` in the same five moments (day, dusk, rain at falls, snow, a lamp by night): not one pixel differs. The looks that only three.js draws were not drawn again; nothing in `src/three`, `src/sky` or `src/paint` differs from `main` as it was taken in, and of the 2631 fingerprints it had, one is another: the list of looks, which has a new name in it.
 - In three.js `faceted` is still drawn by the parts of the other looks: its plants and rocks are its own (their new closed crowns as well), its ground, water and sky are not, and it has no cloth: its triangles are as large there as they were, and plain.
-- Which leaves of a crown have fallen, and by how much each differs in colour, goes by the order in which its shapes came to the card: two runs of a game do not have quite the same.
 - Seen from under water nothing is different.
 - Falls are cut once, when a place is begun: works that are dug under one while a game runs do not change it.
 - In winter a broadleaf near by has boughs and no twigs; from its third shape on it is a haze of twigs, half of it air, and its trunk.
