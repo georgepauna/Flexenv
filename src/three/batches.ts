@@ -4,11 +4,10 @@
 // eye too, and coarser ones, for a shadow map has points as wide as a hand and shows no leaf.
 import * as THREE from 'three';
 import { grown, meets, type Rect } from '../geom';
-import { plantOf, VARIANTS, VARIANTS_AT } from '../flora';
 import { aroundOf } from '../mesh/ground';
 import type { Mesh, Paint } from '../mesh/types';
 import type { Layer } from '../model';
-import { ROCK_VARIANTS_AT, rockOf } from '../rocks';
+import { rangesOf, sizesOf, variantsOf, type Ranges } from '../paint/things';
 import { PLOT, type Strewn } from '../scatter';
 import type { Dress } from './air';
 import { toGeometry } from './geometry';
@@ -24,34 +23,6 @@ export type Lod = 0 | 1 | 2;
  * scene (0) after it, before the pictures of what is far. `npm run measure` tells whether another order would be better.
  */
 export const DRAWN = { near: [-60, -50, -30], grass: [-48, -47, -35], ground: -40, pictures: 1 } as const;
-
-// ---- how near is near ----
-/** To how many metres a thing is at levels 0, 1 and 2, and how far off it is last seen; `pictured`: from the end of level 2 on it is a picture. */
-export interface Ranges {
-  near: [number, number, number];
-  far: number;
-  pictured: boolean;
-}
-/** Metres off at which a metre is about seven pixels of a screen of 1080 lines, and is let go: less of a machine that is spared. */
-const lets = (q: Quality): number => 40 + q.far / 14;
-/** A big thing is near from farther off than a small one: `Quality.plants` is told of what stands twelve metres high. (Trees go on, however low, to where the ground begins to be painted as woods.) */
-export function rangesOf(layer: Layer, high: number, q: Quality): Ranges {
-  if (layer === 'grass' || layer === 'small') {
-    // (these are drawn round the eye alone; ears of corn and heads of flowers change late, for theirs is a change one sees)
-    const k = Math.min(1.3, Math.max(0.75, Math.sqrt(high / 0.4))), most = q.grass;
-    return { near: [Math.min(q.plants[0] * 0.36 * k, most * 0.3), Math.min((6 + q.plants[1] * (layer === 'small' ? 0.4 : 0.26)) * k, most * 0.75), most], far: most, pictured: false };
-  }
-  // (reeds are denser and bushes simpler at level 2, which is to be seen from afar alone)
-  const k = Math.min(1.7, Math.max(0.3, Math.sqrt(high / 12))), far = layer === 'trees' ? q.far : Math.min(q.far * (layer === 'rocks' ? 0.75 : 0.32), lets(q) * high), near = q.plants.map((d, i) => Math.min(d * (i === 1 && layer === 'under' ? Math.max(k, 0.55) : k), far)) as Ranges['near'];
-  const pictured = (layer === 'trees' || layer === 'under') && far > near[2] * 1.2;
-  if (!pictured) near[2] = far;
-  return { near, far, pictured };
-}
-/** How many variants of a thing are told apart at each level: a small machine, and what is small, make do with fewer. */
-export function variantsOf(layer: Layer, q: Quality): [number, number, number] {
-  const at = layer === 'rocks' || layer === 'stones' ? ROCK_VARIANTS_AT : VARIANTS_AT, small = layer === 'grass' || layer === 'small' || layer === 'stones', most = q.calls < 400 ? 1 : q.calls < 1000 ? 2 : small ? 3 : layer === 'under' && q.calls < 1600 ? 3 : 9;
-  return [Math.min(at[0], most), small || most < 3 ? 1 : Math.min(at[1], most), 1];
-}
 
 /** What is drawn as one: a species, or a form of rock in a kind of stone, by what it bears. */
 export interface Sort {
@@ -95,11 +66,7 @@ const IDLE = 60000;
 const isRock = (layer: Layer): boolean => layer === 'rocks' || layer === 'stones';
 export const sortKey = (layer: Layer, kind: string, stone: string, ore: string): string => `${layer}/${kind}/${stone}${ore && `/${ore}`}`;
 export function sortOf(layer: Layer, kind: string, stone: string, q: Quality, ore = ''): Sort {
-  const size = Array.from({ length: isRock(layer) ? ROCK_VARIANTS_AT[0] : VARIANTS }, (_, v): Sort['size'][0] => {
-    if (isRock(layer)) return rockOf(kind, v).size;
-    const p = plantOf(kind, v);
-    return [Math.max(p.crown * 2, 0.02), Math.max(p.height, 0.02), Math.max(p.crown * 2, 0.02)];
-  }), high = size.reduce((s, x) => s + (isRock(layer) ? Math.max(x[1], (x[0] + x[2]) / 2) : Math.max(x[1], x[0] * 0.6)), 0) / size.length;
+  const { size, high } = sizesOf(layer, kind);
   return { key: sortKey(layer, kind, stone, ore), layer, kind, stone, ore, size, ranges: rangesOf(layer, high, q), variants: variantsOf(layer, q), held: [] };
 }
 

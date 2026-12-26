@@ -6,6 +6,7 @@ import * as env from '../../src/core';
 import { doJob, type JobKind, type Land, type Model, type Request, type State, type V2 } from '../../src/core';
 import * as maths from '../../src/maths';
 import * as noise from '../../src/noise';
+import { strewAround } from '../../src/mesh/around';
 import { hash, hash2, rng, roll2 } from '../../src/rng';
 
 const plain = (v: object): boolean => Object.getPrototypeOf(v) === Object.prototype;
@@ -106,6 +107,10 @@ export const MAKES: Record<string, { does: (q: Ask, land?: Land) => unknown; apa
   } },
   ground: { does: job('ground'), apart: true }, country: { does: job('country'), apart: true }, rim: { does: job('rim') }, water: { does: job('water') }, sheets: { does: job('sheets'), apart: true },
   strew: { does: job('strew') },
+  // what a renderer knows of them besides: how large a kind is and how far off it is drawn, what is told of each that stands in a plot, and the grass of a square
+  things: { apart: true, does: (q) => ((s) => ({ ...s, ranges: (q.fine as env.Fineness[]).map((f) => env.rangesOf(q.layer, s.high, f)), variants: (q.fine as env.Fineness[]).map((f) => env.variantsOf(q.layer, f)), bole: q.layer === 'trees' ? env.boleOf(q.kind) : undefined }))(env.sizesOf(q.layer, q.kind)) },
+  own: { apart: true, does: (q, l) => ({ own: env.ownOf(l!, strewAround(l!, q.layer, q.px, q.pz)), kinds: env.kindsIn(l!.model, q.layer) }) },
+  tufts: { apart: true, does: (q, l) => ((s) => ({ heights: env.heightsIn(s, q.square), tufts: env.tuftsIn(l!, s, q.square, q.o) }))(strewAround(l!, q.layer, q.px, q.pz)) },
   moment: { apart: true, does: (q, l) => {
     const m = l!.model, n = env.now(m, env.stateOf(m, q.state as Partial<State>)), at = spots(l!, q as never), each = (f: (land: Land, x: number, z: number, n: env.Now) => unknown): unknown[] => at.map(([x, z]) => f(l!, x, z, n));
     return { snow: each(env.snowAt), wet: each(env.wetAt), puddle: each(env.puddleAt), frozen: each(env.frozenAt), wave: each(env.waveOver), facing: each(env.waveNormalOver), water: each(env.waterAt), gust: at.map(([x, z]) => env.gustAt(n, x, z)), cover: at.map(([x, z]) => coverOf(l!, x, z, n)) };

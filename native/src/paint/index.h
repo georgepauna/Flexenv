@@ -4,4 +4,6 @@
 #include "ground.h"
 #include "light.h"
 #include "sky.h"
+#include "things.h"
+#include "tufts.h"
 #include "water.h"

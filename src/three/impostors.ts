@@ -2,8 +2,9 @@
 // the half of the sky it can be seen from, and from then on every plant of it is four corners with those pictures on them. A
 // picture holds the tint and the way each spot faces and not the light, nor the season: those come as they do to the plant itself.
 import * as THREE from 'three';
-import { plantOf, speciesOf, VARIANTS } from '../flora';
+import { plantOf } from '../flora';
 import type { Layer } from '../model';
+import * as paint from '../paint/things';
 import { PLOT, type Strewn } from '../scatter';
 import { GUST_GLSL } from '../sky';
 import { dress } from './air';
@@ -125,12 +126,8 @@ export interface Far {
 export const CROWD_GLSL = /* glsl */ `
 uniform vec2 uFarCrowd;
 float crowded(float part, float crowd, float away) { return 1.0 - 0.66 * crowd * (1.0 - smoothstep(0.3, 0.95, part)) * smoothstep(uFarCrowd.x, uFarCrowd.y, away); }`;
-/** Where a tree is bole and nothing else, to be told from its crown where one paint has both: under this share of its height and nearer than this to its middle; and 1 if it stands bare in winter. */
-export const boleOf = (kind: string): THREE.Vector3 => {
-  const all = Array.from({ length: VARIANTS }, (_, v) => plantOf(kind, v)), clear = Math.min(...all.map((p) => p.clear / p.height));
-  // (it goes on for some way behind the lowest leaves)
-  return new THREE.Vector3(clear + 0.25 * (1 - clear), Math.max(...all.map((p) => p.trunk)) * 2.2 + 0.05, speciesOf(kind).leaves[3] ? 0 : 1);
-};
+/** Where a tree is bole and nothing else, and 1 if it stands bare in winter (`boleOf` of `src/paint/things.ts`). */
+export const boleOf = (kind: string): THREE.Vector3 => new THREE.Vector3(...paint.boleOf(kind));
 /** The share of a bare crown's picture one sees through. (Less than of its shape: where pictures lie over one another they leave out the same samples of a pixel.) */
 const OPEN = 0.22;
 /** From afar a bare crown is a brown haze in the shape of the leaves it had, and would hold as much snow as those: how bare it is at a time of the year, and what lies on twigs. */

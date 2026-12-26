@@ -3,4 +3,6 @@ export * from './clouds';
 export * from './ground';
 export * from './light';
 export * from './sky';
+export * from './things';
+export * from './tufts';
 export * from './water';

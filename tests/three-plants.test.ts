@@ -6,8 +6,8 @@ import { groundAt, lookOf, makeHere, ORES, plan, rectangle, shape, strew, things
 import { coverAt } from '../src/land';
 import { SURFACE_IDS, surfaceInfo } from '../src/surface/ids';
 import { makeAir } from '../src/three/air';
-import { Batch, lay, outNow, Plots, rangesOf, Sight, sortOf, variantsOf } from '../src/three/batches';
-import { thickAt } from '../src/three/grass';
+import { rangesOf, thickAt, variantsOf } from '../src/paint/things';
+import { Batch, lay, outNow, Plots, Sight, sortOf } from '../src/three/batches';
 import { Pictures } from '../src/three/impostors';
 import { plantsView, type PlantsPiece } from '../src/three/plants';
 import { groundFar, QUALITIES, qualityOf, standsAt, type Frame, type Quality, type Stage } from '../src/three/types';

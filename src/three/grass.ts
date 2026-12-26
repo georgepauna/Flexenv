@@ -3,26 +3,18 @@
 // the graphics card as they lie. The rest is done there: a tuft grows out of the ground where the eye comes nearer, is as wide as
 // the gaps round it far off, and has the colour of the ground at its foot, so that nobody sees where the grass ends.
 import * as THREE from 'three';
-import { speciesOf } from '../flora';
 import type { Rect } from '../geom';
-import { coverAt, groundAt } from '../land';
-import { landAt } from '../mesh/around';
+import { FULL, THIN, thickAt } from '../paint/things';
+import { heightsIn, SQUARES, tuftsIn } from '../paint/tufts';
 import { PLOT, type Strewn } from '../scatter';
-import { SURFACE_IDS, surfaceInfo } from '../surface/ids';
 import { before, lay, off, Plots, Shelf, Sight, sortOf, type Batch, type Flavour, type Sort } from './batches';
-import { noises } from './groundshader';
 import { SNOW_GLSL } from './shaders';
 import { turnOf } from './surfaces';
 import { type Frame, type Piece, type Stage } from './types';
 
 const LAYERS = ['grass', 'small'] as const;
-/** Squares along a side of a plot, by layer: flowers are few. */
-const SQUARES = { grass: 8, small: 4 };
 /** How wide the band is in which one level gives way to the next, beside the distance it lies at. */
 const BAND = 0.16;
-/** Up to which share of the distance grass is drawn to it is as thick as it is anywhere, and how thick it is at the end before it sinks away. */
-const FULL = 0.3, THIN = 0.2;
-
 /** A run of one kind in a square: from where, how many. */
 interface Run {
   sort: Sort;
@@ -34,8 +26,8 @@ interface Square {
   z: number;
   low: number;
   high: number;
-  /** Anchors, by their place in `Patch.order`, kind by kind. */
-  anchors: Run[];
+  /** Which of its plot's squares it is. */
+  at: number;
   /** Tufts, written when the square is first near, kind by kind and in each by the number a tuft goes by, the least first; let go when it is far. */
   tufts: { runs: Run[]; m: Float32Array; s: Float32Array; variant: Uint8Array } | null;
   /** Those are of the ground as it was before a change, and are shown until there are new ones. */
@@ -45,22 +37,10 @@ interface Patch {
   strewn: Strewn;
   layer: 'grass' | 'small';
   squares: Square[];
-  order: Uint32Array;
 }
-/**
- * Tufts that stand about each anchor: enough that they touch, whatever their size, on a machine that can do everything, and more
- * of them where a tuft is but some thin blades. Flowers stand where they were strewn, and what was sown stands in its rows.
- */
-const about = (s: Sort, blades: boolean): number => (s.layer === 'small' || speciesOf(s.kind).form !== 'grass' ? 1 : Math.min(blades ? 6 : 5, Math.max(1.6, (blades ? 3 : 2) / (s.size[0][0] * s.size[0][0]))));
-
-/** How much of the grass there is stands at a distance, 0 to 1: the same here and in the shader, `most` the distance it is drawn to. */
-export const thickAt = (far: number, most: number): number => {
-  const u = far / most;
-  return u >= 1 ? 0 : (u < FULL ? 1 : 1 - (1 - THIN) * ((u - FULL) / (1 - FULL)) ** 0.8) * Math.min(1, (1 - u) * 8);
-};
 
 export function grassView(stage: Stage): Piece & { readonly count: { tufts: number } } {
-  const object = new THREE.Group(), sight = new Sight(0.12), sorts = new Map<string, Sort>(), eye = { value: new THREE.Vector3() }, most = { value: 1 }, turned = { value: new THREE.Vector3(1, 1, 1) }, count = { tufts: 0 }, ground = new THREE.Color();
+  const object = new THREE.Group(), sight = new Sight(0.12), sorts = new Map<string, Sort>(), eye = { value: new THREE.Vector3() }, most = { value: 1 }, turned = { value: new THREE.Vector3(1, 1, 1) }, count = { tufts: 0 };
   const flavours = new Map<string, Flavour>();
   /** What the shaders of grass know beyond a plant's. `state`: tint, how much of it is there, the ground's colour in one number, and the number it goes by. */
   const flavourOf = (s: Sort): Flavour => {
@@ -102,86 +82,26 @@ export function grassView(stage: Stage): Piece & { readonly count: { tufts: numb
   };
 
   const make = (s: Strewn, was?: Patch): Patch => {
-    const layer = s.layer as 'grass' | 'small', wide = SQUARES[layer], side = PLOT / wide, x0 = s.px * PLOT, z0 = s.pz * PLOT, list = s.kinds.map((k) => sortFor(layer, k)), slots = wide * wide * list.length, first = new Uint32Array(slots + 1), order = new Uint32Array(s.count), slot = new Uint16Array(s.count), squares: Square[] = [];
-    const on = (v: number): number => Math.min(wide - 1, Math.max(0, Math.floor(v / side)));
-    for (let i = 0; i < s.count; i++) first[(slot[i] = (on(s.at[i * 3 + 2] - z0) * wide + on(s.at[i * 3] - x0)) * list.length + s.kind[i]) + 1]++;
-    for (let k = 0; k < slots; k++) first[k + 1] += first[k];
-    const at = first.slice();
-    for (let i = 0; i < s.count; i++) order[at[slot[i]]++] = i;
+    const layer = s.layer as 'grass' | 'small', wide = SQUARES[layer], squares: Square[] = [];
     for (let q = 0; q < wide * wide; q++) {
-      const anchors = list.map((sort, k): Run => ((o) => ({ sort, from: first[o], n: first[o + 1] - first[o] }))(q * list.length + k)).filter((r) => r.n);
-      if (!anchors.length) continue;
-      let low = Infinity, high = -Infinity;
-      for (const { sort, from, n } of anchors) for (let k = from; k < from + n; k++) ((y) => ((low = Math.min(low, y)), (high = Math.max(high, y + sort.size[0][1]))))(s.at[order[k] * 3 + 1]);
-      const x = x0 + ((q % wide) + 0.5) * side, z = z0 + (Math.floor(q / wide) + 0.5) * side, tufts = was?.squares.find((o) => o.x === x && o.z === z)?.tufts ?? null;
-      squares.push({ x, z, low, high, anchors, tufts, late: !!tufts });
+      const [low, high] = heightsIn(s, q);
+      if (low > high) continue;
+      const x = (s.px + ((q % wide) + 0.5) / wide) * PLOT, z = (s.pz + (Math.floor(q / wide) + 0.5) / wide) * PLOT, tufts = was?.squares.find((o) => o.at === q)?.tufts ?? null;
+      squares.push({ x, z, low, high, at: q, tufts, late: !!tufts });
     }
-    return { strewn: s, layer, squares, order };
+    return { strewn: s, layer, squares };
   };
   const plots = LAYERS.map((layer) => new Plots<Patch>(stage, layer, make, () => {}, 60, 2));
 
-  const spots = noises().blots.image.data as Uint8Array, SIDE = 256, paints = new Map<number, THREE.Color[]>();
-  /** One of the soft noises the ground has its spots by, `u` and `v` in widths of their picture. */
-  const spot = (u: number, v: number, c: number): number => {
-    const x = (u - Math.floor(u)) * SIDE, z = (v - Math.floor(v)) * SIDE, i = Math.floor(x), j = Math.floor(z), fx = x - i, fz = z - j, at = (a: number, b: number): number => spots[((b & 255) * SIDE + (a & 255)) * 4 + c];
-    return ((at(i, j) * (1 - fx) + at(i + 1, j) * fx) * (1 - fz) + (at(i, j + 1) * (1 - fx) + at(i + 1, j + 1) * fx) * fz) / 255;
-  };
-  /** What colour the ground is at a place: what lies there, gone over towards its other colour by the same spots as the ground's own shader has (`lying` there). */
-  const tone = (x: number, z: number): THREE.Color => {
-    const blot = (c: number): number => Math.min(1, Math.max(0, ((spot(x / 41 + 0.13, z / 41 + 0.41, c) + spot((0.8 * x - 0.6 * z) / 233, (0.6 * x + 0.8 * z) / 233, c)) / 2 - 0.5) * 1.25 + 0.5)), b = [blot(0), blot(1), blot(2)], broad = spot(z / 610, x / 610, 0);
-    let all = 0;
-    ground.setRGB(0, 0, 0);
-    for (const [id, share] of coverAt(landAt(stage.land, x, z), x, z, { wide: 1.2 })) {
-      let p = paints.get(id);
-      if (!p) {
-        const i = surfaceInfo(SURFACE_IDS[id]), own = new THREE.Color(i.color), as = new THREE.Color(stage.land.model.look.paints?.[i.id] ?? i.color), other = new THREE.Color(i.varies);
-        paints.set(id, (p = [as, other.setRGB((other.r * as.r) / own.r, (other.g * as.g) / own.g, (other.b * as.b) / own.b)]));
-      }
-      const n = Math.min(1, Math.max(0, (b[id & 1] * 0.45 + broad * 0.55 - 0.36) / 0.38)), over = n * n * (3 - 2 * n) * 0.85, k = share * (0.88 + 0.24 * b[(id & 1) + 1]);
-      (ground.r += (p[0].r + (p[1].r - p[0].r) * over) * k), (ground.g += (p[0].g + (p[1].g - p[0].g) * over) * k), (ground.b += (p[0].b + (p[1].b - p[0].b) * over) * k), (all += share);
-    }
-    return ground.multiplyScalar(1 / (all || 1));
-  };
-  const NET = 5, net = new Float32Array(NET * NET * 4);
-  /** What the net says at a place in a square, `u` and `v` in its steps: a root of the ground's red, green or blue, or its height. */
-  const read = (u: number, v: number, c: number): number => {
-    const x = Math.min(NET - 1.001, Math.max(0, u)), z = Math.min(NET - 1.001, Math.max(0, v)), i = Math.floor(x), j = Math.floor(z), fx = x - i, fz = z - j, o = (j * NET + i) * 4 + c;
-    return (net[o] * (1 - fx) + net[o + 4] * fx) * (1 - fz) + (net[o + NET * 4] * (1 - fx) + net[o + NET * 4 + 4] * fx) * fz;
-  };
   /** Writes a square's tufts: as many about each anchor as the machine can do, each stretched from the first variant to the size it has. */
   const ready = (p: Patch, q: Square): NonNullable<Square['tufts']> => {
-    const { strewn: s, order } = p, side = PLOT / SQUARES[p.layer], x0 = q.x - side / 2, z0 = q.z - side / 2, per = (NET - 1) / side, keys: Float64Array[] = [], runs: Run[] = [];
-    // the ground's colour on a net of points, as roots (a byte of each goes further in the dark), and how it lies
-    for (let j = 0; j < NET; j++) for (let i = 0; i < NET; i++) {
-      const x = x0 + i / per, z = z0 + j / per;
-      const { r, g, b } = tone(x, z);
-      net.set([Math.sqrt(Math.min(1, r)), Math.sqrt(Math.min(1, g)), Math.sqrt(Math.min(1, b)), groundAt(stage.land, x, z)], (j * NET + i) * 4);
-    }
-    let n = 0;
-    for (const { sort, from, n: many } of q.anchors) {
-      // one number holds the number a tuft goes by, its anchor and which about it it is, so that sorting numbers sorts tufts
-      const alone = about(sort, stage.look.grass === 'blades'), much = alone > 1 ? alone * stage.quality.thick : Math.max(0.5, stage.quality.thick), each = Math.ceil(much), key = new Float64Array(many * each);
-      let c = 0;
-      for (let k = from; k < from + many; k++) for (let e = 0; e < each; e++) {
-        const rank = ((Math.imul(s.number[order[k]] * 8 + e + 1, 0x9e3779b1) >>> 0) / 4294967296 + s.turn[order[k]]) % 1;
-        if (rank < much / each) key[c++] = Math.floor(((rank * each) / much) * 65536) * 1048576 + order[k] * 8 + e;
-      }
-      keys.push(key.subarray(0, c).sort()), runs.push({ sort, from: n, n: c }), (n += c);
-    }
-    const t = { runs, m: new Float32Array(n * 16), s: new Float32Array(n * 4), variant: new Uint8Array(n) };
-    runs.forEach(({ sort, from }, r) => keys[r].forEach((key, w) => {
-      const low = key % 1048576, i = Math.floor(low / 8), e = low % 8, k = from + w, o = k * 16, v = (s.variant[i] + e) % sort.size.length, own = sort.size[v], first = sort.size[0], wide = own[0] / first[0], high = own[1] / first[1];
-      let x = s.at[i * 3], y = s.at[i * 3 + 1], z = s.at[i * 3 + 2];
-      if (e) {
-        const a = s.turn[i] * 5 + e * 2.4, far = Math.min(0.55, Math.max(0.35, first[0]) * (0.4 + 0.6 * ((e * 0.618 + s.tint[i] * 7) % 1))), bx = x + Math.cos(a) * far, bz = z + Math.sin(a) * far;
-        (y += read((bx - x0) * per, (bz - z0) * per, 3) - read((x - x0) * per, (z - z0) * per, 3)), (x = bx), (z = bz);
-      }
-      lay(t.m, o, x, y, z, s.turn[i] + e * 1.9, s.scale[i] * (e ? 0.94 : 1), s.lean[i * 2], s.lean[i * 2 + 1]);
+    const u = tuftsIn(stage.land, p.strewn, q.at, { blades: stage.look.grass === 'blades', thick: stage.quality.thick }), n = u.turn.length, t = { runs: u.runs.map(({ kind, from, n }): Run => ({ sort: sortFor(p.layer, p.strewn.kinds[kind]), from, n })), m: new Float32Array(n * 16), s: new Float32Array(n * 4), variant: u.variant };
+    for (let k = 0; k < n; k++) {
+      const o = k * 16, wide = u.size[k * 2], high = u.size[k * 2 + 1];
+      lay(t.m, o, u.at[k * 3], u.at[k * 3 + 1], u.at[k * 3 + 2], u.turn[k], u.scale[k], u.lean[k * 2], u.lean[k * 2 + 1]);
       for (let c = 0; c < 3; c++) (t.m[o + c] *= wide), (t.m[o + 4 + c] *= high), (t.m[o + 8 + c] *= wide);
-      let packed = 0;
-      for (let c = 2; c >= 0; c--) packed = packed * 256 + Math.round(255 * read((x - x0) * per, (z - z0) * per, c));
-      (t.s[k * 4] = (s.tint[i] + e * 0.17) % 1), (t.s[k * 4 + 1] = 1), (t.s[k * 4 + 2] = packed), (t.s[k * 4 + 3] = Math.floor(key / 1048576) / 65536), (t.variant[k] = v);
-    }));
+      (t.s[k * 4] = u.tint[k]), (t.s[k * 4 + 1] = 1), (t.s[k * 4 + 2] = u.ground[k * 3] + u.ground[k * 3 + 1] * 256 + u.ground[k * 3 + 2] * 65536), (t.s[k * 4 + 3] = u.by[k]);
+    }
     return t;
   };
   /** What each variant told apart near by is stretched by to be of its own size: a square's tufts are written in the size of the first, which every other level draws. */

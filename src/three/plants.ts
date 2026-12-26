@@ -3,12 +3,12 @@
 // of it, or handed to the pictures (`impostors.ts`) from where its shapes end. Grass and flowers are `grass.ts`.
 import * as THREE from 'three';
 import { meets, type Rect } from '../geom';
-import { speciesOf, SPECIES } from '../flora';
-import type { Land } from '../land';
+import { speciesOf } from '../flora';
 import { landAt } from '../mesh/around';
 import type { Layer, Model } from '../model';
+import { kindsIn, mossOn, ownOf } from '../paint/things';
 import { ORES, ROCKS } from '../rocks';
-import { PLOT, treesOver, type Standing, type Strewn } from '../scatter';
+import { PLOT, type Standing, type Strewn } from '../scatter';
 import { snowLies } from '../sky';
 import { Batch, before, lay, off, Plots, Shelf, Sight, sortKey, sortOf, type Flavour, type Lod, type Sort } from './batches';
 import { toGeometry } from './geometry';
@@ -66,40 +66,6 @@ const PLAIN: Flavour = {};
 const LEVEL = ['vec3(0.75, 0.06, 0.05)', 'vec3(0.8, 0.33, 0.03)', 'vec3(0.7, 0.62, 0.05)'].map((c, i): Flavour => ({ key: `level${i}`, more: (s) => void (s.fragmentShader = before(s.fragmentShader, '#include <lights_physical_fragment>', `diffuseColor.rgb = ${c};`)) }));
 /** The least and the greatest level that throws shadows, by layer. A plant's is never that of its finest; a rock's is its own near by, or it would throw one on itself. What is small throws one near by alone. */
 const CASTS: Record<(typeof LAYERS)[number], [number, number]> = { trees: [1, 2], under: [1, 2], rocks: [0, 2], stones: [0, 0] };
-
-/** How damp the ground is at a place, 0 to 1. */
-function dampOf(from: Land, x: number, z: number): number {
-  const land = landAt(from, x, z);
-  const i = Math.min(land.nx - 1, Math.max(0, Math.round((x + land.model.size[0] / 2) / land.cell))), j = Math.min(land.nz - 1, Math.max(0, Math.round((z + land.model.size[1] / 2) / land.cell))), k = j * land.nx + i;
-  return land.damp[k] / 255;
-}
-
-/** Writes how much of the sky the trees over each bush of a plot shut out, as it is in the middle of its eight metres. */
-function shadeOver(land: Land, s: Strewn, to: Float32Array): void {
-  const n = 8, side = PLOT / n, x0 = s.px * PLOT, z0 = s.pz * PLOT, shut = new Float32Array(n * n).fill(-1), at = (v: number): number => Math.min(n - 1, Math.max(0, Math.floor(v / side)));
-  for (let k = 0; k < s.count; k++) {
-    const i = at(s.at[k * 3] - x0), j = at(s.at[k * 3 + 2] - z0), o = j * n + i;
-    if (shut[o] < 0) shut[o] = ((x, z) => treesOver(landAt(land, x, z), x, z)[0])(x0 + (i + 0.5) * side, z0 + (j + 0.5) * side);
-    to[k] = shut[o];
-  }
-}
-/** Writes how closely trees stand round each of a plot, 0 to 1: how much of the ground there their crowns cover. What is over the edge of the plot is reckoned from how the woods are laid out, by as much as that comes to in the plot itself. */
-function crowds(land: Land, s: Strewn, round: (i: number) => number, to: Float32Array): void {
-  const n = 8, m = n + 2, side = PLOT / n, cover = new Float32Array(m * m), at = (v: number, from: number): number => Math.min(n, Math.max(1, Math.floor((v - from) / side) + 1)), cell = (i: number): number => at(s.at[i * 3 + 2], s.pz * PLOT) * m + at(s.at[i * 3], s.px * PLOT);
-  const laid = (i: number, j: number): number => ((x, z) => treesOver(landAt(land, x, z), x, z)[0])(s.px * PLOT + (i - 0.5) * side, s.pz * PLOT + (j - 0.5) * side);
-  for (let i = 0; i < s.count; i++) cover[cell(i)] += (Math.PI * round(i) ** 2) / (side * side);
-  let is = 0, ought = 0;
-  for (let j = 1; j <= n; j++) for (let i = 1; i <= n; i++) (is += Math.min(1.5, cover[j * m + i])), (i + j) % 4 || (ought += laid(i, j) * 4);
-  const by = ought > 0 ? Math.min(2, is / ought) : 0;
-  if (by) for (let k = 0; k < m; k++) for (const [i, j] of [[k, 0], [k, m - 1], [0, k], [m - 1, k]]) cover[j * m + i] = laid(i, j) * by;
-  for (let i = 0; i < s.count; i++) {
-    const o = cell(i);
-    let sum = 0;
-    for (let j = -m; j <= m; j += m) for (let k = -1; k <= 1; k++) sum += Math.min(1.5, cover[o + j + k]);
-    const u = Math.min(1, Math.max(0, (sum / 9 - 0.15) / 0.75));
-    to[i] = u * u * (3 - 2 * u);
-  }
-}
 
 type Gone = Model['gone'];
 /** What of a list of things felled was not in the one before. A place may be in it twice: what was planted there again may be felled again. */
@@ -216,7 +182,7 @@ if (dice3(floor(vSpot * 5.0)) < 0.5 * bareAt(vYear.x, vYear.y)) discard;
       const m = await (rock ? stage.make.ask('rock', { form: kind, variant, stone, ore, lod, look: stage.look }, 1) : stage.make.ask('plant', { species: kind, variant, lod, look: stage.look }, 1));
       if (!still()) return false;
       const { own: _, ...flavour } = rock ? (floats.has(kind) ? PLAIN : MOSSY) : layer === 'under' ? (lod === 2 && !speciesOf(kind).leaves[3] ? hazy : shaded) : layer !== 'trees' ? PLAIN : lod ? wooded(kind) : tree, size = sortOf(layer, kind, stone, stage.quality).size, place = new THREE.InstancedBufferAttribute(new Float32Array(16), 16), high = (size[variant] ?? size[0])[1] * scale;
-      const state = new THREE.InstancedBufferAttribute(Float32Array.of(tint, 1, rock && at ? mossOn(at[0], at[2], tint) : 0, high), 4);
+      const state = new THREE.InstancedBufferAttribute(Float32Array.of(tint, 1, rock && at ? mossOn(stage.land, at[0], at[2], tint) : 0, high), 4);
       lay(place.array as Float32Array, 0, 0, 0, 0, turn, scale, lean[0], lean[1]);
       const meshes = m.groups.flatMap((g) => Object.entries(g.parts).map(([name, b]) => {
         const sway = !!b.sway, paint = m.paints[name], mesh = new THREE.InstancedMesh(toGeometry(b), materialOf(paint, stage, { sway, many: true, ...flavour }), 1);
@@ -242,19 +208,13 @@ if (dice3(floor(vSpot * 5.0)) < 0.5 * bareAt(vYear.x, vYear.y)) discard;
   const reachOf = (layer: (typeof LAYERS)[number]): number => {
     const known = tallest[layer];
     if (known !== undefined) return known;
-    const stand = stage.land.model.kinds.map((k) => k.stand), rock = layer === 'rocks' || layer === 'stones';
-    const ids = new Set(stand.flatMap((s) => (layer === 'trees' ? s.trees : layer === 'under' ? s.under : layer === 'rocks' ? s.rocks.of : s.stones.of).map(([id]) => id)));
-    // (a hedge or a wall is no country's own, nor what somebody puts there)
-    if (layer === 'under') ids.add('hedgebush').add('reeds');
-    if (layer === 'stones') ids.add('drystone');
-    const most = [...ids].filter((id) => (rock ? ROCKS : SPECIES).some((x) => x.id === id)).map((id) => sortFor(layer, id, rock ? stage.land.model.kinds[0].stone : '').ranges.far);
+    const rock = layer === 'rocks' || layer === 'stones', most = kindsIn(stage.land.model, layer).map((id) => sortFor(layer, id, rock ? stage.land.model.kinds[0].stone : '').ranges.far);
     return (tallest[layer] = Math.max(layer === 'trees' ? stage.quality.far : stage.quality.plants[1], ...most));
   };
 
-  const mossOn = (x: number, z: number, tint: number): number => Math.max(0, Math.min(1, (stage.land.model.climate.rain - 0.35) * 1.5 + (dampOf(stage.land, x, z) - 0.45) * 0.8 + (tint - 0.5) * 0.5));
   const lastOf = (b: Bed): number => b.sort.reduce((m, s) => Math.max(m, s.ranges.near[2]), 0);
   const make = (s: Strewn, old?: Bed): Bed => {
-    const n = s.count, rock = s.layer === 'rocks' || s.layer === 'stones', own = new Float32Array(n), b: Bed = {
+    const n = s.count, rock = s.layer === 'rocks' || s.layer === 'stones', own = ownOf(stage.land, s), b: Bed = {
       strewn: s, n, sorts: [], sort: [], born: new Float32Array(n), m: new Float32Array(n * 16), high: new Float32Array(n), round: new Float32Array(n), own, crowd: own, fresh: new Uint8Array(n).fill(1), level: new Uint8Array(n).fill(NONE), was: new Uint8Array(n).fill(NONE), come: new Float32Array(n).fill(1), out: null, snow: '', last: 0, low: Infinity, top: -Infinity,
     };
     const of = rock ? [] : s.kinds.map((k) => sortFor(s.layer, k, '')), stood = new Map<number, number>(), born = pictures.clock;
@@ -264,14 +224,11 @@ if (dice3(floor(vSpot * 5.0)) < 0.5 * bareAt(vYear.x, vYear.y)) discard;
       const x = s.at[i * 3], y = s.at[i * 3 + 1], z = s.at[i * 3 + 2], sort = rock ? sortFor(s.layer, s.kinds[s.kind[i]], s.stones![s.stone![i]], s.ore?.[i] ? ORES[s.ore[i] - 1].id : '') : of[s.kind[i]], size = sort.size[s.variant[i]] ?? sort.size[0], k = s.scale[i];
       b.sort.push(sort), lay(b.m, i * 16, x, y, z, s.turn[i], k, s.lean[i * 2], s.lean[i * 2 + 1]);
       (b.high[i] = size[1] * k), (b.round[i] = (Math.hypot(size[0], size[1], size[2]) / 2) * k * 1.1), (b.low = Math.min(b.low, y)), (b.top = Math.max(b.top, y + b.high[i]));
-      if (rock) b.own[i] = mossOn(x, z, s.tint[i]);
       // what stood here before goes on as it was; what is new comes in
       const j = stood.get(s.number[i]);
       if (j !== undefined && old!.sort[j] === sort && old!.fresh[j] !== FELLED) (b.level[i] = old!.level[j]), (b.was[i] = old!.was[j]), (b.come[i] = old!.come[j]), (b.born[i] = old!.born[j]), (b.fresh[i] = old!.fresh[j]);
       else b.born[i] = born;
     }
-    if (s.layer === 'under') shadeOver(stage.land, s, b.own);
-    if (s.layer === 'trees') crowds(stage.land, s, (i) => (b.sort[i].size[s.variant[i]] ?? b.sort[i].size[0])[0] * 0.5 * s.scale[i], b.own);
     b.last = lastOf(b), pictures.add(b);
     return b;
   };
