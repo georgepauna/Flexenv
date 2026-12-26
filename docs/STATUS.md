@@ -8,7 +8,7 @@ qualities, weather, seasons, snow and ice, water, game data, the view for three.
 Five scenes were made with [Flexoid](https://github.com/georgepauna/Flexoid) and Flexitect as `CONTRACT.md` says (medieval, norse, a caravan's oasis, the south seas, another planet: houses with their yards on sites the land offered, ways between
 them, people before the door): yards, floors, ways, colliders and light fit, and no library knows of another.
 
-The core is there a second time in C++, written by hand ([NATIVE.md](NATIVE.md)). It gives every one of the 2,660 fingerprints, built by GCC and by MSVC on Windows, by Clang on Linux and by Clang for an ARM processor, and is faster than the TypeScript: four times over all, lands a little less and plants a little more. A renderer for Vulkan has its first steps: ground, water and the whole sky of a place, with its clouds, suns, moons and stars, as the three.js view draws them, without shadows, plants or anything that falls ([what it lacks](NATIVE.md#the-renderer-so-far)).
+The core is there a second time in C++, written by hand ([NATIVE.md](NATIVE.md)). It gives every one of the 2,957 fingerprints, built by GCC and by MSVC on Windows, by Clang on Linux and by Clang for an ARM processor, and is faster than the TypeScript: four times over all, lands a little less and plants a little more. A renderer for Vulkan draws a place in the looks `real` and `natural` as the three.js view does: ground, water, the whole sky, and trees, plants, grass and rocks through the seasons with their shadows, but nothing yet that falls ([what it lacks](NATIVE.md#the-renderer-so-far)).
 
 ## What has not been tried
 

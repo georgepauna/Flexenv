@@ -67,19 +67,24 @@ npm run native -- view picture.png --place island/2 --eye -402,294 --up 1.7 --wa
 
 draws a place without a window and says what it cost; what else it can be told stands at the top of `vulkan/test/view.cpp`. `--check` has Vulkan's validation look on, `--bare` leaves the ground out, and `--counts` prints what the driver tells of each pipeline, where it can: instructions, registers, how busy the card can be with it. How a game draws a place in a frame of its own stands at the top of `vulkan/flexenv_view.h`.
 
-**What there is**: the ground with its surfaces, woods from afar, snow, wet and the shade of far hills and clouds on it; sea, lakes, rivers and brooks with their waves, from above and from below; the sky with its clouds, suns, moons, planets, stars and northern lights, and water that mirrors it; two suns; and the finish. Ground and water are made by threads of their own, nearest first, and what is coarser stands in until they are there.
+**What there is**: the ground with its surfaces, snow, wet and the shade of far hills and clouds on it; trees, bushes, grass, flowers, rocks and loose stones through the seasons, ore in the rocks too, with their shadows and the land's own; sea, lakes, rivers and brooks with their waves, from above and from below; the sky with its clouds, suns, moons, planets, stars and northern lights, and water that mirrors it; two suns; and the finish. Ground and water are made by threads of their own, nearest first, and what is coarser stands in until they are there.
 
 **The land may change while it is drawn.** `View::setGone` and `View::setWorks` take the lists that `setGone` and `setWorks` take ([CONTRACT.md](CONTRACT.md#in-c-and-on-a-server)), for the view's place and for its threads. Only the ground and the water that a change touches are made anew, and
 until they are there one sees them as they were. Once all is there the picture is, point for point, that of a place that had those works from the beginning: tried in eight scenes, and after flights in which works came and went two hundred times. `--works`, `--later`, `--undo` and `--stir` of the test program do that again.
 The call takes 0.3 to 0.6 ms on the machine above and up to 2.3 ms on a handheld, and the new ground is seen some 30 to 200 ms later.
 
-**The frame's lamps light ground and water** (`flex::Frame::lamps`), by the formula and the fall-off of the buildings' material, so that a wall and the ground before it agree. A tile or a sheet of water that no lamp reaches is drawn as without them, and costs what it did. On a handheld at `phone`, 1920x1080, a lamp near by costs 0.1 to 0.3 ms, four of them 0.7 to 1 ms.
+**What grows and lies there** stands where the library's rules put it and is as the three.js view draws it, from the same shapes and the same words of the shaders: a shape with twigs and leaves near the eye, two plainer ones farther off, and past those a picture of the plant from many ways, which the view paints itself when it begins. The season is the state's: bare in winter, with snow on what looks up; blossom, leaves, their colours, and what has fallen. The wind of the state moves it all.
+- **Shadows** want one call more in a frame: `View::shade`, in the loop that fills the stage's shadow maps, before or after whatever of the game's throws one. What is near throws the shadow of its shape, a plant farther off that of its picture. How far the nearest map goes is the frame's `close`; a game that leaves it alone gets the quality's.
+- **`View::tread`** says where somebody stands or walks: grass and flowers give way there. Up to eight places at once.
+- **The same picture for the same moment**: where the eye rests and nothing is on its way any more (`Drawing::coming`), the picture is that of the state and the eye alone, point for point on one machine, whatever way one came there: held in four places after flights, with works and trees that came and went on the way.
+- It is not told apart by itself: which one stands where, and what a game may do with it, says the core (`collidersIn` and `thingOf` in [CONTRACT.md](CONTRACT.md)).
+
+**The frame's lamps light ground, water and all that stands there** (`flex::Frame::lamps`), by the formula and the fall-off of the buildings' material, so that a wall and the ground before it agree. A tile or a sheet of water that no lamp reaches is drawn as without them, and costs what it did. On a handheld at `phone`, 1920x1080, a lamp near by costs 0.1 to 0.3 ms, four of them 0.7 to 1 ms.
 Held to a slab of that material which has the ground's colour by day (`--lamp` and `--slab` of the test program): under a lamp by night the two are as light as one another within 1.3 of 100 steps in the `real` look, from its foot to nine metres off; by day it is 1.7. In `natural`, whose nights are lighter on the ground, it is 1.1 as far as the lamp outshines the night.
 Water has a shader of its own for it. With a switch in the one there was, the sea was a twentieth slower on that handheld while no lamp was near.
 
 **What there is not**, though the three.js view has it:
 
-- shadows, plants, rocks and grass: the next steps;
 - falls, spray, wakes, rain, falling snow, lightning, and shafts of light under water;
 - clouds in strokes, and looks other than `real` and `natural`, and seas of lava and tar. Both are refused, with a reason;
 - walls of ground that was built on;

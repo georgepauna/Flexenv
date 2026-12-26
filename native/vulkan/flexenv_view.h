@@ -14,7 +14,7 @@
 //     land.draw(cmd); houses.draw(cmd); people…;      // all that is solid
 //     land.waters(cmd); houses.panes(cmd);            // the sky behind it, and what is seen through
 //
-// The frame's lamps (`frame.lamps`) light ground and water as they light houses and people: nothing is to be asked for.
+// The frame's lamps (`frame.lamps`) light the ground, what stands on it and the water as they light houses and people: nothing is to be asked for.
 //
 // Threads of its own make the ground, as many places at once as there are threads. The land is there once for all of them and for the game:
 // the view makes it, and from then on (`ready`) `heightOver(land.place(), x, z)` and its like answer; or the game has it already and gives it:
