@@ -106,6 +106,11 @@ function asked(lands: Prints['lands']): Case[] {
     for (const lod of [0, 1, 2]) put('rock', { form, variant: (i + lod) % env.ROCK_VARIANTS, stone, lod, look: 'natural' });
     for (const look of ['real', 'ink', 'toon', 'lowpoly']) put('rock', { form, variant: (i + 3) % env.ROCK_VARIANTS, stone, lod: 1, look });
   });
+  env.ORES.forEach(({ id: ore, in: stones }, i) => ['boulder', 'crag', 'outcrop', 'tor'].forEach((form, k) => {
+    const q = { form, stone: stones[k % stones.length][0], ore };
+    for (const lod of [0, 1, 2]) put('rock', { ...q, variant: (i + k + lod) % env.ROCK_VARIANTS, lod, look: 'natural' });
+    for (const [n, look] of ['real', 'ink', 'toon', 'lowpoly'].entries()) put('rock', { ...q, variant: (i + k + n) % env.ROCK_VARIANTS, lod: n % 2, look });
+  }));
   for (const id of env.SURFACE_IDS) put('surface', { id, size: 64, style: 'real' }), ['painted', 'ink', 'flat'].forEach((style) => put('surface', { id, size: 32, style }));
   for (const shape of env.LEAF_SHAPES) for (const style of ['real', 'painted', 'ink', 'flat']) put('leaf', { shape, size: 64, style });
   // (a tile may be chosen for two reasons)

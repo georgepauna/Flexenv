@@ -9,6 +9,7 @@ weather, and the plain data a game needs to put characters and buildings there. 
 - **6 looks** of the same land: `real`, `natural`, `painted`, `ink`, `toon`, `lowpoly`. Changing the look moves no tree and no stone.
 - **5 qualities**: `phone`, `low`, `medium`, `high`, `ultra`. How a thing is drawn and how much a machine is asked to do are two questions.
 - **129 plants, 23 rocks, 75 surfaces, 22 weathers, 7 skies**, any hour of any day of the year. All of them: [docs/CATALOGUE.md](docs/CATALOGUE.md).
+- **Ore** to be seen in the rocks and won from them: copper, tin, iron and flint, each where its stone is.
 
 **[Walk about in it](https://georgepauna.github.io/Flexenv/)**: the preview page, in a browser on a computer or a phone. It takes some seconds to make a place, up to half a minute for a great one.
 

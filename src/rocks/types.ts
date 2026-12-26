@@ -32,6 +32,8 @@ export interface Rock {
 export interface RockOptions {
   look: Look;
   lod?: 0 | 1 | 2;
+  /** What it bears: an id of `ORES`. */
+  ore?: string;
 }
 export type RockMesh = (form: string, variant: number, stone: string, o: RockOptions) => Mesh;
 export const ROCK_VARIANTS = 6;

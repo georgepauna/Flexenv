@@ -28,7 +28,7 @@ export interface Jobs {
   strew: { ask: { layer: Layer; px: number; pz: number }; gives: Strewn };
   strewn: { ask: { layers: Layer[]; px: number; pz: number }; gives: Strewn[] };
   plant: { ask: { species: string; variant: number; lod: 0 | 1 | 2; look: Look }; gives: Mesh };
-  rock: { ask: { form: string; variant: number; stone: string; lod: 0 | 1 | 2; look: Look }; gives: Mesh };
+  rock: { ask: { form: string; variant: number; stone: string; /** What it bears, if anything. */ ore?: string; lod: 0 | 1 | 2; look: Look }; gives: Mesh };
   /** The pictures of a surface, and those of a leaf from its full size down to one pixel. */
   surface: { ask: { id: string } & MapOptions; gives: SurfaceMaps };
   leaf: { ask: { shape: string } & MapOptions; gives: LeafPicture[] };
@@ -43,7 +43,7 @@ const DOES: { [J in JobKind]: (land: Land, q: Jobs[J]['ask']) => Jobs[J]['gives'
   strew: (land, q) => strewAround(land, q.layer, q.px, q.pz),
   strewn: (land, q) => q.layers.map((l) => strewAround(land, l, q.px, q.pz)),
   plant: (_, q) => plantMesh(q.species, q.variant, { look: q.look, lod: q.lod }),
-  rock: (_, q) => rockMesh(q.form, q.variant, q.stone, { look: q.look, lod: q.lod }),
+  rock: (_, q) => rockMesh(q.form, q.variant, q.stone, { look: q.look, lod: q.lod, ore: q.ore }),
   surface: (_, { id, ...o }) => surfaceMaps(id, o),
   leaf: (_, { shape, ...o }) => leafMips(leafPicture(shape, o)),
 };

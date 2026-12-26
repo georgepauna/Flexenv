@@ -30,6 +30,8 @@ export interface Strewn {
   /** Of rocks and stones: what each is of, a surface, by its place in `stones`. */
   stones?: string[];
   stone?: Uint8Array;
+  /** Of rocks: what each bears that a game can win from it, one more than its place in `ORES`; 0 for nothing. */
+  ore?: Uint8Array;
   /** Names of things that were put there (`Work` of kind `put`), by their place in the lists. */
   names?: Record<number, string>;
 }
@@ -48,6 +50,8 @@ export interface Standing {
   tint: number;
   /** What it is of, if it is a rock: a surface. */
   stone?: string;
+  /** What it bears, if it is a rock that bears any: an id of `ORES`. */
+  ore?: string;
 }
 /** `trees.3.-2.17`, or the name a thing was put there by. */
 export const idOf = (s: Strewn, i: number): string => s.names?.[i] ?? `${s.layer}.${s.px}.${s.pz}.${s.number[i]}`;

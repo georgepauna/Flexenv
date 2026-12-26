@@ -83,7 +83,7 @@ FIELDS(MapRiver, id, from, line, width, into)
 FIELDS(MapLake, id, middle, level, deep, area)
 FIELDS(Crossing, id, way, of, at, turn, span, wide, reach, level, deep)
 FIELDS(GameData, bounds, marks, parcels, rivers, lakes, crossings)
-FIELDS(Standing, id, layer, kind, variant, at, turn, scale, lean, tint, stone)
+FIELDS(Standing, id, layer, kind, variant, at, turn, scale, lean, tint, stone, ore)
 
 // (found by env::toJson and env::fromJson for what is of this namespace)
 template <class T> void write(std::string& out, const Named<T>& x) {
@@ -205,7 +205,7 @@ Collider told(const env::Collider& c) {
   if (c.tops) o.tops = *c.tops;
   return o;
 }
-Standing told(const env::Standing& s) { return {.id = s.id, .layer = s.layer, .kind = s.kind, .variant = double(s.variant), .at = s.at, .turn = s.turn, .scale = s.scale, .lean = s.lean, .tint = s.tint, .stone = s.stone}; }
+Standing told(const env::Standing& s) { return {.id = s.id, .layer = s.layer, .kind = s.kind, .variant = double(s.variant), .at = s.at, .turn = s.turn, .scale = s.scale, .lean = s.lean, .tint = s.tint, .stone = s.stone, .ore = s.ore}; }
 /** A layer that there is. */
 const std::string& layerOf(const std::string& layer) {
   if (!env::includes(env::scatter::LAYERS(), layer)) throw env::Refused("there is no layer \"" + layer + "\": there are " + env::join(env::scatter::LAYERS(), ", "));

@@ -10,7 +10,8 @@ import { NONE, type Laid, type Land } from '../land/types';
 import { atan2, clamp, cos, lerp, sin, smooth, TAU } from '../maths';
 import type { Layer } from '../model';
 import { hash, hash2, roll2 } from '../rng';
-import { ROCK_VARIANTS, rockForm, ROCKS } from '../rocks';
+import { ORES, ROCK_VARIANTS, rockForm, ROCKS } from '../rocks';
+import { bears, oreAt } from '../rocks/ore';
 import { SURFACE_IDS, uncoloured } from '../surface/ids';
 import { bedOf, habitOf, TUFTS } from './habits';
 import { isSame, LAYERS, listsIn, plotKey } from './held';
@@ -95,13 +96,18 @@ class Heap {
   }
   done(land: Land, layer: Layer, px: number, pz: number): Strewn {
     const n = this.count;
-    let of: Pick<Strewn, 'stones' | 'stone'> = {};
+    let of: Pick<Strewn, 'stones' | 'stone' | 'ore'> = {};
     if (layer === 'rocks' || layer === 'stones') {
       const l = lieOf(land), stones: string[] = [], own = this.kinds.map((k) => rockForm(k).of), stone = Uint8Array.from({ length: n }, (_, i) => {
         const id = own[this.kind[i]] ?? countryAt(l, this.pos[i * 3], this.pos[i * 3 + 2], 0.5).kind.stone, at = stones.indexOf(id);
         return at < 0 ? stones.push(id) - 1 : at;
       });
       of = { stones, stone };
+      if (layer === 'rocks') {
+        // (what somebody put there bears none)
+        const h = hash(land.model.seed, 'ore'), has = this.kinds.map((k) => bears(rockForm(k).like ?? k));
+        of.ore = Uint8Array.from({ length: n }, (_, i) => (has[this.kind[i]] && this.number[i] < PUT ? oreAt(h, px, pz, this.number[i], stones[stone[i]]) : 0));
+      }
     }
     return { layer, px, pz, count: n, kinds: this.kinds, kind: this.kind.slice(0, n), variant: this.variant.slice(0, n), at: this.pos.slice(0, n * 3), turn: this.turn.slice(0, n), scale: this.scale.slice(0, n), lean: this.lean.slice(0, n * 2), tint: this.tint.slice(0, n), number: this.number.slice(0, n), ...of, ...(this.names ? { names: this.names } : {}) };
   }
@@ -417,7 +423,7 @@ function puts(land: Land, layer: Layer, px: number, pz: number, h: Heap): void {
 }
 
 // ---- asked of a place, or of one thing ----
-const taken = (s: Strewn, i: number): Standing => ({ id: idOf(s, i), layer: s.layer, kind: s.kinds[s.kind[i]], variant: s.variant[i], at: [s.at[i * 3], s.at[i * 3 + 1], s.at[i * 3 + 2]], turn: s.turn[i], scale: s.scale[i], lean: [s.lean[i * 2], s.lean[i * 2 + 1]], tint: s.tint[i], ...(s.stone ? { stone: s.stones![s.stone[i]] } : {}) });
+const taken = (s: Strewn, i: number): Standing => ({ id: idOf(s, i), layer: s.layer, kind: s.kinds[s.kind[i]], variant: s.variant[i], at: [s.at[i * 3], s.at[i * 3 + 1], s.at[i * 3 + 2]], turn: s.turn[i], scale: s.scale[i], lean: [s.lean[i * 2], s.lean[i * 2 + 1]], tint: s.tint[i], ...(s.stone ? { stone: s.stones![s.stone[i]] } : {}), ...(s.ore?.[i] ? { ore: ORES[s.ore[i] - 1].id } : {}) });
 /** What of a layer has its foot within `r` metres of a place, the nearest first. */
 export function thingsNear(land: Land, layer: Layer, x: number, z: number, r: number): Standing[] {
   const out: { far: number; t: Standing }[] = [];

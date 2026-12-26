@@ -29,7 +29,7 @@ export interface Cell {
   /** Where the eye is: a place in plan (or one of the marks that `derive` names) with its height over what is under it, and where it looks (a place, or a way in degrees from north, clockwise, and up). `back`: so many metres behind that place, by the way it looks. `wide`: seen without perspective, so many metres high. */
   eye?: { at?: [number, number]; mark?: string; up?: number; back?: number; wide?: number; to?: [number, number]; way?: number; tilt?: number; fov?: number };
   /** Instead of a place: plants or rocks side by side on plain ground. */
-  row?: { kinds: string[]; variants?: number[]; lod?: number; stone?: string; /** Degrees each is turned, and degrees the eye looks down. */ yaw?: number; down?: number };
+  row?: { kinds: string[]; variants?: number[]; lod?: number; stone?: string; ore?: string; /** Degrees each is turned, and degrees the eye looks down. */ yaw?: number; down?: number };
 }
 export interface Spec {
   cols?: number;
@@ -90,7 +90,7 @@ async function row(c: Cell, line: Record<string, unknown>): Promise<void> {
   const finish = makeFinish(stage), turn = ((o.yaw ?? 0) * Math.PI) / 180;
   let x = 0, high = 0, triangles = 0;
   for (const kind of o.kinds) for (const v of o.variants ?? [0]) {
-    const rock = (() => { try { return rockOf(kind, v); } catch { return null; } })(), m: Mesh = rock ? rockMesh(kind, v, o.stone ?? 'granite', { look, lod: (o.lod ?? 0) as 0 }) : plantMesh(kind, v, { look, lod: (o.lod ?? 0) as 0 }), wide = rock ? rock.size[0] : Math.max(plantOf(kind, v).crown * 2, 0.3);
+    const rock = (() => { try { return rockOf(kind, v); } catch { return null; } })(), m: Mesh = rock ? rockMesh(kind, v, o.stone ?? 'granite', { look, lod: (o.lod ?? 0) as 0, ore: o.ore }) : plantMesh(kind, v, { look, lod: (o.lod ?? 0) as 0 }), wide = rock ? rock.size[0] : Math.max(plantOf(kind, v).crown * 2, 0.3);
     x += wide * 0.6;
     for (const g of m.groups) for (const [p, b] of Object.entries(g.parts)) {
       const paint = m.paints[p], mesh = new THREE.Mesh(toGeometry(b), materialOf(paint, stage, { sway: !!b.sway }));

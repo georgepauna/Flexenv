@@ -83,7 +83,7 @@ export function landOf(q: LandAsk): Land {
 const spots = (l: Land, { seed, count }: { seed: number; count: number }): V2[] => drawn({ seed, count, within: l.model.size.map((s) => [-0.55 * s, 0.55 * s]) as [number, number][] }) as V2[];
 const coverOf = (l: Land, x: number, z: number, now?: env.Now): unknown => ((c) => ({ ids: c.ids, shares: c.shares }))(env.coverAt(l, x, z, { now }));
 const job = (kind: JobKind) => (q: Ask, land?: Land): unknown => doJob(land!, kind, (q.look ? { ...q, look: env.lookOf(q.look) } : q) as never);
-export const TABLES = { BIOMES: env.BIOMES, WORLDS: env.WORLDS, HEAVENS: env.HEAVENS, WEATHERS: env.WEATHERS, SPECIES: env.SPECIES, ROCKS: env.ROCKS, SURFACE_INFO: env.SURFACE_INFO, LOOKS: env.LOOKS };
+export const TABLES = { BIOMES: env.BIOMES, WORLDS: env.WORLDS, HEAVENS: env.HEAVENS, WEATHERS: env.WEATHERS, SPECIES: env.SPECIES, ROCKS: env.ROCKS, ORES: env.ORES, SURFACE_INFO: env.SURFACE_INFO, LOOKS: env.LOOKS };
 
 /** What answers each kind of ask, from the bottom up: where several differ, the first is the one to look at. Of those `apart`, each field has a print of its own. */
 export const MAKES: Record<string, { does: (q: Ask, land?: Land) => unknown; apart?: true }> = {

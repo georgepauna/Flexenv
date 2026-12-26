@@ -1,6 +1,6 @@
 // What is strewn where little grows: on snow, ice and rock, in the sea, and in the last of the woods.
 import { describe, expect, it } from 'vitest';
-import { collidersIn, groundAt, heightAt, iceAt, plan, plantOf, shape, strew, waterAt, type Land, type Layer, type V2 } from '../src';
+import { collidersIn, groundAt, heightAt, iceAt, idOf, ORES, plan, plantOf, shape, strew, thingOf, thingsNear, waterAt, withWorks, type Land, type Layer, type V2 } from '../src';
 import { offRing } from '../src/geom';
 import { rockForm, rockOf } from '../src/rocks';
 import { modelOf, spots } from './support/cover';
@@ -35,6 +35,45 @@ describe('what is strewn where little grows', () => {
       for (let i = 0; i < s.count; i++) expect(s.stones![s.stone![i]]).toBe(rockForm(s.kinds[s.kind[i]]).of ?? of);
     }
     expect(strew(wood, 'trees', 0, 0).stone).toBeUndefined();
+  });
+  it('has ore in one of six of the great rocks, of the kinds that go with their stone', () => {
+    const goes: Record<string, string[]> = { granite: ['copper', 'tin'], slate: ['copper', 'tin'], sandstone: ['iron'], limestone: ['iron'], chalk: ['flint'], redrock: ['copper'], basalt: [], lava: [] };
+    for (const [stone, bears] of Object.entries(goes)) {
+      const land = shape(modelOf({ warmth: 5, rain: 0.6 }, undefined, { biomes: ['heathland'], stone })), had = new Map<string, number>();
+      let great = 0, any = 0;
+      for (let px = -4; px < 4; px++) for (let pz = -4; pz < 4; pz++) {
+        const s = strew(land, 'rocks', px, pz);
+        expect(s.ore!.length).toBe(s.count);
+        for (let i = 0; i < s.count; i++) {
+          const ore = s.ore![i] ? ORES[s.ore![i] - 1].id : undefined;
+          if (['boulder', 'crag', 'outcrop', 'tor'].includes(s.kinds[s.kind[i]])) great++;
+          else expect(ore).toBeUndefined();
+          if (!ore) continue;
+          any++, had.set(ore, (had.get(ore) ?? 0) + 1);
+          if (any < 4) expect(thingOf(land, idOf(s, i))!.ore).toBe(ore);
+        }
+        expect(strew(land, 'stones', px, pz).ore).toBeUndefined();
+      }
+      expect(great, stone).toBeGreaterThan(300), expect([...had.keys()].sort(), stone).toEqual(bears);
+      if (bears.length) expect(any / great, stone).toBeGreaterThan(0.12), expect(any / great, stone).toBeLessThan(0.22);
+      for (const n of had.values()) expect(n / any, stone).toBeGreaterThan(0.7 / bears.length);
+    }
+  });
+  it('keeps the ore of each rock whatever is felled or built about it, and puts none in what is put there', () => {
+    const { model } = wood, stone = 'granite', kinds = model.kinds.map((k) => ({ ...k, stone })), land = shape({ ...model, kinds }), rocks = thingsNear(land, 'rocks', 0, 0, 180), of = new Map(rocks.map((r) => [r.id, r.ore])), gone = rocks.slice(0, 4).map((r) => ({ layer: 'rocks' as Layer, at: [r.at[0], r.at[2]] as V2 }));
+    const then = withWorks(shape({ ...model, kinds, gone }), [{ id: 'mine', kind: 'put', things: Array.from({ length: 30 }, (_, i) => ({ id: `b${i}`, kind: 'boulder', at: [i * 5 - 70, 8] as V2 })) }]).land, left = thingsNear(then, 'rocks', 0, 0, 180);
+    expect([...of.values()].filter(Boolean).length).toBeGreaterThan(3), expect(left.length).toBeGreaterThan(rocks.length), expect(left.some((r) => rocks.slice(0, 4).some((g) => g.id === r.id))).toBe(false);
+    for (const r of left) expect(r.ore, r.id).toBe(r.id.startsWith('b') ? undefined : of.get(r.id));
+  });
+  it('has two rocks or more with copper or tin along five minutes on foot over granite, where the land has rocks', () => {
+    for (const place of ['moor', 'highlands', 'range']) {
+      const land = shape(plan({ place, seed: 3, size: 1024, country: { stone: 'granite' } }).model);
+      for (const [x, z, dx, dz] of [[-210, -100, 1, 0], [-210, 100, 1, 0], [-100, -210, 0, 1], [100, -210, 0, 1]]) {
+        const met = new Set<string>();
+        for (let t = 0; t <= 420; t += 10) for (const r of thingsNear(land, 'rocks', x + dx * t, z + dz * t, 15)) if (r.ore === 'copper' || r.ore === 'tin') met.add(r.id);
+        expect(met.size, `${place} from ${x}, ${z}`).toBeGreaterThanOrEqual(2);
+      }
+    }
   });
   it('floats ice on the water and nowhere else: not over a glacier that goes out to sea, and not on lava', () => {
     const sea = (of: 'water' | 'lava', rain: number): number => {
