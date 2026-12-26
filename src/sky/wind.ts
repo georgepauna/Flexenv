@@ -1,6 +1,6 @@
 // The wind, and its gusts: long uneven fronts that travel over the land with the air. Grass, water, flags and a game's own
 // sails lean by one rule, in the core and in every shader.
-import { clamp, sin, TAU } from '../maths';
+import { clamp, cos, sin, TAU } from '../maths';
 import type { Model } from '../model';
 import type { Now, State, Wind } from './types';
 
@@ -8,7 +8,7 @@ import type { Now, State, Wind } from './types';
 export const GUST_LOOP = 4096;
 /** Waves that make a front: how many to the loop along the wind, radians a metre across it, where each begins, how much of the whole it is. */
 const FRONTS: [along: number, across: number, from: number, share: number][] = [[13, 0.004, 0.7, 0.3], [31, -0.017, 2.9, 0.28], [59, 0.031, 4.4, 0.22], [103, -0.052, 1.6, 0.2]];
-const BENT = 17, BENDS = 0.023, SPAN = 1.3;
+const BENT = 17, BENDS = 0.023, SPAN = 1.3, SWAY = 1.1;
 
 export function windOf(model: Model, s: State): Wind {
   // (a storm is a storm in a calm country too: what is over the usual counts partly by itself)
@@ -23,6 +23,16 @@ export function gustAt(n: Pick<Now, 'wind'>, x: number, z: number): number {
   for (const [a, c, f, s] of FRONTS) g += s * sin((along * a * TAU) / GUST_LOOP + across * c + f);
   g = clamp(0.5 + g * 0.8);
   return 1 + gusts * SPAN * (g * g * (3 - 2 * g) - 0.5);
+}
+/** What the gusts do to all that the air carries, wherever it is: metres it has come by them beside the steady wind, and how hard it blows on it just now, about 1 on the whole. (By the fronts as they pass one place, so that it follows from the state how far it is; an eye that walks does not drag it along.) */
+export function sweptBy({ run, gusts }: Wind): [far: number, hard: number] {
+  const gone = run - Math.floor(run / GUST_LOOP) * GUST_LOOP;
+  let far = 0, hard = 0;
+  for (const [a, , f, s] of FRONTS) {
+    const k = (a * TAU) / GUST_LOOP;
+    (far += (s * cos(f - k * gone)) / k), (hard += s * sin(f - k * gone));
+  }
+  return [gusts * SWAY * far, 1 + gusts * SWAY * hard];
 }
 const n = (v: number): string => (Number.isInteger(v) ? v.toFixed(1) : String(v));
 /** The same for a shader: `gustAt(place.x, place.z, wind's way x, z, run less whole loops, gusts)`. */

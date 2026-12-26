@@ -41,6 +41,8 @@ class ThingsView {
   /** What is near, before the ground is drawn; what is farther off, after it; and pictures, after the sky. */
   enum class Part { near, far, pictures };
   void draw(VkCommandBuffer cmd, Part part);
+  /** Draws a frame of this machine may take. */
+  double calls() const { return fine_.calls; }
   /** How much of what is wanted is still to come; and what a frame drew, from `prepare` on. */
   uint32_t coming() const;
   const Drawn& drawn() const { return drawn_; }

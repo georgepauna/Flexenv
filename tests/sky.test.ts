@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { heightAt, normalAt, plan, waterAt, withWorks, type Heavens, type Land, type Model } from '../src';
 import { WORLDS } from '../src/catalogue/worlds';
 import { CLOUD_TILE } from '../src/paint/clouds';
-import { advance, blend, calmAt, calmOver, EARTH, frozenAt, GUST_GLSL, GUST_LOOP, gustAt, HEAVENS, heavensOf, moonAge, now, puddleAt, skyAt, SKY_GLSL, snowAt, snowLies, snowLine, starsTurn, stateOf, sunAt, swellOf, TRAINS, waveAt, WAVE_GLSL, WAVE_LOOP, waveNormal, waveOver, waveTable, waveTime, WEATHERS, weatherAt, wetAt, type Daylight, type StateLike, type Weather } from '../src/sky';
+import { advance, blend, calmAt, calmOver, EARTH, frozenAt, GUST_GLSL, GUST_LOOP, gustAt, HEAVENS, heavensOf, moonAge, now, puddleAt, skyAt, SKY_GLSL, snowAt, snowLies, snowLine, starsTurn, stateOf, sunAt, sweptBy, swellOf, TRAINS, waveAt, WAVE_GLSL, WAVE_LOOP, waveNormal, waveOver, waveTable, waveTime, WEATHERS, weatherAt, wetAt, type Daylight, type StateLike, type Weather } from '../src/sky';
 import { lightOf as paint } from '../src/sky/tint';
 import { AIR_GLSL } from '../src/three/shaders';
 import { landOf } from './support/lands';
@@ -432,6 +432,11 @@ describe('the wind and the waves', () => {
       const x = i * 5.3, z = i * 3.1, [a, b, c] = waveNormal(n, x, z, 0.3);
       expect(-a / b).toBeCloseTo((waveAt(n, x + e, z, 0.3) - waveAt(n, x - e, z, 0.3)) / (2 * e), 3), expect(-c / b).toBeCloseTo((waveAt(n, x, z + e, 0.3) - waveAt(n, x, z - e, 0.3)) / (2 * e), 3), expect(Math.hypot(a, b, c)).toBeCloseTo(1, 9);
     }
+  });
+  it('carries what is in the air on as hard as its gusts blow, and is back where it was after a whole loop of them', () => {
+    const wind = (run: number) => blown(12, { weather: 'storm', run }).wind, h = 0.01;
+    for (let run = 3; run < GUST_LOOP; run += 97.3) expect(1 + (sweptBy(wind(run + h))[0] - sweptBy(wind(run - h))[0]) / (2 * h)).toBeCloseTo(sweptBy(wind(run))[1], 4);
+    expect(sweptBy(wind(700 + GUST_LOOP))[0]).toBeCloseTo(sweptBy(wind(700))[0], 8), expect(sweptBy({ ...wind(700), gusts: 0 })).toEqual([0, 1]);
   });
   it('is the same in a shader: gusts and waves', () => {
     const n = blown(13, { weather: 'storm', run: 9123.4, time: 432.1 }), { gustAt: gust } = glsl(GUST_GLSL, {}), table = waveTable(n.swell);

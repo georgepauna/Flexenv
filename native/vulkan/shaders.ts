@@ -21,7 +21,7 @@ const glslc = process.env.GLSLC ?? (process.env.VULKAN_SDK ? join(process.env.VU
 const run = promisify(execFile), all = <T>(one: (s: Shader) => Promise<T>): Promise<T[]> => Promise.all(LIST.map(one));
 const dir = mkdtempSync(join(tmpdir(), 'flexspv'));
 interface Told { type: string; name: string; many?: number }
-const blocks: Record<string, Told[]> = { ground: [], water: [], sky: [], trains: [], things: [] }, pictures: Record<string, Told[]> = { ground: [], water: [], sky: [], trains: [], things: [] };
+const blocks: Record<string, Told[]> = { ground: [], water: [], sky: [], trains: [], things: [], fall: [] }, pictures: Record<string, Told[]> = { ground: [], water: [], sky: [], trains: [], things: [], fall: [] };
 /** What is told of a paint, a block of its own in set 2. */
 const paint = PAINT.map((p): Told => { const [, type, name, many] = /^(\w+) (\w+)(?:\[(\d+)\])?$/.exec(p)!; return { type, name, many: many ? +many : undefined }; });
 const found = new Map<Shader, string>();
@@ -89,12 +89,13 @@ ${structOf('Water', 'The same for water.', blocks.water)}
 ${structOf('Sky', 'And for the sky, its clouds and what mirrors them.', blocks.sky)}
 ${structOf('Trains', 'What the picture of ripples is painted from.', blocks.trains)}
 ${structOf('Things', 'What the shaders of plants, rocks and grass are told of a moment.', blocks.things)}
+${structOf('Fall', 'And those of what falls and drifts through the air.', blocks.fall)}
 ${structOf('Paint', 'And of a paint (native/vulkan/things.ts says what each number is).', paint)}
 /** What goes with the call that draws a tile of ground, and a sheet of water; and what the corners of a tile are told of it. */
 ${Object.entries({ Tile: PUSHED.ground, Sheet: PUSHED.water, Placed: PLACED }).map(([name, list]) => `struct ${name} {\n${list.map((p) => { const [type, n] = p.split(' '), [, base, wide] = /^(\w+)(\[\d+\])?$/.exec(SIZE[type][2])!; return `  ${base} ${n}${wide ?? ''};`; }).join('\n')}\n};`).join('\n')}
 constexpr int TRAINS = ${TRAINS}, MANY = ${MANY};
 constexpr uint32_t KIND_ROOM = ${KIND_ROOM};
-${(['ground', 'water', 'sky', 'things'] as const).map((g) => `/** Which picture is bound where in set 1 of what draws ${g === 'water' || g === 'things' ? g : `the ${g}`}; 0 is the block of numbers. */\nnamespace ${g}_at { enum : uint32_t { ${pictures[g].map((t, i) => `${t.name} = ${i + 1}`).join(', ')} }; }`).join('\n')}
+${(['ground', 'water', 'sky', 'things', 'fall'] as const).map((g) => `/** Which picture is bound where in set 1 of what draws ${g === 'water' || g === 'things' ? g : g === 'fall' ? 'what falls' : `the ${g}`}; 0 is the block of numbers. */\nnamespace ${g}_at { enum : uint32_t { ${pictures[g].map((t, i) => `${t.name} = ${i + 1}`).join(', ')} }; }`).join('\n')}
 `;
 for (const made of await all(async (s) => {
   const file = join(dir, `${s.name}.made.${s.stage}`), spv = join(dir, `${s.name}.spv`), frame = s.frame ?? FRAME;
@@ -115,4 +116,4 @@ rmSync(dir, { recursive: true });
 // (the test program's own, made as the shared files make theirs)
 const { shadersInto, SPV } = (await import(new URL('./flex/flex_make.mjs', import.meta.url).href)) as { SPV: string; shadersInto(to: string, space: string[], folder: string, list: string[][], glslc: string): void };
 shadersInto(join(HERE, 'test/slab.h'), [SPV, ''], join(HERE, 'test'), SLAB, glslc);
-console.log(`${blocks.ground.length} numbers and ${pictures.ground.length} pictures of ground, ${blocks.water.length} and ${pictures.water.length} of water, ${blocks.sky.length} and ${pictures.sky.length} of sky, ${blocks.things.length} and ${pictures.things.length} of things`);
+console.log(`${blocks.ground.length} numbers and ${pictures.ground.length} pictures of ground, ${blocks.water.length} and ${pictures.water.length} of water, ${blocks.sky.length} and ${pictures.sky.length} of sky, ${blocks.things.length} and ${pictures.things.length} of things, ${blocks.fall.length} and ${pictures.fall.length} of what falls`);

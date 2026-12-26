@@ -72,6 +72,7 @@ function ofLand(land: string, q: LandAsk): Case[] {
     ...(['trees', 'under', 'rocks', 'stones'] as const).flatMap((layer) => [[0, 0], [-1, 0], [edge * side >= 64 ? Math.round(half / 64) : 1, 0]].map(([px, pz]) => to('own', { layer, px, pz }))),
     ...(['grass', 'small'] as const).flatMap((layer) => [[0, 0, 5], [-1, 0, 14], [-1, -1, 0]].map(([px, pz, square], i) => to('tufts', { layer, px, pz, square, o: { blades: i === 1, thick: [0.6, 1, 0.25][i] } }))),
     ...[{ day: 172, hour: 12, weather: 'fair', time: 100 }, { day: 15, hour: 9, weather: 'snow', time: 5000, tide: 0.5 }, { day: 300, hour: 18, weather: 'storm', time: 77.5, flood: 0.3 }].map((state) => to('moment', { state, seed: 2, count: 400 })),
+    ...[[78, 4, env.CELL], [edge * side - 20, 31, env.CELL], [-55, 40, 2.5]].map(([x, z, cell]) => to('patch', { at: [x, z], cell })),
     to('derive', {}), to('solids', { rect: [-60, -60, 60, 60] }), to('heightfield', tile(0, [-2, 1])),
     // (the longest to make, and the same rules in all)
     ...(['hills', 'built', 'farmed', 'marsh'].includes(land) ? [to('ways', { from: [-half * 0.6, -half * 0.5], to: [half * 0.55, half * 0.6] })] : []),
@@ -96,6 +97,8 @@ function asked(lands: Prints['lands']): Case[] {
   Object.keys(env.HEAVENS).forEach((heavens, i) => put('now', { request: { place: 'craters', heavens, seed: 1 }, state: { day: i * 30, hour: 8 + (i % 3) * 5, weather: 'clear', time: 0 } }));
   put('clouds', {});
   Object.keys(env.HEAVENS).forEach((heavens, i) => [3, 7.2, 13, 19.5].forEach((hour, k) => put('sky', { request: { place: ['coast', 'craters', 'moor'][(i + k) % 3], heavens, seed: 1 }, state: { day: i * 41 + k * 90, hour, weather: Object.keys(env.WEATHERS)[(i * 5 + k * 3) % Object.keys(env.WEATHERS).length], time: k * 900 }, ...(k % 2 ? { goes: 37.5 } : {}) })));
+  Object.keys(env.WEATHERS).forEach((weather, i) => env.WEATHERS[weather].falls !== 'none' && put('fall', { request: { place: ['coast', 'moor', 'dunes'][i % 3], seed: 1 }, state: { day: i * 41, hour: 9, weather, time: 100 + i * 7777.7, ...(i % 2 ? { drift: [i * 321.5, -70], run: 9000 + i } : {}) }, looks: ['real', 'painted', 'toon', 'ink'], asks: [
+    { at: [12, 30, -900], calls: 250 }, { at: [-3000.25, 4, 77], calls: 4000 }, { at: [5, -2, 6], calls: 1200, under: [0.02, 0.1, 0.12] }, { at: [0, 10, 0], calls: 1200, flat: { box: 90.5, at: [3, 40, 5], large: 2.5 } }] }));
   for (const [land, q] of Object.entries(lands)) out.push(...(q.cell ? [{ of: 'land', land, ask: {} }] : ofLand(land, q)));
   env.SPECIES.forEach(({ id: species }, i) => {
     put('plantOf', { species });

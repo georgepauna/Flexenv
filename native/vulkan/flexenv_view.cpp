@@ -1,5 +1,6 @@
 #include "flexenv_view.h"
 #include "flexenv_sky.h"
+#include "flexenv_fall.h"
 #include "flexenv_things.h"
 #include <condition_variable>
 #include <deque>
@@ -218,6 +219,7 @@ struct View::Inside {
   bool mirrorDue = true;
   SkyView sky;
   ThingsView things;
+  FallView fall;
 
   // ---- the moment, and what goes with each slot
   std::optional<Moment> now;
@@ -233,7 +235,7 @@ struct View::Inside {
   VkPipelineLayout shadePipes = VK_NULL_HANDLE;
   VkPipeline shadePipe = VK_NULL_HANDLE;
 
-  Inside(Gpu& g, Stage& s, const Target& t, const std::string& m, const MadePtr& has, const ViewOptions& o) : gpu(g), stage(s), to(t), options(o), model(m), land(has), mine(has), corners(g, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, {sizeof(Corner)}), places(g, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, {sizeof(shaders::Placed)}), triangles(g, VK_BUFFER_USAGE_INDEX_BUFFER_BIT, {2}), drops(g, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, {sizeof(Drop)}), waves(g, VK_BUFFER_USAGE_INDEX_BUFFER_BIT, {4}), sky(g, s, o.clouds), things(g, s, o.look, {.ask = [this](double near, ThingsView::Make make) { Job j = job(What::thing, 0, near); j.make = std::move(make); { std::lock_guard<std::mutex> l(lock); queue.push_back(std::move(j)); } wakes.notify_one(); }, .layer = [this](const std::string& id, double near) { return layer(id, near); }, .there = [this](uint32_t l) { return kinds[l * 4 + 3] > 0; }}) {
+  Inside(Gpu& g, Stage& s, const Target& t, const std::string& m, const MadePtr& has, const ViewOptions& o) : gpu(g), stage(s), to(t), options(o), model(m), land(has), mine(has), corners(g, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, {sizeof(Corner)}), places(g, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, {sizeof(shaders::Placed)}), triangles(g, VK_BUFFER_USAGE_INDEX_BUFFER_BIT, {2}), drops(g, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, {sizeof(Drop)}), waves(g, VK_BUFFER_USAGE_INDEX_BUFFER_BIT, {4}), sky(g, s, o.clouds), things(g, s, o.look, {.ask = [this](double near, ThingsView::Make make) { make_(near, std::move(make)); }, .layer = [this](const std::string& id, double near) { return layer(id, near); }, .there = [this](uint32_t l) { return kinds[l * 4 + 3] > 0; }}), fall(g, s, o.look, [this](double near, ThingsView::Make make) { make_(near, std::move(make)); }) {
     const auto p = land ? hold(land) : hold(model, false);
     if (!p) throw Refused(p.why);
     place = *p;
@@ -246,6 +248,13 @@ struct View::Inside {
     for (int i = 0; i < alive; i++) threads.emplace_back([this, i] { run((size_t)i); });
     // (pipelines take a second and more on a small card, and the land is made meanwhile)
     try { makeSets(), makePictures(), makePipes(); } catch (...) { stop(); throw; }
+  }
+  /** Has something made for one of the pieces, which looks after that itself. */
+  void make_(double near, ThingsView::Make make) {
+    Job j = job(What::thing, 0, near);
+    j.make = std::move(make);
+    { std::lock_guard<std::mutex> l(lock); queue.push_back(std::move(j)); }
+    wakes.notify_one();
   }
   void stop() {
     { std::lock_guard<std::mutex> l(lock); over = true, queue.clear(); }
@@ -434,7 +443,7 @@ struct View::Inside {
     wakes.notify_all();
     // (neither ground nor water goes by what grows)
     if (!works || d->empty()) return d;
-    dirt.push_back({version, *d}), things.change(*d);
+    dirt.push_back({version, *d}), things.change(*d), fall.change();
     for (auto& [k, p] : plots) if (touched(*d, p->seen)) p->stale = true;
     for (auto& [k, p] : ponds) if (touched(*d, p.tile)) p.stale = true;
     // (there may be water where none was, and none where some was; and an eye may be under it that was not)
@@ -490,13 +499,13 @@ struct View::Inside {
     p.vertex = shader(SPV(shaders::water_vert)), both(nearWater);
     // (the sea past the edge lies in the place's own where the two meet, and a little nearer)
     p.vertex = shader(SPV(shaders::open_vert)), p.biased = true, both(openWater), p.biased = false;
-    sky.wish(wishes, to), things.wish(wishes, to);
+    sky.wish(wishes, to), things.wish(wishes, to), fall.wish(wishes, to);
     p.pass = paints, p.subpass = 0, p.samples = VK_SAMPLE_COUNT_1_BIT, p.depth = p.writes = false, p.blends.assign(1, Pipe::solid()), p.runs.clear(), p.inputs.clear();
     p.layout = trainPipes, p.vertex = shader(SPV(shaders::whole_vert)), p.fragment = shader(SPV(shaders::ripples_frag)), wish(ripplePipe);
     wishes.make();
   }
   void dropPipes() {
-    sky.dropPipes(), things.dropPipes();
+    sky.dropPipes(), things.dropPipes(), fall.dropPipes();
     std::vector<VkPipeline> all{ripplePipe, shadePipe};
     for (const auto& of : {soil, wooded}) all.insert(all.end(), of.begin(), of.end());
     for (const auto& of : {nearWater, openWater}) all.insert(all.end(), of.begin(), of.end());
@@ -897,6 +906,7 @@ struct View::Inside {
     if (!begun) return;
     const Light& l = now->light;
     things.prepare(cmd, {.place = place, .state = &state, .now = &*now, .facts = &facts, .net = l.drowned ? std::min(1.0f, std::max(0.0f, (float)l.sunTo[1] * 4)) : 0, .colors = colors.view, .details = details.view, .ripple = ripples.image.view});
+    fall.prepare(cmd, place, state, *now, things.calls(), foam.view);
   }
 
   /** What is seen, the nearest of the ground first and the farthest of the water. */
@@ -911,7 +921,7 @@ struct View::Inside {
     told.surfaces = (uint64_t)colors.layers * stage.quality().texture * stage.quality().texture * 32 / 3 + things.pictures();
     uint32_t paints_ = 0;
     for (uint64_t k : asked) if (k == BEGIN || k == HILLS || k == WOODS || k == SHORE || k == SKY || k & SURFACE) paints_++;
-    told.painting = paints_, told.coming = begun ? left + dry + (uint32_t)arrived.size() + (asked.count(CHOOSE) || want.empty() ? 1u : 0u) + things.coming() : 1u;
+    told.painting = paints_, told.coming = begun ? left + dry + (uint32_t)arrived.size() + (asked.count(CHOOSE) || want.empty() ? 1u : 0u) + things.coming() + fall.coming() : 1u;
   }
   void set(VkCommandBuffer cmd, VkPipelineLayout layout, VkDescriptorSet mine) { const VkDescriptorSet sets[2] = {stage.set(), mine}; gpu.vk.CmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 2, sets, 0, nullptr); }
   /** Which of the frame's lamps reach something: a bit for each. `far`: how far a place is from it, squared. */
@@ -956,6 +966,11 @@ struct View::Inside {
       gpu.vk.CmdPushConstants(cmd, groundPipes, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof says, &says), gpu.vk.CmdDrawIndexed(cmd, p->count, 1, p->index, (int32_t)p->first, p->place);
       told.tiles++, told.draws++, told.triangles += p->count / 3;
     }
+  }
+  void falls(VkCommandBuffer cmd) {
+    if (!begun) return;
+    const auto took = fall.draw(cmd);
+    told.draws += took[0], told.triangles += took[1];
   }
   void waters(VkCommandBuffer cmd) {
     const auto took = sky.draw(cmd);
@@ -1013,8 +1028,10 @@ void View::light(Frame& f, const State& s) { in->light(f, s); }
 void View::prepare(VkCommandBuffer cmd) { in->prepare(cmd); }
 void View::shade(VkCommandBuffer cmd, int map) { in->shade(cmd, map); }
 void View::tread(const std::vector<std::array<float, 4>>& places) { in->things.tread(places); }
+void View::air(float clear, V3 goes) { in->fall.tell(clear, goes); }
 void View::draw(VkCommandBuffer cmd) { in->draw(cmd); }
 void View::waters(VkCommandBuffer cmd) { in->waters(cmd); }
+void View::falls(VkCommandBuffer cmd) { in->falls(cmd); }
 const Drawing& View::drawing() const { return in->told; }
 
 }  // namespace flexenv

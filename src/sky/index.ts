@@ -17,7 +17,7 @@ export { daylight } from './light';
 export { frozenAt, lyingOf, puddleAt, roofed, snowAt, snowLies, wetAt } from './lying';
 export { calmAt, calmOver, swellOf, TRAINS, waveAt, WAVE_GLSL, WAVE_LOOP, waveHeight, waveNormal, waveNormalOver, waveOver, waveTable, waveTime } from './waves';
 export { blend, weatherAt, WEATHERS } from './weather';
-export { GUST_GLSL, GUST_LOOP, gustAt, windOf } from './wind';
+export { GUST_GLSL, GUST_LOOP, gustAt, sweptBy, windOf } from './wind';
 export { snowLine, warmthOn } from './year';
 
 const NUMBERS = ['cloud', 'dark', 'hard', 'sight', 'lies', 'wind', 'gusts', 'thunder'] as const;

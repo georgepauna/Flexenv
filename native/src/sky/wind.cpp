@@ -6,7 +6,7 @@ namespace {
 /** Waves that make a front: how many to the loop along the wind, radians a metre across it, where each begins, how much of the whole it is. */
 struct Front { double along, across, from, share; };
 constexpr Front FRONTS[] = {{13, 0.004, 0.7, 0.3}, {31, -0.017, 2.9, 0.28}, {59, 0.031, 4.4, 0.22}, {103, -0.052, 1.6, 0.2}};
-constexpr double BENT = 17, BENDS = 0.023, SPAN = 1.3;
+constexpr double BENT = 17, BENDS = 0.023, SPAN = 1.3, SWAY = 1.1;
 Str n(double v) { return isInteger(v) ? text(v) + ".0" : text(v); }
 }  // namespace
 
@@ -25,6 +25,15 @@ double gustAt(const Wind& wind, double x, double z) {
   for (const Front& f : FRONTS) g += f.share * sin((along * f.along * TAU) / GUST_LOOP + across * f.across + f.from);
   g = clamp(0.5 + g * 0.8);
   return 1 + wind.gusts * SPAN * (g * g * (3 - 2 * g) - 0.5);
+}
+std::array<double, 2> sweptBy(const Wind& wind) {
+  const double gone = wind.run - floor(wind.run / GUST_LOOP) * GUST_LOOP;
+  double far = 0, hard = 0;
+  for (const Front& f : FRONTS) {
+    const double k = (f.along * TAU) / GUST_LOOP;
+    far += (f.share * cos(f.from - k * gone)) / k, hard += f.share * sin(f.from - k * gone);
+  }
+  return {wind.gusts * SWAY * far, 1 + wind.gusts * SWAY * hard};
 }
 const Str& GUST_GLSL() {
   static const Str glsl = [] {

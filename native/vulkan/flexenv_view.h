@@ -13,6 +13,7 @@
 //     … then the pass …
 //     land.draw(cmd); houses.draw(cmd); people…;      // all that is solid
 //     land.waters(cmd); houses.panes(cmd);            // the sky behind it, and what is seen through
+//     land.falls(cmd);                                // rain, snow and what else is in the air, last of all
 //
 // The frame's lamps (`frame.lamps`) light the ground, what stands on it and the water as they light houses and people: nothing is to be asked for.
 //
@@ -29,7 +30,7 @@
 //
 // How far plants, rocks and grass go, and how thick grass is, follows from the quality the stage had when the view was made (`Quality::closer`, `reach`, `shade`).
 //
-// There are no walls of ground that was built on yet, no rain or snow in the air, and no fall, spray or wake; water hides its bed by its
+// There are no walls of ground that was built on yet, no lightning, and no fall, spray or wake; water hides its bed by its
 // colour alone; looks other than real and natural, and seas of lava and tar, are refused.
 #pragma once
 #include "flex/flex_finish.h"
@@ -97,9 +98,16 @@ class View {
   void shade(VkCommandBuffer cmd, int map);
   /** Where grass and flowers are pushed aside and down, from the next `prepare` on: x and z, to how many metres round it, and how many metres they give way there. The first eight count. */
   void tread(const std::vector<std::array<float, 4>>& places);
+  /**
+   * How what falls is seen, from the next `prepare` on. `clear`: metres to what a picture is of: before that there is little of it, so that a face in a close shot is not hidden; 0 for as much everywhere.
+   * `goes`: how the eye itself goes, m/s, by which drops and flakes are drawn out as well. Left out it counts as standing: from where it stood in the last frame it is not told, for a cut is no flight.
+   */
+  void air(float clear, flex::V3 goes = {});
   /** The ground and what stands on it; and after everything solid of the game's, the sky behind it and the water. */
   void draw(VkCommandBuffer cmd);
   void waters(VkCommandBuffer cmd);
+  /** What falls or drifts through the air, and splashes where it lands: after all that is seen through. Where each drop and flake is follows from the state and from where the eye is, so the same moment has the same ones. */
+  void falls(VkCommandBuffer cmd);
   const Drawing& drawing() const;
 
  private:

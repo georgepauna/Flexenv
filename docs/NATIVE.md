@@ -23,7 +23,7 @@ It is C++20 as one writes it by hand, in `native/src`: a file for each file of `
 
 **One land for all who ask.** A land is made once, by whichever thread has the time (`hold(model, true)`), and handed on: `made(place)` gives it, `hold(made)` holds it on another thread, `bring(place, made)` puts it under a place that was held without one, and the view takes it instead of a model. All of them read the same heights and rivers and may do so at the same time; it stays until the last lets go of it. Without a view and without a graphics card it is the same land. A view that was given a model makes the land itself: `ready()` says when, and from then on `heightOver(view.place(), x, z)` answers.
 
-GCC 13 and MSVC 19.44 on Windows, Clang 14 on Linux and the Clang of Android's NDK 29 for a 64-bit ARM build it, and all of them give the 2,660 fingerprints, each on its processor. On Windows `npm run native` builds with Ninja, where Visual Studio's tools have brought it along: with nothing changed that is known in a fifth of a second, and a changed file is compiled in four. Whatever the compiler, `-ffp-contract=off` (`/fp:precise`) belongs to it: `CMakeLists.txt` sets it for the library, and a build of one's own has to.
+GCC 13 and MSVC 19.44 on Windows, Clang 14 on Linux and the Clang of Android's NDK 29 for a 64-bit ARM build it, and all of them give every fingerprint, each on its processor. On Windows `npm run native` builds with Ninja, where Visual Studio's tools have brought it along: with nothing changed that is known in a fifth of a second, and a changed file is compiled in four. Whatever the compiler, `-ffp-contract=off` (`/fp:precise`) belongs to it: `CMakeLists.txt` sets it for the library, and a build of one's own has to.
 
 | In `native/` | |
 |---|---|
@@ -79,13 +79,18 @@ The call takes 0.3 to 0.6 ms on the machine above and up to 2.3 ms on a handheld
 - **The same picture for the same moment**: where the eye rests and nothing is on its way any more (`Drawing::coming`), the picture is that of the state and the eye alone, point for point on one machine, whatever way one came there: held in four places after flights, with works and trees that came and went on the way, and in six scenes drawn twelve times each.
 - It is not told apart by itself: which one stands where, and what a game may do with it, says the core (`collidersIn` and `thingOf` in [CONTRACT.md](CONTRACT.md)).
 
+**What falls and drifts**: rain, hail, snow, dust, ash, spores and embers round the eye, by the weather, how hard it is and the wind; what rain and hail throw up where they land; whole sheets of dust and driven snow; motes under water. A roof (`cover`) and the crowns of trees keep it off. It is one call, `View::falls`, last of all in the pass.
+- **Where each drop and flake is follows from the state and the eye** (`src/paint/fall.ts`, the same in both views): from `State::time`, `run` and `drift`, and from nothing the view remembers. So the same moment has the same ones, also after a cut or a jump back in time. `later` carries all three on. A wind that turns from one frame to the next lets them jump, for what the gusts have done to them turns with it: turn it over a second or so.
+- **`View::air`** says how it is seen: how many metres before the eye are kept nearly clear, so that a face in a close shot is not hidden, and how the eye itself goes, by which drops are drawn out.
+- On a handheld, 1920 × 1080, what is in the air takes 0.2 ms of the card for rain and 0.7 to 0.9 for snow at `phone`, up to 0.5 and 1.3 at `low`, up to 1.3 and 1.6 at `medium`. The wet ground and the puddles that rain brings take 2 ms more there.
+
 **The frame's lamps light ground, water and all that stands there** (`flex::Frame::lamps`), by the formula and the fall-off of the buildings' material, so that a wall and the ground before it agree. A tile or a sheet of water that no lamp reaches is drawn as without them, and costs what it did. On a handheld at `phone`, 1920x1080, a lamp near by costs 0.1 to 0.3 ms, four of them 0.7 to 1 ms.
 Held to a slab of that material which has the ground's colour by day (`--lamp` and `--slab` of the test program): under a lamp by night the two are as light as one another within 1.3 of 100 steps in the `real` look, from its foot to nine metres off; by day it is 1.7. In `natural`, whose nights are lighter on the ground, it is 1.1 as far as the lamp outshines the night.
 Water has a shader of its own for it. With a switch in the one there was, the sea was a twentieth slower on that handheld while no lamp was near.
 
 **What there is not**, though the three.js view has it:
 
-- falls, spray, wakes, rain, falling snow, lightning, and shafts of light under water;
+- falls, spray, wakes, lightning, and shafts of light under water;
 - clouds in strokes, and looks other than `real` and `natural`, and seas of lava and tar. Both are refused, with a reason;
 - walls of ground that was built on;
 - water that sees through to its bed at `medium`. It guesses the bed by its depth at every quality, as the three.js view does at `phone`; seeing through is meant for `high` and `ultra`.
