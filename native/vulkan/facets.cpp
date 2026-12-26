@@ -187,7 +187,8 @@ struct Facets::Inside {
 
   // ---- the sky
   Buffer dome, domeIndex;
-  uint32_t domeCount = 0;
+  /** Of an open sky and of a shut one: how many corners its triangles have, where they begin, and where its points do. */
+  struct Dome { uint32_t count = 0, index = 0, first = 0; } domes[2];
   Buffer puffs, puffIndex;
   /** What comes down where rivers fall, all of the place's. */
   Buffer tumbles;
@@ -328,11 +329,11 @@ struct Facets::Inside {
   Makers::Made begins(double land) {
     const auto f = flexenv::facts(land);
     const auto n = facetNet(land);
-    auto s = facetSky();
+    const auto s = facetSky(), cloudy = facetSky(true);
     auto cut = facetCloth(CLOTH);
     auto c = cloudShade(land);
     const auto w = facetFalls(land);
-    if (!f || !n || !s || !c || !w || !cut) return {{}, 0, f.why + n.why + s.why + c.why + w.why + cut.why};
+    if (!f || !n || !s || !cloudy || !c || !w || !cut) return {{}, 0, f.why + n.why + s.why + cloudy.why + c.why + w.why + cut.why};
     // (each smaller one is the mean of four pixels: far off all there is of a triangle is its tone, and then not that)
     const auto shards = std::make_shared<std::vector<uint8_t>>(std::move(cut->data));
     for (size_t side = CLOTH, from = 0; side > 1; from += side * side * 4, side /= 2) for (size_t y = 0; y < side; y += 2) for (size_t x = 0; x < side; x += 2) for (size_t e = 0; e < 4; e++) {
@@ -341,8 +342,15 @@ struct Facets::Inside {
     }
     const auto water = std::make_shared<std::vector<Tumble>>(w->tone.size() / 2);
     for (size_t i = 0; i < water->size(); i++) { Tumble& t = (*water)[i]; std::memcpy(t.at, &w->at[i * 3], 12), std::memcpy(t.mid, &w->mid[i * 3], 12), std::memcpy(t.way, &w->way[i * 3], 12), std::memcpy(t.down, &w->down[i * 2], 8), t.tone[0] = w->tone[i * 2], t.tone[1] = (uint8_t)(w->tone[i * 2 + 1] * 255), t.tone[2] = t.tone[3] = 0; }
-    auto ways = std::make_shared<std::vector<Way>>(s->at.size() / 3);
-    for (size_t i = 0; i < ways->size(); i++) std::memcpy((*ways)[i].at, &s->at[i * 3], 12), std::memcpy((*ways)[i].on, &s->on[i * 2], 8);
+    auto ways = std::make_shared<std::vector<Way>>();
+    auto folds = std::make_shared<std::vector<uint16_t>>();
+    std::array<Dome, 2> skies;
+    for (int k = 0; k < 2; k++) {
+      const FacetSky& of = k ? *cloudy : *s;
+      skies[k] = {(uint32_t)of.index.size(), (uint32_t)folds->size(), (uint32_t)ways->size()};
+      for (size_t i = 0; i < of.at.size() / 3; i++) { Way w; std::memcpy(w.at, &of.at[i * 3], 12), std::memcpy(w.on, &of.on[i * 2], 8), ways->push_back(w); }
+      folds->insert(folds->end(), of.index.begin(), of.index.end());
+    }
     const auto heaps = std::make_shared<std::vector<Puff>>();
     const auto turns = std::make_shared<std::vector<uint16_t>>();
     std::array<std::array<Puffed, 2>, HEAPS> where;
@@ -353,10 +361,11 @@ struct Facets::Inside {
       for (size_t i = 0; i < g->at.size(); i += 3) { Puff p; std::memcpy(p.at, &g->at[i], 12), std::memcpy(p.way, &g->way[i], 12), heaps->push_back(p); }
       turns->insert(turns->end(), g->index.begin(), g->index.end());
     }
-    return {[this, shards, heaps, turns, where, water, each = w->each, f = *f, n = *n, ways, index = std::make_shared<std::vector<uint16_t>>(std::move(s->index)), c = std::make_shared<std::vector<uint8_t>>(std::move(*c))](VkCommandBuffer cmd) {
-      facts = f, net = n, begun = true, domeCount = (uint32_t)index->size();
-      dome = gpu.buffer(ways->size() * sizeof(Way), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT), domeIndex = gpu.buffer(index->size() * 2, VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT);
-      gpu.put(cmd, dome.buffer, 0, ways->data(), ways->size() * sizeof(Way)), gpu.put(cmd, domeIndex.buffer, 0, index->data(), index->size() * 2);
+    return {[this, shards, heaps, turns, where, water, each = w->each, f = *f, n = *n, ways, folds, skies, c = std::make_shared<std::vector<uint8_t>>(std::move(*c))](VkCommandBuffer cmd) {
+      facts = f, net = n, begun = true;
+      for (int k = 0; k < 2; k++) domes[k] = skies[k];
+      dome = gpu.buffer(ways->size() * sizeof(Way), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT), domeIndex = gpu.buffer(folds->size() * 2, VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+      gpu.put(cmd, dome.buffer, 0, ways->data(), ways->size() * sizeof(Way)), gpu.put(cmd, domeIndex.buffer, 0, folds->data(), folds->size() * 2);
       send(cmd, clouds, VK_FORMAT_R8G8B8A8_UNORM, 256, c->data(), c->size()), send(cmd, cloth, VK_FORMAT_R8G8B8A8_UNORM, CLOTH, shards->data(), shards->size(), 1 + (uint32_t)std::log2(CLOTH));
       if (tumbled = each; !water->empty()) tumbles = gpu.buffer(water->size() * sizeof(Tumble), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT), gpu.put(cmd, tumbles.buffer, 0, water->data(), water->size() * sizeof(Tumble));
       mass.resize(256 * 256);
@@ -944,7 +953,8 @@ struct Facets::Inside {
   /** Heaps where the map of clouds has one, which go with the wind: the same map that shades the land. */
   void heaps(VkCommandBuffer cmd) {
     const Light& l = now->light;
-    if (l.cloudFrom > 1) return;
+    // (a shut sky is one ceiling, which the dome has)
+    if (l.cloudFrom > 1 || now->overhead.shut >= 0.74) return;
     std::vector<Heap> all[HEAPS][2];
     size_t many = 0;
     // (over the lowest ground there is: a lake among mountains may lie higher than clouds do over the sea)
@@ -1098,12 +1108,13 @@ struct Facets::Inside {
     gpu.vk.CmdDraw(cmd, (uint32_t)many * 9, 1, 0, 0), out.told.draws++, out.told.triangles += (uint32_t)many * 3;
   }
   void waters(VkCommandBuffer cmd) {
-    if (!domeCount) return;
+    const Dome& d = domes[now->overhead.shut > 0.1];
+    if (!d.count) return;
     bind(cmd);
     heaps(cmd);
     const VkDeviceSize zero = 0;
     gpu.vk.CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, skyPipe), gpu.vk.CmdBindVertexBuffers(cmd, 0, 1, &dome.buffer, &zero), gpu.vk.CmdBindIndexBuffer(cmd, domeIndex.buffer, 0, VK_INDEX_TYPE_UINT16);
-    gpu.vk.CmdDrawIndexed(cmd, domeCount, 1, 0, 0, 0), out.told.draws++, out.told.triangles += domeCount / 3;
+    gpu.vk.CmdDrawIndexed(cmd, d.count, 1, d.index, (int32_t)d.first, 0), out.told.draws++, out.told.triangles += d.count / 3;
     if (!veils.empty()) {
       const Gpu::Sent s = gpu.sent(veils.size() * sizeof(Veil));
       std::memcpy(s.at, veils.data(), veils.size() * sizeof(Veil));

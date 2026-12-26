@@ -638,7 +638,9 @@ Mesh shrubMesh(const Species& s, int variant, const PlantOptions& of) {
     if (d.bare) drawStems(k, b, b.limbs, bark, static_cast<int>(k.at(min(p.show, 10), min(p.show, 5), 0)));
     return tuft(k, b, leaves, flowers, bloom ? 4.5 : 0), done();
   }
-  const List<Clump> great = clumps(b, static_cast<int>(k.at(p.lumps, min(p.lumps, b.own.empty() ? 3 : 5), s.clear > 0.1 ? 2 : 3)));
+  List<Clump> great = clumps(b, static_cast<int>(k.at(p.lumps, min(p.lumps, b.own.empty() ? 3 : 5), s.clear > 0.1 ? 2 : 3)));
+  // (from some way off the lower ones of shards go down before its stems, or it is a hat on a stick)
+  if (look.leaves == "shards" && lod && s.clear > 0.1) for (Clump& c : great) if (const double low = c.at[1] - c.size[1]; !c.to && low > 0 && low < 0.5 * H) { const double by = low * k.at(0, 0.3, 0.42); c.at[1] -= by, c.size[1] += by; }
   // (small puffs on the shoulders of the great ones: a crown of a few balls alone is a bunch of balloons)
   List<Clump> list = great;
   if (!lod && b.own.empty() && !look.facet) {
@@ -673,8 +675,8 @@ Mesh shrubMesh(const Species& s, int variant, const PlantOptions& of) {
   if (look.leaves == "shards" && !head) {
     int i = 0;
     for (const Place& on : upon(list, hash(k.seed, "splinters"), static_cast<int>(k.at(44, 12, min(8, 40 - k.spent()))), 0)) {
-      const double l = H * k.at(1, 0.7, 0.9) * lerp(0.13, 0.26, roll2(k.seed, i, 78));
-      splinter(k, b, leaves, add(on.at, on.out, -l * 0.25), unit(add(add(on.out, UP, 0.8), way(roll2(k.seed, i, 79) * TAU), 0.3)), l, l * k.at(0.42, 0.7, 1.1), i, 1), i++;
+      const double l = H * k.at(1, 0.7, 0.9) * lerp(0.1, 0.17, roll2(k.seed, i, 78));
+      splinter(k, b, leaves, add(on.at, on.out, -l * 0.25), unit(add(add(on.out, UP, 0.8), way(roll2(k.seed, i, 79) * TAU), 0.3)), l, l * k.at(0.95, 1.05, 1.2), i, 1), i++;
     }
   }
   // (what is white in May and black in September is not drawn where one tint has to do for all the year)

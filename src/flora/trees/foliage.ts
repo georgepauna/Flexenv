@@ -40,7 +40,7 @@ export function foliage(t: Tree, leaf: Sink, o: { look: Look; lod: 0 | 1 | 2; pi
   const solid = (to: Sink, grow: number, dim: number): void => {
     const sharp = look.leaves === 'shards', flat = sharp || look.leaves === 'facets', tint = (h: number, up: number, by = 1): P3 => { const c = lights(h, up, by); return [c[0] * dim, c[1] * dim, c[2] * dim]; };
     if (sharp && !tiers && !column && !plates) {
-      hull(t, to, bulks, { cuts: 3 - lod, rough: [0.085, 0.11, 0.1][lod], leaves: [110, 34, 0][lod], leaf: t.crown * (lod ? 0.2 : 0.14), tint: (w, at) => tint((at[1] - t.clear) / (t.height - t.clear), w[1]) });
+      hull(t, to, bulks, { cuts: 3 - lod, rough: [0.085, 0.11, 0.1][lod], leaves: [110, 34, 0][lod], leaf: t.crown * (lod ? 0.2 : 0.14), hangs: [0, 0.2, 0.7][lod], tint: (w, at) => tint((at[1] - t.clear) / (t.height - t.clear), w[1]) });
     } else if (tiers && sharp) skirts(t, to, { sides: [14, 10, 6][lod], grow, wave: 0, star: [0.2, 0.2, 0][lod], many: [7, 5, 3][lod], droop: 0.12 + p.hangs * 0.14, plain: lod === 2, tint: (h, i) => tint(h, [-1.2, -0.5, 0.4, 1][i]) });
     else if (tiers) skirts(t, to, { sides: (flat ? [8, 6, 5] : [22, 12, 6])[lod], grow, wave: flat ? 0.12 : 0.06, many: lod === 2 ? 4 : 5, droop: 0.12 + p.hangs * 0.14, plain: lod === 2, tint: (h, i) => tint(h, [-1.2, -0.5, 0.4, 1][i]) });
     else if (column) flame(t, to, { sides: (flat ? [8, 6, 5] : [18, 10, 5])[lod], rings: (flat ? [6, 5, 4] : [14, 8, 4])[lod], grow, rough: flat ? 0.2 : 0.18, tint: (h, out) => tint(h, out[1]) });

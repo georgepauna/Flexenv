@@ -56,7 +56,7 @@ void foliage(const Tree& t, Sink& leaf, const Foliage& o) {
     const bool sharp = look.leaves == "shards", flat = sharp || look.leaves == "facets";
     const auto tint = [&](double h, double up, double by = 1) { return times(lights(h, up, by), dim); };
     if (sharp && !is.tiers && !is.column && !is.plates) {
-      hull(t, to, bulks, {.cuts = 3 - lod, .rough = std::array{0.085, 0.11, 0.1}[lod], .leaves = Three{110, 34, 0}[lod], .leaf = t.crown * (lod ? 0.2 : 0.14), .tint = [&](const P3& w, const P3& at) { return tint((at[1] - t.clear) / (t.height - t.clear), w[1]); }});
+      hull(t, to, bulks, {.cuts = 3 - lod, .rough = std::array{0.085, 0.11, 0.1}[lod], .leaves = Three{110, 34, 0}[lod], .leaf = t.crown * (lod ? 0.2 : 0.14), .hangs = std::array{0.0, 0.2, 0.7}[lod], .tint = [&](const P3& w, const P3& at) { return tint((at[1] - t.clear) / (t.height - t.clear), w[1]); }});
     } else if (is.tiers && sharp) skirts(t, to, {.sides = Three{14, 10, 6}[lod], .grow = grow, .wave = 0, .tint = [&](double h, int i) { return tint(h, std::array{-1.2, -0.5, 0.4, 1.0}[i]); }, .many = Three{7, 5, 3}[lod], .droop = 0.12 + p.hangs * 0.14, .plain = lod == 2, .star = lod == 2 ? 0 : 0.2});
     else if (is.tiers) skirts(t, to, {.sides = (flat ? Three{8, 6, 5} : Three{22, 12, 6})[lod], .grow = grow, .wave = flat ? 0.12 : 0.06, .tint = [&](double h, int i) { return tint(h, std::array{-1.2, -0.5, 0.4, 1.0}[i]); }, .many = lod == 2 ? 4 : 5, .droop = 0.12 + p.hangs * 0.14, .plain = lod == 2});
     else if (is.column) flame(t, to, {.sides = (flat ? Three{8, 6, 5} : Three{18, 10, 5})[lod], .rings = (flat ? Three{6, 5, 4} : Three{14, 8, 4})[lod], .grow = grow, .rough = flat ? 0.2 : 0.18, .tint = [&](double h, const P3& out) { return tint(h, out[1]); }});

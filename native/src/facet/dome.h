@@ -12,7 +12,7 @@ struct SkyFacets {
   List<uint16_t> index;
 };
 FIELDS(SkyFacets, at, on, index)
-/** Always the same. */
-SkyFacets skyFacets();
+/** Always the same two: `shut`, for a sky that is all cloud. */
+SkyFacets skyFacets(bool shut = false);
 
 }  // namespace env::facet

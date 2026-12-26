@@ -1,8 +1,8 @@
 // The sky as half a ball, and what closes it below: its colours at its points, a cloth of triangles over it (`shards.ts`).
 import type { P3, V2 } from '../geom';
 
-/** Squares along the side of the sheet that is folded over the sky; and ways between points of the cloth to one radian along the horizon: overhead, where few look, it is half as many. */
-const FOLDS = 20, CLOTHED = 44;
+/** Squares along the side of the sheet that is folded over the sky, and along that of a shut one, which has clouds told at its points; and ways between points of the cloth to one radian along the horizon: overhead, where few look, it is half as many. */
+const OPEN = 20, SHUT = 40, CLOTHED = 44;
 export interface SkyFacets {
   /** Three a vertex: the way there from the eye, a unit vector. */
   at: Float32Array;
@@ -12,9 +12,9 @@ export interface SkyFacets {
 }
 /** As a ball is seen from its lowest point on a sheet over it: what is as long as it is wide stays so. */
 const onOf = (w: P3): V2 => [(w[0] / (1 + w[1])) * CLOTHED, (w[2] / (1 + w[1])) * CLOTHED];
-/** Always the same. */
-export function skyFacets(): SkyFacets {
-  const m = FOLDS + 1, points: P3[] = [], index: number[] = [];
+/** Always the same two: `shut`, for a sky that is all cloud. */
+export function skyFacets(shut = false): SkyFacets {
+  const FOLDS = shut ? SHUT : OPEN, m = FOLDS + 1, points: P3[] = [], index: number[] = [];
   // (a square folded into a pyramid and blown up to a half ball: its middle is over the eye and its rim the horizon)
   for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) {
     const u = (i / FOLDS) * 2 - 1, v = (j / FOLDS) * 2 - 1, x = (u + v) / 2, z = (u - v) / 2, y = Math.max(0, 1 - Math.abs(x) - Math.abs(z)), l = Math.sqrt(x * x + y * y + z * z);

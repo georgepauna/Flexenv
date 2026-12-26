@@ -2,15 +2,15 @@
 
 namespace env::facet {
 namespace {
-/** Squares along the side of the sheet that is folded over the sky; and ways between points of the cloth to one radian along the horizon: overhead, where few look, it is half as many. */
-constexpr int FOLDS = 20;
+/** Squares along the side of the sheet that is folded over the sky, and along that of a shut one, which has clouds told at its points; and ways between points of the cloth to one radian along the horizon: overhead, where few look, it is half as many. */
+constexpr int OPEN = 20, SHUT = 40;
 constexpr double CLOTHED = 44;
 /** As a ball is seen from its lowest point on a sheet over it: what is as long as it is wide stays so. */
 V2 onOf(const P3& w) { return {w[0] / (1 + w[1]) * CLOTHED, w[2] / (1 + w[1]) * CLOTHED}; }
 }  // namespace
 
-SkyFacets skyFacets() {
-  const int m = FOLDS + 1;
+SkyFacets skyFacets(bool shut) {
+  const int FOLDS = shut ? SHUT : OPEN, m = FOLDS + 1;
   SkyFacets o;
   // (a square folded into a pyramid and blown up to a half ball: its middle is over the eye and its rim the horizon)
   for (int j = 0; j < m; j++) for (int i = 0; i < m; i++) {

@@ -166,17 +166,18 @@ ThingFacets farFacets(const Mesh& mesh, uint32_t seed) {
     ring[r] = mid, wide[r] = n > 0 ? 1.25 * sqrt(sum / n) : 0;
   }
   // (what sits wide on the ground has a flat foot, as a clump of box does, and no point to stand on; and what is wide at the top is flatter there)
-  const bool stem = low > 0.1 * high || (high > 2 && wide[2] < 0.5 * wide[1]), flat = stem || wide[2] > 0.6 * wide[0];
+  const bool stem = low > 0.05 * high || (high > 2 && wide[2] < 0.5 * wide[1]), flat = stem || wide[2] > 0.6 * wide[0];
   const int SIDES = stem ? 4 : 5;
   ring[0][1] = stem ? 0 : flat ? low : lerp(low, high, AT[0]), ring[1][1] = lerp(low, high, lerp(AT[1], 0.86, clamp((wide[3] / max(wide[1], 1e-6) - 0.3) / 0.4)));
   // (the higher its crown begins the narrower its foot)
   if (stem) wide[0] = 0.62 * wide[1], wide[1] *= 1.12, ring[1][1] = 0.48 * high, ring[0] = {ring[1][0], 0, ring[1][2]};
   const auto put = [&](double x, double y, double z) { append(h.at, P3{x, y, z}), append(h.sway, P3{bends * (y / high) * (y / high), 0, 0.5}), h.way.push_back({}), h.tint.push_back({}), h.times.push_back(0), h.paint.push_back(0); };
   for (int r = 0; r < 2; r++) for (int i = 0; i < SIDES; i++) {
-    const double a = (i + r * 0.5 + (roll2(seed, i, r) - 0.5) * 0.6) / SIDES * TAU, k = wide[r] * (0.85 + 0.3 * roll2(seed, i, r + 2));
-    put(ring[r][0] + cos(a) * k, ring[r][1] + (flat && !r ? 0 : (roll2(seed, i, r + 4) - 0.5) * 0.16 * (high - low)), ring[r][2] + sin(a) * k);
+    const double a = (i + r * 0.5 + (roll2(seed, i, r) - 0.5) * 0.6) / SIDES * TAU, k = wide[r] * (0.78 + 0.44 * roll2(seed, i, r + 2));
+    put(ring[r][0] + cos(a) * k, ring[r][1] + (flat && !r ? 0 : (roll2(seed, i, r + 4) - 0.5) * (stem ? 0.34 : 0.2) * (high - low)), ring[r][2] + sin(a) * k);
   }
-  put(ring[1][0], high, ring[1][2]);
+  // (its top stands over one side of it: a row of points is a fence)
+  { const double a = roll2(seed, 0, 6) * TAU, k = stem ? 0.42 * wide[1] : 0; put(ring[1][0] + cos(a) * k, high, ring[1][2] + sin(a) * k); }
   // (its foot, that nothing shows under it)
   put(ring[0][0], low, ring[0][2]);
   const auto tri = [&](int a, int b, int c, double light) {

@@ -543,7 +543,7 @@ Answer<bool> isFacets(double place, const std::string& look);
 Answer<FacetNet> facetNet(double place);
 /** A tile of its ground, of any level from `finest` on and anywhere: past the place's edge the country goes on. */
 Answer<FacetGround> facetGround(double place, const Tile& tile);
-Answer<FacetSky> facetSky();
+Answer<FacetSky> facetSky(bool shut = false);
 /** The cloth of small triangles that lies over all of it, told in `ShardCloth` (src/facet/shards.h): four bytes a pixel, `side` of them a row; and how many ways between two of its points it is wide, and how many of those its last two numbers reach. */
 struct FacetCloth { std::vector<uint8_t> data; double side = 0, wide = 0, reach = 0; };
 Answer<FacetCloth> facetCloth(double side);

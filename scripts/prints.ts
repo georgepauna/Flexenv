@@ -111,7 +111,7 @@ function asked(lands: Prints['lands']): Case[] {
     for (const lod of [i % 3, 3]) put('facets', { of: 'rock', id: form, variant: i % env.ROCK_VARIANTS, stone, lod, look: 'faceted' });
     for (const look of ['real', 'ink', 'toon', 'lowpoly', 'faceted']) put('rock', { form, variant: (i + 3) % env.ROCK_VARIANTS, stone, lod: 1, look });
   });
-  put('facets', { of: 'sky' });
+  put('facets', { of: 'sky' }), put('facets', { of: 'sky', shut: true });
   for (const side of [64, 256]) put('facets', { of: 'cloth', side });
   for (let which = 0; which < env.HEAPS; which++) for (const cuts of [2, 3]) put('facets', { of: 'cloud', which, cuts });
   env.ORES.forEach(({ id: ore, in: stones }, i) => ['boulder', 'crag', 'outcrop', 'tor'].forEach((form, k) => {

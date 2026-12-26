@@ -265,6 +265,9 @@ void hull(const Tree& t, Sink& to, const List<Lobe>& lumps, const Hull& o) {
   for (const auto& f : b.faces) for (int e = 0; e < 3; e++) { const int p = f[e], q = f[(e + 1) % 3]; beside[p] += far[q], beside[q] += far[p], many[p]++, many[q]++; }
   List<P3> at;
   for (int i = 0; i < n; i++) at.push_back(plus(from, ways[i], lerp(far[i], beside[i] / many[i], 0.35) * (1 + (roll2(seed, i, 7) - 0.5) * 2 * o.rough)));
+  double low = INF;
+  for (const P3& p : at) low = min(low, p[1]);
+  if (o.hangs != 0 && low > 0) for (int i = 0; i < n; i++) { const double k = clamp((from[1] - at[i][1]) / (from[1] - low)); at[i][1] -= low * o.hangs * k * k * lerp(0.6, 1.1, roll2(seed, i, 8)), at[i][0] += (at[i][0] - from[0]) * o.hangs * k, at[i][2] += (at[i][2] - from[2]) * o.hangs * k; }
   for (const auto& f : b.faces) { const P3 g = cross(less(at[f[1]], at[f[0]]), less(at[f[2]], at[f[0]])); for (const int q : f) nor[q] = plus(nor[q], g); }
   for (int i = 0; i < n; i++) { nor[i] = unit(nor[i]); to.vertex(at[i], nor[i], {at[i][0] + at[i][2], at[i][1]}, o.tint(nor[i], at[i]), P3{swayOf(t, at[i][1]), 0.02, phase}); }
   for (const auto& f : b.faces) to.tri(first + f[0], first + f[1], first + f[2]);

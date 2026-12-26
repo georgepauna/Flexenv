@@ -10,7 +10,7 @@
 namespace env::test {
 Given make_facets(const Asked& q) {
   const Str of = q.get<Str>("of");
-  if (of == "sky") return apart(facet::skyFacets());
+  if (of == "sky") return apart(facet::skyFacets(q.get<bool>("shut", false)));
   if (of == "cloth") return apart(facet::shardCloth(q.get<int>("side")));
   if (of == "cloud") return apart(facet::cloudFacets(q.get<int>("which"), q.get<int>("cuts")));
   const int variant = q.get<int>("variant"), lod = q.get<int>("lod");

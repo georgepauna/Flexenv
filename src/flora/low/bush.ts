@@ -416,7 +416,11 @@ const shrub: Grower = {
       if (d.bare) drawStems(k, b, bark, k.at(Math.min(p.show, 10), Math.min(p.show, 5), 0));
       return tuft(k, b, leaves, flowers, bloom ? 4.5 : 0), k.mesh({ ...b.plant, boughs: k.at(0.98, 0.98, 0.965) });
     }
-    const great = clumps(b, k.at(p.lumps, Math.min(p.lumps, b.own ? 5 : 3), s.clear > 0.1 ? 2 : 3), p);
+    const great = clumps(b, k.at(p.lumps, Math.min(p.lumps, b.own ? 5 : 3), s.clear > 0.1 ? 2 : 3), p).map((c): Clump => {
+      // (from some way off the lower ones of shards go down before its stems, or it is a hat on a stick)
+      const low = c.at[1] - c.size[1], by = look.leaves === 'shards' && lod && s.clear > 0.1 && !c.to && low > 0 && low < 0.5 * b.plant.height ? low * k.at(0, 0.3, 0.42) : 0;
+      return by ? { ...c, at: [c.at[0], c.at[1] - by, c.at[2]], size: [c.size[0], c.size[1] + by, c.size[2]] } : c;
+    });
     // (small puffs on the shoulders of the great ones: a crown of a few balls alone is a bunch of balloons)
     const list = lod || b.own || look.facet ? great : [...great, ...upon(great, hash(k.seed, 'puffs'), 8, 0.05).map(({ at, out }, i): Clump => { const r = great[i % great.length].size[0] * lerp(0.36, 0.52, roll2(k.seed, i, 64)); return { at: add(at, out, -r * 0.45), size: [r, r * 0.85, r] }; })];
     // (first those that come out of the ground and keep within its leaves above their lowest: none sticks out of a smooth crown, nor loops out of it and in again. One whose leaves reach the ground does without the rest)
@@ -429,7 +433,7 @@ const shrub: Grower = {
     if (bloom) drawMasses(k, b, flowers!, list.filter((_, i) => i % 3 !== 1), fine, rough, list), drawMasses(k, b, leaves, list.filter((_, i) => i % 3 === 1), fine, rough, list);
     else drawMasses(k, b, leaves, list, fine, rough);
     // (and out of the skin of what is higher some stand, or it would be a boulder)
-    if (look.leaves === 'shards' && !p.head) upon(list, hash(k.seed, 'splinters'), k.at(44, 12, Math.min(8, 40 - k.spent)), 0).forEach(({ at, out }, i) => { const l = b.plant.height * k.at(1, 0.7, 0.9) * lerp(0.13, 0.26, roll2(k.seed, i, 78)); splinter(k, b, leaves, add(at, out, -l * 0.25), unit(add(add(out, UP, 0.8), way(roll2(k.seed, i, 79) * TAU), 0.3)), l, l * k.at(0.42, 0.7, 1.1), i, 1); });
+    if (look.leaves === 'shards' && !p.head) upon(list, hash(k.seed, 'splinters'), k.at(44, 12, Math.min(8, 40 - k.spent)), 0).forEach(({ at, out }, i) => { const l = b.plant.height * k.at(1, 0.7, 0.9) * lerp(0.1, 0.17, roll2(k.seed, i, 78)); splinter(k, b, leaves, add(at, out, -l * 0.25), unit(add(add(out, UP, 0.8), way(roll2(k.seed, i, 79) * TAU), 0.3)), l, l * k.at(0.95, 1.05, 1.2), i, 1); });
     // (what is white in May and black in September is not drawn where one tint has to do for all the year)
     if (f && !bloom && (!lod || !f.turns || p.head)) {
       // (on a crumpled skin a round button is a ball that somebody threw there: twice as many small splinters)

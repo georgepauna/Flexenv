@@ -120,7 +120,7 @@ export const MAKES: Record<string, { does: (q: Ask, land?: Land) => unknown; apa
   plantOf: { does: (q) => Array.from({ length: env.VARIANTS }, (_, i) => env.plantOf(q.species, i)) }, plant: { does: job('plant') },
   rockOf: { does: (q) => Array.from({ length: env.ROCK_VARIANTS }, (_, i) => env.rockOf(q.form, i)) }, rock: { does: job('rock') },
   facets: { apart: true, does: (q) => {
-    if (q.of === 'sky') return env.skyFacets();
+    if (q.of === 'sky') return env.skyFacets(!!q.shut);
     if (q.of === 'cloth') return env.shardCloth(q.side);
     if (q.of === 'cloud') return env.cloudFacets(q.which, q.cuts);
     const o = { look: env.lookOf(q.look), lod: Math.min(q.lod, 2) }, m = q.of === 'rock' ? env.rockMesh(q.id, q.variant, q.stone, o as never) : env.plantMesh(q.id, q.variant, o as never);

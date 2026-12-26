@@ -448,7 +448,7 @@ Answer<FacetWater> facetWater(double place, const Tile& tile) {
   });
 }
 Answer<FacetFalls> facetFalls(double place) { return answered([&] { env::facet::FallFacets f = env::facet::fallFacets(landOf(place)); return FacetFalls{floats(f.at), floats(f.mid), floats(f.way), floats(f.down), std::move(f.tone), std::move(f.each)}; }); }
-Answer<FacetSky> facetSky() { return answered([&] { env::facet::SkyFacets s = env::facet::skyFacets(); return FacetSky{floats(s.at), floats(s.on), std::move(s.index)}; }); }
+Answer<FacetSky> facetSky(bool shut) { return answered([&] { env::facet::SkyFacets s = env::facet::skyFacets(shut); return FacetSky{floats(s.at), floats(s.on), std::move(s.index)}; }); }
 Answer<FacetCloth> facetCloth(double side) { return answered([&] { return FacetCloth{env::facet::shardCloth(static_cast<int>(side)).data, side, double(env::facet::CLOTH), env::facet::REACH}; }); }
 Answer<FacetCloud> facetCloud(double which, double cuts) {
   return answered([&] { env::facet::CloudFacets c = env::facet::cloudFacets(static_cast<int>(which), static_cast<int>(cuts)); return FacetCloud{floats(c.at), floats(c.way), std::move(c.index)}; });
