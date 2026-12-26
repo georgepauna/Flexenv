@@ -175,6 +175,13 @@ So it is a seventh of what it was, and not yet `real`'s. About 0.2 ms of what is
 
 **That nothing else changed** was tried by drawing the ends of four flights with lists that are kept and with lists that are made anew in every frame: the same number of triangles each time, and no more points differ than between two runs of the same program. Trees felled at run time and the four seasons were looked at as well. On the way two faults were mended: the shadows were drawn with an offset in depth that was never set (nothing here, anything on a card), and two runs drew plants in slightly different tones, by the order in which their shapes had come (3.5 % of the points; now 0.2 %).
 
+**Two faults of that change, mended since** (what was measured or drawn with 31305e7 may have them):
+
+- *Plants missing far off.* How far to look for plants follows from how tall the tallest is, and when a taller shape came that was worked out again only up to 64 frames later. A picture could be called whole before: four of six runs of picture 1 had 63,000 triangles instead of 267,000.
+- *Lists that stayed old.* When a finer shape came out more than 5 % larger than the coarse one before it, the lists of all plots counted as old, not only those of plots where it stands, and some six of them were made anew in a frame. In a dense place of 3,600 plots (`highlands/7`) that took hundreds of frames. Each kind now says for itself when it changed, and a plot too far off for anything in it to be seen is passed over: all is there after 48 frames, where 85 to over 300 went by, and at 960 x 640 it never came to an end in two minutes.
+
+The table was measured again after that and holds, within 0.1 ms standing and 0.4 ms flying. The densest place tried, `highlands/7` with no world built in it (450,000 triangles), takes 1.3 ms standing and 2.9 ms flying.
+
 ## To check on a card
 
 ```bash

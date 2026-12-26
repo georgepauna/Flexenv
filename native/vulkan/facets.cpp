@@ -131,7 +131,8 @@ struct Facets::Inside {
   // ---- what stands on it
   /** `bare`: in which seasons some of it is not there, a bit for each. */
   struct Shape { uint32_t first = 0, corners = 0, index = 0, count = 0, paints = 0, bare = 0; bool there = false; };
-  struct Sort { int layer; std::string kind, stone, ore; int variant; Shape shapes[4]; float wide = 0, high = 0; bool known = false, asked[4]{}, crop = kind == "wheat" || kind == "barley" || kind == "maize" || kind == "rice"; };
+  /** `came`, `grew`: how many shapes there were when its last one came, and when one last made it notably larger. */
+  struct Sort { int layer; std::string kind, stone, ore; int variant; Shape shapes[4]; float wide = 0, high = 0; uint32_t came = 0, grew = 0; bool known = false, asked[4]{}, crop = kind == "wheat" || kind == "barley" || kind == "maize" || kind == "rice"; };
   std::vector<std::unique_ptr<Sort>> sorts;
   std::map<std::tuple<int, std::string, std::string, std::string, int>, int> sortOf;
   /** What is drawn in one shape, all of a bed together: `of` counts four to a sort; `only`: for which shadow maps, all, the first or all but that. */
@@ -142,7 +143,10 @@ struct Facets::Inside {
   struct Listed { std::vector<Row> rows; std::vector<Stood> things; std::vector<float> asks; };
   static constexpr size_t ASKS = 8;
   struct Bed {
-    FacetPlot plot; std::vector<int> sort; std::vector<Stood> stood; float low = 0, high = 0; uint64_t used = 0; bool stale = false;
+    FacetPlot plot; std::vector<int> sort; std::vector<Stood> stood;
+    /** The sorts there are in it, each once, and the scale of the largest of each. */
+    std::vector<std::pair<int, float>> sorts;
+    float low = 0, high = 0; uint64_t used = 0; bool stale = false;
     /** Which one it is of all there have been: another may come to lie where this one lay. */
     uint32_t made = 0;
     /** What is to be seen of it, some of it in two shapes; and what throws shadows. */
@@ -162,8 +166,14 @@ struct Facets::Inside {
   size_t turnOf = 0;
   /** How many shapes have come, and how many had when one last made its sort notably larger. */
   uint32_t shapesMade = 1, sizesMade = 1, bedsMade = 0;
-  /** Whether a choice was made with fewer shapes than it would now be made with: only what lacked one is the better for one that has come. */
-  bool old(uint32_t with, bool lacks) const { return with < (lacks ? shapesMade : sizesMade); }
+  /** Whether a choice made of a bed when there were so many shapes would now be another: only what lacked one is the better for one that has come, and only if it is of a sort that stands there. */
+  template <class Made> bool old(Made& n, const Bed& b) const {
+    const uint32_t newest = n.lacks ? shapesMade : sizesMade;
+    if (n.with >= newest) return false;
+    for (const auto& [of, most] : b.sorts) if (const Sort& s = *sorts[(size_t)of]; (n.lacks ? s.came : s.grew) > n.with) return true;
+    n.with = newest;
+    return false;
+  }
   std::vector<std::pair<uint64_t, Stood>> picked;
   /** What of the lists is drawn: first as it is found, and then sort by sort. */
   struct Span { uint32_t of, many; const Stood* at; };
@@ -399,6 +409,8 @@ struct Facets::Inside {
         const auto [at, fresh] = sortOf.try_emplace({layer, s.kinds[s.kind[i]], stone, ore, s.variant[i]}, (int)sorts.size());
         if (fresh) sorts.push_back(std::make_unique<Sort>(Sort{layer, s.kinds[s.kind[i]], stone, ore, s.variant[i]}));
         b->sort.push_back(at->second);
+        const auto of = std::find_if(b->sorts.begin(), b->sorts.end(), [&](const auto& o) { return o.first == at->second; });
+        if (of == b->sorts.end()) b->sorts.push_back({at->second, s.scale[i]}); else of->second = std::max(of->second, s.scale[i]);
       }
       b->used = frame, b->made = ++bedsMade, beds[key] = b, joins(*b, layer, px, pz), stage.touch();
     }, 0, {}};
@@ -424,8 +436,8 @@ struct Facets::Inside {
       if (fresh) for (size_t i = 0; i < paints.size(); i += 4) coats.push_back({(float)paints[i], (float)paints[i + 1], (float)paints[i + 2], (float)paints[i + 3]});
       if (coats.size() > COATS * 5) coats.resize(COATS * 5), out.told.why = "there are more paints in this place than the look has room for";
       for (size_t i = 0; i + 19 < paints.size(); i += 20) for (int q = 0; q < 4; q++) h.bare |= paints[i + (size_t)q * 4 + 3] < 1 ? 1u << q : 0;
-      h.paints = at->second, coatsOld = ~0u, shapesMade++, stage.touch();
-      if (s.known && (wide > s.wide * 1.05f || high > s.high * 1.05f)) sizesMade = shapesMade;
+      h.paints = at->second, coatsOld = ~0u, s.came = ++shapesMade, stage.touch();
+      if (s.known && (wide > s.wide * 1.05f || high > s.high * 1.05f)) s.grew = sizesMade = shapesMade;
       // (what is higher is seen from farther off)
       if (high > s.high) around[s.layer].anew = true;
       s.wide = std::max(s.wide, wide), s.high = std::max(s.high, high), s.known = true;
@@ -516,19 +528,27 @@ struct Facets::Inside {
     Stood& p = picked.emplace_back((uint64_t)((uint32_t)sort << 4 | (uint32_t)has << 2 | (uint32_t)only) << 32 | picked.size(), o).second;
     p.about[2] = from, p.about[3] = (float)s.shapes[has].paints + std::min(s.high / 128, 0.95f), p.until = until;
   }
-  /** Chooses the shapes in which what stands in a bed is drawn, each from where to where: the shader knows how far it has grown out of the one before or gone back into the next. */
-  void pick(Near& n, Short& to) {
+  /** Chooses the shapes in which what stands in a bed is drawn, each from where to where: the shader knows how far it has grown out of the one before or gone back into the next. Gives back how many things it went through. */
+  size_t pick(Near& n, Short& to) {
     Bed& b = *n.bed;
     const Layer& l = LAYERS[n.layer];
     const float away = awayFrom(n.x, n.z), margin = std::max(3.0f, away * 0.05f);
     to.lacks = false, picked.clear();
     V3 low{1e9f, 1e9f, 1e9f}, high{-1e9f, -1e9f, -1e9f};
-    for (size_t t = 0; t < b.stood.size(); t++) {
+    // (most beds are too far off for anything in them to be seen)
+    bool any = false;
+    for (const auto& [of, most] : b.sorts) {
+      const Sort& s = *sorts[(size_t)of];
+      if (!s.known) wish(of, 3, away), to.lacks = true;
+      else any = any || away <= std::max(s.high, s.wide * 0.8f) * most * sharp * l.last + margin;
+    }
+    const size_t many = any ? b.stood.size() : 0;
+    for (size_t t = 0; t < many; t++) {
       const int of = b.sort[t];
       const Sort& s = *sorts[(size_t)of];
       // (the ground has shards of its own: of what grows on it a part is enough)
       if (n.layer == 5 && (t * 40503u >> 4) % 100 >= (s.crop ? 60u : 30u)) continue;
-      if (!s.known) { wish(of, 3, away), to.lacks = true; continue; }
+      if (!s.known) continue;
       const Stood& o = b.stood[t];
       const float x = o.foot[0] - eye.x, y = o.foot[1] - eye.y, z = o.foot[2] - eye.z, size = s.high * o.how[0], tall = std::max(size, s.wide * o.how[0] * 0.8f) * sharp, d = std::sqrt(x * x + y * y + z * z);
       if (d > tall * l.last + margin) continue;
@@ -546,6 +566,7 @@ struct Facets::Inside {
     // (not all beds have to be gone through again at one and the same step)
     list(n.seen, b.seen, margin * (0.6f + 0.4f * dice((uint32_t)frame, (uint32_t)n.x, (uint32_t)n.z)));
     to.at = n.seen.at, to.room = n.seen.room, to.with = n.seen.with, to.any = n.seen.rows, to.mid = (low + high) * 0.5f, to.half = (high - low) * 0.5f;
+    return many;
   }
   /** The same for what throws shadows: one shape for all maps, and for the first a finer one where the eye is near. */
   void pickCasts(Near& n) {
@@ -587,10 +608,10 @@ struct Facets::Inside {
     for (Round& r : around) for (size_t q = 0; q < r.shorts.size(); q++) {
       Short& n = r.shorts[q];
       const bool gone = roams(n.at, n.room);
-      if (i++; gone || old(n.with, n.lacks)) {
-        if (gone || (some && i > turnOf)) pick(r.beds[q], n), some -= std::min(some, r.beds[q].bed->stood.size());
+      if (i++; gone || old(n, *r.beds[q].bed)) {
+        if (gone || (some && i > turnOf)) some -= std::min(some, pick(r.beds[q], n) + 1);
         if (!some && !stopped) stopped = i;
-        left += old(n.with, n.lacks);
+        left += old(n, *r.beds[q].bed);
       }
       left += n.lacks;
       if (n.any && seen.box(n.mid, n.half)) shown.push_back(&r.beds[q].seen), cut.push_back(seen.cuts(n.mid, n.half));
@@ -699,7 +720,7 @@ struct Facets::Inside {
       const V3 mid = is.lies + V3{0, 12, 0}, half{WIDE * 0.7f, is.rises + 14, WIDE * 0.7f};
       if (!seen.box(mid, half)) continue;
       Near& n = around[l].beds[q];
-      if (roams(n.casts.at, n.casts.room) || old(n.casts.with, n.casts.lacks)) pickCasts(n);
+      if (roams(n.casts.at, n.casts.room) || old(n.casts, *n.bed)) pickCasts(n);
       shown.push_back(&n.casts), cut.push_back(seen.cuts(mid, half));
     }
     finds(seen, to.point * 5, map + 1);
