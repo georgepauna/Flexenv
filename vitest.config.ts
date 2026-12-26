@@ -1,4 +1,5 @@
 import { mkdirSync, readdirSync, rmSync, statSync, utimesSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import { defineConfig, type Plugin } from 'vitest/config';
 import { KEPT, keyOf, reached, ROOT } from './scripts/support/reads.ts';
@@ -20,5 +21,5 @@ const lands = (): Plugin => {
 };
 export default defineConfig({
   plugins: process.env.FLEXENV_KEPT ? [lands()] : [],
-  test: { include: ['tests/**/*.test.ts'], environment: 'node', testTimeout: 60000, globalSetup: ['tests/fullspeed.ts'] },
+  test: { include: ['tests/**/*.test.ts'], environment: 'node', testTimeout: 60000, maxWorkers: Math.min(8, Math.max(1, availableParallelism() - 1)), globalSetup: ['tests/fullspeed.ts'] },
 });

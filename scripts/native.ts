@@ -25,8 +25,8 @@ const step = async (name: string, what: string, args: string[]): Promise<string>
   return said;
 };
 
-// (a compiler may take a gigabyte for one of the long files)
-const many = Math.max(1, Math.min(availableParallelism() >> 1, Math.floor(freemem() / 2 ** 30)));
+// (a compiler may take a gigabyte for one of the long files; and no more than eight at once, for others work on the same machine)
+const many = Math.max(1, Math.min(8, availableParallelism() >> 1, Math.floor(freemem() / 2 ** 30)));
 const [what = 'prints', ...more] = process.argv.slice(2), program = (name: string): string => `${build}/bin/${name}${process.platform === 'win32' ? '.exe' : ''}`;
 // (a folder that another kind of build was set up in is set up anew)
 const cache = join(build, 'CMakeCache.txt');
@@ -37,9 +37,9 @@ if (what !== 'prints') {
   const { code, said } = await run(program(what), more);
   console.log(said.trim()), process.exit(code);
 }
-// Everything at once: threads that end, what a server asks of each place, and the prints in parts.
-const from = performance.now(), parts = Math.min(many, 10), places = asked.map((ask, i) => (writeFileSync(`${build}/served-${i}.txt`, ask), `${build}/served-${i}.txt`));
-const [ends, served, said] = await Promise.all([run(program('ends'), []), Promise.all(places.map((file) => run(program('served'), [file]))), Promise.all(Array.from({ length: parts }, (_, k) => run(program('prints'), [join(ROOT, 'tests/prints.json'), String(k), String(parts)])))]);
+// Threads that end and what a server asks of each place, and then the prints in parts.
+const from = performance.now(), parts = many, places = asked.map((ask, i) => (writeFileSync(`${build}/served-${i}.txt`, ask), `${build}/served-${i}.txt`));
+const [ends, served] = await Promise.all([run(program('ends'), []), Promise.all(places.map((file) => run(program('served'), [file])))]), said = await Promise.all(Array.from({ length: parts }, (_, k) => run(program('prints'), [join(ROOT, 'tests/prints.json'), String(k), String(parts)])));
 console.log(ends.said.trim() || `threads that end: broke off with ${ends.code}`);
 // (what the TypeScript says of those places is kept for `npm run check`, as long as all it is made with is what it was)
 const folder = join(KEPT, 'served', keyOf(reached(join(ROOT, 'scripts/served.ts')).files, process.version)), known = (what: string, make: () => string): string => {

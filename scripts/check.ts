@@ -49,7 +49,7 @@ const bad: string[] = [], types = performance.now();
 const typed = node('typescript/bin/tsc', ['--noEmit', '-p', '.'], true).then((code) => (code && bad.push('types'), console.log(`types: ${code ? 'WRONG' : 'right'}, ${took(types)}`)));
 if (due.length) {
   // (lands are long rasters: more at once than this wait for the memory and for one another)
-  const threads = availableParallelism(), told = join(KEPT, `told-${process.pid}.json`), workers = +(process.env.WORKERS ?? Math.max(1, Math.ceil(threads * 0.4)));
+  const threads = availableParallelism(), told = join(KEPT, `told-${process.pid}.json`), workers = +(process.env.WORKERS ?? Math.max(1, Math.min(8, Math.ceil(threads * 0.4))));
   // (beside another long run both take many times as long, and tests run out of their time that have no fault: so one waits for the other, ten minutes at most)
   const room = Math.min(workers, due.length) / threads, waits = performance.now();
   if (due.length > 4 && !flags.includes('--now')) for (let said = false; (await idle()) < room * 0.75 && performance.now() - waits < 600000; said = true, await new Promise((r) => setTimeout(r, 4000))) if (!said) console.log('the machine is busy with other work: waiting for room (`-- --now` does not)');
