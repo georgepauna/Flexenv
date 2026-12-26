@@ -13,15 +13,15 @@
 // What is the stage's of a shader, the same in all three: set 0 and the bindings of it that flex_frame.glsl names; and the
 // specialisation constants 0 to 9. A library's own sets begin at 1 and its own constants at 10.
 #pragma once
-#if defined(FLEX_STAGE_H) && FLEX_STAGE_H != 0xc305bcbf
+#if defined(FLEX_STAGE_H) && FLEX_STAGE_H != 0x1e1dbc4b
 #error "Two libraries of this program carry different copies of the shared files in flex/. Give all of them the same copy."
 #endif
 #ifndef FLEX_STAGE_H
-#define FLEX_STAGE_H 0xc305bcbf
+#define FLEX_STAGE_H 0x1e1dbc4b
 #include "flex_gpu.h"
 
 namespace flex {
-inline namespace v1_c305bcbf {
+inline namespace v1_1e1dbc4b {
 
 /** One shadow map: what it sees, for whoever draws into it. */
 struct Shade {
@@ -256,6 +256,6 @@ class Stage {
   }
 };
 
-}  // namespace v1_c305bcbf
+}  // namespace v1_1e1dbc4b
 }  // namespace flex
 #endif  // FLEX_STAGE_H

@@ -3,11 +3,14 @@
 #define FLEX_FRAGMENT
 #include "flex_frame.glsl"
 #include "flex_deep.glsl"
+#include "flex_focus.glsl"
 // The finish of a picture: shade in corners, the lines and the strokes of a drawn look, colour, light that spills, exposure, and how it is laid out on a screen. The light and the hatching of a look are in the materials.
 layout(set = 1, binding = 3) uniform mediump sampler2D shutOf;
 layout(set = 1, binding = 4) uniform mediump sampler2D spillOf;
 layout(set = 1, binding = 5) uniform highp sampler2D eyeOf;
-/** How many rings round a point are looked at for a line; whether there are hollows, light that spills and an eye that opens, a brush, colour made stronger; whether the picture's format leaves the screen's curve to the shader; and whether a whole thing is gone round with a broader pen. */
+layout(set = 1, binding = 6) uniform mediump sampler2D behindOf;
+layout(set = 1, binding = 7) uniform mediump sampler2D beforeOf;
+/** How many rings round a point are looked at for a line; whether there are hollows, light that spills and an eye that opens, a brush, colour made stronger; whether the picture's format leaves the screen's curve to the shader; whether a whole thing is gone round with a broader pen; and whether what is nearer or further than one distance is soft. */
 layout(constant_id = 3) const int RINGS = 0;
 layout(constant_id = 4) const bool HOLLOWS = false;
 layout(constant_id = 5) const bool SPILLS = false;
@@ -15,12 +18,13 @@ layout(constant_id = 6) const bool SMEARS = false;
 layout(constant_id = 7) const bool CLEANS = false;
 layout(constant_id = 8) const bool CURVES = false;
 layout(constant_id = 9) const bool OUTLINES = false;
+layout(constant_id = 10) const bool FOCUS = false;
 layout(push_constant) uniform Finish {
   vec4 pen;   // how wide in pixels; how dark; how much a line has of the colour it goes round; how many folds are drawn
   vec4 ink;   // its colour; how much of the light a corner loses
   vec4 last;  // how much light spills; how much darker the picture's corners are; how wide the brush, in pixels; how much stronger colour is
   vec4 dim;   // what colour the shade has, for a night; how much of a night it is
-  vec4 open;  // one over how light open country is; how wide the pen is that goes round a whole thing, in pixels
+  vec4 open;  // one over how light open country is; how wide the pen is that goes round a whole thing, in pixels; how far off it is sharp; and half a disc that comes from far off, in points of the picture at half its size
 } finish;
 layout(location = 0) in vec2 inUv;
 layout(location = 0) out vec4 outColor;
@@ -143,6 +147,12 @@ bool busy(vec2 uv) {
   return any(greaterThan(sum, vec4(0.0)));
 }
 
+/** Of a picture at half the size, in which four neighbours have looked in different places: all four, by even shares wherever the point lies. */
+vec4 together(mediump sampler2D of, vec2 uv) {
+  vec2 t = flex.size.zw;
+  return 0.25 * (textureLod(of, uv - t, 0.0) + textureLod(of, uv + t, 0.0) + textureLod(of, uv + vec2(t.x, -t.y), 0.0) + textureLod(of, uv + vec2(-t.x, t.y), 0.0));
+}
+
 void main() {
   vec2 uv = inUv, texel = flex.size.zw;
   float n = nearAt(uv);
@@ -163,12 +173,18 @@ void main() {
       c *= mix(1.0, a / all, finish.ink.a * bare * (1.0 - gone));
     }
   }
+  // (what is soft has its colour from the smaller picture. A line is as sharp as what it goes round, which stands before what it lies on)
+  vec4 before = vec4(0.0);
+  if (FOCUS) { before = together(beforeOf, uv); float r = softOf(n, finish.open.z) * finish.open.w, much = r > 0.0 ? smoothstep(0.25, 1.0, r) : smoothstep(1.0, 2.0, -r); if (much > 0.0) c = mix(c, together(behindOf, uv).rgb, much); }
   if (RINGS > 0 && busy(uv)) {
     vec3 at;
     vec4 line = lineAt(uv, at);
     float drawn = line.a * finish.pen.y;
+    if (FOCUS) drawn *= 1.0 - smoothstep(0.25, 1.0, abs(max(1.0 + finish.open.z / min((flex.view * vec4(at, 1.0)).z, -1e-3), -2.0)) * finish.open.w);
     if (drawn > 0.0) c = mix(c, mix(finish.ink.rgb, line.rgb * 0.24, finish.pen.z), min(drawn, 1.0) * (1.0 - smoothstep(0.3, 0.85, flexGone(at))));
   }
+  // (and what stands before the sharp thing lies over it by as much as it covers)
+  if (FOCUS) c = c * (1.0 - before.a) + before.rgb;
   if (CLEANS) c = flexVivid(c, finish.last.w * gone);
   if (SPILLS) c += textureLod(spillOf, uv, 0.0).rgb * 0.16 * finish.last.x;
   c = flexDusk(c, uv, finish.last.y, finish.open.x, finish.dim);
