@@ -52,7 +52,7 @@ float dice(uint32_t a, uint32_t b, uint32_t c = 0) {
 constexpr float APART = 1700, MAP = 9000, BASE = 1150;
 constexpr int ROUND = 7, HEAPS = 6;
 /** The numbers of a frame that only this look has: `Own` in facet_texts.ts. */
-struct Own { float net[4], to[2][4], light[2][4], ray[4], mie[4], lost[4], night[4], edge[4], day[4], ownEdge[4], dusk[4], skyMore[4], more[4], ices[3][4], tint[4], takes[4], waves[4], cloudLit[4], cloudDim[4]; };
+struct Own { float net[4], to[2][4], light[2][4], ray[4], mie[4], lost[4], night[4], edge[4], day[4], ownEdge[4], dusk[4], skyMore[4], more[4], ices[3][4], tint[4], takes[4], waves[4], cloudLit[4], cloudDim[4], burns[4]; };
 
 std::vector<Corner> cornersOf(const FacetWater& g) {
   std::vector<Corner> o(g.at.size() / 3);
@@ -405,7 +405,7 @@ struct Facets::Inside {
             const int has = nearest(s, want);
             if (has < 0) return;
             Stood& p = s.seen[has].emplace_back(o);
-            p.about[2] = grown, p.about[3] = (float)s.shapes[has].paints;
+            p.about[2] = grown, p.about[3] = (float)s.shapes[has].paints + std::min(s.high / 128, 0.95f);
           };
           // before a level gives way to the next that one grows within it, and then it goes back into that
           const float end = lod < 3 ? tall * l.near[lod] * fine : tall * l.last, t1 = std::clamp((d / end - 0.86f) / 0.14f, 0.0f, 1.0f);
@@ -631,6 +631,9 @@ struct Facets::Inside {
     const Overhead& v = now->overhead;
     for (int e = 0; e < 3; e++) o.cloudLit[e] = (float)v.lit[e], o.cloudDim[e] = (float)v.shade[e];
     o.cloudLit[3] = (float)v.dark, o.cloudDim[3] = (float)v.shut;
+    const auto rise = [](float a, float b, float x) { const float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f); return t * t * (3 - 2 * t); };
+    const float low = rise(0.55f, 0.12f, o.to[0][1]) * rise(-0.16f, -0.04f, o.to[0][1]), glows = low * rise(0.1f, 0.75f, (float)v.shut) * (o.cloudLit[0] + o.cloudLit[1] + o.cloudLit[2]) / 3;
+    o.burns[0] = glows * 1.5f, o.burns[1] = glows * 0.62f, o.burns[2] = glows * 0.16f, o.burns[3] = low;
     std::memcpy(toldOf[s].memory.at, &o, sizeof o);
   }
   void bind(VkCommandBuffer cmd) { const VkDescriptorSet s[2] = {stage.set(), sets[stage.slot()]}; gpu.vk.CmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipes, 0, 2, s, 0, nullptr); }
@@ -698,9 +701,9 @@ struct Facets::Inside {
       gpu.vk.CmdDrawIndexed(cmd, p.count, (uint32_t)v.size(), p.index, (int32_t)p.first, from), from += (uint32_t)v.size(), out.told.draws++, out.told.triangles += p.count / 3 * (uint32_t)v.size();
     }
   }
-  /** A flat piece in the sky: the ways to its corners, its colour, and how much it hides of what is behind it. */
-  void piece(const V3& a, const V3& b, const V3& c, const V3& color, float hides) {
-    for (const V3* p : {&a, &b, &c}) veils.push_back({{p->x, p->y, p->z, 0}, {color.x, color.y, color.z, hides}});
+  /** A flat piece in the sky: the ways to its corners, the light it adds, and how much it hides of what is behind it. `there`: it stands at these places instead, before what is farther. */
+  void piece(const V3& a, const V3& b, const V3& c, const V3& color, float hides, bool there = false) {
+    for (const V3* p : {&a, &b, &c}) veils.push_back({{p->x, p->y, p->z, there ? 1.0f : 0.0f}, {color.x, color.y, color.z, hides}});
   }
   /** What lies between two uneven rings round a way, or a ring and its middle, piece by piece: `each` is given how far out the middle of one is (`x`, `y` in radii) and its number. */
   template <class F> void ring(const V3& to, const V3& x, const V3& y, float wide, uint32_t seed, float r0, int n, float r1, int m, F&& each) {
@@ -749,6 +752,24 @@ struct Facets::Inside {
       const float beat = (0.5f + 0.5f * std::sin((float)std::fmod(state.time, 4096.0) * 0.4f + (float)i * 0.9f + (float)c)) * (float)v.aurora * open / expose * 0.13f;
       piece(a, b, a + tall * 0.55f, V3{0.18f, 1, 0.5f} * beat, 0), piece(b, b + tall * 0.6f, a + tall * 0.55f, V3{0.2f, 0.75f, 0.6f} * (beat * 0.7f), 0), piece(a + tall * 0.55f, b + tall * 0.6f, a + tall, V3{0.5f, 0.3f, 0.75f} * (beat * 0.4f), 0);
     }
+    // (showers far off, each a curtain in uneven folds that the wind leans; they stand where they are for a day)
+    if ((v.falls == "rain" || v.falls == "snow") && v.hard > 0.15) for (uint32_t c = 0; c < 4; c++) {
+      const uint32_t day = (uint32_t)std::max(0.0, std::floor(state.day)) + 311;
+      const float wide = 0.16f + 0.2f * dice(day, c, 21), from = 1.5708f * (float)c + 1.2f * dice(day, c, 22), top = 0.2f + 0.14f * dice(day, c, 23), leans = (float)v.hard * 0.1f * (float)(now->light.wind[0] * std::cos(from) + now->light.wind[1] * std::sin(from));
+      const int n = 11, rows = 4;
+      const auto corner = [&](int i, int j) {
+        const uint32_t k = (uint32_t)(i * 8 + j) + c * 512;
+        const float up = (float)j / (float)rows, a = from + wide * (((float)i + 0.7f * (dice(day, k, 24) - 0.5f)) / (float)n - 0.5f) * (1.1f - 0.25f * up) + leans * up, y = -0.01f + (top + 0.03f) * (up + (j > 0 && j < rows ? 0.16f * (dice(day, k, 25) - 0.5f) : 0));
+        return eye + V3{std::sin(a), y, -std::cos(a)} * 3500.0f;
+      };
+      for (int i = 0; i < n; i++) for (int j = 0; j < rows; j++) for (int e = 0; e < 2; e++) {
+        const V3 a = corner(i + e, j + e), b = corner(i + 1, j), d = corner(i, j + 1);
+        const uint32_t k = (uint32_t)((i * 8 + j) * 2 + e) + c * 1024;
+        // (a fold is of one light from top to bottom, more or less)
+        const float u = ((float)i + 0.5f) / (float)n * 2 - 1, fold = dice(day, (uint32_t)i + c * 64, 26), light = 0.9f + 0.9f * fold + 0.3f * dice(day, k, 27), thick = (1 - u * u) * (0.35f + 0.65f * fold) * std::min(1.0f, 1.3f - 0.28f * (float)j) * std::min(1.0f, (float)v.hard * 1.1f);
+        piece(a, b, d, of(v.lit) * light * thick, thick, true);
+      }
+    }
     V3 lamp = of(now->light.sunTo);
     for (const Body& b : v.bodies) if (b.kind == "sun") { lamp = of(b.to); break; }
     for (uint32_t i = 0; i < v.bodies.size(); i++) {
@@ -776,8 +797,8 @@ struct Facets::Inside {
         color = face * ((lit + 0.012f) * (dice(i, k, 7) < 0.3f ? 0.62f + 0.2f * dice(i, k, 8) : 0.88f + 0.24f * dice(i, k, 8))), hides = std::min(1.0f, lit * 1.4f) * shown;
       };
       ring(to, x, y, wide, 91 + i, 0, 1, 0.42f, 7, ball), ring(to, x, y, wide, 91 + i, 0.42f, 7, 0.76f, 11, ball), ring(to, x, y, wide, 91 + i, 0.76f, 11, 1, 15, ball);
-      if (v.stars < 0.25) continue;
-      const auto halo = [&](float px, float py, uint32_t k, V3& color, float& hides) { const float r = std::sqrt(px * px + py * py), a = 0.75f / (r * r) * (0.2f + 0.8f * dice(i, k, 5)) * (float)b.full; color = face * (a * 0.8f), hides = a * 0.25f; };
+      if (v.stars < 0.08) continue;
+      const auto halo = [&](float px, float py, uint32_t k, V3& color, float& hides) { const float r = std::sqrt(px * px + py * py), a = 0.8f / std::pow(r, 1.5f) * (0.3f + 0.7f * dice(i, k, 5)) * (float)b.full; color = V3{face.x * 0.75f, face.y * 0.9f, face.z * 1.1f} * (a * 0.8f), hides = a * 0.25f; };
       ring(to, x, y, wide, 91 + i, 1, 15, 1.6f, 13, halo), ring(to, x, y, wide, 91 + i, 1.6f, 13, 2.5f, 15, halo), ring(to, x, y, wide, 91 + i, 2.5f, 15, 3.8f, 17, halo);
     }
   }

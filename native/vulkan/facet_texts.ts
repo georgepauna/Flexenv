@@ -17,6 +17,7 @@ layout(std140, set = 1, binding = 0) uniform Own {
   vec4 ices[3];   // ice on still water for every 300 m it lies over the sea
   vec4 tint, takes, waves; // a liquid's own colour, and how much one mirrors that is looked straight down on; how fast a metre of it takes light, by colour and all; how high waves stand, how much higher than its level it is just now, how much of it is white
   vec4 cloudLit, cloudDim; // the colour of cloud in the light, and out of it; how much of the sky it covers, how dark
+  vec4 burns;     // the light of a low sun that comes in under a shut sky, and how low that sun is, 0 to 1
 } own;
 /** Three to a surface: its colour, and 1 where it is of blades that water sinks between; the colour it varies towards; what the season makes of both. After these, those of plants and stones. */
 layout(std430, set = 1, binding = 1) readonly buffer Tints { vec4 tints[]; };
@@ -41,10 +42,16 @@ vec3 lamps(vec3 at, vec3 way) {
 layout(location = 0) flat out vec3 vShade; layout(location = 1) flat out vec3 vSun; layout(location = 2) flat out vec3 vMid; layout(location = 3) flat out vec3 vWay;
 /** The one colour of a face: \`shut\` is how much of the sky is kept from it, \`through\` how much light comes through it from behind (a leaf), \`sun\` how much of the sun there is at all. */
 void shine(vec3 color, vec3 at, vec3 way, float open, float through, float sun) {
+  // (what light a face has and lacks is told apart by colour too: warm where the sun is, blue where only the sky is; and hills far off go blue before the air takes them)
+  float day = smoothstep(0.95, 1.15, flex.sun.r / max(flex.sun.b, 1e-6)), away = smoothstep(300.0, 2600.0, distance(at, flex.eye.xyz)) * day;
+  color = mix(color, (color * 0.35 + dot(color, vec3(0.25, 0.6, 0.15)) * 0.45) * vec3(0.42, 0.78, 1.35), 0.75 * away);
   float l = dot(way, flex.sunTo.xyz), lit = max(l, 0.0) + through * max(-l, 0.0);
   // (in the shade nothing but the sky tells one face from the next: what looks towards the bright side of it is the lighter)
   vec3 sky = flexSky(way) * (1.0 + 0.32 * dot(way, normalize(vec3(flex.sunTo.x, 0.6, flex.sunTo.z) + 1e-4))) * open;
-  vec3 shade = color * (sky + flexSecond(way) * open + lamps(at, way)), light = color * flex.sun.rgb / PI * (lit * sun * flexClouds(at) * flexHills(at));
+  // (what a low sun lights under a shut sky it lights from the side)
+  sky *= mix(vec3(1.0), vec3(0.66, 0.84, 1.02), day);
+  sky += own.burns.rgb * (0.12 + 0.88 * max(dot(way.xz, normalize(flex.sunTo.xz + 1e-5)), 0.0)) * open;
+  vec3 shade = color * (sky + flexSecond(way) * open + lamps(at, way)), light = color * flex.sun.rgb * mix(vec3(1.0), vec3(1.06, 0.97, 0.74), day) / PI * (lit * sun * flexClouds(at) * flexHills(at));
   vec3 dark = flexAir(shade, at);
   vShade = dark; vSun = flexAir(shade + light, at) - dark; vMid = at; vWay = l >= 0.0 ? way : -way;
 }
@@ -52,7 +59,39 @@ vec3 toned(vec3 c, vec2 tone, float much) { tone -= 0.5; return max(c * (1.0 + t
 `;
 const HEAD = '#include "flex_frame.glsl"\n';
 
-const ground = /* glsl */ `${HEAD}${OWN}${LIT}
+const SKY = /* glsl */ `
+${SKY_GLSL.replace(/^\s*uniform .*$/m, '#define uSkyRay own.uSkyRay.rgb\n#define uSkyMie own.uSkyMie.rgb\n#define uSkyLost own.uSkyLost.rgb\n#define uSkyNight own.uSkyNight.rgb\n#define uSkyEdge own.uSkyEdge.rgb\n#define uOwnDay own.uOwnDay.rgb\n#define uOwnEdge own.uOwnEdge.rgb\n#define uOwnDusk own.uOwnDusk.rgb\n#define uSkyMore own.uSkyMore\n#define uSkyMost own.more.x')}
+/** The clear sky a way up, as it is told for the dome. */
+vec3 skyAlong(vec3 w) {
+  vec3 a, b, c, d, e, f;
+  airAlong(w, own.uTo[0].xyz, own.uLight[0].rgb, a, b, c); airAlong(w, own.uTo[1].xyz, own.uLight[1].rgb, d, e, f);
+  // (deeper overhead by day than the air alone makes it: it is what the clouds stand against)
+  return skyTold(airPhase(a, b, c, dot(w, own.uTo[0].xyz)) + airPhase(d, e, f, dot(w, own.uTo[1].xyz)), w, own.uTo[0].xyz) * mix(vec3(1.0), vec3(0.42, 0.62, 0.8), smoothstep(0.02, 0.6, w.y) * smoothstep(0.0, 0.2, own.uTo[0].y));
+}
+/** How much a way goes to the side where the sun stands, 0 to 1. */
+float towards(vec3 w) { return max(dot(normalize(w.xz + 1e-5), normalize(own.uTo[0].xz + 1e-5)), 0.0); }
+/** What burns in that gap: the clear sky behind it, deeper in colour the lower the sun. */
+vec3 burning(vec3 w) { return skyAlong(w) * mix(vec3(1.0), vec3(1.12, 0.66, 0.26), own.burns.w * towards(w)) * 1.15; }
+/**
+ * How thick a shut sky is a way up, 0 where light comes through it to 1: long rolls that go with the wind, as large as triangles can show them; and how far it is open there,
+ * for a sky is not shut to the edge of the world, and a low sun burns in under it.
+ */
+float rolls(vec3 w, out float open) {
+  vec2 blows = length(flex.wind.xy) > 0.1 ? normalize(flex.wind.xy) : vec2(0.8, 0.6), p = w.xz / (w.y + 0.2);
+  p = vec2(dot(p, blows), dot(p, vec2(-blows.y, blows.x))) + vec2(flex.eye.w * 0.004, 0.0);
+  p += 0.55 * vec2(sin(p.y * 1.9 + 1.0), sin(p.x * 1.3 + 2.3));
+  float k = 0.5 + 0.27 * sin(p.x * 2.3 + 0.7) + 0.23 * sin(p.y * 1.7 - p.x * 0.9 + 1.9) + 0.13 * sin(p.x * 4.1 + p.y * 3.3);
+  open = smoothstep(0.2, 0.05, w.y + 0.14 * (k - 0.5)) * (0.12 + own.burns.w * (0.06 + 0.82 * towards(w) * towards(w)));
+  return clamp(k, 0.0, 1.0);
+}
+/** A shut sky: a ceiling of cloud, dark where it hangs thick, and lit where it is thin by the sky over it. */
+vec3 ceiling(vec3 w, float tone, out float open) {
+  float thick = rolls(w, open), dark = own.cloudLit.w, thin = pow(1.0 - thick, 2.0) * (0.35 + 0.65 * dark);
+  vec3 clear = skyAlong(w), c = mix(own.cloudDim.rgb, own.cloudLit.rgb, 0.25 + 0.3 * tone) * mix(1.0, mix(1.5, 0.42, thick), 0.35 + 0.65 * dark);
+  return mix(c + (clear + own.cloudLit.rgb * vec3(0.8, 0.95, 1.2)) * mix(0.42, 0.24, dark) * thin, burning(w), open);
+}
+`;
+const ground = /* glsl */ `${HEAD}${OWN}${LIT}${SKY}
 layout(location = 0) in vec3 at; layout(location = 1) in vec3 to; layout(location = 2) in uvec4 grid; layout(location = 3) in vec4 mid; layout(location = 4) in vec4 over; layout(location = 5) in vec4 ways;
 layout(location = 6) in uvec4 kind; layout(location = 7) in uvec4 next; layout(location = 8) in vec4 lies; layout(location = 9) in vec4 nextLies; layout(location = 10) in vec4 lands; layout(location = 11) in vec4 nextLands;
 layout(location = 12) in vec4 tile; // where its corner is in plan, metres along a square, and which level that is
@@ -84,13 +123,21 @@ void main() {
   // (what is white has no colours to tell one triangle from the next: they lean each its own way instead, and are not so white that all are the same)
   color *= 1.0 - 0.22 * white; way = normalize(way + vec3(tone.x - 0.5, 0.0, tone.y - 0.5) * (0.1 + 0.32 * white));
   shine(color, m, way, mix(0.35, 1.0, o.x), 0.0, 1.0);
+  // (bare ground in the wet mirrors what is low in the sky, some triangles of it more than others)
+  float gloss = wet * (1.0 - blades) * (1.0 - white) * smoothstep(0.62, 0.95, say.y + 0.7 * l.w);
+  if (gloss > 0.02) {
+    vec3 look = normalize(m - flex.eye.xyz), back = reflect(look, normalize(way + vec3(tone.y - 0.5, 0.0, tone.x - 0.5) * 0.16)); back = normalize(vec3(back.x, max(back.y, 0.02), back.z)); float open;
+    vec3 seen = mix(skyAlong(back), ceiling(back, tone.x, open), smoothstep(0.1, 0.75, own.cloudDim.w));
+    float part = gloss * (0.05 + 0.5 * pow(1.0 - clamp(-dot(look, way), 0.0, 1.0), 4.0)) * mix(0.35, 1.0, o.x);
+    vShade = mix(vShade, flexAir(seen, m), part); vSun *= 1.0 - part;
+  }
 }`;
 /** What stands on the ground: a mesh, and where it stands. */
 const MOVED = /* glsl */ `
 layout(location = 0) in vec3 at; layout(location = 1) in vec4 sway;
 layout(location = 5) in vec4 foot;  // where it stands, and how far it is turned
 layout(location = 6) in vec4 how;   // how large it is; how its upright leans along x and z; where between its two colours it is
-layout(location = 7) in vec4 about; // how much of the sky is shut out over it; moss; how much of it there is by now (a level that comes or goes grows out of the other, or shrinks into it); the first of its paints
+layout(location = 7) in vec4 about; // how much of the sky is shut out over it; moss; how much of it there is by now (a level that comes or goes grows out of the other, or shrinks into it); the first of its paints, and behind the point how high its mesh is, in 128 m
 vec2 spin; vec3 up;
 vec3 turned(vec3 v) {
   v = vec3(spin.x * v.x + spin.y * v.z, v.y, spin.x * v.z - spin.y * v.x);
@@ -140,8 +187,14 @@ void main() {
     float on = flex.lying.y < -5e5 ? 1.0 : smoothstep(-45.0, 110.0, m.y - flex.lying.y), deep = flex.lying.x * on * smoothstep(leaf ? 0.25 : 0.35, leaf ? 0.7 : 0.75, way.y) * 3.0;
     color = mix(color, vec3(0.80, 0.86, 0.94) * (0.93 + 0.12 * one), smoothstep(0.012, 0.07, deep + (one - 0.5) * 0.06 * min(1.0, deep * 20.0)));
   }
-  float high = clamp((p.y - foot.y) * 0.12, 0.0, 1.0);
-  shine(color, m, way, 1.0 - about.x * (1.0 - high) * 0.6, leaf ? 0.35 : 0.0, 1.0);
+  float high = clamp((p.y - foot.y) * 0.12, 0.0, 1.0), open = 1.0 - about.x * (1.0 - high) * 0.6, sun = 1.0;
+  if (leaf) {
+    color *= vec3(0.74, 0.82, 0.92);
+    // (a crown is a body: it has a side to the light and one away from it, whichever way a piece of it lies)
+    float tall = fract(about.w) * 128.0, body = smoothstep(1.5, 5.0, tall * how.x) * 0.9; vec3 q = at + mid.xyz, out_ = normalize(turned(vec3(q.x, (q.y - 0.6 * tall) * 1.4, q.z)) + vec3(0.0, 1e-3, 0.0));
+    sun = mix(1.0, smoothstep(-0.45, 0.55, dot(out_, flex.sunTo.xyz)), body), open *= mix(1.0, 0.5 + 0.55 * smoothstep(-0.7, 0.7, out_.y), body);
+  }
+  shine(color, m, way, open, leaf ? 0.3 : 0.0, sun);
   if (what.a == 2.0) vShade += flexAir(color * 1.7, m) - flexAir(vec3(0.0), m);
   // (its shadow is that of a coarser shape: what looks at the sun is not in the shade of its own)
   if (leaf) vMid += flex.sunTo.xyz * min(0.55, 0.04 * how.x * length(at) + 0.02);
@@ -176,15 +229,6 @@ void main() {
 #endif
 }
 #endif`;
-const SKY = /* glsl */ `
-${SKY_GLSL.replace(/^\s*uniform .*$/m, '#define uSkyRay own.uSkyRay.rgb\n#define uSkyMie own.uSkyMie.rgb\n#define uSkyLost own.uSkyLost.rgb\n#define uSkyNight own.uSkyNight.rgb\n#define uSkyEdge own.uSkyEdge.rgb\n#define uOwnDay own.uOwnDay.rgb\n#define uOwnEdge own.uOwnEdge.rgb\n#define uOwnDusk own.uOwnDusk.rgb\n#define uSkyMore own.uSkyMore\n#define uSkyMost own.more.x')}
-/** The clear sky a way up, as it is told for the dome. */
-vec3 skyAlong(vec3 w) {
-  vec3 a, b, c, d, e, f;
-  airAlong(w, own.uTo[0].xyz, own.uLight[0].rgb, a, b, c); airAlong(w, own.uTo[1].xyz, own.uLight[1].rgb, d, e, f);
-  return skyTold(airPhase(a, b, c, dot(w, own.uTo[0].xyz)) + airPhase(d, e, f, dot(w, own.uTo[1].xyz)), w, own.uTo[0].xyz);
-}
-`;
 const sky = /* glsl */ `${HEAD}${OWN}${SKY}
 layout(location = 0) in vec3 at; layout(location = 1) in vec3 mid; layout(location = 2) in vec2 tone;
 layout(location = 0) flat out vec3 vShade;
@@ -192,10 +236,12 @@ void main() {
   gl_Position = flex.projection * vec4(mat3(flex.view) * at, 1.0); gl_Position.z = 0.0;
   vec3 w = normalize(vec3(mid.x, max(mid.y, 0.0), mid.z) + vec3(0.0, 1e-5, 0.0)), color = skyAlong(w);
   // (a shut sky is a ceiling of cloud: what one sees between its heaps is more of it)
-  color = mix(color, mix(own.cloudDim.rgb, own.cloudLit.rgb, 0.25 + 0.3 * tone.x), smoothstep(0.1, 0.75, own.cloudDim.w));
+  float shut = smoothstep(0.1, 0.75, own.cloudDim.w), open = 0.0;
+  if (shut > 0.0) color = mix(color, ceiling(w, tone.x, open), shut);
   vec2 t = tone - 0.5; float much = 0.38 * smoothstep(-0.02, 0.25, mid.y) + 0.05;
   color *= (1.0 + t.x * much) * (1.0 + vec3(0.5, 0.05, -0.35) * t.y * much);
-  vShade = max(flexAir(color, flex.eye.xyz + w * 1e6), vec3(0.0));
+  // (where it is open the light of the edge of the world comes through the wet air)
+  vShade = max(mix(flexAir(color, flex.eye.xyz + w * 1e6), color, open * shut * 0.8), vec3(0.0));
 }`;
 /** Water: as bright as what each triangle mirrors, the sky, its clouds, or land and trees round it; and where one looks down into it, of its bed and of its own colour. */
 const water = /* glsl */ `${HEAD}${OWN}${SKY}
@@ -231,7 +277,9 @@ void main() {
   vec3 seen = skyAlong(normalize(back + vec3(0.0, 0.03, 0.0)));
   if (flex.clouds.z < 1.0) {
     vec2 q = (m.xz + back.xz / max(back.y, 0.08) * 1300.0) / 9000.0 - flex.clouds.xy; float over_ = smoothstep(flex.clouds.z - 0.12, flex.clouds.z + 0.1, textureLod(flexCloudMap, q, 1.0).r);
-    seen = mix(seen, mix(own.cloudDim.rgb, own.cloudLit.rgb, 0.35 + 0.4 * tone.x), max(over_ * 0.85, smoothstep(0.1, 0.75, own.cloudDim.w)));
+    float shut = smoothstep(0.1, 0.75, own.cloudDim.w), open;
+    seen = mix(seen, mix(own.cloudDim.rgb, own.cloudLit.rgb, 0.35 + 0.4 * tone.x), over_ * 0.85);
+    if (shut > 0.0) seen = mix(seen, ceiling(back, tone.x, open), shut);
   }
   float turnTo = (atan(back.z, back.x) / 6.2831853 + 1.0) * 8.0, u = fract(turnTo); int i = int(turnTo) % 8, k = (i + 1) % 8;
   float stands = mix(i < 4 ? round0[i] : round1[i - 4], k < 4 ? round0[k] : round1[k - 4], u), up = back.y / max(length(back.xz), 1e-3);
@@ -256,7 +304,7 @@ void main() {
   vShade = max(flexAir(color, m), vec3(0.0));
 }`;
 /** A heap of cloud: in the light it is of one colour and out of it of another, and the higher on it a triangle lies the more it has of the light. */
-const cloud = /* glsl */ `${HEAD}${OWN}
+const cloud = /* glsl */ `${HEAD}${OWN}${SKY}
 layout(location = 0) in vec3 at; layout(location = 1) in vec3 mid; layout(location = 2) in vec3 way; layout(location = 3) in float tone;
 layout(location = 4) in vec4 foot; layout(location = 5) in vec4 how; // where it stands, and how far it is turned; how wide and high it is, and how light
 layout(location = 0) flat out vec3 vShade;
@@ -269,6 +317,13 @@ void main() {
   float k = smoothstep(0.3, 0.86, (dot(n, flex.sunTo.xyz) * 0.5 + 0.5) * 0.66 + clamp(mid.y * 1.1, 0.0, 1.0) * 0.26 + n.y * 0.16 + (tone - 0.5) * 0.2);
   // (in its own shade a cloud is as blue as the sky it stands in, which is what makes the lit side warm)
   vec3 c = mix(own.cloudDim.rgb * mix(vec3(0.5, 0.58, 0.72), vec3(0.85), own.cloudDim.w), own.cloudLit.rgb * mix(vec3(1.0, 0.95, 0.84), vec3(1.0), own.cloudDim.w), k) * (1.0 + (tone - 0.5) * 0.16) * how.z;
+  float shut = smoothstep(0.1, 0.75, own.cloudDim.w), open;
+  if (shut > 0.0) {
+    // (one ceiling, whatever heap a piece of it is of; and lit from below where the sky burns under it)
+    vec3 w = normalize(m - flex.eye.xyz); w.y = max(w.y, 0.01); float thick = rolls(w, open), side = towards(w), dark = own.cloudLit.w;
+    c *= mix(1.0, mix(1.35, 0.5, thick), shut * (0.35 + 0.65 * dark));
+    c += burning(normalize(vec3(w.x, 0.05, w.z))) * shut * own.burns.w * side * side * side * smoothstep(0.42, 0.04, w.y) * (0.12 + 0.3 * tone) * smoothstep(0.9, 0.3, thick);
+  }
   vShade = max(flexAir(c, m), vec3(0.0));
 }`;
 const plain = /* glsl */ `${HEAD}
@@ -290,8 +345,9 @@ layout(location = 0) in vec4 at; layout(location = 1) in vec4 color;
 layout(location = 0) flat out vec4 vVeil;
 void main() {
   gl_Position = at.w > 0.5 ? flex.clip * vec4(at.xyz, 1.0) : flex.projection * vec4(mat3(flex.view) * at.xyz, 1.0);
-  if (at.w < 0.5) gl_Position.z = 0.0;
-  vVeil = color;
+  gl_Position.z = at.w < 0.5 ? 0.0 : clamp(gl_Position.z, 1e-9 * gl_Position.w, gl_Position.w);
+  // (told is the light it adds: what hides next to nothing may still shine)
+  float hides = max(color.a, 0.04); vVeil = vec4(color.rgb / hides, hides);
 }`;
 /**
  * What falls, or drifts: a splinter each, in a box that goes with the eye and comes round. There are three such boxes one in another, each
