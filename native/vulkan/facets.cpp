@@ -426,6 +426,8 @@ struct Facets::Inside {
       for (size_t i = 0; i + 19 < paints.size(); i += 20) for (int q = 0; q < 4; q++) h.bare |= paints[i + (size_t)q * 4 + 3] < 1 ? 1u << q : 0;
       h.paints = at->second, coatsOld = ~0u, shapesMade++, stage.touch();
       if (s.known && (wide > s.wide * 1.05f || high > s.high * 1.05f)) sizesMade = shapesMade;
+      // (what is higher is seen from farther off)
+      if (high > s.high) around[s.layer].anew = true;
       s.wide = std::max(s.wide, wide), s.high = std::max(s.high, high), s.known = true;
     }, c->size() * sizeof(Point) + index->size() * 2, {}};
   }
