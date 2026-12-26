@@ -1,4 +1,6 @@
 // Plants and rocks as big flat triangles: what `flora` and `rocks` make for a look of shards, told by the triangle, and a shape of a few triangles for whoever is far off.
+import { HAZE } from '../flora/trees';
+import { STALK } from '../flora/trees/crown';
 import { linearOf } from '../flora/trees/wood';
 import type { P3 } from '../geom';
 import type { Land } from '../land/types';
@@ -25,7 +27,7 @@ export interface ThingFacets {
   /** Four a vertex: a tint, 128 for as it is; and which of the paints. */
   tint: Uint8Array;
   index: Uint16Array;
-  /** Twenty a paint: four times the colour of a season, spring first, and whether it is there then; what it varies towards beside that; and what it is: 0 dull, 1 a leaf, which light comes through, 2 aglow, 3 ice or glass. */
+  /** Twenty a paint: four times the colour of a season, spring first, and how much of it is there then; what it varies towards beside that; and what it is: 0 dull, 1 a leaf, which light comes through, 2 aglow, 3 ice or glass. */
   paints: number[];
   /** How far it reaches from its upright, and how high it stands. */
   wide: number;
@@ -33,13 +35,16 @@ export interface ThingFacets {
 }
 const byte = (v: number): number => (v <= 0 ? 0 : v >= 1 ? 255 : Math.round(v * 255)), short = (v: number): number => Math.round(clamp(v, -1, 1) * 32767);
 
+/** Numbers to a paint; and what a corner of wood has among leaves, as it is kept. */
+const MANY = 20, AT_STALK = STALK.map(Math.fround);
 function paintInto(to: number[], p: Paint): void {
   for (let s = 0; s < 4; s++) {
     // (a season without leaves is given the colour they had last or will have next, so that none turns black as it goes)
     let c = p.color;
     const t = p.turns, had = t && [0, 3, 1, 2].map((k) => t[(s + k) % 4]).find((v) => v !== null);
     if (had) c = had;
-    to.push(...linearOf(c), t && t[s] === null ? 0 : 1);
+    // (a haze of twigs is half of it air)
+    to.push(...linearOf(c), t && t[s] === null ? 0 : t && t[s] === HAZE ? 0.5 : 1);
   }
   const own = linearOf(p.color), other = p.varies ? linearOf(p.varies) : own;
   // (how much lighter another one is goes for every season; how much greener only so far, or heather, that is told by its flowers, would be green in spring as nothing is)
@@ -71,22 +76,27 @@ const cornerOf = (b: Buffers, i: number): number => (b.index ? b.index[i] : i), 
 
 export function thingFacets(mesh: Mesh): ThingFacets {
   const h = heap(), paints: number[] = [], had = new Map<string, number>();
-  Object.entries(mesh.paints).forEach(([name, p], paint) => {
+  Object.entries(mesh.paints).forEach(([name, p]) => {
+    const own = paints.length / MANY;
+    let bole = -1;
     paintInto(paints, p);
     for (const g of mesh.groups) {
       const b = g.parts[name];
       if (!b) continue;
       for (let t = 0; t < cornersIn(b); t += 3) {
         const way: P3 = [0, 0, 0], tint: P3 = [0, 0, 0], c: number[] = [];
+        let stalk = !!p.turns;
         for (let e = 0; e < 3; e++) {
           const v = cornerOf(b, t + e), k = [0, 1, 2, 3, 4, 5].map((q) => (q < 3 ? b.position[v * 3 + q] : b.sway ? b.sway[v * 3 + q - 3] : 0)), key = k.join();
           for (let q = 0; q < 3; q++) (way[q] += b.normal[v * 3 + q]), (tint[q] += b.color[v * 3 + q] / 3);
           let at = had.get(key);
           if (at === undefined) had.set(key, (at = h.at.length / 3)), h.at.push(k[0], k[1], k[2]), h.sway.push(k[3], k[4], k[5]);
-          c.push(at);
+          c.push(at), (stalk &&= b.uv[v * 2] === AT_STALK[0] && b.uv[v * 2 + 1] === AT_STALK[1]);
         }
         if (c[0] === c[1] || c[1] === c[2] || c[2] === c[0]) continue;
-        h.index.push(...c), h.faces.push({ way: unit(way), tint, paint });
+        // (from afar the wood is laid in with the leaves, and does not turn with them)
+        if (stalk && bole < 0) (bole = paints.length / MANY), paintInto(paints, { color: p.color, kind: 'matte' });
+        h.index.push(...c), h.faces.push({ way: unit(way), tint, paint: stalk ? bole : own });
       }
     }
   });
@@ -113,23 +123,26 @@ export function farFacets(mesh: Mesh, seed: number): ThingFacets {
   const h = heap(), paints: number[] = [];
   if (!shape || !most) return told(h, paints);
   paintInto(paints, most);
-  const at = shape.position, SIDES = 5, AT = [0.22, 0.6], FROM = [0, 0.42], TO = [0.5, 0.8], ring: P3[] = [], wide: number[] = [];
+  const at = shape.position, SIDES = 5, AT = [0.22, 0.6], FROM = [0, 0.42, 0, 0.88], TO = [0.5, 0.8, 0.12, 1], ring: P3[] = [], wide: number[] = [];
   let low = Infinity, high = -Infinity, bends = 0;
   for (let v = 0; v < at.length; v += 3) (low = Math.min(low, at[v + 1])), (high = Math.max(high, at[v + 1])), (bends = Math.max(bends, shape.sway ? shape.sway[v] : 0));
   low = Math.max(low, 0);
-  // as wide as it is there for the most part, and its middle where that has it
-  for (let r = 0; r < 2; r++) {
-    const mid: P3 = [0, lerp(low, high, AT[r]), 0], inside = (v: number): boolean => { const k = (at[v + 1] - low) / Math.max(high - low, 1e-6); return k >= FROM[r] && k <= TO[r]; };
+  // as wide as it is there for the most part, and its middle where that has it; and so at its foot and at its top
+  for (let r = 0; r < 4; r++) {
+    const mid: P3 = [0, 0, 0], inside = (v: number): boolean => { const k = Math.max(0, at[v + 1] - low) / Math.max(high - low, 1e-6); return k >= FROM[r] && k <= TO[r]; };
     let n = 0, sum = 0;
     for (let v = 0; v < at.length; v += 3) if (inside(v)) (mid[0] += at[v]), (mid[2] += at[v + 2]), n++;
     if (n > 0) (mid[0] /= n), (mid[2] /= n);
     for (let v = 0; v < at.length; v += 3) if (inside(v)) { const x = at[v] - mid[0], z = at[v + 2] - mid[2]; sum += x * x + z * z; }
     ring.push(mid), wide.push(n > 0 ? 1.25 * Math.sqrt(sum / n) : 0);
   }
+  // (what sits wide on the ground has a flat foot, as a clump of box does, and no point to stand on; and what is wide at the top is flatter there)
+  const flat = low < 0.1 * high && wide[2] > 0.6 * wide[0];
+  (ring[0][1] = flat ? low : lerp(low, high, AT[0])), (ring[1][1] = lerp(low, high, lerp(AT[1], 0.86, clamp((wide[3] / Math.max(wide[1], 1e-6) - 0.3) / 0.4))));
   const put = (x: number, y: number, z: number): void => void (h.at.push(Math.fround(x), Math.fround(y), Math.fround(z)), h.sway.push(bends * (y / high) * (y / high), 0, 0.5));
   for (let r = 0; r < 2; r++) for (let i = 0; i < SIDES; i++) {
     const a = ((i + r * 0.5 + (roll2(seed, i, r) - 0.5) * 0.6) / SIDES) * TAU, k = wide[r] * (0.85 + 0.3 * roll2(seed, i, r + 2));
-    put(ring[r][0] + cos(a) * k, ring[r][1] + (roll2(seed, i, r + 4) - 0.5) * 0.16 * (high - low), ring[r][2] + sin(a) * k);
+    put(ring[r][0] + cos(a) * k, ring[r][1] + (flat && !r ? 0 : (roll2(seed, i, r + 4) - 0.5) * 0.16 * (high - low)), ring[r][2] + sin(a) * k);
   }
   put(ring[1][0], high, ring[1][2]);
   // (its foot, that nothing shows under it)
@@ -140,7 +153,8 @@ export function farFacets(mesh: Mesh, seed: number): ThingFacets {
   };
   for (let i = 0; i < SIDES; i++) {
     const n = (i + 1) % SIDES;
-    tri(2 * SIDES + 1, i, n, 0.72), tri(i, SIDES + i, n, 0.92), tri(n, SIDES + i, SIDES + n, 1), tri(SIDES + i, 2 * SIDES, SIDES + n, 1.1);
+    if (!flat) tri(2 * SIDES + 1, i, n, 0.72);
+    tri(i, SIDES + i, n, 0.92), tri(n, SIDES + i, SIDES + n, 1), tri(SIDES + i, 2 * SIDES, SIDES + n, 1.1);
   }
   return told(h, paints);
 }

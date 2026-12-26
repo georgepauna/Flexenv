@@ -18,9 +18,11 @@ uint8_t byte(double v) { return v <= 0 ? 0 : v >= 1 ? 255 : static_cast<uint8_t>
 struct Stretch {
   Net net;
   Doubles y;
-  struct Face { bool wet = false; P3 mid; double depth = 0; V2 flow{}; int whose = 0; };
+  /** `torn`: its corners have water of two levels, as at a fall. It stands up between them in no picture, but lies at the `level` of its own middle. */
+  struct Face { bool wet = false; P3 mid; double depth = 0; V2 flow{}; int whose = 0; double level = DRY; bool torn = false; };
   List<Face> faces;
 };
+double tearsAt(double s) { return max(1, 0.7 * s); }
 struct There { double level = DRY, depth = 0; V2 flow{}; int whose = 0; };
 /** What water there is at a place, past the edge of the place too, where a sea goes on. */
 There waterOn(const Land& land, const V2& half, bool open, double x, double z) {
@@ -56,14 +58,18 @@ Stretch stretchOf(const Land& land, int level, int i0, int j0, int n) {
     for (int e = 0; e < 3 && one.level == DRY; e++) one = at[c[e]];
     for (int e = 0; e < 3 && one.level == DRY; e++) one = waterOn(land, half, open, (net.x[c[e]] + net.x[c[(e + 1) % 3]]) / 2, (net.z[c[e]] + net.z[c[(e + 1) % 3]]) / 2);
     if (one.level == DRY) continue;
-    f.wet = true, f.flow = one.flow, f.whose = one.whose;
+    f.wet = true, f.flow = one.flow, f.whose = one.whose, f.level = one.level;
     for (const int q : c) if (o.y[q] == DRY) lent[q] = max(lent[q], one.level);
   }
   // (a corner on dry land has the water's level under it, so that the triangle goes on into the bank)
   for (int k = 0; k < M; k++) if (o.y[k] == DRY) o.y[k] = lent[k];
-  for (int j = 0, k = 0; j < n; j++) for (int i = 0; i < n; i++) for (int t = 0; t < 2; t++, k++) if (o.faces[k].wet) {
+  for (int j = 0, k = 0; j < n; j++) for (int i = 0; i < n; i++) for (int t = 0; t < 2; t++, k++) {
     const auto c = net.corners(i, j, t);
-    o.faces[k].mid[1] = (o.y[c[0]] + o.y[c[1]] + o.y[c[2]]) / 3;
+    Stretch::Face& f = o.faces[k];
+    double low = INF, high = -INF;
+    for (const int q : c) if (o.y[q] != DRY) low = min(low, o.y[q]), high = max(high, o.y[q]);
+    f.torn = high - low > tearsAt(net.s);
+    if (f.wet) f.mid[1] = f.torn ? f.level : (o.y[c[0]] + o.y[c[1]] + o.y[c[2]]) / 3;
   }
   return o;
 }
@@ -82,9 +88,9 @@ WaterFacets waterFacets(const Land& land, const Tile& tile) {
   // points come as triangles ask for them: most tiles are not all water
   List<int> has(m * m, -1);
   Bytes taken;
-  const auto put = [&](int k) {
+  const auto put = [&](int k, const Stretch::Face* f = nullptr, const Stretch::Face* g = nullptr) {
     const auto b = net.between(over, k % m, k / m);
-    const double y0 = up.y[b[0]], y1 = up.y[b[1]], y = own.y[k], to = y0 != DRY && y1 != DRY ? (y0 + y1) / 2 : y0 != DRY ? y0 : y1 != DRY ? y1 : y;
+    const double y0 = up.y[b[0]], y1 = up.y[b[1]], y = f && f->torn ? f->level : own.y[k], to = g && g->torn ? (g->level == DRY ? y : g->level) : y0 != DRY && y1 != DRY ? (y0 + y1) / 2 : y0 != DRY ? y0 : y1 != DRY ? y1 : y;
     append(o.at, P3{net.x[k] - x0, y, net.z[k] - z0}), append(o.to, P3{(over.x[b[0]] + over.x[b[1]]) / 2 - x0, to, (over.z[b[0]] + over.z[b[1]]) / 2 - z0});
     o.grid.push_back(static_cast<uint8_t>(k % m)), o.grid.push_back(static_cast<uint8_t>(k / m)), taken.push_back(0);
     o.low = min(o.low, y, to), o.high = max(o.high, y, to);
@@ -105,7 +111,11 @@ WaterFacets waterFacets(const Land& land, const Tile& tile) {
       const Stretch::Face& g = up.faces[net.over(over, i, j, t)];
       const auto c = net.corners(i, j, t);
       std::array<int, 3> v{};
-      for (int e = 0; e < 3; e++) { if (has[c[e]] < 0) has[c[e]] = put(c[e]); v[e] = has[c[e]]; }
+      for (int e = 0; e < 3; e++) {
+        if (f.torn || g.torn) { v[e] = put(c[e], &f, &g); continue; }
+        if (has[c[e]] < 0) has[c[e]] = put(c[e]);
+        v[e] = has[c[e]];
+      }
       int e = 0;
       while (e < 3 && taken[v[e]]) e++;
       if (e == 3) e = 0, v[0] = put(c[0]);

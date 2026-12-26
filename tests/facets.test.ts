@@ -55,6 +55,15 @@ it('water of big triangles lies where the river is, and nowhere on dry land', ()
   expect(wet.length).toBeGreaterThan(0), expect(wet.length).toBeLessThan(tiles.length);
   for (const w of wet) expect(own(w.index)).toBe(w.index.length);
 });
+it('water of two levels meets at a fall and in no triangle', () => {
+  const l = shape(plan({ place: 'falls', seed: 1 }).model), f = l.rivers.flatMap((r) => r.falls.map((q) => ({ at: r.line[q.at], top: q.top, foot: q.foot }))).sort((a, b) => b.top - b.foot - a.top + a.foot)[0], level = 0, s = side(l, { level, i: 0, j: 0 });
+  let wet = 0, most = 0;
+  for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+    const w = waterFacets(l, { level, i: Math.floor(f.at[0] / s) + i, j: Math.floor(f.at[1] / s) + j });
+    for (const of of [w.at, w.to]) for (let k = 0; k < w.index.length; k += 3) { const y = [0, 1, 2].map((e) => of[w.index[k + e] * 3 + 1]); wet++, (most = Math.max(most, Math.max(...y) - Math.min(...y))); }
+  }
+  expect(f.top - f.foot).toBeGreaterThan(10), expect(wet).toBeGreaterThan(100), expect(most).toBeLessThan(3);
+});
 it('the sky is closed, and the same every time', () => {
   const a = skyFacets(3), b = skyFacets(3), open = new Set<string>(), at = (v: number): string => key([a.at[v * 3] * 9, a.at[v * 3 + 1] * 9, a.at[v * 3 + 2] * 9]);
   expect(a.at).toEqual(b.at), expect(own(a.index)).toBe(a.index.length);

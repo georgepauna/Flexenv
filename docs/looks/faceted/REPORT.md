@@ -22,11 +22,11 @@ native/build/bin/view road.png --place hills/1 --world medieval --look faceted -
 | 2 | Ground | Seen: grass, road, field, earth, sand, heath, snow, bare rock, flat shards of grass. Where an edge falls more than 1.3 times its width it is folded: both triangles beside it get a point more, a little off the line, so that a cliff is broken rock and no streaks. A very steep slope seen along its face still shows some (`volcano`). Bare ground in the rain mirrors the sky, some triangles more than others. Not looked at: pebbles |
 | 3 | Trees and plants | Seen: broadleaves, conifers near and far, bushes, heather, reeds, bananas, bamboo, flowers, wheat. A crown has a side to the light and one away from it. Not every species was looked at. That each is whole and within its triangles is tested. No willow with hanging points was seen yet |
 | 4 | Rocks and cliffs | Seen: loose stones, a dry-stone wall, cliffs, spires, an arch. Not drawn: a forest path between boulders as in picture 2 |
-| 5 | Water | Seen: lake, river, sea with beach, frozen lake, foam, falls with what splashes at their foot, streaks where a river runs fast. The triangles of a fall stand still, and light and dark run down them as fast as water falls. Each triangle takes the colour of what it mirrors: sky, cloud, or land and trees, whose height in eight directions it is told. Written, not looked at: a fall hung with ice, and the running itself, which one picture does not show. **Not made:** rings of rain, the view from under water. Not looked at: a shore of pebbles |
+| 5 | Water | Seen: lake, river, sea with beach, frozen lake, foam, falls with what splashes at their foot, streaks where a river runs fast. The triangles of a fall stand still, and light and dark run down them as fast as water falls. Each triangle takes the colour of what it mirrors: sky, cloud, or land and trees, whose height in eight directions it is told. The running was looked at in pictures of three moments. Written, not looked at: a fall hung with ice. **Not made:** rings of rain, the view from under water. Not looked at: a shore of pebbles |
 | 6 | Sky | Seen: dome by day, dusk and night, clouds, stars, sun low, moon with a halo, northern lights. A shut sky is a ceiling in rolls, dark where it is thick, and a low sun burns in under it. Written, not looked at: other heavens |
 | 7 | Weather and seasons | Seen: rain, falling snow, snow on ground and trees, bare trees, haze, mist, fog, curtains of rain far off, the light of a fire. Written, not looked at: hail, dust, ash, spores, embers. **Not made:** mist that lies in hollows, lightning; and rain also falls under roofs |
 | 8 | Every kind of place | Each of the 40 was drawn once, with one seed. In `savanna`, `marsh`, `delta` and `jungle` the eye stood in or under a plant and little was seen |
-| 9 | Near and far | Written and seen standing still: triangles of the ground grow with distance and turn into the larger ones without a step; plants change over by size. **Not looked at in motion** |
+| 9 | Near and far | Seen walking: 24 pictures 0.4 m apart in `hills/1` and 15 pictures 1.5 m apart in `meadow/2`, each compared with the one before by a program, and what differed most by eye. The ground changes over without a step. Two jumps of plants were found so and mended: a tree's next shape grew from its foot, as a small crown under the large one, and what is wide and low had a far shape with a pointed foot. Not looked at: flying, driving, and other places |
 | | What changes while a game runs | Seen: a road and a wall built and taken away again, and 74 trees felled (`view --later`, `--undo`, `--fell 60`). Until the new ground is made, the old stays |
 | | The view in three.js | **Not made for this look.** It takes the settings of the look with its old ground, water and sky |
 
@@ -45,7 +45,7 @@ The paintings are still darker and have more dark blue in the shade, and their t
 
 ### Weather and hour
 
-![Storm with curtains of rain, mist, snow, northern lights, sunset, rain](results/weather.jpg)
+![Storm with curtains of rain, mist, snow, northern lights, sunset, rain (drawn before the falls, the folds and the new far shapes)](results/weather.jpg)
 ![Water: a fall 62 m wide and 20 m high from its pool and from above, a beach, a lake between spires](results/water.jpg)
 
 ### Steep ground
@@ -105,4 +105,5 @@ With plants, rocks and shadows the first picture has 317,000 triangles in 14 cal
 - In three.js `faceted` is still drawn by the parts of the other looks: its plants and rocks are its own, its ground, water and sky are not.
 - Seen from under water nothing is different.
 - Falls are cut once, when a place is begun: works that are dug under one while a game runs do not change it.
-- In winter a broadleaf near by has bare boughs, and one far off is still a brown crown.
+- In winter a broadleaf near by has few boughs and no twigs, more like a mast; from its third shape on it is a haze of twigs, half of it air, and its trunk.
+- The validation layers of Vulkan (`view --check`; rain, snow by night, a storm, with trees felled meanwhile) find one thing, in every look and also in `real`: it is in the shared part ([SHARED.md](SHARED.md)). What they had found in this look, rain drawn with what was bound for another layout, is mended.

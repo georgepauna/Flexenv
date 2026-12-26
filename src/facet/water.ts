@@ -35,7 +35,9 @@ export interface WaterFacets {
 }
 const byte = (v: number): number => (v <= 0 ? 0 : v >= 1 ? 255 : Math.round(v * 255));
 
-interface Face { wet: boolean; mid: P3; depth: number; flow: V2; whose: number }
+/** `torn`: its corners have water of two levels, as at a fall. It stands up between them in no picture, but lies at the `level` of its own middle. */
+interface Face { wet: boolean; mid: P3; depth: number; flow: V2; whose: number; level: number; torn: boolean }
+const tearsAt = (s: number): number => Math.max(1, 0.7 * s);
 /** A stretch of a level's water: its net, how high it stands at each point (or `DRY`), and what each of its triangles is, where it is one. */
 interface Stretch { net: Net; y: number[]; faces: Face[] }
 interface There { level: number; depth: number; flow: V2; whose: number }
@@ -60,19 +62,20 @@ function stretchOf(land: Land, level: number, i0: number, j0: number, n: number)
     const c = net.corners(i, j, t), mid: P3 = [(net.x[c[0]] + net.x[c[1]] + net.x[c[2]]) / 3, 0, (net.z[c[0]] + net.z[c[1]] + net.z[c[2]]) / 3];
     // (a brook may run through one and miss its corners and its middle: the middles of its sides are asked too)
     let one = waterOn(land, half, open, mid[0], mid[2]);
-    const f: Face = { wet: false, mid, depth: one.level === DRY ? 0 : one.depth, flow: [0, 0], whose: 0 };
+    const f: Face = { wet: false, mid, depth: one.level === DRY ? 0 : one.depth, flow: [0, 0], whose: 0, level: DRY, torn: false };
     faces.push(f);
     for (let e = 0; e < 3 && one.level === DRY; e++) one = at[c[e]];
     for (let e = 0; e < 3 && one.level === DRY; e++) one = waterOn(land, half, open, (net.x[c[e]] + net.x[c[(e + 1) % 3]]) / 2, (net.z[c[e]] + net.z[c[(e + 1) % 3]]) / 2);
     if (one.level === DRY) continue;
-    (f.wet = true), (f.flow = one.flow), (f.whose = one.whose);
+    (f.wet = true), (f.flow = one.flow), (f.whose = one.whose), (f.level = one.level);
     for (const q of c) if (y[q] === DRY) lent[q] = Math.max(lent[q], one.level);
   }
   // (a corner on dry land has the water's level under it, so that the triangle goes on into the bank)
   for (let k = 0; k < M; k++) if (y[k] === DRY) y[k] = lent[k];
-  for (let j = 0, k = 0; j < n; j++) for (let i = 0; i < n; i++) for (let t = 0; t < 2; t++, k++) if (faces[k].wet) {
-    const c = net.corners(i, j, t);
-    faces[k].mid[1] = (y[c[0]] + y[c[1]] + y[c[2]]) / 3;
+  for (let j = 0, k = 0; j < n; j++) for (let i = 0; i < n; i++) for (let t = 0; t < 2; t++, k++) {
+    const l = net.corners(i, j, t).map((q) => y[q]), wet = l.filter((v) => v !== DRY), f = faces[k];
+    f.torn = wet.length > 1 && Math.max(...wet) - Math.min(...wet) > tearsAt(net.s);
+    if (f.wet) f.mid[1] = f.torn ? f.level : (l[0] + l[1] + l[2]) / 3;
   }
   return { net, y, faces };
 }
@@ -95,8 +98,8 @@ export function waterFacets(land: Land, tile: Tile): WaterFacets {
   if (!own.faces.some((f) => f.wet)) return made();
   const up = stretchOf(land, tile.level + 1, (tile.i * SIDE) / 2, (tile.j * SIDE) / 2, SIDE / 2), { net } = own, over = up.net, m = SIDE + 1, half = aroundOf(land), has = new Int32Array(m * m).fill(-1), taken: number[] = [];
   // points come as triangles ask for them: most tiles are not all water
-  const put = (k: number): number => {
-    const [p, q] = net.between(over, k % m, (k / m) | 0), y0 = up.y[p], y1 = up.y[q], y = own.y[k], on = y0 !== DRY && y1 !== DRY ? (y0 + y1) / 2 : y0 !== DRY ? y0 : y1 !== DRY ? y1 : y;
+  const put = (k: number, f?: Face, g?: Face): number => {
+    const [p, q] = net.between(over, k % m, (k / m) | 0), y0 = up.y[p], y1 = up.y[q], y = f?.torn ? f.level : own.y[k], on = g?.torn ? (g.level === DRY ? y : g.level) : y0 !== DRY && y1 !== DRY ? (y0 + y1) / 2 : y0 !== DRY ? y0 : y1 !== DRY ? y1 : y;
     at.push(net.x[k] - x0, y, net.z[k] - z0), to.push((over.x[p] + over.x[q]) / 2 - x0, on, (over.z[p] + over.z[q]) / 2 - z0), grid.push(k % m, (k / m) | 0), taken.push(0);
     (low = Math.min(low, y, on)), (high = Math.max(high, y, on));
     return taken.length - 1;
@@ -109,7 +112,7 @@ export function waterFacets(land: Land, tile: Tile): WaterFacets {
     for (let j = bj * BLOCK; j < (bj + 1) * BLOCK; j++) for (let i = bi * BLOCK; i < (bi + 1) * BLOCK; i++) for (let t = 0; t < 2; t++) {
       const f = own.faces[(j * SIDE + i) * 2 + t];
       if (!f.wet) continue;
-      const c = net.corners(i, j, t), v = c.map((k) => (has[k] < 0 ? (has[k] = put(k)) : has[k]));
+      const c = net.corners(i, j, t), g = up.faces[net.over(over, i, j, t)], torn = f.torn || g.torn, v = c.map((k) => (torn ? put(k, f, g) : has[k] < 0 ? (has[k] = put(k)) : has[k]));
       let e = 0;
       while (e < 3 && taken[v[e]]) e++;
       if (e === 3) (e = 0), (v[0] = put(c[0]));
@@ -125,7 +128,7 @@ export function waterFacets(land: Land, tile: Tile): WaterFacets {
         }
         around.push(byte(most / (1 + most))), (wood += tree * most), (all += most);
       }
-      said.push({ a, f, g: up.faces[net.over(over, i, j, t)], h: hash2(tones, (net.i0 + i) * 2 + t, net.j0 + j), bed: coverAt(landAt(land, x, w), x, w, { wide: net.s }).ids[0], around, trees: byte(all > 0 ? wood / all : 0) });
+      said.push({ a, f, g, h: hash2(tones, (net.i0 + i) * 2 + t, net.j0 + j), bed: coverAt(landAt(land, x, w), x, w, { wide: net.s }).ids[0], around, trees: byte(all > 0 ? wood / all : 0) });
       index.push(a, v[(e + 1) % 3], v[(e + 2) % 3]);
     }
   }

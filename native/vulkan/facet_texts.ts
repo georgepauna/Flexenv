@@ -137,7 +137,7 @@ const MOVED = /* glsl */ `
 layout(location = 0) in vec3 at; layout(location = 1) in vec4 sway;
 layout(location = 5) in vec4 foot;  // where it stands, and how far it is turned
 layout(location = 6) in vec4 how;   // how large it is; how its upright leans along x and z; where between its two colours it is
-layout(location = 7) in vec4 about; // how much of the sky is shut out over it; moss; how much of it there is by now (a level that comes or goes grows out of the other, or shrinks into it); the first of its paints, and behind the point how high its mesh is, in 128 m
+layout(location = 7) in vec4 about; // how much of the sky is shut out over it; moss; how much of it there is by now (a level that comes or goes grows out of the other, or shrinks into it, and is told less than nothing: that is from its middle, where the other hides it, and not from its foot); the first of its paints, and behind the point how high its mesh is, in 128 m
 vec2 spin; vec3 up;
 vec3 turned(vec3 v) {
   v = vec3(spin.x * v.x + spin.y * v.z, v.y, spin.x * v.z - spin.y * v.x);
@@ -146,7 +146,9 @@ vec3 turned(vec3 v) {
 }
 vec3 placed() {
   spin = vec2(cos(foot.w), sin(foot.w)), up = normalize(vec3(how.y, 1.0, how.z));
-  vec3 p = turned(at) * (how.x * about.z), by = vec3(0.0);
+  // (one that hides in the other keeps its foot on the ground, and is only thinner there)
+  float grown = abs(about.z), middle = 0.6 * fract(about.w) * 128.0;
+  vec3 p = turned(about.z < 0.0 ? vec3(at.x * grown, min(at.y, mix(middle, at.y, grown)), at.z * grown) : at * grown) * how.x, by = vec3(0.0);
   if (sway.x + sway.y > 0.0) {
     float t = flex.eye.w, q = sway.z * 6.2831853, speed = length(flex.wind.xy), force = speed / 17.0 * flexGust(foot.xz);
     float lean = sway.x * 2.0 * force * (0.86 + 0.2 * sin(t * 1.7 + q) + 0.1 * sin(t * 3.1 + q * 2.7)), side = sway.x * 0.32 * force * sin(t * 1.3 + q * 1.9);

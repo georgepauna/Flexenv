@@ -116,7 +116,7 @@ function drawnAs(s: Species, look: Look): Species['leaves'] {
   return s.leaves.map((c) => c && (green(c) ? between(tinted(c, by), to, solid ? 0.25 : 0) : solid ? tinted(c, [1.1, 1.6, 1.5]) : c)) as Species['leaves'];
 }
 /** From afar a season without leaves is the brown of its twigs, so that a bare wood is a haze and not a gap. */
-const HAZE = '#685c44';
+export const HAZE = '#685c44';
 
 function mesh(s: Species, variant: number, o: Required<PlantOptions>): Mesh {
   const t = treeOf(s, variant), { look, lod } = o, { p } = t, wood = new Sink(), leaf = new Sink(), twigs = new Sink(), fruit = new Sink(), leafy = t.sites.length > 0, own = drawnAs(s, look), summer = own[1], paints: Record<string, Paint> = {}, parts: Record<string, Buffers> = {};

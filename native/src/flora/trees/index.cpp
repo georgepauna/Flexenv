@@ -166,8 +166,6 @@ std::array<Opt<Str>, 4> drawnAs(const Species& s, const Look& look) {
   }
   return out;
 }
-/** From afar a season without leaves is the brown of its twigs, so that a bare wood is a haze and not a gap. */
-constexpr const char* HAZE = "#685c44";
 
 Mesh meshOf(const Species& s, int variant, const PlantOptions& o) {
   const Tree& t = treeOf(s, variant);

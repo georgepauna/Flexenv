@@ -18,7 +18,7 @@ struct ThingFacets {
   /** Four a vertex: a tint, 128 for as it is; and which of the paints. */
   Bytes tint;
   List<uint16_t> index;
-  /** Twenty a paint: four times the colour of a season, spring first, and whether it is there then; what it varies towards beside that; and what it is: 0 dull, 1 a leaf, which light comes through, 2 aglow, 3 ice or glass. */
+  /** Twenty a paint: four times the colour of a season, spring first, and how much of it is there then; what it varies towards beside that; and what it is: 0 dull, 1 a leaf, which light comes through, 2 aglow, 3 ice or glass. */
   Doubles paints;
   /** How far it reaches from its upright, and how high it stands. */
   double wide = 0, high = 0;

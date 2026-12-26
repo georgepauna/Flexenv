@@ -1,4 +1,6 @@
 #include "things.h"
+#include "../flora/trees/crown.h"
+#include "../flora/trees/index.h"
 #include "../flora/trees/wood.h"
 #include "../mesh/around.h"
 #include "../mesh/build.h"
@@ -11,17 +13,21 @@ namespace {
 uint8_t byte(double v) { return v <= 0 ? 0 : v >= 1 ? 255 : static_cast<uint8_t>(round(v * 255)); }
 int16_t short_(double v) { return static_cast<int16_t>(round(clamp(v, -1, 1) * 32767)); }
 
+/** Numbers to a paint; and what a corner of wood has among leaves, as it is kept. */
+constexpr int MANY = 20;
+constexpr float AT_STALK[2] = {static_cast<float>(flora::trees::STALK[0]), static_cast<float>(flora::trees::STALK[1])};
 void paintInto(Doubles& to, const Paint& p) {
   for (int s = 0; s < 4; s++) {
     // (a season without leaves is given the colour they had last or will have next, so that none turns black as it goes)
     Str c = p.color;
-    bool there = true;
+    double there = 1;
     if (p.turns) {
       const auto& t = *p.turns;
-      there = t[s].has_value();
+      // (a haze of twigs is half of it air)
+      there = !t[s] ? 0 : *t[s] == flora::trees::HAZE ? 0.5 : 1;
       for (const int k : {0, 3, 1, 2}) if (t[(s + k) % 4]) { c = *t[(s + k) % 4]; break; }
     }
-    append(to, flora::trees::linearOf(c)), to.push_back(there ? 1 : 0);
+    append(to, flora::trees::linearOf(c)), to.push_back(there);
   }
   const P3 own = flora::trees::linearOf(p.color), other = p.varies ? flora::trees::linearOf(*p.varies) : own;
   // (how much lighter another one is goes for every season; how much greener only so far, or heather, that is told by its flowers, would be green in spring as nothing is)
@@ -66,15 +72,17 @@ ThingFacets thingFacets(const Mesh& mesh) {
   Heap h;
   Doubles paints;
   std::map<std::array<double, 6>, int> had;
-  int paint = 0;
   for (const auto& [name, p] : mesh.paints) {
+    const int own = static_cast<int>(paints.size()) / MANY;
+    int bole = -1;
     paintInto(paints, p);
     for (const Group& g : mesh.groups) {
       const Buffers* b = g.parts.find(name);
       if (!b) continue;
       const int many = static_cast<int>(b->index ? b->index->size() : b->position.size() / 3);
       for (int t = 0; t < many; t += 3) {
-        Heap::Face f{.way = {}, .tint = {}, .paint = paint};
+        Heap::Face f{.way = {}, .tint = {}, .paint = own};
+        bool stalk = p.turns.has_value();
         std::array<int, 3> c{};
         for (int e = 0; e < 3; e++) {
           const int v = b->index ? static_cast<int>((*b->index)[t + e]) : t + e;
@@ -82,13 +90,15 @@ ThingFacets thingFacets(const Mesh& mesh) {
           for (int q = 0; q < 3; q++) k[q] = b->position[v * 3 + q], k[q + 3] = b->sway ? double((*b->sway)[v * 3 + q]) : 0, f.way[q] += b->normal[v * 3 + q], f.tint[q] += b->color[v * 3 + q] / 3;
           const auto [it, fresh] = had.try_emplace(k, static_cast<int>(h.at.size() / 3));
           if (fresh) for (int q = 0; q < 3; q++) h.at.push_back(k[q]), h.sway.push_back(k[q + 3]);
-          c[e] = it->second;
+          c[e] = it->second, stalk = stalk && b->uv[v * 2] == AT_STALK[0] && b->uv[v * 2 + 1] == AT_STALK[1];
         }
         if (c[0] == c[1] || c[1] == c[2] || c[2] == c[0]) continue;
+        // (from afar the wood is laid in with the leaves, and does not turn with them)
+        if (stalk && bole < 0) { Paint wood; wood.color = p.color, wood.kind = "matte", bole = static_cast<int>(paints.size()) / MANY, paintInto(paints, wood); }
+        if (stalk) f.paint = bole;
         f.way = mesh::unit(f.way), append(h.index, c), h.faces.push_back(f);
       }
     }
-    paint++;
   }
   return told(h, std::move(paints));
 }
@@ -122,24 +132,27 @@ ThingFacets farFacets(const Mesh& mesh, uint32_t seed) {
   for (std::size_t v = 0; v < shape->position.size(); v += 3) low = min(low, shape->position[v + 1]), high = max(high, shape->position[v + 1]), bends = max(bends, shape->sway ? double((*shape->sway)[v]) : 0);
   low = max(low, 0);
   constexpr int SIDES = 5;
-  constexpr double AT[2] = {0.22, 0.6}, FROM[2] = {0, 0.42}, TO[2] = {0.5, 0.8};
-  // as wide as it is there for the most part, and its middle where that has it
-  std::array<P3, 2> ring{};
-  std::array<double, 2> wide{};
-  for (int r = 0; r < 2; r++) {
+  constexpr double AT[2] = {0.22, 0.6}, FROM[4] = {0, 0.42, 0, 0.88}, TO[4] = {0.5, 0.8, 0.12, 1};
+  // as wide as it is there for the most part, and its middle where that has it; and so at its foot and at its top
+  std::array<P3, 4> ring{};
+  std::array<double, 4> wide{};
+  for (int r = 0; r < 4; r++) {
     double n = 0;
-    P3 mid{0, lerp(low, high, AT[r]), 0};
-    const auto in = [&](std::size_t v) { const double k = (shape->position[v + 1] - low) / max(high - low, 1e-6); return k >= FROM[r] && k <= TO[r]; };
+    P3 mid{};
+    const auto in = [&](std::size_t v) { const double k = max(0, shape->position[v + 1] - low) / max(high - low, 1e-6); return k >= FROM[r] && k <= TO[r]; };
     for (std::size_t v = 0; v < shape->position.size(); v += 3) if (in(v)) mid[0] += shape->position[v], mid[2] += shape->position[v + 2], n++;
     if (n > 0) mid[0] /= n, mid[2] /= n;
     double sum = 0;
     for (std::size_t v = 0; v < shape->position.size(); v += 3) if (in(v)) { const double x = shape->position[v] - mid[0], z = shape->position[v + 2] - mid[2]; sum += x * x + z * z; }
     ring[r] = mid, wide[r] = n > 0 ? 1.25 * sqrt(sum / n) : 0;
   }
+  // (what sits wide on the ground has a flat foot, as a clump of box does, and no point to stand on; and what is wide at the top is flatter there)
+  const bool flat = low < 0.1 * high && wide[2] > 0.6 * wide[0];
+  ring[0][1] = flat ? low : lerp(low, high, AT[0]), ring[1][1] = lerp(low, high, lerp(AT[1], 0.86, clamp((wide[3] / max(wide[1], 1e-6) - 0.3) / 0.4)));
   const auto put = [&](double x, double y, double z) { append(h.at, P3{x, y, z}), append(h.sway, P3{bends * (y / high) * (y / high), 0, 0.5}); };
   for (int r = 0; r < 2; r++) for (int i = 0; i < SIDES; i++) {
     const double a = (i + r * 0.5 + (roll2(seed, i, r) - 0.5) * 0.6) / SIDES * TAU, k = wide[r] * (0.85 + 0.3 * roll2(seed, i, r + 2));
-    put(ring[r][0] + cos(a) * k, ring[r][1] + (roll2(seed, i, r + 4) - 0.5) * 0.16 * (high - low), ring[r][2] + sin(a) * k);
+    put(ring[r][0] + cos(a) * k, ring[r][1] + (flat && !r ? 0 : (roll2(seed, i, r + 4) - 0.5) * 0.16 * (high - low)), ring[r][2] + sin(a) * k);
   }
   put(ring[1][0], high, ring[1][2]);
   // (its foot, that nothing shows under it)
@@ -152,7 +165,8 @@ ThingFacets farFacets(const Mesh& mesh, uint32_t seed) {
   };
   for (int i = 0; i < SIDES; i++) {
     const int n = (i + 1) % SIDES;
-    tri(2 * SIDES + 1, i, n, 0.72), tri(i, SIDES + i, n, 0.92), tri(n, SIDES + i, SIDES + n, 1), tri(SIDES + i, 2 * SIDES, SIDES + n, 1.1);
+    if (!flat) tri(2 * SIDES + 1, i, n, 0.72);
+    tri(i, SIDES + i, n, 0.92), tri(n, SIDES + i, SIDES + n, 1), tri(SIDES + i, 2 * SIDES, SIDES + n, 1.1);
   }
   return told(h, std::move(paints));
 }

@@ -422,8 +422,8 @@ struct Facets::Inside {
           // before a level gives way to the next that one grows within it, and then it goes back into that
           const float end = lod < 3 ? tall * l.near[lod] * fine : tall * l.last, t1 = std::clamp((d / end - 0.86f) / 0.14f, 0.0f, 1.0f);
           if (lod == 3) { put(3, 1 - t1 * t1); continue; }
-          put(lod, t1 > 0.5f ? 1 - (t1 - 0.5f) * 0.7f : 1);
-          if (t1 > 0) put(lod + 1, t1 < 0.5f ? 0.65f + t1 * 0.7f : 1);
+          put(lod, t1 > 0.5f ? (t1 - 0.5f) * 0.7f - 1 : 1);
+          if (t1 > 0) put(lod + 1, t1 < 0.5f ? -0.65f - t1 * 0.7f : 1);
         }
       }
     }
@@ -648,7 +648,9 @@ struct Facets::Inside {
     o.burns[0] = glows * 1.5f, o.burns[1] = glows * 0.62f, o.burns[2] = glows * 0.16f, o.burns[3] = low;
     std::memcpy(toldOf[s].memory.at, &o, sizeof o);
   }
-  void bind(VkCommandBuffer cmd) { const VkDescriptorSet s[2] = {stage.set(), sets[stage.slot()]}; gpu.vk.CmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipes, 0, 2, s, 0, nullptr); }
+  /** (What is bound for one layout holds for no other that is told constants in another way.) */
+  void bind(VkCommandBuffer cmd, VkPipelineLayout to) { const VkDescriptorSet s[2] = {stage.set(), sets[stage.slot()]}; gpu.vk.CmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, to, 0, 2, s, 0, nullptr); }
+  void bind(VkCommandBuffer cmd) { bind(cmd, pipes); }
   /** All runs of a pipeline in one call where the card can take them so. */
   void run(VkCommandBuffer cmd, const std::vector<Run>& runs) {
     if (runs.empty()) return;
@@ -832,6 +834,7 @@ struct Facets::Inside {
     const bool rain = v.falls == "rain" || v.falls == "hail", dust = v.falls == "dust";
     const float many = std::round(f->many * (0.12f + 0.88f * (float)v.hard)), hue[3] = {dust ? (float)v.haze[0] : f->glows && v.falls == "embers" ? 1.6f : v.falls == "spores" ? 0.5f : v.falls == "ash" ? 0.5f : rain ? 0.95f : 1.5f, dust ? (float)v.haze[1] : v.falls == "embers" ? 0.45f : v.falls == "spores" ? 0.9f : v.falls == "ash" ? 0.48f : rain ? 0.98f : 1.54f, dust ? (float)v.haze[2] : v.falls == "embers" ? 0.08f : v.falls == "spores" ? 0.6f : v.falls == "ash" ? 0.46f : rain ? 1.0f : 1.6f};
     const float says[16] = {goes[0], goes[1], goes[2], f->high, fallen[0], fallen[1], fallen[2], f->wide, hue[0], hue[1], hue[2], f->hides, f->sway, f->flake ? 1.0f : 0.0f, f->glows ? 1.0f : 0.0f, many};
+    bind(cmd, fallPipes);
     gpu.vk.CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, fallPipe), gpu.vk.CmdPushConstants(cmd, fallPipes, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof says, says);
     gpu.vk.CmdDraw(cmd, (uint32_t)many * 9, 1, 0, 0), out.told.draws++, out.told.triangles += (uint32_t)many * 3;
   }
