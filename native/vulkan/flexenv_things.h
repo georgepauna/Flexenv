@@ -145,6 +145,9 @@ class ThingsView {
   // ---- on the card
   flex::Store corners_, index_, tufts_, fars_;
   kit::Sets sets_;
+  /** Which of them is drawn by, and what they show of the ground's. */
+  uint32_t set_ = 0;
+  VkImageView ripple_ = VK_NULL_HANDLE, colors_ = VK_NULL_HANDLE, details_ = VK_NULL_HANDLE;
   std::vector<Slot> slots_;
   std::vector<Laid> lists_;
   uint64_t version_ = 1;
@@ -204,6 +207,7 @@ class ThingsView {
   void grass();
   void pictures(VkCommandBuffer cmd);
   void paintKind(VkCommandBuffer cmd, int row, const Batch& b);
+  void show(uint32_t set);
   void say(const Seeing& s);
   void bind(VkCommandBuffer cmd, VkPipelineLayout layout, VkPipeline by, uint32_t paint);
   void one(VkCommandBuffer cmd, const Part_& p, uint32_t from, uint32_t n);

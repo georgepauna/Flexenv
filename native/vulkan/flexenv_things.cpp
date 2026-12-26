@@ -64,7 +64,8 @@ struct ThingsView::Packed {
 ThingsView::ThingsView(Gpu& g, Stage& s, const std::string& l, Helps h)
     : gpu(g), stage(s), look(l), help(std::move(h)), fine_(finenessOf(s.quality())), corners_(g, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, {sizeof(Corner), sizeof(Face)}), index_(g, VK_BUFFER_USAGE_INDEX_BUFFER_BIT, {2}), tufts_(g, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, {sizeof(Tuft)}), fars_(g, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, {sizeof(Far)}) {
   const uint32_t slots = std::max(1u, gpu.host.slots);
-  sets_.make(gpu, slots, sizeof(shaders::Things), 8), slots_.resize(slots);
+  // (one more to each slot for painting with: a set may not be changed once something of the frame is drawn with it)
+  sets_.make(gpu, slots * 2, sizeof(shaders::Things), 8), slots_.resize(slots);
   paintSet_ = gpu.layout({{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT}});
   pipes_ = gpu.pipes({stage.layout, sets_.layout, paintSet_}, 8, VK_SHADER_STAGE_FRAGMENT_BIT), shades_ = gpu.pipes({stage.layout, sets_.layout, paintSet_}, 4, VK_SHADER_STAGE_VERTEX_BIT);
   const float aniso = (float)stage.quality().aniso;
@@ -114,6 +115,8 @@ void ThingsView::wish(Wishes& wish, const Target& to) {
   const auto small = VK_FORMAT_R8G8B8A8_UNORM, two = VK_FORMAT_R16G16_SFLOAT, way = VK_FORMAT_R16G16_SNORM, place = VK_FORMAT_R32G32B32_SFLOAT;
   const std::vector<VkVertexInputAttributeDescription> shape{{0, 0, place, offsetof(Corner, at)}, {1, 0, small, offsetof(Corner, bend)}, {2, 1, way, offsetof(Face, way)}, {3, 1, small, offsetof(Face, tone)}, {4, 1, two, offsetof(Face, uv)}};
   const auto with = [&](std::vector<VkVertexInputAttributeDescription> more) { p.inputs = shape, p.inputs.insert(p.inputs.end(), more.begin(), more.end()); };
+  /** Without what a shader does not read. */
+  const auto less = [](std::vector<VkVertexInputAttributeDescription> of, std::initializer_list<uint32_t> no) { std::erase_if(of, [&](const auto& a) { return std::find(no.begin(), no.end(), a.location) != no.end(); }); return of; };
   p.runs = {{0, sizeof(Corner), VK_VERTEX_INPUT_RATE_VERTEX}, {1, sizeof(Face), VK_VERTEX_INPUT_RATE_VERTEX}, {2, sizeof(Laid), VK_VERTEX_INPUT_RATE_INSTANCE}};
   const auto of = [&](const uint32_t* plain, size_t bytes, const uint32_t* ink, size_t more) { return to.ink ? wish.shader(ink, more) : wish.shader(plain, bytes); };
 #define EITHER(name) of(SPV(shaders::name##_frag), SPV(shaders::name##_ink_frag))
@@ -149,10 +152,10 @@ void ThingsView::wish(Wishes& wish, const Target& to) {
   p.covers = false, p.pass = stage.shadePass, p.subpass = 0, p.samples = VK_SAMPLE_COUNT_1_BIT, p.layout = shades_, p.blends.clear(), p.biased = true, p.clamps = true;
   if (stage.maps()) {
     p.vertex = wish.shader(SPV(shaders::picture_shade_vert)), p.fragment = wish.shader(SPV(shaders::picture_shade_frag)), wish(p, says, shadePicture_);
-    p.runs = {{0, sizeof(Corner), VK_VERTEX_INPUT_RATE_VERTEX}, {1, sizeof(Face), VK_VERTEX_INPUT_RATE_VERTEX}, {2, sizeof(Laid), VK_VERTEX_INPUT_RATE_INSTANCE}}, p.inputs = thing;
+    p.runs = {{0, sizeof(Corner), VK_VERTEX_INPUT_RATE_VERTEX}, {1, sizeof(Face), VK_VERTEX_INPUT_RATE_VERTEX}, {2, sizeof(Laid), VK_VERTEX_INPUT_RATE_INSTANCE}}, p.inputs = less(thing, {2, 3});
     p.vertex = wish.shader(SPV(shaders::shape_shade_vert)), p.fragment = wish.shader(SPV(shaders::leaf_shade_frag)), wish(p, says, shadeLeaf_), p.fragment = wish.shader(SPV(shaders::holed_shade_frag)), wish(p, says, shadeHoled_), p.fragment = VK_NULL_HANDLE, wish(p, says, shadeSolid_);
   }
-  p.biased = p.clamps = false, p.layout = pipes_, p.pass = paintPass_, p.blends.assign(2, Pipe::solid()), p.inputs = shape, p.runs = {{0, sizeof(Corner), VK_VERTEX_INPUT_RATE_VERTEX}, {1, sizeof(Face), VK_VERTEX_INPUT_RATE_VERTEX}};
+  p.biased = p.clamps = false, p.layout = pipes_, p.pass = paintPass_, p.blends.assign(2, Pipe::solid()), p.inputs = less(shape, {1}), p.runs = {{0, sizeof(Corner), VK_VERTEX_INPUT_RATE_VERTEX}, {1, sizeof(Face), VK_VERTEX_INPUT_RATE_VERTEX}};
   p.vertex = wish.shader(SPV(shaders::paint_vert)), p.fragment = wish.shader(SPV(shaders::paint_frag)), wish(p, says, paint_[0]), p.fragment = wish.shader(SPV(shaders::paint_leaf_frag)), wish(p, says, paint_[1]);
   p.pass = layPass_, p.depth = false, p.runs.clear(), p.inputs.clear(), p.vertex = wish.shader(SPV(shaders::whole_vert)), p.fragment = wish.shader(SPV(shaders::lay_frag)), wish(p, says, lay_);
 }
@@ -728,9 +731,9 @@ void ThingsView::paintKind(VkCommandBuffer cmd, int row, const Batch& b) {
   };
   // (its shape may have been sent in this very frame)
   gpu.barrier(cmd, SENDS, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_VERTEX_INPUT_BIT, VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_INDEX_READ_BIT);
-  const uint32_t slot = stage.slot();
+  const uint32_t own = set_, painting = own + (uint32_t)slots_.size();
   shaders::Things t{};
-  t.uWays = (float)across_, sets_.say(slot, t);
+  t.uWays = (float)across_, sets_.say(painting, t), show(painting), set_ = painting;
   const VkBuffer from[2] = {corners_.buffer(0), corners_.buffer(1)};
   const VkDeviceSize zero[2] = {0, 0};
   open(paintPass_, paintInto_, large, 3), gpu.vk.CmdBindVertexBuffers(cmd, 0, 2, from, zero), gpu.vk.CmdBindIndexBuffer(cmd, index_.buffer(), 0, VK_INDEX_TYPE_UINT16);
@@ -748,6 +751,7 @@ void ThingsView::paintKind(VkCommandBuffer cmd, int row, const Batch& b) {
   const VkImageView top[2] = {gpu.view(sheets_, VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_ASPECT_COLOR_BIT, layer, 1, 0, 1), gpu.view(sheets_, VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_ASPECT_COLOR_BIT, layer + 1, 1, 0, 1)};
   const VkFramebuffer to = into(layPass_, {top[0], top[1]}, side);
   open(layPass_, to, side, 0), bind(cmd, pipes_, lay_, 0), gpu.vk.CmdDraw(cmd, 3, 1, 0, 0), gpu.vk.CmdEndRenderPass(cmd);
+  set_ = own, boundSet_ = ~0u;
   gpu.later([g = &gpu, to, a = top[0], b = top[1]] { g->vk.DestroyFramebuffer(g->host.device, to, nullptr), g->vk.DestroyImageView(g->host.device, a, nullptr), g->vk.DestroyImageView(g->host.device, b, nullptr); });
   for (uint32_t l = 1; l < sheets_.levels; l++) {
     gpu.turn(cmd, sheets_.image, NEW, TAKES, LOOKS | SENDS, 0, SENDS, VK_ACCESS_TRANSFER_WRITE_BIT, VK_IMAGE_ASPECT_COLOR_BIT, l, 1, layer, 2);
@@ -784,16 +788,15 @@ void ThingsView::prepare(VkCommandBuffer cmd, const Seeing& s) {
   dt_ = (float)std::clamp(s.state->time - clock_, 1.0 / 120, 0.1), clock_ = s.state->time;
   season(s.now->light.year);
   if (begun_) things(), grass();
-  // the pictures that shaders are shown, before any is painted with them
-  const uint32_t slot = stage.slot();
-  using namespace shaders;
-  const VkImageView flat = s.ripple;
-  const auto show = [&] {
-    sets_.show(gpu, slot, things_at::uRipple, round_, s.ripple), sets_.show(gpu, slot, things_at::uLeaves, edge_, leaves_.view), sets_.show(gpu, slot, things_at::uLeafWays, edge_, ways_.view), sets_.show(gpu, slot, things_at::uColors, fineSampler_, s.colors), sets_.show(gpu, slot, things_at::uDetails, fineSampler_, s.details);
-    sets_.show(gpu, slot, things_at::uPictures, level_, sheets_ ? sheets_.view : leaves_.view), sets_.show(gpu, slot, things_at::uTinted, level_, tinted_ ? tinted_.view : flat), sets_.show(gpu, slot, things_at::uFaced, level_, faced_ ? faced_.view : flat);
-  };
-  if (begun_) show(), pictures(cmd);
-  show(), say(s);
+  set_ = stage.slot(), ripple_ = s.ripple, colors_ = s.colors, details_ = s.details;
+  if (begun_) pictures(cmd);
+  show(set_), say(s);
+}
+/** The pictures that shaders are shown by one of the sets. */
+void ThingsView::show(uint32_t set) {
+  namespace at = shaders::things_at;
+  sets_.show(gpu, set, at::uRipple, round_, ripple_), sets_.show(gpu, set, at::uLeaves, edge_, leaves_.view), sets_.show(gpu, set, at::uLeafWays, edge_, ways_.view), sets_.show(gpu, set, at::uColors, fineSampler_, colors_), sets_.show(gpu, set, at::uDetails, fineSampler_, details_);
+  sets_.show(gpu, set, at::uPictures, level_, sheets_ ? sheets_.view : leaves_.view), sets_.show(gpu, set, at::uTinted, level_, tinted_ ? tinted_.view : ripple_), sets_.show(gpu, set, at::uFaced, level_, faced_ ? faced_.view : ripple_);
 }
 /** Tells the shaders of the moment. */
 void ThingsView::say(const Seeing& s) {
@@ -814,7 +817,7 @@ void ThingsView::bind(VkCommandBuffer cmd, VkPipelineLayout layout, VkPipeline b
   if (by != bound_) bound_ = by, gpu.vk.CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, by);
   if (paint == boundSet_ || paints_.empty()) return;
   const uint32_t at = paint % PAINTS * SAID;
-  const VkDescriptorSet sets[3] = {stage.set(), sets_.sets[stage.slot()], paints_[paint / PAINTS].set};
+  const VkDescriptorSet sets[3] = {stage.set(), sets_.sets[set_], paints_[paint / PAINTS].set};
   if (boundSet_ == ~0u) gpu.vk.CmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 3, sets, 1, &at);
   else gpu.vk.CmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 2, 1, &sets[2], 1, &at);
   boundSet_ = paint;

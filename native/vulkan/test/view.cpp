@@ -11,6 +11,7 @@
 // `--flat`: no shade in corners; `--still`: an eye that does not get used to the light; `--run`: the waves go on; `--fly`: and the eye goes so many metres a second. The eye stands `up` metres over what is under it; it looks to a place, or a way in degrees from north, clockwise, and up.
 #include "../flexenv_view.h"
 #include "slab.h"
+#include <cstring>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -62,6 +63,8 @@ static void png(const char* name, const uint8_t* rgba, uint32_t w, uint32_t h) {
 }
 
 static VKAPI_ATTR VkBool32 VKAPI_CALL says(VkDebugUtilsMessageSeverityFlagBitsEXT, VkDebugUtilsMessageTypeFlagsEXT, const VkDebugUtilsMessengerCallbackDataEXT* d, void* n) {
+  // (a shader may tell the next more than that one asks for: the layer itself calls it no mistake)
+  if (std::strstr(d->pMessage, "This is not invalid")) return VK_FALSE;
   if (++*(int*)n <= 12) std::fprintf(stderr, "%s\n", d->pMessage);
   return VK_FALSE;
 }
