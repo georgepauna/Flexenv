@@ -89,6 +89,8 @@ export interface Dress {
   both?: boolean;
   /** How much light comes through it, 0 (stone) to 1, as through a leaf; or that and what it does to the red, the green and the blue of it, as ice does. What lets light through as a leaf does also holds snow as a crown does. */
   through?: number | [much: number, red: number, green: number, blue: number];
+  /** Whether it does as a leaf does; left out, wherever `through` is one number. */
+  leafy?: boolean;
   /** How much the lines of a drawn look are drawn round it: 1 all of them, two thirds its outline and its boldest folds, a third its outline alone (leaves on cards), 0 none, and no shade in corners either (grass, whose tufts would be taken for walls). Left out, 1. */
   lines?: number;
   /** Drawn many times over, with an attribute of numbers an instance, `state`: tint 0 to 1, how much of it is there (0 to 1: the rest is left out in a fine pattern; under 0, the other part of the same pattern, so that two levels make one whole), and what `more` likes. */
@@ -150,6 +152,17 @@ const lamps = (): string => THREE.ShaderChunk.lights_fragment_begin
   .replace(/(get(?:Point|Spot)LightInfo\([^;]*;)/g, '$1 lampShade = 1.0; lampNear = 1.0;').replace(/(get(?:Sun|Directional)LightInfo\([^;]*;)/g, '$1 lampShade = 1.0; lampNear = 0.0;')
   .replace(/(getHemisphereLightIrradiance\( hemisphereLights\[ i \], )geometryNormal/g, '$1skyFace');
 
+/** The year on a thing. `turnedAt`: its colours in this season and the next, and how far a spot of it has gone from one to the other, how much of its leaves is there, and how soon this one falls; `fallenOf`: how much a leaf has shrunk by then, `shedAt`: whether what has no picture to shrink is gone. */
+export const TURNS_GLSL = /* glsl */ `
+uniform vec4 uTurns[4];
+vec3 turnedAt(vec2 year, vec3 spot, out vec4 now, out vec4 next) {
+  float spotted = patch3(spot * 0.9) * 0.6 + patch3(spot * 3.7) * 0.4; int season = int(year.x + 0.5); now = uTurns[season]; next = uTurns[(season + 1) & 3];
+  return vec3(smoothstep(0.22, 0.78, year.y + (spotted - 0.5) * 0.36), mix(now.w, next.w, smoothstep(0.32, 0.68, year.y)), spotted);
+}
+float fallenOf(vec3 turned) { return clamp((1.0 - turned.y) * 1.5 - turned.z * 0.5, 0.0, 1.0); }
+bool shedAt(vec3 turned) { return turned.y <= turned.z * 0.98 + 0.01; }
+`;
+
 /** Where it is, how the wind moves it, and whether it is there at all: what a thing and its shadow must agree on. */
 function shaped(s: THREE.WebGLProgramParametersWithUniforms, o: Dress, lit: boolean): void {
   const moves = o.sway || o.tread, vary = lit ? 'varying vec3 vPlace; varying vec4 vState; varying vec4 vSeen; flat varying float vWho;' : 'varying vec3 vPlace; varying vec4 vState;', put = 'varying vec3 vSpot; varying vec2 vYear;';
@@ -184,21 +197,20 @@ ${o.many ? 'if (abs(state.y) < 0.004) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);' :
   s.vertexShader = moves ? v.replace('#include <worldpos_vertex>', `#if defined(USE_ENVMAP) || defined(DISTANCE) || defined(USE_SHADOWMAP) || defined(USE_TRANSMISSION) || NUM_SPOT_LIGHT_COORDS > 0
 vec4 worldPosition = vec4(vPlace, 1.0);
 #endif`) : v;
-  const f = s.fragmentShader.replace('#include <common>', () => `#include <common>\n${vary} ${put}${NOISE_GLSL}${o.turns ? 'uniform vec4 uTurns[4];' : ''}`);
+  const f = s.fragmentShader.replace('#include <common>', () => `#include <common>\n${vary} ${put}${NOISE_GLSL}${o.turns ? TURNS_GLSL : ''}`);
   // what is left out between two levels, and what falls in autumn: leaves shrink on their twigs and are gone, sooner on one bough than on the next
   s.fragmentShader = f.replace('#include <alphatest_fragment>', () => `${o.many ? `{ float d = speck(floor(gl_FragCoord.xy)); if (vState.y >= 0.0 ? d >= vState.y : d < 1.0 + vState.y) discard; }` : ''}
-${o.turns ? `float spotted = patch3(vSpot * 0.9) * 0.6 + patch3(vSpot * 3.7) * 0.4; int season = int(vYear.x + 0.5); vec4 turnA = uTurns[season], turnB = uTurns[(season + 1) & 3];
-float turned = smoothstep(0.22, 0.78, vYear.y + (spotted - 0.5) * 0.36), left = mix(turnA.w, turnB.w, smoothstep(0.32, 0.68, vYear.y));
-if (left < 0.999) {
+${o.turns ? `vec4 turnA, turnB; vec3 turned = turnedAt(vYear, vSpot, turnA, turnB);
+if (turned.y < 0.999) {
 #ifdef USE_ALPHATEST
-  diffuseColor.a -= (1.0 - alphaTest) * clamp((1.0 - left) * 1.5 - spotted * 0.5, 0.0, 1.0);
+  diffuseColor.a -= (1.0 - alphaTest) * fallenOf(turned);
 #else
-  if (left <= spotted * 0.98 + 0.01) discard;
+  if (shedAt(turned)) discard;
 #endif
 }` : ''}
 #include <alphatest_fragment>`);
 }
-const TURNED = 'diffuseColor.rgb *= mix(turnA.rgb, turnB.rgb, turned) / max(diffuse, vec3(1e-3));';
+export const TURNED = 'diffuseColor.rgb *= mix(turnA.rgb, turnB.rgb, turned.x) / max(diffuse, vec3(1e-3));';
 
 const seasons = (turns: NonNullable<Paint['turns']>): THREE.Vector4[] => turns.map((c, i) => {
   // (a season without leaves is given the colour they had last or will have next, so that none turns black as it goes)
@@ -238,7 +250,7 @@ const nameOf = (o: Dress): string => `${o.sway ? 's' : ''}${o.tread ? 't' : ''}$
 export function dress<M extends THREE.Material>(m: M, air: Air, o: Dress = {}): M {
   if ((m as unknown as THREE.ShaderMaterial).isShaderMaterial) return m;
   const [much, red, green, blue] = typeof o.through === 'object' ? o.through : [o.through ?? 0, 1.25, 1.1, 0.55];
-  const own = { uOwn: { value: new THREE.Vector4(much, typeof o.through === 'number' && much > 0 ? 1 : 0, o.lines ?? 1, o.snow ?? 1) }, uThrough: { value: new THREE.Vector3(red, green, blue) }, uOwnWet: { value: o.wet === false ? 0 : 1 }, uOpaque: { value: m.transparent ? 0 : 1 }, uVaries: { value: new THREE.Vector4(1, 1, 1, 0) }, uTurns: { value: o.turns ? seasons(o.turns) : [] } };
+  const own = { uOwn: { value: new THREE.Vector4(much, much > 0 && (o.leafy ?? typeof o.through === 'number') ? 1 : 0, o.lines ?? 1, o.snow ?? 1) }, uThrough: { value: new THREE.Vector3(red, green, blue) }, uOwnWet: { value: o.wet === false ? 0 : 1 }, uOpaque: { value: m.transparent ? 0 : 1 }, uVaries: { value: new THREE.Vector4(1, 1, 1, 0) }, uTurns: { value: o.turns ? seasons(o.turns) : [] } };
   if (o.varies) {
     const c = (m as unknown as THREE.MeshStandardMaterial).color, base = o.turns?.[1] ? linear(o.turns[1]) : c ? new THREE.Vector3(c.r, c.g, c.b) : new THREE.Vector3(1, 1, 1), to = linear(o.varies);
     own.uVaries.value.set(to.x / Math.max(base.x, 0.01), to.y / Math.max(base.y, 0.01), to.z / Math.max(base.z, 0.01), 1);
@@ -274,7 +286,7 @@ ${END_GLSL}
   return m;
 }
 /** What the year, the rain and the snow do to its colour, before any light falls on it. */
-const laid = (o: Dress): string => /* glsl */ `
+export const laid = (o: Pick<Dress, 'turns'>): string => /* glsl */ `
 vec3 upView = viewMatrix[1].xyz; float upward = dot(normal, upView); plainFace = nonPerturbedNormal;
 diffuseColor.rgb *= mix(vec3(1.0), uVaries.rgb, vState.x * uVaries.w);
 ${o.turns ? TURNED : ''}

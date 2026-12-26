@@ -7,7 +7,8 @@ import { coverAt } from '../src/land';
 import { SURFACE_IDS, surfaceInfo } from '../src/surface/ids';
 import { makeAir } from '../src/three/air';
 import { rangesOf, thickAt, variantsOf } from '../src/paint/things';
-import { Batch, lay, outNow, Plots, Sight, sortOf } from '../src/three/batches';
+import { leavesNow } from '../src/paint/coats';
+import { Batch, lay, Plots, Sight, sortOf } from '../src/three/batches';
 import { Pictures } from '../src/three/impostors';
 import { plantsView, type PlantsPiece } from '../src/three/plants';
 import { groundFar, QUALITIES, qualityOf, standsAt, type Frame, type Quality, type Stage } from '../src/three/types';
@@ -231,12 +232,14 @@ describe('a wood', () => {
   it('sends no blossom but in spring and no leaves to a bare tree, and leaves out nothing that is there', async () => {
     const step = (a: number, b: number, x: number): number => ((t) => t * t * (3 - 2 * t))(Math.min(1, Math.max(0, (x - a) / (b - a))));
     for (let bits = 0; bits < 16; bits++) for (let k = 0; k < 80; k++) {
-      const year = k / 20, turns = [0, 1, 2, 3].map((i) => (bits & (1 << i) ? '#ffffff' : null)) as Parameters<typeof outNow>[0];
-      let most = 0;
+      const year = k / 20, turns = [0, 1, 2, 3].map((i) => (bits & (1 << i) ? '#ffffff' : null)) as Parameters<typeof leavesNow>[0], is = leavesNow(turns, year);
+      let most = 0, least = 1;
       // (how much of it is left on the plant of each tint, as `shaped` in air.ts reckons it)
-      for (let q = 0; q <= 20; q++) ((y) => ((i) => (most = Math.max(most, ((a, b, t) => a + (b - a) * t)(turns[i] ? 1 : 0, turns[(i + 1) & 3] ? 1 : 0, step(0.32, 0.68, y - i)))))(Math.floor(y)))((year - 0.5 + (q / 20 - 0.5) * 0.26 + 4) % 4);
-      if (most > 0.001) expect(outNow(turns, year), `${bits} ${year}`).toBe(true);
-      else if (!most) expect(outNow(turns, year), `${bits} ${year}`).toBe(false);
+      for (let q = 0; q <= 20; q++) ((y) => ((i) => ((v) => ((most = Math.max(most, v)), (least = Math.min(least, v))))(((a, b, t) => a + (b - a) * t)(turns[i] ? 1 : 0, turns[(i + 1) & 3] ? 1 : 0, step(0.32, 0.68, y - i))))(Math.floor(y)))((year - 0.5 + (q / 20 - 0.5) * 0.26 + 4) % 4);
+      if (most > 0.001) expect(is.any, `${bits} ${year}`).toBe(true);
+      else if (!most) expect(is.any, `${bits} ${year}`).toBe(false);
+      if (least < 0.999) expect(is.all, `${bits} ${year}`).toBe(false);
+      else if (least === 1) expect(is.all, `${bits} ${year}`).toBe(true);
     }
     const land = withWorks(landOf('woodland', 9, 0.6), [{ id: 'orchard', kind: 'put', things: [{ id: 'one', kind: 'cherry', at: [8, 34] }] }]).land, { stage, piece, frame, run } = stand(land, spared('medium'), 225, 'natural'), f = frame(10, 40, 0.4), at = async (day: number): Promise<Set<THREE.Object3D>> => {
       f.now = now(stage.land.model, stateOf(stage.land.model, { day, hour: 11, weather: 'fair' })), stage.air.setNow(f.now), await run(f);
@@ -433,7 +436,7 @@ describe('shaders', () => {
     }
     expect([...keys.keys()].filter((k) => /grass|small|wood/.test(k)).length).toBeGreaterThan(2);
     // (a bole that turns with its leaves is a red one)
-    expect([...keys.values()].some((code) => /vec4 turnA =[\s\S]*bole = isBole\([\s\S]*if \(bole\) turnA\.rgb = turnB\.rgb = diffuse;[\s\S]*if \(!bole\)\s*diffuseColor\.rgb \*= mix\(vec3\(1\.0\), uVaries/.test(code))).toBe(true);
+    expect([...keys.values()].some((code) => /vec4 turnA, turnB;[\s\S]*bole = isBole\([\s\S]*if \(bole\) turnA\.rgb = turnB\.rgb = diffuse;[\s\S]*if \(!bole\)\s*diffuseColor\.rgb \*= mix\(vec3\(1\.0\), uVaries/.test(code))).toBe(true);
     // few programs, however many the kinds
     expect(keys.size).toBeLessThan(26);
     const far = new Pictures(stage, null as never) as unknown as { material: THREE.Material; shadow: THREE.Material };

@@ -497,6 +497,53 @@ Answer<std::vector<double>> kind(double place, const std::string& id, double yea
 Answer<Surface> surface(double place, const std::string& id, double size, const std::string& look);
 /** What the woods of each country look like from afar at a time of the year: four numbers to each of 64. */
 Answer<std::vector<float>> woods(double place, double year, const std::string& look);
+/**
+ * What stands on the land, to be drawn (src/paint/things.h says each rule). `Fineness`: metres to which plants and rocks are at levels 0, 1 and 2, and to which trees are drawn at all;
+ * metres to which there is grass, and how much of it, 0 to 1; and draws a frame may take.
+ */
+struct Fineness { Vec3 plants{}; double far = 0, grass = 0, thick = 0, calls = 0; };
+/** A species, or a form of rock: metres across, high and deep of each variant; to how many metres it is at each level, how far off it is last seen, and whether it is a picture from the end of level 2 on; how many variants are told apart at each level; and of a tree, where it is bole and nothing else. */
+struct Sort { std::vector<Vec3> size; Vec3 near{}; double far = 0; bool pictured = false; std::array<int, 3> variants{}; Vec3 bole{}; };
+Answer<Sort> sortOf(const std::string& layer, const std::string& kind, const Fineness& fine);
+/** The kinds of a layer that may stand somewhere in a place, by its rules. */
+Answer<std::vector<std::string>> kindsIn(double place, const std::string& layer);
+/** What stands in a plot of 64 m a side, plot (0, 0) with its least corner at the middle of the place. Each is turned about its upright first and leaned then. `stone` and `ore` are places in `stones` and `ores`, the second one more than that and 0 for none. `own`, 0 to 1: moss on a rock, how closely others stand round a tree, how much of the sky is shut out over a bush. */
+struct Strewn {
+  std::vector<std::string> kinds, stones, ores;
+  std::vector<uint16_t> kind;
+  std::vector<uint8_t> variant, stone, ore;
+  std::vector<float> at, turn, scale, lean, tint, own;
+  std::vector<uint32_t> number;
+};
+/** Of `trees`, `under`, `rocks` or `stones`. */
+Answer<Strewn> strewn(double place, const std::string& layer, double px, double pz);
+/** Grass or flowers of a square of a plot: 8 squares a side of `grass`, 4 of `small`, row by row. Kind by kind, and in each by the number a tuft goes by, the least first. `size`: how much wider and higher than the first variant each is; `ground`: the roots of the ground's colour at its foot. */
+struct Tufts {
+  struct Run { std::string kind; uint32_t from = 0, n = 0; };
+  std::vector<Run> runs;
+  std::vector<float> at, turn, scale, lean, size, tint, by;
+  std::vector<uint8_t> variant, ground;
+  double low = 0, high = 0;
+};
+Answer<Tufts> tufts(double place, const std::string& layer, double px, double pz, double square, double thick, const std::string& look);
+/** A thing's shape in a look, a part to each paint. Colours of a paint are sRGB as `#rrggbb`; `turns`: in spring, summer, autumn and winter, nothing where it is not there. `through`: how much light comes through it and what that does to its red, green and blue; `leafy`: as through a leaf; `lines`: how much of a drawn look's lines are drawn round it. */
+struct Shape {
+  struct Paint { std::string color, kind; std::optional<std::string> varies, surface, picture; std::vector<std::optional<std::string>> turns; bool both = false, leafy = false; double rough = 0, metal = 0, lines = 1; std::array<double, 4> through{}; };
+  struct Part { Paint paint; std::vector<float> position, normal, color, uv, sway; std::vector<uint32_t> index; };
+  std::vector<Part> parts;
+};
+/** Of a plant, or of a rock of a stone, by the ore it bears if it bears any. */
+Answer<Shape> shape(double place, const std::string& layer, const std::string& kind, double variant, const std::string& stone, const std::string& ore, double lod, const std::string& look);
+/** Of what turns with the year (`Light::year`): whether any of it is there, on the earliest of its plants or on the latest, and whether all of it is. */
+struct Leaves { bool any = true, all = true; };
+Leaves leavesNow(const std::vector<std::optional<std::string>>& turns, double year);
+/** The picture a leaf is cut from, and its halves down to one point: colour and what is cut away, and which way it faces. */
+struct Leaf { struct Level { uint32_t side = 0; std::vector<uint8_t> color, ways; }; std::vector<Level> levels; };
+Answer<Leaf> leaf(double place, const std::string& picture, double size, const std::string& look);
+/** What a surface is as something else than ground is made of it: metres its picture covers, whether it is laid on from three sides, and its mean colour, sRGB. */
+struct Coat { double metres = 1; bool boxed = false; std::string color; };
+Answer<Coat> coatOf(const std::string& surface);
+
 Answer<State> stateAt(double place, const Begins& from);
 /** The state some seconds later. */
 Answer<State> later(double place, const State& state, double seconds, const Passing& how);

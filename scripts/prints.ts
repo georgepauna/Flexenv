@@ -117,6 +117,7 @@ function asked(lands: Prints['lands']): Case[] {
   }));
   const fine: env.Fineness[] = [[0, 18, 70, 500, 18, 0.25, 250], [25, 70, 200, 1600, 45, 0.6, 1200], [80, 200, 520, 5000, 110, 1, 4000]].map(([a, b, c, far, grass, thick, calls]) => ({ plants: [a, b, c], far, grass, thick, calls }));
   for (const { layer, id: kind } of [...env.SPECIES, ...env.ROCKS]) put('things', { layer, kind, fine });
+  put('coats', { kinds: ['matte', 'leaf', 'glass', 'ice', 'water', 'glow', 'metal', 'ground'], pictures: [null, 'grass', 'round'], turns: Array.from({ length: 16 }, (_, b) => [0, 1, 2, 3].map((i) => (b & (1 << i) ? '#ffffff' : null))), years: Array.from({ length: 33 }, (_, k) => k / 8) });
   for (const id of env.SURFACE_IDS) put('surface', { id, size: 64, style: 'real' }), ['painted', 'ink', 'flat'].forEach((style) => put('surface', { id, size: 32, style }));
   for (const shape of env.LEAF_SHAPES) for (const style of ['real', 'painted', 'ink', 'flat']) put('leaf', { shape, size: 64, style });
   // (a tile may be chosen for two reasons)

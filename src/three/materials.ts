@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import type { Maker } from '../make';
 import type { Paint } from '../mesh/types';
+import { natureOf } from '../paint/coats';
 import { leafMips, leafPicture, PLAIN, surfaceInfo } from '../surface';
 import { dress, shadeOf, type Dress } from './air';
 import { before } from './shaders';
@@ -74,15 +75,7 @@ export const pictured = (m: THREE.Material): Promise<void> => waits.get(m) ?? Pr
 
 /** Laid over what is there but for how opaque the picture is: a leaf's edge says by its alpha how many of a pixel's samples it takes, and a canvas would keep that and let the page show through. */
 const KEEPS = { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.ZeroFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor } as const;
-/** Leaves that are blades: no line is drawn round them, or a meadow would be black. */
-const BLADES = new Set(['grass', 'drygrass', 'sedge', 'wheat', 'rice', 'seagrass', 'cottongrass']);
-/** What `kind` says of a paint in light: how dull, how much comes through and in what colour. */
-const NATURE: Record<Paint['kind'], { rough: number; metal?: number; through?: Dress['through'] }> = {
-  matte: { rough: 0.92 }, ground: { rough: 0.95 }, water: { rough: 0.12 }, metal: { rough: 0.42, metal: 0.85 }, glow: { rough: 0.6 },
-  leaf: { rough: 0.72, through: 0.8 }, ice: { rough: 0.2, through: [0.7, 0.55, 0.95, 1.25] }, glass: { rough: 0.07, through: [1, 1, 1.05, 1.15] },
-};
-
-const LEANT = /* glsl */ `
+export const LEANT = /* glsl */ `
 uniform sampler2D uDetail; uniform vec4 uSurf; uniform vec3 uMean;
 /* a picture's own slope laid on a face: along the ways its u and v run over the picture on the screen */
 vec3 leaning(vec3 n, vec3 q0, vec3 q1, vec2 s0, vec2 s1, vec2 tilt) {
@@ -90,11 +83,11 @@ vec3 leaning(vec3 n, vec3 q0, vec3 q1, vec2 s0, vec2 s1, vec2 tilt) {
 }
 vec2 tiltOf(vec4 t) { return (t.xy * 255.0 - 128.0) / 127.0; }`;
 /** One picture by its own coordinates: bark round a trunk, a leaf on its card. */
-const FLAT_MAP = (card: boolean): string => /* glsl */ `
+export const FLAT_MAP = (card: boolean): string => /* glsl */ `
 vec4 texel = texture2D(map, vMapUv), told = texture2D(uDetail, vMapUv); vec2 tilted = tiltOf(told) * uSurf.z;
 ${card ? 'diffuseColor *= vec4(mix(vec3(1.0), texel.rgb, uSurf.y), texel.a);' : 'diffuseColor.rgb *= mix(vec3(1.0), texel.rgb / uMean, uSurf.y); ownBrush = (texel.a - 0.5) * 0.9;'}`;
 /** The same laid on from three sides, by how much a face looks to each: rock has no seams, and nothing on it is drawn out. */
-const BOX_MAP = /* glsl */ `
+export const BOX_MAP = /* glsl */ `
 vec4 texel = vec4(0.0), told = vec4(0.0); vec3 boxed = vec3(0.0);
 {
   vec3 p = vOwn * uSurf.x, px = dFdx(p), py = dFdy(p), w = abs(normalize(vOwnFace)); w = max(w - 0.35, 0.0); w *= w; w /= w.x + w.y + w.z;
@@ -110,7 +103,7 @@ vec4 texel = vec4(0.0), told = vec4(0.0); vec3 boxed = vec3(0.0);
 }`;
 
 /** The `kind` of a paint as a few lines after its way of facing is known, before light falls on it. */
-const KINDS: Partial<Record<Paint['kind'], string>> = {
+export const KINDS: Partial<Record<Paint['kind'], string>> = {
   // (deep where one looks into it, white where one looks along it, and some of the light that went in elsewhere comes out)
   ice: 'float e = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 3.0); diffuseColor.rgb = mix(diffuseColor.rgb * vec3(0.66, 0.9, 1.0), mix(diffuseColor.rgb, vec3(0.88, 0.95, 1.0), 0.6), e); totalEmissiveRadiance += diffuseColor.rgb * diffuseColor.rgb * vec3(0.4, 0.8, 1.0) * (0.3 * lumaOf(uAbove) + 0.12 * lumaOf(uSun)) * (1.0 - e); diffuseColor.rgb *= 0.8;',
   glass: 'float e = saturate(dot(normal, normalize(vViewPosition))); totalEmissiveRadiance += diffuseColor.rgb * mix(vec3(1.0), uVaries.rgb, vState.x) * (0.10 + 0.5 * e * e * e) * lumaOf(uAbove + 0.25 * uSun + 0.05 / uExpose); diffuseColor.rgb *= 0.55 + 0.45 * e;',
@@ -146,8 +139,8 @@ type Where = Pick<Stage, 'look' | 'quality' | 'air' | 'make'>;
  * its pictures look after themselves. `pictured` tells when they are in.
  */
 export function materialOf(paint: Paint, stage: Where, o: Own = {}): THREE.MeshStandardMaterial {
-  const { look, air, make } = stage, size = stage.quality.texture, card = !!paint.picture, info = !card && paint.surface && look.grain > 0 ? surfaceInfo(paint.surface) : undefined, box = info?.on === 'ground', nature = NATURE[paint.kind];
-  const m = new THREE.MeshStandardMaterial({ color: paint.color, vertexColors: true, roughness: nature.rough, metalness: nature.metal ?? 0, side: paint.both ? THREE.DoubleSide : THREE.FrontSide });
+  const { look, air, make } = stage, size = stage.quality.texture, card = !!paint.picture, info = !card && paint.surface && look.grain > 0 ? surfaceInfo(paint.surface) : undefined, box = info?.on === 'ground', nature = natureOf(paint);
+  const m = new THREE.MeshStandardMaterial({ color: paint.color, vertexColors: true, roughness: nature.rough, metalness: nature.metal, side: paint.both ? THREE.DoubleSide : THREE.FrontSide });
   if (paint.kind === 'glow') m.emissive.set(paint.color);
   const has = card || !!info, own = { uDetail: { value: blanks().level }, uSurf: { value: new THREE.Vector4(1, look.grain, look.relief, 0) }, uMean: { value: new THREE.Vector3(1, 1, 1) } };
   if (card) (m.map = blanks().round), (m.alphaTest = 0.4), (m.alphaToCoverage = true), Object.assign(m, KEEPS), (own.uSurf.value.y = look.surface === 'real' ? 1 : Math.max(look.grain, 0.5));
@@ -193,8 +186,7 @@ vOwn = position * size + (foot + modelMatrix[3].xyz).zxy * vec3(0.73, 0.0, 0.73)
       mine = undefined;
     });
   }
-  const lines = o.lines ?? (card ? (BLADES.has(paint.picture!) ? 0 : 0.34) : paint.kind === 'leaf' ? 0.67 : 1);
-  return dress(m, air, { ...(paint.kind === 'leaf' && !o.more ? twiggy : {}), ...o, lines, varies: paint.varies, turns: paint.turns, both: paint.both, through: nature.through });
+  return dress(m, air, { ...(paint.kind === 'leaf' && !o.more ? twiggy : {}), ...o, lines: o.lines ?? nature.lines, varies: paint.varies, turns: paint.turns, both: paint.both, through: nature.through, leafy: nature.leafy });
 }
 /** What draws the shadow of such a material: it bends in the wind, is cut out and comes and goes as the thing itself does. For `Mesh.customDepthMaterial`; none where three.js's own will do. */
 export function shadowOf(paint: Paint, stage: Where, o: Pick<Dress, 'sway' | 'tread' | 'many'> = {}): THREE.Material | undefined {

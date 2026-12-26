@@ -15,6 +15,29 @@ import { type Frame, type Piece, type Stage } from './types';
 const LAYERS = ['grass', 'small'] as const;
 /** How wide the band is in which one level gives way to the next, beside the distance it lies at. */
 const BAND = 0.16;
+/**
+ * What the shaders do with a tuft. In the corners' `foot`, `u` (how far off it is, as a share of how far there is grass), `size` (its scale, upright), `by` (the number it goes by) and `soil` (roots of the ground's colour at its foot)
+ * are there already, and what moves is `transformed`. `grass`: whether it is that and not a flower, or what tells a shader so.
+ */
+export const TUFT_GLSL = (grass: boolean | string): { corners: string; points: string } => {
+  const pick = (is: string, not: string): string => (typeof grass === 'string' ? `(${grass} ? ${is} : ${not})` : grass ? is : not);
+  return {
+    corners: /* glsl */ `
+  float thick = (u < ${FULL.toFixed(2)} ? 1.0 : 1.0 - ${(1 - THIN).toFixed(2)} * pow((u - ${FULL.toFixed(2)}) / ${(1 - FULL).toFixed(2)}, 0.8)) * clamp((1.0 - u) * 8.0, 0.0, 1.0);
+  float grown = ${pick('smoothstep(by, by * 1.02 + 0.10, thick * 1.12)', 'clamp((1.0 - u) * 6.0, 0.0, 1.0)')};
+  if (uSnow.x > 0.0) grown *= clamp(1.0 - uSnow.x * snowLine(foot) / (uTall.x * size), 0.0, 1.0);
+  vUp = clamp(position.y / uTall.x, 0.0, 1.2);
+  transformed.y *= grown; transformed.xz *= min(1.0, grown * 3.0) * ${pick('mix(1.0, 1.75, 1.0 - min(thick * 1.1, 1.0))', '1.0')};
+  if (grown < 0.02) transformed = vec3(0.0, -2.0, 0.0);
+  // (what is green of the ground turns with the year, as it does in the ground's own shader)
+  vec3 c = soil * soil; c *= mix(vec3(1.0), uTurned, smoothstep(-0.15, 0.1, (c.g - c.r) / max(c.g, 1e-3))); vGround = vec4(c, smoothstep(0.45, 1.0, u));`,
+    points: /* glsl */ `
+{
+  // (dark between tall blades near by, where one can see between them; short grass is little more than the nap of the ground it stands on)
+  float own = smoothstep(0.0, ${pick('0.62', '0.35')}, vUp) * (1.0 - ${pick('0.72', '0.25')} * vGround.w) * (0.4 + 0.6 * uTall.y); diffuseColor.rgb = mix(pigmentOf(vGround.rgb) * mix(1.0 - 0.18 * uTall.y, 1.0, vGround.w), diffuseColor.rgb, max(own, snowed));
+}`,
+  };
+};
 /** A run of one kind in a square: from where, how many. */
 interface Run {
   sort: Sort;
@@ -46,28 +69,15 @@ export function grassView(stage: Stage): Piece & { readonly count: { tufts: numb
   const flavourOf = (s: Sort): Flavour => {
     let f = flavours.get(s.key);
     if (f) return f;
-    const tall = s.size.reduce((a, x) => a + x[1], 0) / s.size.length, grass = s.layer === 'grass', uTall = { value: new THREE.Vector2(tall, grass ? Math.min(1, Math.max(0, (tall - 0.1) / 0.45)) : 1) };
+    const tall = s.size.reduce((a, x) => a + x[1], 0) / s.size.length, grass = s.layer === 'grass', glsl = TUFT_GLSL(grass), uTall = { value: new THREE.Vector2(tall, grass ? Math.min(1, Math.max(0, (tall - 0.1) / 0.45)) : 1) };
     f = {
       key: grass ? 'grass' : 'small', own: s.key, tread: true, lines: 0, more(shader) {
         Object.assign(shader.uniforms, { uTall, uTuftEye: eye, uTuftMost: most, uTurned: turned });
         shader.vertexShader = before(before(shader.vertexShader, 'void main() {', `uniform vec2 uTall; uniform float uTuftMost; uniform vec3 uTuftEye, uTurned; varying vec4 vGround; varying float vUp;\n${SNOW_GLSL}`), '#include <project_vertex>', /* glsl */ `
 {
-  vec3 foot = (modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xyz; float u = distance(foot, uTuftEye) / uTuftMost, size = length(instanceMatrix[1].xyz);
-  float thick = (u < ${FULL.toFixed(2)} ? 1.0 : 1.0 - ${(1 - THIN).toFixed(2)} * pow((u - ${FULL.toFixed(2)}) / ${(1 - FULL).toFixed(2)}, 0.8)) * clamp((1.0 - u) * 8.0, 0.0, 1.0);
-  float grown = ${grass ? 'smoothstep(state.w, state.w * 1.02 + 0.10, thick * 1.12)' : 'clamp((1.0 - u) * 6.0, 0.0, 1.0)'};
-  if (uSnow.x > 0.0) grown *= clamp(1.0 - uSnow.x * snowLine(foot) / (uTall.x * size), 0.0, 1.0);
-  vUp = clamp(position.y / uTall.x, 0.0, 1.2);
-  transformed.y *= grown; transformed.xz *= ${grass ? 'min(1.0, grown * 3.0) * mix(1.0, 1.75, 1.0 - min(thick * 1.1, 1.0))' : 'min(1.0, grown * 3.0)'};
-  if (grown < 0.02) transformed = vec3(0.0, -2.0, 0.0);
-  vec3 c = vec3(mod(state.z, 256.0), mod(floor(state.z / 256.0), 256.0), floor(state.z / 65536.0)) / 255.0;
-  // (what is green of the ground turns with the year, as it does in the ground's own shader)
-  c *= c; c *= mix(vec3(1.0), uTurned, smoothstep(-0.15, 0.1, (c.g - c.r) / max(c.g, 1e-3))); vGround = vec4(c, smoothstep(0.45, 1.0, u));
+  vec3 foot = (modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xyz, soil = vec3(mod(state.z, 256.0), mod(floor(state.z / 256.0), 256.0), floor(state.z / 65536.0)) / 255.0; float u = distance(foot, uTuftEye) / uTuftMost, size = length(instanceMatrix[1].xyz), by = state.w;${glsl.corners}
 }`);
-        shader.fragmentShader = before(before(shader.fragmentShader, 'void main() {', 'uniform vec2 uTall; varying vec4 vGround; varying float vUp;'), '#include <lights_physical_fragment>', /* glsl */ `
-{
-  // (dark between tall blades near by, where one can see between them; short grass is little more than the nap of the ground it stands on)
-  float own = smoothstep(0.0, ${grass ? '0.62' : '0.35'}, vUp) * (1.0 - ${grass ? '0.72' : '0.25'} * vGround.w) * (0.4 + 0.6 * uTall.y); diffuseColor.rgb = mix(pigmentOf(vGround.rgb) * mix(1.0 - 0.18 * uTall.y, 1.0, vGround.w), diffuseColor.rgb, max(own, snowed));
-}`);
+        shader.fragmentShader = before(before(shader.fragmentShader, 'void main() {', 'uniform vec2 uTall; varying vec4 vGround; varying float vUp;'), '#include <lights_physical_fragment>', glsl.points);
       },
     };
     flavours.set(s.key, f);

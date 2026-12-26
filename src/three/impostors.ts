@@ -41,14 +41,14 @@ const n = (v: number): string => (Number.isInteger(v) ? v.toFixed(1) : String(v)
  * The ways: a square of `uWays` a side folded over the upper half of a ball, so that ways lie close together near the horizon, where
  * one mostly looks from. `extent` is how much of the plane across a way the box of the plant (half its width, half its height) covers.
  */
-const WAYS_GLSL = /* glsl */ `
+export const WAYS_GLSL = /* glsl */ `
 uniform float uWays;
 vec3 wayOf(vec2 cell) { vec2 e = cell / (uWays - 1.0) * 2.0 - 1.0, p = vec2(e.x + e.y, e.x - e.y) * 0.5; return normalize(vec3(p.x, 1.0 - abs(p.x) - abs(p.y), p.y)); }
 vec2 cellOf(vec3 o) { vec2 p = o.xz / (abs(o.x) + abs(o.y) + abs(o.z)); return (vec2(p.x + p.y, p.x - p.y) * 0.5 + 0.5) * (uWays - 1.0); }
 vec3 rightOf(vec3 f) { float l = length(f.xz); return l < 1e-3 ? vec3(1.0, 0.0, 0.0) : vec3(f.z, 0.0, -f.x) / l; }
 vec2 extent(vec3 f, vec2 box) { return vec2(box.x, box.y * sqrt(max(0.0, 1.0 - f.y * f.y)) + box.x * abs(f.y)) * ${n(PAD)}; }`;
 /** What the corners tell the pixels: where on each of three pictures they are; which three and on what sheet; how much of the first two there is, how much of the plant (under 0: it is coming or about to be gone by itself, and no shape of it is there), and how much wider than high it is stretched. */
-const SENT = 'varying vec4 vWayA; varying vec2 vWayB; flat varying vec4 vPick; flat varying vec4 vShare;';
+export const SENT = 'varying vec4 vWayA; varying vec2 vWayB; flat varying vec4 vPick; flat varying vec4 vShare;';
 const VERTEX_PARS = /* glsl */ `
 attribute vec4 spot; attribute vec4 form; attribute vec4 rest;
 uniform highp sampler2D uKinds; uniform vec3 uFarEye; uniform float uFarClock;
@@ -56,7 +56,7 @@ ${SENT}
 ${WAYS_GLSL}
 vec4 ofKind(float k, int row) { return texelFetch(uKinds, ivec2(int(k + 0.5), row), 0); }`;
 /** Puts the four corners across the way `to` the one that looks; `there` how much of it there is. */
-const VERTEX = (to: string, there: string): string => /* glsl */ `
+export const CARD_GLSL = (to: string, there: string): string => /* glsl */ `
 vec4 box = ofKind(form.w, 0), reach = ofKind(form.w, 1);
 float tc = cos(spot.w), ts = sin(spot.w);
 vec3 stretch = form.xyx, foot = (modelMatrix * vec4(spot.xyz, 1.0)).xyz;
@@ -87,7 +87,7 @@ else {
   p *= stretch;
   transformed = seat + vec3(p.x * tc + p.z * ts, p.y, -p.x * ts + p.z * tc);
 }`;
-const FRAGMENT_PARS = /* glsl */ `
+export const WAYS_SEEN_GLSL = /* glsl */ `
 uniform highp sampler2DArray uPictures; uniform float uWays;
 ${SENT}
 vec4 oneWay(vec2 at, float cell, float layer) { vec2 c = clamp(at, 0.0, 1.0); float j = floor(cell / 16.0 + 0.01); return texture(uPictures, vec3((vec2(cell - j * 16.0, j) + c) / uWays, layer)) * (all(equal(at, c)) ? 1.0 : 0.0); }
@@ -137,6 +137,27 @@ ${BARE_GLSL}
 float onTwigs(vec3 face, vec3 place, vec3 spot, float bare) {
   float ragged = patch3(spot * 2.3) - 0.5, on = smoothstep(0.004, 0.05, snowLies(place, min(dot(face, viewMatrix[1].xyz) * 0.55 + 0.52 + ragged * 0.3, 1.0))) * mix(0.92, 0.26, bare); return uShade.x > 1.5 ? step(0.5, on) * mix(1.0, 0.3, bare) : on;
 }`;
+/** What the corners of a card tell its points of the colours it has now, of how bare it is, and of how dark it is among others. */
+export const TONED = 'flat varying vec4 vToneA; flat varying vec4 vToneB; flat varying vec2 vBare; varying float vLit;';
+/** After `CARD_GLSL`: it leans with the wind, and is told that. */
+export const STANDS_SO = /* glsl */ `
+{ float up = max(transformed.y - spot.y, 0.0); if (away < 900.0) transformed.xz += uWind.xy * uWind.z * gustAt(foot.x, foot.z, uWind.x, uWind.y, uRun, uWind.w) * ${n(LEAN)} * up * up / max(box.w * form.y, 0.5); }
+vLit = crowded(clamp((transformed.y - spot.y) / max(box.w * form.y, 0.1), 0.0, 1.0) * reach.z, crowd, away); vec2 year = yearFor(form.z); vBare = vec2(ofKind(form.w, 5).a * bareAt(year.x, year.y), ofKind(form.w, 11).a); vToneA = vec4(toneOf(form.w, 2, year, form.z), tc); vToneB = vec4(toneOf(form.w, 7, year, form.z), ts);`;
+/** Its colour, and how much of a point it takes; and the way it faces there. */
+export const SEEN_SO = /* glsl */ `
+// (what gives way to the shape of it leaves out just what that has; what comes or goes for good has a grain of its own, or the grains of a whole wood would lie in rows)
+float part = abs(vShare.z); bool soft = uFarSoft.x > 0.5 && vShare.z < 0.0; vec2 own = floor(gl_FragCoord.xy) + floor(vec2(vWho, fract(vWho * 13.7)) * 97.0);
+if (!soft && speck(vShare.z < 0.0 ? own : floor(gl_FragCoord.xy)) < 1.0 - part) discard;
+vec4 seen = threeWays(vPick.w * 2.0), faces = threeWays(vPick.w * 2.0 + 1.0); float opaque = max(seen.a, 1e-3);
+// (from afar a pixel holds leaves and gaps: it takes as many of its samples as there are leaves, and where it has no samples it is one or the other. The gaps of one crown are not over those of the next, so what is mostly leaves is shut, the more so the smaller it is, and each has a grain of its own: with one for all the ground would look through a whole wood at the same dots. What is drawn as solid has one edge, though three pictures of it have three)
+{ vec2 fine = fwidth(vWayA.xy) * 96.0; float small = smoothstep(1.5, 6.0, max(fine.x, fine.y)), grain = speck(own + vec2(37.0, 11.0)), there = uFarSoft.y > 0.5 ? clamp((seen.a - 0.5) / max(fwidth(seen.a), 1e-3) + 0.5, 0.0, 1.0) : seen.a * mix(1.5, 2.6, small) - mix(0.14, 0.3, small);
+if (uFarSoft.y < 0.5) there = clamp(there + (grain - 0.5) * 0.25 * uFarSoft.x, 0.0, 1.0) * (1.0 - ${n(OPEN)} * vBare.x * (1.0 - vBare.y * faces.a / opaque));
+if (soft) there *= part;
+if (uFarSoft.x > 0.5) { if (there < 0.125) discard; } else if (there < (uFarSoft.y > 0.5 ? 0.5 : 0.3 + 0.4 * grain)) discard;
+diffuseColor = vec4(seen.rgb * seen.rgb / (opaque * opaque) * mix(vToneA.rgb, vToneB.rgb, faces.a / opaque) * vLit, there); }`;
+export const FACES_SO = /* glsl */ `
+vec3 turned = normalize((faces.rgb / opaque * 2.0 - 1.0) * vec3(1.0, vShare.w, 1.0));
+normal = normalize((viewMatrix * vec4(turned.x * vToneA.w + turned.z * vToneB.w, turned.y, -turned.x * vToneB.w + turned.z * vToneA.w, 0.0)).xyz); nonPerturbedNormal = normal;`;
 /** What throws its shadow from a card that faces the sun is looked up before that card, or half of it would lie behind it in one straight line: so it takes the shadows of others and none of its own. `seat`: the middle of the card, `much`: how far its shadow is that and not its shape's. Wants `uFarSun`. */
 const BEFORE_CARD = (seat: string, much: string): string => /* glsl */ `
 #if defined(USE_SHADOWMAP) && (NUM_DIR_LIGHT_SHADOWS > 0 || NUM_SUN_LIGHT_SHADOWS > 0)
@@ -191,23 +212,10 @@ export class Pictures {
       key: `pictures${this.shown ? '/levels' : ''}`, both: true, through: 0.8, lines: look.leaves === 'cards' || look.leaves === 'clumps' ? 0.34 : 0.67,
       more: (s) => {
         Object.assign(s.uniforms, uniforms);
-        s.vertexShader = before(before(before(s.vertexShader, 'void main() {', `uniform vec3 uFarSun; uniform float uRun; uniform vec4 uWind;\n${GUST_GLSL}\n${VERTEX_PARS}\n${TONE_GLSL}${CROWD_GLSL}\nflat varying vec4 vToneA; flat varying vec4 vToneB; flat varying vec2 vBare; varying float vLit;`), '#include <project_vertex>', `${VERTEX('uFarEye - (modelMatrix * vec4(seat, 1.0)).xyz', 'smoothstep(reach.x, reach.y, away)')}
-{ float up = max(transformed.y - spot.y, 0.0); if (away < 900.0) transformed.xz += uWind.xy * uWind.z * gustAt(foot.x, foot.z, uWind.x, uWind.y, uRun, uWind.w) * ${n(LEAN)} * up * up / max(box.w * form.y, 0.5); }
-vLit = crowded(clamp((transformed.y - spot.y) / max(box.w * form.y, 0.1), 0.0, 1.0) * reach.z, crowd, away); vec2 year = yearFor(form.z); vBare = vec2(ofKind(form.w, 5).a * bareAt(year.x, year.y), ofKind(form.w, 11).a); vToneA = vec4(toneOf(form.w, 2, year, form.z), tc); vToneB = vec4(toneOf(form.w, 7, year, form.z), ts);`), '#include <shadowmap_vertex>', `
+        s.vertexShader = before(before(before(s.vertexShader, 'void main() {', `uniform vec3 uFarSun; uniform float uRun; uniform vec4 uWind;\n${GUST_GLSL}\n${VERTEX_PARS}\n${TONE_GLSL}${CROWD_GLSL}\n${TONED}`), '#include <project_vertex>', `${CARD_GLSL('uFarEye - (modelMatrix * vec4(seat, 1.0)).xyz', 'smoothstep(reach.x, reach.y, away)')}
+${STANDS_SO}`), '#include <shadowmap_vertex>', `
 ${BEFORE_CARD('(modelMatrix * vec4(seat, 1.0)).xyz', '1.0')}`).replace('#include <logdepthbuf_vertex>', 'vWho = fract(dot(floor(spot.xz * 8.0 + 0.5), vec2(0.0754877, 0.0438290)));\n#include <logdepthbuf_vertex>');
-        s.fragmentShader = before(before(before(s.fragmentShader, 'void main() {', `${FRAGMENT_PARS}\nuniform vec2 uFarSoft; flat varying vec4 vToneA; flat varying vec4 vToneB; flat varying vec2 vBare; varying float vLit;${TWIGS_GLSL}`), '#include <map_fragment>', `
-// (what gives way to the shape of it leaves out just what that has; what comes or goes for good has a grain of its own, or the grains of a whole wood would lie in rows)
-float part = abs(vShare.z); bool soft = uFarSoft.x > 0.5 && vShare.z < 0.0; vec2 own = floor(gl_FragCoord.xy) + floor(vec2(vWho, fract(vWho * 13.7)) * 97.0);
-if (!soft && speck(vShare.z < 0.0 ? own : floor(gl_FragCoord.xy)) < 1.0 - part) discard;
-vec4 seen = threeWays(vPick.w * 2.0), faces = threeWays(vPick.w * 2.0 + 1.0); float opaque = max(seen.a, 1e-3);
-// (from afar a pixel holds leaves and gaps: it takes as many of its samples as there are leaves, and where it has no samples it is one or the other. The gaps of one crown are not over those of the next, so what is mostly leaves is shut, the more so the smaller it is, and each has a grain of its own: with one for all the ground would look through a whole wood at the same dots. What is drawn as solid has one edge, though three pictures of it have three)
-{ vec2 fine = fwidth(vWayA.xy) * 96.0; float small = smoothstep(1.5, 6.0, max(fine.x, fine.y)), grain = speck(own + vec2(37.0, 11.0)), there = uFarSoft.y > 0.5 ? clamp((seen.a - 0.5) / max(fwidth(seen.a), 1e-3) + 0.5, 0.0, 1.0) : seen.a * mix(1.5, 2.6, small) - mix(0.14, 0.3, small);
-if (uFarSoft.y < 0.5) there = clamp(there + (grain - 0.5) * 0.25 * uFarSoft.x, 0.0, 1.0) * (1.0 - ${n(OPEN)} * vBare.x * (1.0 - vBare.y * faces.a / opaque));
-if (soft) there *= part;
-if (uFarSoft.x > 0.5) { if (there < 0.125) discard; } else if (there < (uFarSoft.y > 0.5 ? 0.5 : 0.3 + 0.4 * grain)) discard;
-diffuseColor = vec4(seen.rgb * seen.rgb / (opaque * opaque) * mix(vToneA.rgb, vToneB.rgb, faces.a / opaque) * vLit, there); }${this.shown ? '\ndiffuseColor.rgb = vec3(0.05, 0.25, 0.9);' : ''}`), '#include <normal_fragment_maps>', `
-vec3 turned = normalize((faces.rgb / opaque * 2.0 - 1.0) * vec3(1.0, vShare.w, 1.0));
-normal = normalize((viewMatrix * vec4(turned.x * vToneA.w + turned.z * vToneB.w, turned.y, -turned.x * vToneB.w + turned.z * vToneA.w, 0.0)).xyz); nonPerturbedNormal = normal;
+        s.fragmentShader = before(before(before(s.fragmentShader, 'void main() {', `${WAYS_SEEN_GLSL}\nuniform vec2 uFarSoft; ${TONED}${TWIGS_GLSL}`), '#include <map_fragment>', `${SEEN_SO}${this.shown ? '\ndiffuseColor.rgb = vec3(0.05, 0.25, 0.9);' : ''}`), '#include <normal_fragment_maps>', `${FACES_SO}
 if (uSnow.x > 0.0) ownSnow = onTwigs(normal, vPlace, vSpot, vBare.x);`);
         // (no light comes through a bole)
         s.fragmentShader = before(s.fragmentShader, '#include <lights_physical_fragment>', 'comes *= 1.0 - vBare.y * faces.a / opaque;');
@@ -413,7 +421,7 @@ if (uSnow.x > 0.0) ownSnow = onTwigs(normal, vPlace, vSpot, vBare.x);`);
   }
 }
 /** The colour of a kind in a season, for the tint of one plant, by the rule of `dress` (`Dress.turns`): rows from `row` on are spring, summer, autumn, winter and what it varies to. */
-const TONE_GLSL = /* glsl */ `
+export const TONE_GLSL = /* glsl */ `
 ${BARE_GLSL}
 vec2 yearFor(float tint) { float y = uYear - 0.5 + (tint - 0.5) * 0.26; y -= floor(y * 0.25) * 4.0; float i = min(floor(y), 3.0); return vec2(i, y - i); }
 vec3 toneOf(float k, int row, vec2 year, float tint) {
@@ -428,8 +436,8 @@ function shadowed(uniforms: Record<string, THREE.IUniform>): THREE.MeshDepthMate
   const m = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide });
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, uniforms);
-    s.vertexShader = before(before(s.vertexShader, 'void main() {', `uniform vec3 uFarShade;\n${VERTEX_PARS}`), '#include <project_vertex>', VERTEX('vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2])', `(isOrthographic && 2.0 / projectionMatrix[0][0] > uFarShade.z ? 1.0 : smoothstep(uFarShade.x * ${n(1 - FAINT)}, uFarShade.x, away)) * step(away, uFarShade.y)`));
-    s.fragmentShader = before(before(s.fragmentShader, 'void main() {', `${NOISE_GLSL}${FRAGMENT_PARS}`), '#include <map_fragment>', 'if (threeWays(vPick.w * 2.0).a < 0.45 || speck(floor(gl_FragCoord.xy)) < 1.0 - abs(vShare.z)) discard;');
+    s.vertexShader = before(before(s.vertexShader, 'void main() {', `uniform vec3 uFarShade;\n${VERTEX_PARS}`), '#include <project_vertex>', CARD_GLSL('vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2])', `(isOrthographic && 2.0 / projectionMatrix[0][0] > uFarShade.z ? 1.0 : smoothstep(uFarShade.x * ${n(1 - FAINT)}, uFarShade.x, away)) * step(away, uFarShade.y)`));
+    s.fragmentShader = before(before(s.fragmentShader, 'void main() {', `${NOISE_GLSL}${WAYS_SEEN_GLSL}`), '#include <map_fragment>', 'if (threeWays(vPick.w * 2.0).a < 0.45 || speck(floor(gl_FragCoord.xy)) < 1.0 - abs(vShare.z)) discard;');
   };
   m.customProgramCacheKey = () => 'flexenv/pictures/shadow';
   return m;

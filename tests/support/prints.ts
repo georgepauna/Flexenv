@@ -109,6 +109,7 @@ export const MAKES: Record<string, { does: (q: Ask, land?: Land) => unknown; apa
   strew: { does: job('strew') },
   // what a renderer knows of them besides: how large a kind is and how far off it is drawn, what is told of each that stands in a plot, and the grass of a square
   things: { apart: true, does: (q) => ((s) => ({ ...s, ranges: (q.fine as env.Fineness[]).map((f) => env.rangesOf(q.layer, s.high, f)), variants: (q.fine as env.Fineness[]).map((f) => env.variantsOf(q.layer, f)), bole: q.layer === 'trees' ? env.boleOf(q.kind) : undefined }))(env.sizesOf(q.layer, q.kind)) },
+  coats: { apart: true, does: (q) => ({ nature: (q.kinds as env.Paint['kind'][]).flatMap((kind) => (q.pictures as (string | null)[]).map((p) => env.natureOf({ kind, picture: p ?? undefined }))), leaves: (q.turns as NonNullable<env.Paint['turns']>[]).map((t) => (q.years as number[]).map((y) => env.leavesNow(t, y))) }) },
   own: { apart: true, does: (q, l) => ({ own: env.ownOf(l!, strewAround(l!, q.layer, q.px, q.pz)), kinds: env.kindsIn(l!.model, q.layer) }) },
   tufts: { apart: true, does: (q, l) => ((s) => ({ heights: env.heightsIn(s, q.square), tufts: env.tuftsIn(l!, s, q.square, q.o) }))(strewAround(l!, q.layer, q.px, q.pz)) },
   moment: { apart: true, does: (q, l) => {

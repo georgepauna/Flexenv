@@ -6,6 +6,8 @@
 #include "kept.h"
 #include "land/index.h"
 #include "look/index.h"
+#include "mesh/around.h"
+#include "rocks/ore.h"
 #include "mesh/country.h"
 #include "mesh/ground.h"
 #include "mesh/sheets.h"
@@ -394,6 +396,80 @@ Answer<Surface> surface(double place, const std::string& id, double size, const 
     return Surface{m.deep, std::move(m.color), std::move(m.detail)};
   });
 }
+
+// ---- what stands on it -----------------------------------------------------------------------------------
+namespace {
+env::paint::Fineness fineOf(const Fineness& f) { return {f.plants, f.far, f.grass, f.thick, f.calls}; }
+/** How it is drawn at its edge too, where the country goes on. */
+env::StrewnPtr strewnAt(double place, const std::string& layer, double px, double pz) { return env::mesh::strewAround(landOf(place), layerOf(layer), static_cast<int>(px), static_cast<int>(pz)); }
+std::vector<uint8_t> bytes(const env::Opt<env::Bytes>& b) { return b ? *b : std::vector<uint8_t>(); }
+}  // namespace
+Answer<Sort> sortOf(const std::string& layer, const std::string& kind, const Fineness& fine) {
+  return answered([&] {
+    const env::paint::Sizes s = env::paint::sizesOf(layerOf(layer), kind);
+    const env::paint::Ranges r = env::paint::rangesOf(layer, s.high, fineOf(fine));
+    return Sort{s.size, r.near, r.far, r.pictured, env::paint::variantsOf(layer, fineOf(fine)), layer == "trees" ? env::paint::boleOf(kind) : Vec3{}};
+  });
+}
+Answer<std::vector<std::string>> kindsIn(double place, const std::string& layer) { return answered([&] { return env::paint::kindsIn(*of(place).model, layerOf(layer)); }); }
+Answer<Strewn> strewn(double place, const std::string& layer, double px, double pz) {
+  return answered([&] {
+    const env::StrewnPtr made = strewnAt(place, layer, px, pz);
+    const env::Strewn& s = *made;
+    Strewn o{.kinds = s.kinds, .kind = s.kind, .variant = s.variant, .stone = bytes(s.stone), .ore = bytes(s.ore), .at = floats(s.at), .turn = floats(s.turn), .scale = floats(s.scale), .lean = floats(s.lean), .tint = floats(s.tint), .own = floats(env::paint::ownOf(landOf(place), s)), .number = s.number};
+    if (s.stones) o.stones = *s.stones;
+    for (const auto& x : env::rocks::ORES()) o.ores.push_back(x.id);
+    return o;
+  });
+}
+Answer<Tufts> tufts(double place, const std::string& layer, double px, double pz, double square, double thick, const std::string& look) {
+  return answered([&] {
+    const std::string grass = looked(of(place), look).grass;
+    Tufts o;
+    if (grass == "none" && layer == "grass") return o;
+    const env::StrewnPtr s = strewnAt(place, layer, px, pz);
+    const env::V2 h = env::paint::heightsIn(*s, static_cast<int>(square));
+    if (h[0] > h[1]) return o;
+    env::paint::Tufts t = env::paint::tuftsIn(landOf(place), *s, static_cast<int>(square), {.blades = grass == "blades", .thick = thick});
+    for (const env::paint::Run& r : t.runs) o.runs.push_back({s->kinds[r.kind], static_cast<uint32_t>(r.from), static_cast<uint32_t>(r.n)});
+    o.at = floats(t.at), o.turn = floats(t.turn), o.scale = floats(t.scale), o.lean = floats(t.lean), o.size = floats(t.size), o.tint = floats(t.tint), o.by = floats(t.by), o.variant = std::move(t.variant), o.ground = std::move(t.ground), o.low = h[0], o.high = h[1];
+    return o;
+  });
+}
+Answer<Shape> shape(double place, const std::string& layer, const std::string& kind, double variant, const std::string& stone, const std::string& ore, double lod, const std::string& look) {
+  return answered([&] {
+    const env::Look l = looked(of(place), look);
+    const int v = static_cast<int>(variant), level = static_cast<int>(lod);
+    env::Mesh m = layerOf(layer) == "rocks" || layer == "stones" ? env::rocks::rockMesh(kind, v, stone, {.look = l, .lod = level, .ore = ore.empty() ? env::Opt<env::Str>() : ore}) : env::flora::plantMesh(kind, v, {.look = l, .lod = level});
+    Shape o;
+    for (env::Group& g : m.groups) for (auto& [name, b] : g.parts) {
+      const env::Paint& p = *m.paints.find(name);
+      Shape::Part part{.paint = {.color = p.color, .kind = p.kind, .varies = p.varies, .surface = p.surface, .picture = p.picture, .both = p.both.value_or(false)}, .position = floats(b.position), .normal = floats(b.normal), .color = floats(b.color), .uv = floats(b.uv)};
+      const env::paint::Nature n = env::paint::natureOf(p.kind, p.picture);
+      part.paint.leafy = n.leafy, part.paint.rough = n.rough, part.paint.metal = n.metal, part.paint.lines = n.lines, part.paint.through = n.through;
+      if (p.turns) part.paint.turns.assign(p.turns->begin(), p.turns->end());
+      if (b.sway) part.sway = floats(*b.sway);
+      if (b.index) part.index = std::move(*b.index);
+      else for (uint32_t i = 0; i < part.position.size() / 3; i++) part.index.push_back(i);
+      o.parts.push_back(std::move(part));
+    }
+    return o;
+  });
+}
+Leaves leavesNow(const std::vector<std::optional<std::string>>& turns, double year) {
+  if (turns.size() < 4) return {};
+  const env::paint::Leaves l = env::paint::leavesNow({turns[0], turns[1], turns[2], turns[3]}, year);
+  return {l.any, l.all};
+}
+Answer<Leaf> leaf(double place, const std::string& picture, double size, const std::string& look) {
+  return answered([&] {
+    Leaf o;
+    for (env::LeafPicture& p : env::surface::leafMips(env::surface::leafPicture(picture, {.size = static_cast<int>(size), .style = looked(of(place), look).surface}))) o.levels.push_back({static_cast<uint32_t>(p.size), std::move(p.color), std::move(p.ways)});
+    return o;
+  });
+}
+Answer<Coat> coatOf(const std::string& surface) { return answered([&] { const env::SurfaceInfo& i = env::surface::surfaceInfo(surface); return Coat{i.metres, i.on == "ground", i.color}; }); }
+
 Answer<std::vector<float>> woods(double place, double year, const std::string& look) {
   return answered([&] {
     Held& h = of(place);

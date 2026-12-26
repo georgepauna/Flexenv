@@ -7,6 +7,7 @@ import { grown, meets, type Rect } from '../geom';
 import { aroundOf } from '../mesh/ground';
 import type { Mesh, Paint } from '../mesh/types';
 import type { Layer } from '../model';
+import { leavesNow } from '../paint/coats';
 import { rangesOf, sizesOf, variantsOf, type Ranges } from '../paint/things';
 import { PLOT, type Strewn } from '../scatter';
 import type { Dress } from './air';
@@ -56,11 +57,6 @@ interface Coat {
   of: number;
   turns?: Paint['turns'];
 }
-/** Whether anything of a paint is there at a time of the year (`Lying.year`), on the earliest of its plants or on the latest: by the rule of `shaped` in `air.ts`. */
-export const outNow = (turns: NonNullable<Paint['turns']>, year: number): boolean => [-0.63, -0.37].some((by) => {
-  const y = (((year + by) % 4) + 4) % 4, i = Math.floor(y);
-  return (turns[i] !== null && y - i < 0.68) || (turns[(i + 1) & 3] !== null && y - i > 0.32);
-});
 /** Milliseconds after which a shape that nothing has been drawn with is let go. */
 const IDLE = 60000;
 const isRock = (layer: Layer): boolean => layer === 'rocks' || layer === 'stones';
@@ -331,7 +327,7 @@ export class Shelf {
   }
   /** What nothing is seen of at this time of the year (blossom, fruit, the leaves of a bare wood) is not drawn, or it would be sent all the year to be thrown away point by point. */
   season(year: number): void {
-    for (const coats of [this.materials.values(), this.late]) for (const { material, turns } of coats) if (turns) material.visible = outNow(turns, year);
+    for (const coats of [this.materials.values(), this.late]) for (const { material, turns } of coats) if (turns) material.visible = leavesNow(turns, year).any;
   }
   each(f: (b: Batch) => void): void {
     for (const { batch } of this.batches.values()) f(batch);

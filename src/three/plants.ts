@@ -51,16 +51,12 @@ interface Bed extends Far {
 }
 
 /** Moss on what lies in damp country: on what looks up, in patches. */
-const MOSSY: Flavour = {
-  key: 'rock',
-  more(s) {
-    s.fragmentShader = before(s.fragmentShader, '#include <emissivemap_fragment>', `
+export const MOSS_GLSL = /* glsl */ `
 if (vState.z > 0.0) {
   float up = dot(normal, viewMatrix[1].xyz), spots = patch3(vSpot * 1.1) * 0.6 + patch3(vSpot * 4.3) * 0.4, moss = smoothstep(0.5, 0.72, up * 0.55 + spots * 0.62 + vState.z * 0.45 - 0.32) * min(1.0, vState.z * 1.6);
   diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.052, 0.088, 0.018), vec3(0.13, 0.15, 0.035), patch3(vSpot * 2.1)) * (0.75 + 0.5 * spots), moss * 0.92); roughnessFactor = mix(roughnessFactor, 0.97, moss);
-}`);
-  },
-};
+}`;
+const MOSSY: Flavour = { key: 'rock', more: (s) => void (s.fragmentShader = before(s.fragmentShader, '#include <emissivemap_fragment>', MOSS_GLSL)) };
 const PLAIN: Flavour = {};
 /** Every level in a colour of its own. */
 const LEVEL = ['vec3(0.75, 0.06, 0.05)', 'vec3(0.8, 0.33, 0.03)', 'vec3(0.7, 0.62, 0.05)'].map((c, i): Flavour => ({ key: `level${i}`, more: (s) => void (s.fragmentShader = before(s.fragmentShader, '#include <lights_physical_fragment>', `diffuseColor.rgb = ${c};`)) }));

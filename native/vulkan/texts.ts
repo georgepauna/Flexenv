@@ -13,14 +13,14 @@ import { SKY_PAINT } from '../../src/three/mirror';
 import { CLOUDY_GLSL, LOOK_GLSL, NOISE_GLSL, STANDS_GLSL } from '../../src/three/shaders';
 import { BODY_FRAGMENT, DOME_FRAGMENT, OUT_GLSL, STARS_FRAGMENT, STARS_VERTEX } from '../../src/three/sky';
 import { RIPPLE_GLSL, RIPPLES_PAINT } from '../../src/three/swell';
+import { COLOR, DULL, FRAGMENT, FRAME, INK, instead, LAMPS_NEAR, SHARED_AIR, SHARED_CLOUDS, SHARED_HILLS, VERTEX } from './heads';
+import { PAINT, THINGS, THINGS_IN } from './things';
 
-/** What the shared frame has already, by the name our shaders have for it. */
-export const FRAME: Record<string, string> = {
-  uSunTo: 'flex.sunTo.xyz', uSun: '(flex.sun.rgb * 0.31830988618)', uFogColor: 'flex.fog.rgb', uFogGlow: 'flex.glow.rgb', uFogHue: 'flex.hue.rgb', uFog: 'vec2(flex.fog.w, flex.glow.w)', uFogFloor: 'flex.hue.w', uUnder: 'flex.under.yxz', uUnderColor: 'flex.underColor.rgb', uUnderFades: 'flex.underFades.rgb',
-  uSnow: 'flex.lying.xy', uWet: 'flex.lying.zw', uSeed: 'floatBitsToUint(flex.count.w)', uTime: 'flex.eye.w', uStands: 'flex.eye.xyz', uPixels: '(flex.size.y / 900.0)',
-};
+export { FRAME } from './heads';
+export { KIND_ROOM, KIND_ROWS, PAINT, THINGS_IN } from './things';
+
 /** Numbers of a tile that its points ask for, sent with the call that draws it; and those its corners ask for, a row to a tile. (Not all of them with the call: where both shaders ask for what comes with it, the driver of a card for the hand has been seen to lose what the corners reckon.) */
-export const PUSHED = { ground: ['uvec4 layers', 'uvec2 lamps'], water: ['uvec2 lamps'], sky: [] as string[], trains: [] as string[] }, PLACED = ['vec4 tile', 'vec4 facet', 'int first'];
+export const PUSHED = { ground: ['uvec4 layers', 'uvec2 lamps'], water: ['uvec2 lamps'], sky: [] as string[], trains: [] as string[], things: ['uvec2 lamps'] }, PLACED = ['vec4 tile', 'vec4 facet', 'int first'];
 /** Numbers that are no place and no length are told the ground's shader as short ones, or all that is reckoned with them would be long: a small card is twice as fast with short ones. */
 export const SHORT = ['uShade', 'uShadowTint', 'uMore', 'uPoster', 'uAbove', 'uBelow', 'uLine', 'uGrade', 'uGround', 'uSnowLayer', 'uNet'];
 /** What goes from the corners to the points of a triangle: the same place in every shader. */
@@ -28,40 +28,6 @@ export const VARIES = ['vPlace', 'vCloudy', 'vFacing', 'vShareA', 'vShareB', 'vL
 /** (no pair of shaders uses all of them, and a card need not have more than fifteen places) */
 export const PLACE: Record<string, number> = { vThrough: 10, vViewPosition: 2, vFlow: 3, vOf: 4, vHigh: 5, vWay: 0, vRay: 1, vMist: 2, vEven: 3, vRay2: 4, vMist2: 5, vEven2: 6, vUv: 0, vColor: 1, vSoft: 2, vP: 1, vAt: 2, vRight: 3, vUp: 4, vTint: 5, vLamp: 6 };
 export const INPUTS: Record<string, number> = { position: 0, normal: 1, above: 2, morph: 3, shareA: 4, shareB: 5, overA: 6, overB: 7, lies: 8, lands: 9, wood: 10, tile: 11, facet: 12, first: 13, depth: 1, flow: 2, of: 3, star: 1, at: 0, right: 1, up: 2, tint: 3, lamp: 4 };
-
-const instead = (text: string, ...by: (readonly [was: string, is: string])[]): string => by.reduce((t, [was, is]) => {
-  if (!t.includes(was)) throw new Error(`a shader has no "${was.trim().slice(0, 80)}" to put anything in place of`);
-  return t.replace(was, () => is);
-}, text);
-
-/** What three.js puts before a shader or has under these names. "The eye's frame" of our fragments is one that stands where the eye does and is turned as the world is: nothing in them asks for more, and every way is one of the world's. */
-const COMMON = /* glsl */ `
-#define PI 3.141592653589793
-#define RECIPROCAL_PI 0.3183098861837907
-#define saturate(a) clamp(a, 0.0, 1.0)
-#define isOrthographic (flex.count.z > 0.0)
-#define cameraPosition flex.eye.xyz
-#define STANDS flex.eye.xyz
-struct IncidentLight { vec3 color; vec3 direction; };
-struct ReflectedLight { mediump vec3 directDiffuse; mediump vec3 directSpecular; mediump vec3 indirectDiffuse; mediump vec3 indirectSpecular; };
-vec3 toEye(vec3 place) { return isOrthographic ? vec3(flex.view[0][2], flex.view[1][2], flex.view[2][2]) : normalize(flex.eye.xyz - place); }
-`;
-/** The air, the hills and the clouds are asked of the shared frame, so that a house and the ground under it stand in one light. */
-const SHARED_AIR = 'float airGone(vec3 place) { return flexGone(place); } vec3 throughAir(vec3 color, vec3 place) { return flexAir(color, place); }\n';
-const SHARED_HILLS = 'float hillsLit(vec3 place) { return flexHills(place); }\n', SHARED_CLOUDS = 'float cloudy(vec3 place, vec3 to) { return flexClouds(place); }\n';
-const FRAGMENT = `#define FRAGMENT\n#define viewMatrix mat4(1.0)\n${COMMON}`;
-const VERTEX = `${COMMON}#define viewMatrix flex.view\n#define projectionMatrix flex.projection\n`;
-const INK = (told: string): string => `\n#ifdef INK\nlayout(location = 1) out vec4 ink;\n/* the way a triangle itself faces, to the eye: with one that is made soft over its corners flat ground would seem to have hollows */\nvec3 facetOf(vec3 at) { vec3 n = cross(dFdx(at), dFdy(at)), eye = flex.eye.xyz - at; return dot(n, n) > 0.0 ? n * (dot(n, eye) < 0.0 ? -1.0 : 1.0) : eye; }\n#define TELL_INK ${told}\n#else\n#define TELL_INK\n#endif\n`;
-const COLOR = 'layout(location = 0) out vec4 color0;\n';
-/** The frame's lamps, just as the materials of buildings and of people have them: how their light is lost on the way, how it wavers, and how it reaches round a face. Which of them reach a tile comes with the call that draws it, a bit for each. */
-const LAMPS_NEAR = /* glsl */ `
-/* what of a lamp's light comes to a place, and which way it stands */
-vec3 lampLight(int k, vec3 at, out vec3 to) {
-  FlexLamp l = flexLamps.lamp[k]; to = l.at.xyz - at; float d = length(to), q = min(d / abs(l.at.w), 1.0), t = flex.eye.w, ph = dot(l.at.xyz, vec3(3.1, 5.7, 4.3)); to /= max(d, 0.001); q = 1.0 - q * q;
-  return l.light.rgb * (1.0 - l.light.w * (0.5 + 0.28 * sin(t * 7.3 + ph) + 0.2 * sin(t * 13.1 + ph * 2.3) + 0.14 * sin(t * 3.7 + ph * 0.7))) * (q * q / (0.32 + d * d * 0.55));
-}
-#define EACH_LAMP(k) for (int h = 0; h < 2; h++) for (uint left = lamps[h], k = 0u; left != 0u && (k = uint(h * 32 + findLSB(left))) < 64u; left &= left - 1u)
-`;
 
 const GROUND = `#define MIXES cMixes\n#define SIDES cSides\n#define CLOSE cClose\n#define FALLEN cFallen\n#define STRETCH cStretch\n`;
 /** (which surfaces a tile has goes with the call that draws it: nothing of that is carried from its corners) */
@@ -75,27 +41,20 @@ void main() {
   // (the air between changes so slowly that its corners know it: so much of a color comes through it, and so much it adds)
   vec3 none = flexAir(vec3(0.0), transformed); vThrough = flexAir(vec3(1.0), transformed) - none; vAir = vec4(none, flexHaze);
 }`;
+/** The shadow that the land throws. (Which map it is drawn into comes with the call.) */
+const groundShade = `${VERTEX}attribute vec3 position; attribute vec4 normal; attribute int first;\n${groundPassed}${GROUND_GLSL.vertex}
+layout(push_constant) uniform Into { int map; };
+void main() {
+  ${instead(GROUND_GLSL.facing, ['vec3(normal)', 'normal.xyz'])} vec3 transformed = position; ${groundRaised}
+  vec4 s = flex.shade[map] * vec4(transformed, 1.0); gl_Position = vec4(s.xy * 2.0 - 1.0, s.zw);
+}`;
 /** (what is said of the surfaces lies among the numbers here and in no picture, for every point of ground asks it ten times and more; the colour of a whole picture is one row more of it) */
 const groundFound = instead(GROUND_GLSL.fragment, ['uniform highp sampler2D uKinds;', 'uniform vec4 uKindOf[384];'], ['texelFetch(uKinds, ivec2(int(layer), row), 0)', 'uKindOf[(row) * 64 + int(layer)]'], ['(1.0 / max(textureLod(uColors, vec3(0.5, 0.5, layer), 16.0).rgb, 0.003))', 'kindOf(layer, 5).rgb'], ['(kindOf(layer, 3).rgb / max(kindOf(layer, 2).rgb, vec3(0.01)) * kindOf(layer, 4).rgb)', 'kindOf(layer, 3).rgb']);
 const groundFragment = `${COLOR}${INK('ink = flexInk(facetOf(vPlace), 0u)')}${FRAGMENT}${GROUND}${NOISE_GLSL}${SHARED_AIR}${SHARED_HILLS}${LOOK_GLSL}${RIPPLE_GLSL}
 varying vec3 vPlace, vFacing; varying float vCloudy; varying mediump vec4 vAir; varying mediump vec3 vThrough; uniform vec4 uGrade; uniform float uNet;
 #define vNormal vFacing
 ${groundPassed}${groundFound}${NET_GLSL}
-/* a dull surface as three.js's standard one: GGX, with Smith's shade and Schlick's rise, and what is thrown to and fro between its little faces */
-struct Dull { mediump vec3 color; mediump float rough; mediump vec2 fab; };
-/* (three.js has a table for this. Laid through it, for what is no smoother than wet earth: 0.002 from its gloss on average, 0.017 at most) */
-mediump vec2 fabOf(mediump float rough, mediump float s) {
-  mediump float r = max(rough, 0.3), k = 1.0 - s; k *= k;
-  return vec2(-0.0414 + s * (1.8585 - s * (0.4951 + 0.3459 * s)) + r * (2.568 - s * (3.5351 - 1.73 * s) + r * (0.2092 * s - 2.5573 + 0.9297 * r)), max(k * k * (0.9342 + s * (0.5802 + 0.1552 * s) + r * (1.2114 * r - 2.0718 - 0.7082 * s)), 0.0));
-}
-void shone(vec3 light, vec3 to, vec3 n, vec3 eye, Dull m, inout ReflectedLight sum) {
-  float l = saturate(dot(n, to)); if (l <= 0.0) return;
-  vec3 h = normalize(to + eye); float v = saturate(dot(n, eye)), c = saturate(dot(n, h)), a = m.rough * m.rough, a2 = a * a, f = 0.04 + 0.96 * exp2((-5.55473 * saturate(dot(eye, h)) - 6.98316) * saturate(dot(eye, h)));
-  float shade = 0.5 / max(l * sqrt(a2 + (1.0 - a2) * v * v) + v * sqrt(a2 + (1.0 - a2) * l * l), 1e-6), k = c * c * (a2 - 1.0) + 1.0, all = 0.04 * m.fab.x + m.fab.y;
-  sum.directSpecular += light * l * f * shade * RECIPROCAL_PI * a2 / (k * k) * (1.0 + 0.04 * (1.0 / max(m.fab.x + m.fab.y, 1e-4) - 1.0));
-  sum.directDiffuse += light * l * RECIPROCAL_PI * m.color * (1.0 - f);
-}
-mediump float litAll = 0.0;
+${DULL}mediump float litAll = 0.0;
 ${LAMPS_NEAR}
 void main() {
   mediump vec4 diffuseColor = vec4(1.0); vec3 totalEmissiveRadiance = vec3(0.0), vViewPosition = flex.eye.xyz - vPlace; vec3 vSpot = vPlace; const vec4 uOwn = vec4(0.0, 0.0, 1.0, 0.0); vec4 vSeen = vec4(flex.lens.w, vCloudy, 0.0, 0.0);
@@ -188,7 +147,7 @@ const wholeVertex = 'varying vec2 vUv;\nvoid main() { vec2 p = vec2(gl_VertexID 
 const panorama = `${COLOR}${FRAGMENT.replace('#define cameraPosition flex.eye.xyz', '#define cameraPosition vec3(flex.eye.x, max(flex.eye.y, 1.0), flex.eye.z)').replace(/#define STANDS .*\n/, '').replace(/vec3 toEye.*\n/, '')}#define MANNER 0\n${twoNamed(SKY_PAINT).replace(/gl_FragColor/g, 'color0')}`;
 const ripples = `${COLOR}${RIPPLES_PAINT.replace(/gl_FragColor/g, 'color0')}`;
 
-export interface Shader { name: string; stage: 'vert' | 'frag'; text: string; group: 'ground' | 'water' | 'sky' | 'trains'; defines?: string[]; frame?: Record<string, string>; bare?: boolean }
+export interface Shader { name: string; stage: 'vert' | 'frag'; text: string; group: 'ground' | 'water' | 'sky' | 'trains' | 'things'; defines?: string[]; frame?: Record<string, string>; bare?: boolean }
 const both = (name: string, text: string, group: Shader['group'], defines: string[] = []): Shader[] => [{ name: `${name}_frag`, stage: 'frag', text, group, defines }, { name: `${name}_ink_frag`, stage: 'frag', text, group, defines: [...defines, 'INK'] }];
 export const LIST: Shader[] = [
   { name: 'ground_vert', stage: 'vert', text: groundVertex, group: 'ground' }, { name: 'wooded_vert', stage: 'vert', text: groundVertex, group: 'ground', defines: ['WOODED'] }, ...both('ground', groundFragment, 'ground'), ...both('wooded', groundFragment, 'ground', ['WOODED']),
@@ -200,10 +159,11 @@ export const LIST: Shader[] = [
   // (beams of the sun between clouds where there is a finish, as in the three.js view)
   { name: 'layer_vert', stage: 'vert', text: layerVertex, group: 'sky' }, ...both('layer', layerFragment, 'sky'), ...both('beams', layerFragment, 'sky', ['BEAMS']), { name: 'painted_frag', stage: 'frag', text: paintedClouds, group: 'sky' }, { name: 'own_frag', stage: 'frag', text: ownClouds, group: 'sky' },
   { name: 'whole_vert', stage: 'vert', text: wholeVertex, group: 'trains', bare: true }, { name: 'mirror_frag', stage: 'frag', text: panorama, group: 'sky', frame: { ...FRAME, uUnder: 'vec3(0.0)' } }, { name: 'ripples_frag', stage: 'frag', text: ripples, group: 'trains', bare: true },
+  { name: 'ground_shade_vert', stage: 'vert', text: groundShade, group: 'ground' }, ...THINGS.map((s) => ({ ...s, frame: THINGS_IN.frame })),
 ];
 /** The test program's own: a slab of what buildings are drawn with, to hold the light of lamps on the ground to. */
 export const SLAB = [['slab_vert', 'slab.vert'], ['slab_frag', 'slab.frag'], ['slab_ink_frag', 'slab.frag', '-DINK']];
 /** What a game's quality changes without another shader: the shared constants end at 9. */
-export const CONSTANTS = 'layout(constant_id = 10) const int cFew = 14;\nlayout(constant_id = 11) const float cNigh = 50.0;\nlayout(constant_id = 12) const float cSharp = 4.0;\nlayout(constant_id = 13) const int cSkies = 2;\nlayout(constant_id = 14) const int cReaches = 7;\nlayout(constant_id = 15) const float cReach = 2.815;\nlayout(constant_id = 16) const float cStretch = 8.0;\nlayout(constant_id = 17) const int cMixes = 3;\nlayout(constant_id = 18) const bool cSides = true;\nlayout(constant_id = 19) const bool cClose = true;\nlayout(constant_id = 20) const bool cFallen = true;\nlayout(constant_id = 21) const bool cMixed = true;\nlayout(constant_id = 22) const bool cDrawn = true;\nlayout(constant_id = 23) const bool cLamps = false;\nlayout(constant_id = 24) const int cSlices = 32;\nlayout(constant_id = 25) const int cFolds = 18;\n';
+export const CONSTANTS = 'layout(constant_id = 10) const int cFew = 14;\nlayout(constant_id = 11) const float cNigh = 50.0;\nlayout(constant_id = 12) const float cSharp = 4.0;\nlayout(constant_id = 13) const int cSkies = 2;\nlayout(constant_id = 14) const int cReaches = 7;\nlayout(constant_id = 15) const float cReach = 2.815;\nlayout(constant_id = 16) const float cStretch = 8.0;\nlayout(constant_id = 17) const int cMixes = 3;\nlayout(constant_id = 18) const bool cSides = true;\nlayout(constant_id = 19) const bool cClose = true;\nlayout(constant_id = 20) const bool cFallen = true;\nlayout(constant_id = 21) const bool cMixed = true;\nlayout(constant_id = 22) const bool cDrawn = true;\nlayout(constant_id = 23) const bool cLamps = false;\nlayout(constant_id = 24) const int cSlices = 32;\nlayout(constant_id = 25) const int cFolds = 18;\nlayout(constant_id = 26) const bool cMany = true;\nlayout(constant_id = 27) const int cKind = 0;\nlayout(constant_id = 28) const bool cLaid = true;\n';
 /** By what the compiled shaders are known to be made of this text (`tests/shaders.test.ts`): it is written into their header. */
-export const textOf = (): string => hash(0, JSON.stringify([LIST, CONSTANTS, PUSHED, PLACED, VARIES, PLACE, INPUTS, readFileSync(new URL('./flex/flex_frame.glsl', import.meta.url), 'utf8')]).replaceAll('\\r\\n', '\\n')).toString(16);
+export const textOf = (): string => hash(0, JSON.stringify([LIST, CONSTANTS, PAINT, THINGS_IN, PUSHED, PLACED, VARIES, PLACE, INPUTS, readFileSync(new URL('./flex/flex_frame.glsl', import.meta.url), 'utf8')]).replaceAll('\\r\\n', '\\n')).toString(16);
