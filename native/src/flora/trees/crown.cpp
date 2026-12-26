@@ -239,41 +239,48 @@ void lump(const Tree& t, Sink& to, const Lobe& l, int cuts, const Lump& o) {
   for (std::size_t i = 0; i < p.size(); i++) to.vertex(p[i], unit(n[i]), {p[i][0] + p[i][2], p[i][1]}, o.tint(ball.ways[i], p[i]), P3{swayOf(t, p[i][1]), 0.02, phase});
   for (const auto& s : ball.faces) to.tri(first + s[0], first + s[1], first + s[2]);
 }
-void shards(const Tree& t, Sink& to, const List<Lobe>& lumps, const Shards& o) {
-  // (none stands out of its lump by more than `reach`, or a tree would grow with each step back from it)
-  const auto held = [&](const P3& p, const Lobe& l) { const P3 d = less(p, l.at); const double e = long_({d[0] / l.wide, d[1] / l.high, d[2] / l.wide}); return e > o.reach ? plus(l.at, times(d, o.reach / e)) : p; };
-  const uint32_t seed = hash(t.seed, "shards");
-  const List<double> room = map(lumps, [](const Lobe& l) { return l.wide * (l.wide + 2 * l.high); });
+void hull(const Tree& t, Sink& to, const List<Lobe>& lumps, const Hull& o) {
+  const uint32_t seed = hash(t.seed, "hull");
   double all = 0;
-  for (const double v : room) all += v;
-  const double skin = (o.fill * all * 4.19) / 1.3, many = min(o.most, skin / (o.size * o.size)), size = sqrt(skin / many);
-  for (int i = 0; i < static_cast<int>(lumps.size()); i++) {
-    const Lobe& l = lumps[i];
-    const int n = static_cast<int>(max(3, round((many * room[i]) / all)));
-    Rng r = rng(hash2(seed, i, 0));
-    const double turn = r() * TAU;
-    for (int q = 0; q < n; q++) {
-      // (evenly round it, by the golden angle)
-      const double y = 1 - (2 * (q + r())) / n, a = turn + q * GOLDEN, s = sqrt(1 - y * y);
-      const P3 w{cos(a) * s, y, sin(a) * s};
-      const double k = 0.9 + 0.2 * r();
-      const P3 at{l.at[0] + w[0] * l.wide * k, l.at[1] + w[1] * l.high * k * (y < 0 ? 0.8 : 1), l.at[2] + w[2] * l.wide * k};
-      const double spin = r() * TAU;
-      const std::array<double, 8> by{r(), r(), r(), r(), r(), r(), r(), r()};
-      const double big = min(size * (0.72 + 0.5 * by[6]), l.wide);
-      if (some(lumps, [&](const Lobe& c) { return &c != &l && long_({(at[0] - c.at[0]) / c.wide, (at[1] - c.at[1]) / c.high, (at[2] - c.at[2]) / c.wide}) < 0.74; })) continue;
-      const P3 out = unit({w[0] / l.wide, w[1] / l.high, w[2] / l.wide}), u = unit(cross(abs(out[1]) < 0.9 ? P3{0, 1, 0} : P3{1, 0, 0}, out)), v = cross(out, u);
-      std::array<P3, 3> p;
-      for (int e = 0; e < 3; e++) {
-        const double c = spin + (e / 3.0) * TAU + (by[e] - 0.5) * 0.9, d = big * (0.75 + 0.5 * by[e + 3]), f = e ? -0.12 : 0.55;
-        p[e] = held(plus(at, plus(plus(times(u, cos(c) * d), times(v, sin(c) * d)), times(out, big * (f + (by[e] - 0.5) * 0.5)))), l);
-      }
-      const P3 own = unit(cross(less(p[1], p[0]), less(p[2], p[0]))), way = unit(plus(times(out, 0.55), times(own, 0.45))), tint = o.tint(way, at, i, by[7]);
-      const double phase = roll2(seed, i, q);
-      std::array<int, 3> c{};
-      for (int e = 0; e < 3; e++) c[e] = to.vertex(p[e], way, {p[e][0] + p[e][2], p[e][1]}, tint, P3{swayOf(t, p[e][1]), e ? 0.03 : 0.08, phase});
-      to.tri(c[0], c[1], c[2]);
+  P3 from{}, half{};
+  for (const Lobe& l : lumps) { const double v = l.wide * l.wide * l.high; all += v, from = plus(from, l.at, v); }
+  from = times(from, 1 / all);
+  for (const Lobe& l : lumps) half = {max(half[0], abs(l.at[0] - from[0]) + l.wide), max(half[1], abs(l.at[1] - from[1]) + l.high), max(half[2], abs(l.at[2] - from[2]) + l.wide)};
+  const mesh::Ball& b = mesh::ball(o.cuts);
+  const int n = static_cast<int>(b.ways.size()), first = static_cast<int>(to.count());
+  const double loose = o.cuts > 2 ? 0.1 : o.cuts > 1 ? 0.18 : 0.3, phase = roll2(seed, 1, 2);
+  List<P3> ways, nor(n, P3{});
+  Doubles far(n), beside(n), many(n);
+  for (int i = 0; i < n; i++) {
+    const P3 w = unit(plus(b.ways[i], wild(seed, i, 3), loose * 0.5)), d{w[0] * half[0], w[1] * half[1], w[2] * half[2]};
+    ways.push_back(d);
+    for (const Lobe& l : lumps) {
+      const P3 g{d[0] / l.wide, d[1] / l.high, d[2] / l.wide}, h{(from[0] - l.at[0]) / l.wide, (from[1] - l.at[1]) / l.high, (from[2] - l.at[2]) / l.wide};
+      const double a = dot(g, g), c = dot(g, h), left = c * c - a * (dot(h, h) - 1);
+      if (left > 0) far[i] = max(far[i], (sqrt(left) - c) / a);
     }
+    far[i] = max(far[i], 0.3);
+  }
+  // (between two lumps it does not go down to where they meet: leaves bridge that)
+  for (const auto& f : b.faces) for (int e = 0; e < 3; e++) { const int p = f[e], q = f[(e + 1) % 3]; beside[p] += far[q], beside[q] += far[p], many[p]++, many[q]++; }
+  List<P3> at;
+  for (int i = 0; i < n; i++) at.push_back(plus(from, ways[i], lerp(far[i], beside[i] / many[i], 0.35) * (1 + (roll2(seed, i, 7) - 0.5) * 2 * o.rough)));
+  for (const auto& f : b.faces) { const P3 g = cross(less(at[f[1]], at[f[0]]), less(at[f[2]], at[f[0]])); for (const int q : f) nor[q] = plus(nor[q], g); }
+  for (int i = 0; i < n; i++) { nor[i] = unit(nor[i]); to.vertex(at[i], nor[i], {at[i][0] + at[i][2], at[i][1]}, o.tint(nor[i], at[i]), P3{swayOf(t, at[i][1]), 0.02, phase}); }
+  for (const auto& f : b.faces) to.tri(first + f[0], first + f[1], first + f[2]);
+  for (int k = 0; k < o.leaves; k++) {
+    const int i = toInt(roll2(seed, k, 11) * n);
+    // (none in a fold: it would lie dark on what is lit)
+    if (dot(nor[i], unit(ways[i])) < 0.75) continue;
+    const P3 &p = at[i], &out = nor[i], u = square(wild(seed, k, 12), out), v = cross(out, u);
+    const double big = o.leaf * lerp(0.6, 1.2, roll2(seed, k, 15)), leans = roll2(seed, k, 16) - 0.5;
+    std::array<P3, 3> c{plus(plus(p, out, -0.15 * big), u, -0.36 * big), plus(plus(p, out, -0.15 * big), u, 0.36 * big), plus(plus(plus(p, out, 0.62 * big), v, 0.5 * big), u, leans * big)};
+    // (its outer side is that which looks out of the crown)
+    if (dot(cross(less(c[1], c[0]), less(c[2], c[0])), out) < 0) std::swap(c[0], c[1]);
+    const P3 way = unit(plus(times(out, 0.8), unit(cross(less(c[1], c[0]), less(c[2], c[0]))), 0.35)), tint = o.tint(out, p);
+    std::array<int, 3> at_{};
+    for (int e = 0; e < 3; e++) at_[e] = to.vertex(c[e], way, {c[e][0] + c[e][2], c[e][1]}, tint, P3{swayOf(t, p[1]), e == 2 ? 0.07 : 0.02, phase});
+    to.tri(at_[0], at_[1], at_[2]);
   }
 }
 List<Lobe> beads(const Tree& t, int many) {

@@ -132,7 +132,12 @@ What is left: rock from its sides is half of what mountains cost. Of the 6 ms on
 
 ## The look `faceted`
 
-It has a renderer of its own beside the others (`native/vulkan/facets.cpp`), which the view makes when that look is asked for: ground, water, plants, rocks, sky, clouds and what falls, all as flat triangles. The core cuts them (`native/src/facet/`), and each triangle has a corner of its own that says what it is, so its colour is worked out once, in the vertex shader. A pixel looks up its shadow and nothing else. Its shaders are texts in `facet_texts.ts` and not taken from `src/three`; `npm run shaders` makes them too. What is done and what it costs: [its report](looks/faceted/REPORT.md).
+It has a renderer of its own beside the others (`native/vulkan/facets.cpp`), which the view makes when that look is asked for: ground, water, plants, rocks, sky, clouds and what falls. Two things make the triangles that are seen:
+
+- **Meshes of loose triangles** (`native/src/facet/`), which carry what is smooth: how the land lies, what is on it, how light falls. Light is worked out at their corners.
+- **A cloth** (`shards.cpp`), 1024 x 1024 points that repeat for ever: an uneven net of triangles, each with a tone, a slope from light to dark, brushed streaks and here and there a crease. Every point of it says how light it is there and where the middle of its triangle lies. The vertex shader lays it over whatever is drawn (`lay` in `facet_texts.ts`), so large that a triangle is about 3 % of its distance from the eye and never under 10 cm. The pixel shader reads it twice, for the size here and the next one, between which it changes over slowly, and takes the light not where the pixel is but where the middle of its triangle is: that is what makes the triangle one patch.
+
+So how small the triangles are costs no vertices and next to no time (that there is a cloth at all does), and the cloth is held by the ground and not by the screen. Far off, where a triangle is a few pixels, the smaller pictures of the cloth have no streaks left to flicker. Its shaders are texts in `facet_texts.ts` and not taken from `src/three`; `npm run shaders` makes them too. What is done and what it costs: [its report](looks/faceted/REPORT.md).
 
 ## Who owns what
 

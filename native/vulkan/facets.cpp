@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstring>
 #include <map>
+#include <tuple>
 #include <unordered_map>
 
 namespace flexenv {
@@ -20,23 +21,25 @@ constexpr float FAR_SQUARES = 24;
 constexpr float LAST = 26000;
 /** Rows of three colours there is room for: the surfaces, and after them what plants and stones are painted with. */
 constexpr uint32_t PAINTS = 1024, COATS = 2048;
+/** Pixels along a side of the cloth of small triangles. */
+constexpr uint32_t CLOTH = 1024;
 
 uint64_t keyOf(int level, int i, int j) { return GROUND | (uint64_t)(level + 8) << 48 | (uint64_t)(uint32_t)(i + (1 << 23)) << 24 | (uint64_t)(uint32_t)(j + (1 << 23)); }
 
 /** A corner of the ground, as the card has it. */
-struct Corner { float at[3], to[3]; uint8_t grid[4]; uint16_t mid[4], over[4]; int16_t ways[4]; uint8_t kind[4], next[4], lies[4], nextLies[4], lands[4], nextLands[4]; };
-static_assert(sizeof(Corner) == 76);
+struct Corner { float at[3], to[3]; uint8_t grid[4]; int16_t ways[4]; uint8_t kind[4], other[4], lies[4], nextLies[4], lands[4], nextLands[4]; };
+static_assert(sizeof(Corner) == 60);
 /** A corner of a thing; one that stands there, as the card has it. */
-struct Point { float at[3]; uint8_t sway[4]; uint16_t mid[4]; int16_t faces[4]; uint8_t tint[4]; };
-static_assert(sizeof(Point) == 36);
+struct Point { float at[3]; uint8_t sway[4]; int16_t faces[4]; uint8_t tint[4]; };
+static_assert(sizeof(Point) == 28);
 struct Stood { float foot[4], how[4], about[4]; };
 /** The layers there are, and beside how high a thing stands to how many times that it is at its first three levels: what is fine is not to be cut to pieces under one's nose. */
 struct Layer { const char* id; float near[3]; float last; bool shades; };
 constexpr Layer LAYERS[6] = {{"trees", {3.4f, 7, 15}, 135, true}, {"under", {5, 11, 24}, 110, true}, {"rocks", {5, 11, 26}, 120, true}, {"stones", {6, 14, 30}, 70, false}, {"small", {7, 16, 34}, 60, false}, {"grass", {6, 14, 28}, 50, false}};
 /** Metres along a plot. */
 constexpr float WIDE = 64;
-struct Way { float at[3], mid[3]; uint8_t tone[4]; };
-struct Puff { float at[3], mid[3], way[3]; uint8_t tone[4]; };
+struct Way { float at[3], on[2]; };
+struct Puff { float at[3], way[3]; };
 struct Heap { float foot[4], how[4]; };
 struct Tumble { float at[3], mid[3], way[3], down[2]; uint8_t tone[4]; };
 struct Veil { float at[4], color[4]; };
@@ -61,10 +64,8 @@ std::vector<Corner> cornersOf(const FacetWater& g) {
     Corner& c = o[i];
     c = {};
     std::memcpy(c.at, &g.at[i * 3], 12), std::memcpy(c.to, &g.to[i * 3], 12), c.grid[0] = g.grid[i * 2], c.grid[1] = g.grid[i * 2 + 1];
-    for (int e = 0; e < 3; e++) c.mid[e] = half(g.mid[i * 3 + (size_t)e] - c.at[e]), c.over[e] = half(g.over[i * 3 + (size_t)e] - c.at[e]);
-    c.mid[3] = half(g.depth[i * 2]), c.over[3] = half(g.depth[i * 2 + 1]);
-    for (int e = 0; e < 2; e++) c.ways[e] = (int16_t)(std::clamp(g.flow[i * 2 + (size_t)e] / 8, -1.0f, 1.0f) * 32767);
-    std::memcpy(c.kind, &g.kind[i * 4], 4), c.next[0] = g.trees[i], std::memcpy(c.lies, &g.around[i * 8], 4), std::memcpy(c.nextLies, &g.around[i * 8 + 4], 4);
+    for (size_t e = 0; e < 2; e++) c.ways[e] = (int16_t)(std::clamp(g.flow[i * 2 + e] / 8, -1.0f, 1.0f) * 32767), c.ways[2 + e] = (int16_t)(g.depth[i * 2 + e] / (4 + g.depth[i * 2 + e]) * 32767);
+    std::memcpy(c.kind, &g.kind[i * 4], 4), std::memcpy(c.lies, &g.around[i * 8], 4), std::memcpy(c.nextLies, &g.around[i * 8 + 4], 4), c.lands[0] = g.trees[i];
   }
   return o;
 }
@@ -72,10 +73,9 @@ std::vector<Corner> cornersOf(const FacetGround& g) {
   std::vector<Corner> o(g.at.size() / 3);
   for (size_t i = 0; i < o.size(); i++) {
     Corner& c = o[i];
-    std::memcpy(c.at, &g.at[i * 3], 12), std::memcpy(c.to, &g.to[i * 3], 12), std::memcpy(c.ways, &g.normal[i * 4], 8);
-    c.grid[0] = g.grid[i * 2], c.grid[1] = g.grid[i * 2 + 1], c.grid[2] = c.grid[3] = 0, c.mid[3] = c.over[3] = 0;
-    for (int e = 0; e < 3; e++) c.mid[e] = half(g.mid[i * 3 + (size_t)e] - c.at[e]), c.over[e] = half(g.over[i * 3 + (size_t)e] - c.at[e]);
-    std::memcpy(c.kind, &g.kind[i * 8], 8), std::memcpy(c.lies, &g.lies[i * 8], 8), std::memcpy(c.lands, &g.lands[i * 8], 8);
+    c = {};
+    std::memcpy(c.at, &g.at[i * 3], 12), std::memcpy(c.to, &g.to[i * 3], 12), std::memcpy(c.ways, &g.normal[i * 4], 8), std::memcpy(c.grid, &g.grid[i * 2], 2);
+    std::memcpy(c.kind, &g.kind[i * 4], 4), std::memcpy(c.other, &g.other[i * 2], 2), std::memcpy(c.lies, &g.lies[i * 8], 8), std::memcpy(c.lands, &g.lands[i * 8], 8);
   }
   return o;
 }
@@ -117,7 +117,8 @@ struct Facets::Inside {
   Store corners, triangles;
 
   // ---- what stands on it
-  struct Shape { uint32_t first = 0, corners = 0, index = 0, count = 0, paints = 0; bool there = false; };
+  /** `bare`: in which seasons some of it is not there, a bit for each. */
+  struct Shape { uint32_t first = 0, corners = 0, index = 0, count = 0, paints = 0, bare = 0; bool there = false; };
   struct Sort { int layer; std::string kind, stone, ore; int variant; Shape shapes[4]; float wide = 0, high = 0; bool known = false, asked[4]{}; std::vector<Stood> seen[4]; std::vector<Stood> cast[4]; };
   std::vector<std::unique_ptr<Sort>> sorts;
   std::map<std::tuple<int, std::string, std::string, std::string, int>, int> sortOf;
@@ -146,7 +147,10 @@ struct Facets::Inside {
   double told = -1;
 
   // ---- pictures, and what goes with each slot
-  Image hills, clouds;
+  Image hills, clouds, cloth;
+  VkSampler weave = VK_NULL_HANDLE;
+  /** Which slots know of the cloth. */
+  uint32_t clothed = 0;
   float hillsAt = 0, hillsSize = 0;
   bool hillsWanted = false;
   std::array<double, 3> hillsTo{};
@@ -168,17 +172,18 @@ struct Facets::Inside {
   }
   ~Inside() {
     dropPipes();
-    for (Image* i : {&hills, &clouds}) gpu.dropLater(*i);
+    for (Image* i : {&hills, &clouds, &cloth}) gpu.dropLater(*i);
     for (auto* v : {&toldOf, &tintsOf, &coatsOf}) for (Buffer& b : *v) gpu.dropLater(b);
     for (Buffer* b : {&dome, &domeIndex, &puffs, &puffIndex, &tumbles}) gpu.dropLater(*b);
-    gpu.later([g = &gpu, p = pool, l = set, o = pipes, c = castPipes, f = fallPipes] { const VkDevice d = g->host.device; g->vk.DestroyDescriptorPool(d, p, nullptr), g->vk.DestroyDescriptorSetLayout(d, l, nullptr), g->vk.DestroyPipelineLayout(d, o, nullptr), g->vk.DestroyPipelineLayout(d, c, nullptr), g->vk.DestroyPipelineLayout(d, f, nullptr); });
+    gpu.later([g = &gpu, w = weave, p = pool, l = set, o = pipes, c = castPipes, f = fallPipes] { const VkDevice d = g->host.device; g->vk.DestroySampler(d, w, nullptr), g->vk.DestroyDescriptorPool(d, p, nullptr), g->vk.DestroyDescriptorSetLayout(d, l, nullptr), g->vk.DestroyPipelineLayout(d, o, nullptr), g->vk.DestroyPipelineLayout(d, c, nullptr), g->vk.DestroyPipelineLayout(d, f, nullptr); });
   }
 
   // ---- things of the card's -----------------------------------------------------------------------------------------------
   void makeSets() {
     const VkShaderStageFlags both = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
     const uint32_t slots = std::max(1u, gpu.host.slots);
-    const std::vector<Gpu::Bound> b{{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, both}, {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_SHADER_STAGE_VERTEX_BIT}, {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_SHADER_STAGE_VERTEX_BIT}};
+    const std::vector<Gpu::Bound> b{{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, both}, {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_SHADER_STAGE_VERTEX_BIT}, {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_SHADER_STAGE_VERTEX_BIT}, {3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_SHADER_STAGE_FRAGMENT_BIT}};
+    weave = gpu.sampler(VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_REPEAT);
     set = gpu.layout(b), sets.resize(slots), pool = gpu.sets(set, b, slots, sets.data());
     for (uint32_t i = 0; i < slots; i++) {
       toldOf.push_back(gpu.buffer(sizeof(Own), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, Where::sent)), tintsOf.push_back(gpu.buffer(tints.size() * 16, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, Where::sent));
@@ -197,7 +202,7 @@ struct Facets::Inside {
     Pipe p;
     p.pass = to.pass, p.subpass = to.subpass, p.samples = to.samples, p.fragmentSays = &info, p.blends.assign(to.ink ? 2 : 1, Pipe::solid()), p.layout = pipes;
     p.runs = {{0, sizeof(Corner), VK_VERTEX_INPUT_RATE_VERTEX}, {1, sizeof(Placed), VK_VERTEX_INPUT_RATE_INSTANCE}};
-    p.inputs = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Corner, at)}, {1, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Corner, to)}, {2, 0, whole, offsetof(Corner, grid)}, {3, 0, VK_FORMAT_R16G16B16A16_SFLOAT, offsetof(Corner, mid)}, {4, 0, VK_FORMAT_R16G16B16A16_SFLOAT, offsetof(Corner, over)}, {5, 0, VK_FORMAT_R16G16B16A16_SNORM, offsetof(Corner, ways)}, {6, 0, whole, offsetof(Corner, kind)}, {7, 0, whole, offsetof(Corner, next)}, {8, 0, small, offsetof(Corner, lies)}, {9, 0, small, offsetof(Corner, nextLies)}, {10, 0, small, offsetof(Corner, lands)}, {11, 0, small, offsetof(Corner, nextLands)}, {12, 1, VK_FORMAT_R32G32B32A32_SFLOAT, 0}};
+    p.inputs = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Corner, at)}, {1, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Corner, to)}, {2, 0, whole, offsetof(Corner, grid)}, {3, 0, VK_FORMAT_R16G16B16A16_SNORM, offsetof(Corner, ways)}, {4, 0, whole, offsetof(Corner, kind)}, {5, 0, small, offsetof(Corner, other)}, {6, 0, small, offsetof(Corner, lies)}, {7, 0, small, offsetof(Corner, nextLies)}, {8, 0, small, offsetof(Corner, lands)}, {9, 0, small, offsetof(Corner, nextLands)}, {10, 1, VK_FORMAT_R32G32B32A32_SFLOAT, 0}};
     const VkShaderModule solid = to.ink ? shader(SPV(facet_shaders::solid_ink_frag)) : shader(SPV(facet_shaders::solid_frag));
     const VkShaderModule plain = to.ink ? shader(SPV(facet_shaders::plain_ink_frag)) : shader(SPV(facet_shaders::plain_frag));
     p.vertex = shader(SPV(facet_shaders::ground_vert)), p.fragment = solid, groundPipe = p.make(gpu);
@@ -205,22 +210,22 @@ struct Facets::Inside {
     p.vertex = shader(SPV(facet_shaders::water_vert)), p.fragment = plain, waterPipe = p.make(gpu), p.fragment = solid;
     // (what stands there is seen from both sides: a leaf has two)
     p.runs = {{0, sizeof(Point), VK_VERTEX_INPUT_RATE_VERTEX}, {1, sizeof(Stood), VK_VERTEX_INPUT_RATE_INSTANCE}};
-    p.inputs = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Point, at)}, {1, 0, small, offsetof(Point, sway)}, {2, 0, VK_FORMAT_R16G16B16A16_SFLOAT, offsetof(Point, mid)}, {3, 0, VK_FORMAT_R16G16B16A16_SNORM, offsetof(Point, faces)}, {4, 0, small, offsetof(Point, tint)}, {5, 1, VK_FORMAT_R32G32B32A32_SFLOAT, 0}, {6, 1, VK_FORMAT_R32G32B32A32_SFLOAT, 16}, {7, 1, VK_FORMAT_R32G32B32A32_SFLOAT, 32}};
+    p.inputs = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Point, at)}, {1, 0, small, offsetof(Point, sway)}, {3, 0, VK_FORMAT_R16G16B16A16_SNORM, offsetof(Point, faces)}, {4, 0, small, offsetof(Point, tint)}, {5, 1, VK_FORMAT_R32G32B32A32_SFLOAT, 0}, {6, 1, VK_FORMAT_R32G32B32A32_SFLOAT, 16}, {7, 1, VK_FORMAT_R32G32B32A32_SFLOAT, 32}};
     p.vertex = shader(SPV(facet_shaders::thing_vert)), thingPipe = p.make(gpu);
     p.fragment = to.ink ? shader(SPV(facet_shaders::thin_ink_frag)) : shader(SPV(facet_shaders::thin_frag)), thinPipe = p.make(gpu);
     if (stage.maps()) {
       Pipe c;
       c.pass = stage.shadePass, c.samples = VK_SAMPLE_COUNT_1_BIT, c.layout = castPipes, c.cull = VK_CULL_MODE_NONE, c.biased = true, c.blends.clear(), c.runs = p.runs;
-      c.inputs = {p.inputs[0], p.inputs[1], p.inputs[4], p.inputs[5], p.inputs[6], p.inputs[7]};
+      c.inputs = {p.inputs[0], p.inputs[1], p.inputs[3], p.inputs[4], p.inputs[5], p.inputs[6]};
       c.vertex = shader(SPV(facet_shaders::cast_vert)), castPipe = c.make(gpu), c.fragment = shader(SPV(facet_shaders::cast_frag)), castThinPipe = c.make(gpu);
     }
     p.runs = {{0, sizeof(Tumble), VK_VERTEX_INPUT_RATE_VERTEX}}, p.fragment = solid, p.vertex = shader(SPV(facet_shaders::tumble_vert));
     p.inputs = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Tumble, at)}, {1, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Tumble, mid)}, {2, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Tumble, way)}, {3, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(Tumble, down)}, {4, 0, VK_FORMAT_R8G8_UNORM, offsetof(Tumble, tone)}};
     tumblePipe = p.make(gpu);
-    p.writes = false, p.runs = {{0, sizeof(Way), VK_VERTEX_INPUT_RATE_VERTEX}}, p.inputs = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Way, at)}, {1, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Way, mid)}, {2, 0, VK_FORMAT_R8G8_UNORM, offsetof(Way, tone)}};
+    p.writes = false, p.runs = {{0, sizeof(Way), VK_VERTEX_INPUT_RATE_VERTEX}}, p.inputs = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Way, at)}, {1, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(Way, on)}};
     p.vertex = shader(SPV(facet_shaders::sky_vert)), p.fragment = plain, skyPipe = p.make(gpu);
     p.writes = true, p.cull = VK_CULL_MODE_BACK_BIT, p.runs = {{0, sizeof(Puff), VK_VERTEX_INPUT_RATE_VERTEX}, {1, sizeof(Heap), VK_VERTEX_INPUT_RATE_INSTANCE}};
-    p.inputs = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Puff, at)}, {1, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Puff, mid)}, {2, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Puff, way)}, {3, 0, VK_FORMAT_R8_UNORM, offsetof(Puff, tone)}, {4, 1, VK_FORMAT_R32G32B32A32_SFLOAT, 0}, {5, 1, VK_FORMAT_R32G32B32A32_SFLOAT, 16}};
+    p.inputs = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Puff, at)}, {1, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Puff, way)}, {2, 1, VK_FORMAT_R32G32B32A32_SFLOAT, 0}, {3, 1, VK_FORMAT_R32G32B32A32_SFLOAT, 16}};
     p.vertex = shader(SPV(facet_shaders::cloud_vert)), cloudPipe = p.make(gpu);
     p.writes = false, p.cull = VK_CULL_MODE_NONE, p.blends = Pipe::through(gpu, to.ink), p.runs = {{0, sizeof(Veil), VK_VERTEX_INPUT_RATE_VERTEX}}, p.inputs = {{0, 0, VK_FORMAT_R32G32B32A32_SFLOAT, 0}, {1, 0, VK_FORMAT_R32G32B32A32_SFLOAT, 16}};
     p.fragment = shader(SPV(facet_shaders::veil_frag)), p.vertex = shader(SPV(facet_shaders::veil_vert)), veilPipe = p.make(gpu);
@@ -228,13 +233,15 @@ struct Facets::Inside {
     for (auto m : made) gpu.vk.DestroyShaderModule(gpu.host.device, m, nullptr);
   }
   void dropPipes() { gpu.later([g = &gpu, ps = std::vector{waterPipe, groundPipe, grassPipe, tumblePipe, skyPipe, cloudPipe, veilPipe, fallPipe, thingPipe, thinPipe, castPipe, castThinPipe}] { for (auto p : ps) if (p) g->vk.DestroyPipeline(g->host.device, p, nullptr); }); }
-  /** Sends a picture without smaller ones of itself. */
-  void send(VkCommandBuffer cmd, Image& i, VkFormat format, uint32_t side, const void* from, size_t bytes) {
+  /** Sends a picture: every smaller one of itself that is told lies behind it. */
+  void send(VkCommandBuffer cmd, Image& i, VkFormat format, uint32_t side, const void* from, size_t bytes, uint32_t levels = 1) {
     const bool had = (bool)i;
-    if (!had) { ImageWish w; w.format = format, w.width = w.height = side, i = gpu.image(w); }
+    if (!had) { ImageWish w; w.format = format, w.width = w.height = side, w.levels = levels, i = gpu.image(w); }
     const Gpu::Sent s = gpu.sent((const uint8_t*)from, bytes);
-    const VkBufferImageCopy c{s.offset, 0, 0, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {}, {side, side, 1}};
-    gpu.turn(cmd, i.image, had ? READ : NEW, TAKES, LOOKS, 0, SENDS, VK_ACCESS_TRANSFER_WRITE_BIT), gpu.vk.CmdCopyBufferToImage(cmd, s.buffer, i.image, TAKES, 1, &c);
+    std::vector<VkBufferImageCopy> c;
+    VkDeviceSize at = s.offset;
+    for (uint32_t l = 0; l < levels; l++) c.push_back({at, 0, 0, {VK_IMAGE_ASPECT_COLOR_BIT, l, 0, 1}, {}, {side >> l, side >> l, 1}}), at += (VkDeviceSize)(side >> l) * (side >> l) * 4;
+    gpu.turn(cmd, i.image, had ? READ : NEW, TAKES, LOOKS, 0, SENDS, VK_ACCESS_TRANSFER_WRITE_BIT), gpu.vk.CmdCopyBufferToImage(cmd, s.buffer, i.image, TAKES, levels, c.data());
     gpu.turn(cmd, i.image, TAKES, READ, SENDS, VK_ACCESS_TRANSFER_WRITE_BIT, LOOKS, VK_ACCESS_SHADER_READ_BIT);
   }
 
@@ -262,14 +269,21 @@ struct Facets::Inside {
   Makers::Made begins(double land) {
     const auto f = flexenv::facts(land);
     const auto n = facetNet(land);
-    auto s = facetSky(land);
+    auto s = facetSky();
+    auto cut = facetCloth(CLOTH);
     auto c = cloudShade(land);
     const auto w = facetFalls(land);
-    if (!f || !n || !s || !c || !w) return {{}, 0, f.why + n.why + s.why + c.why + w.why};
+    if (!f || !n || !s || !c || !w || !cut) return {{}, 0, f.why + n.why + s.why + c.why + w.why + cut.why};
+    // (each smaller one is the mean of four pixels: far off all there is of a triangle is its tone, and then not that)
+    const auto shards = std::make_shared<std::vector<uint8_t>>(std::move(cut->data));
+    for (size_t side = CLOTH, from = 0; side > 1; from += side * side * 4, side /= 2) for (size_t y = 0; y < side; y += 2) for (size_t x = 0; x < side; x += 2) for (size_t e = 0; e < 4; e++) {
+      const uint8_t* p = shards->data() + from + (y * side + x) * 4 + e;
+      shards->push_back((uint8_t)((p[0] + p[4] + p[side * 4] + p[side * 4 + 4] + 2) / 4));
+    }
     const auto water = std::make_shared<std::vector<Tumble>>(w->tone.size() / 2);
     for (size_t i = 0; i < water->size(); i++) { Tumble& t = (*water)[i]; std::memcpy(t.at, &w->at[i * 3], 12), std::memcpy(t.mid, &w->mid[i * 3], 12), std::memcpy(t.way, &w->way[i * 3], 12), std::memcpy(t.down, &w->down[i * 2], 8), t.tone[0] = w->tone[i * 2], t.tone[1] = (uint8_t)(w->tone[i * 2 + 1] * 255), t.tone[2] = t.tone[3] = 0; }
     auto ways = std::make_shared<std::vector<Way>>(s->at.size() / 3);
-    for (size_t i = 0; i < ways->size(); i++) { Way& w = (*ways)[i]; std::memcpy(w.at, &s->at[i * 3], 12), std::memcpy(w.mid, &s->mid[i * 3], 12), w.tone[0] = s->tone[i * 2], w.tone[1] = s->tone[i * 2 + 1], w.tone[2] = w.tone[3] = 0; }
+    for (size_t i = 0; i < ways->size(); i++) std::memcpy((*ways)[i].at, &s->at[i * 3], 12), std::memcpy((*ways)[i].on, &s->on[i * 2], 8);
     const auto heaps = std::make_shared<std::vector<Puff>>();
     const auto turns = std::make_shared<std::vector<uint16_t>>();
     std::array<std::array<Puffed, 2>, HEAPS> where;
@@ -277,14 +291,14 @@ struct Facets::Inside {
       const auto g = facetCloud(h, 2 - l);
       if (!g) return {{}, 0, g.why};
       where[h][l] = {(uint32_t)heaps->size(), (uint32_t)turns->size(), (uint32_t)g->index.size()};
-      for (size_t i = 0; i < g->tone.size(); i++) { Puff p{}; std::memcpy(p.at, &g->at[i * 3], 12), std::memcpy(p.mid, &g->mid[i * 3], 12), std::memcpy(p.way, &g->way[i * 3], 12), p.tone[0] = g->tone[i], heaps->push_back(p); }
+      for (size_t i = 0; i < g->at.size(); i += 3) { Puff p; std::memcpy(p.at, &g->at[i], 12), std::memcpy(p.way, &g->way[i], 12), heaps->push_back(p); }
       turns->insert(turns->end(), g->index.begin(), g->index.end());
     }
-    return {[this, heaps, turns, where, water, each = w->each, f = *f, n = *n, ways, index = std::make_shared<std::vector<uint16_t>>(std::move(s->index)), c = std::make_shared<std::vector<uint8_t>>(std::move(*c))](VkCommandBuffer cmd) {
+    return {[this, shards, heaps, turns, where, water, each = w->each, f = *f, n = *n, ways, index = std::make_shared<std::vector<uint16_t>>(std::move(s->index)), c = std::make_shared<std::vector<uint8_t>>(std::move(*c))](VkCommandBuffer cmd) {
       facts = f, net = n, begun = true, domeCount = (uint32_t)index->size();
       dome = gpu.buffer(ways->size() * sizeof(Way), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT), domeIndex = gpu.buffer(index->size() * 2, VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT);
       gpu.put(cmd, dome.buffer, 0, ways->data(), ways->size() * sizeof(Way)), gpu.put(cmd, domeIndex.buffer, 0, index->data(), index->size() * 2);
-      send(cmd, clouds, VK_FORMAT_R8G8B8A8_UNORM, 256, c->data(), c->size());
+      send(cmd, clouds, VK_FORMAT_R8G8B8A8_UNORM, 256, c->data(), c->size()), send(cmd, cloth, VK_FORMAT_R8G8B8A8_UNORM, CLOTH, shards->data(), shards->size(), 1 + (uint32_t)std::log2(CLOTH));
       if (tumbled = each; !water->empty()) tumbles = gpu.buffer(water->size() * sizeof(Tumble), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT), gpu.put(cmd, tumbles.buffer, 0, water->data(), water->size() * sizeof(Tumble));
       mass.resize(256 * 256);
       for (size_t i = 0; i < mass.size(); i++) mass[i] = (*c)[i * 4];
@@ -350,12 +364,9 @@ struct Facets::Inside {
     const auto c = std::make_shared<std::vector<Point>>(t->at.size() / 3);
     for (size_t i = 0; i < c->size(); i++) {
       Point& p = (*c)[i];
-      std::memcpy(p.at, &t->at[i * 3], 12), std::memcpy(p.sway, &t->sway[i * 3], 3), std::memcpy(p.faces, &t->normal[i * 3], 6), std::memcpy(p.tint, &t->tint[i * 4], 4), p.sway[3] = 0, p.faces[3] = 0, p.mid[3] = 0;
-      for (size_t e = 0; e < 3; e++) p.mid[e] = half(t->mid[i * 3 + e]);
+      std::memcpy(p.at, &t->at[i * 3], 12), std::memcpy(p.sway, &t->sway[i * 3], 3), std::memcpy(p.faces, &t->normal[i * 3], 6), std::memcpy(p.tint, &t->tint[i * 4], 4), p.sway[3] = 0, p.faces[3] = 0;
     }
     const auto index = std::make_shared<std::vector<uint16_t>>(std::move(t->index));
-    // (only a first corner needs to know what light does to its triangle)
-    for (size_t i = 0; i < index->size(); i += 3) (*c)[(*index)[i]].sway[3] = 255;
     return {[this, sort, lod, c, index, paints = std::move(t->paints), wide = (float)t->wide, high = (float)t->high](VkCommandBuffer cmd) {
       Sort& s = *sorts[(size_t)sort];
       Shape& h = s.shapes[lod];
@@ -364,6 +375,7 @@ struct Facets::Inside {
       const auto [at, fresh] = coatsHad.try_emplace(paints, (uint32_t)coats.size() / 5);
       if (fresh) for (size_t i = 0; i < paints.size(); i += 4) coats.push_back({(float)paints[i], (float)paints[i + 1], (float)paints[i + 2], (float)paints[i + 3]});
       if (coats.size() > COATS * 5) coats.resize(COATS * 5), out.told.why = "there are more paints in this place than the look has room for";
+      for (size_t i = 0; i + 19 < paints.size(); i += 20) for (int q = 0; q < 4; q++) h.bare |= paints[i + (size_t)q * 4 + 3] < 1 ? 1u << q : 0;
       h.paints = at->second, coatsOld = ~0u, s.wide = std::max(s.wide, wide), s.high = std::max(s.high, high), s.known = true, stage.touch();
     }, c->size() * sizeof(Point) + index->size() * 2, {}};
   }
@@ -431,20 +443,21 @@ struct Facets::Inside {
     if (frame % 64) return;
     std::erase_if(beds, [&](const auto& b) { return b.second->used + 600 < frame; });
   }
-  /** Sends one of the lists of every sort to the card and draws it. */
-  void stood(VkCommandBuffer cmd, bool cast) {
+  /** Sends one of the lists of every sort to the card and draws it: with one pipeline what is whole at this time of the year, and with the other what sheds its leaves, for one that can leave out points is drawn slower. */
+  void stood(VkCommandBuffer cmd, bool cast, VkPipeline whole, VkPipeline thin) {
     size_t all = 0;
     uint32_t calls = 0;
     for (const auto& s : sorts) for (int l = 0; l < 4; l++) if (const auto& v = cast ? s->cast[l] : s->seen[l]; !v.empty() && s->shapes[l].count) all += v.size(), calls++;
     if (!all || !points.buffer()) return;
     const Gpu::Sent at = gpu.sent(all * sizeof(Stood)), c = gpu.sent(calls * sizeof(VkDrawIndexedIndirectCommand));
     auto* call = (VkDrawIndexedIndirectCommand*)c.at;
-    uint32_t from = 0, k = 0;
+    uint32_t from = 0, k = 0, many = 0;
     // (the finest first, for they are the nearest)
-    for (int l = 0; l < 4; l++) for (const auto& s : sorts) {
+    for (const bool sheds : {false, true}) for (int l = 0; l < 4; l++) for (const auto& s : sorts) {
       const auto& v = cast ? s->cast[l] : s->seen[l];
       const Shape& h = s->shapes[l];
-      if (v.empty() || !h.count) continue;
+      if (v.empty() || !h.count || shedding(h) != sheds) continue;
+      many += !sheds;
       std::memcpy(at.at + from * sizeof(Stood), v.data(), v.size() * sizeof(Stood));
       call[k++] = {h.count, (uint32_t)v.size(), h.index, (int32_t)h.first, from}, from += (uint32_t)v.size();
       if (!cast) out.told.triangles += h.count / 3 * (uint32_t)v.size();
@@ -452,11 +465,22 @@ struct Facets::Inside {
     const VkBuffer b[2] = {points.buffer(), at.buffer};
     const VkDeviceSize o[2] = {0, at.offset};
     gpu.vk.CmdBindVertexBuffers(cmd, 0, 2, b, o), gpu.vk.CmdBindIndexBuffer(cmd, sides.buffer(), 0, VK_INDEX_TYPE_UINT16);
-    if (gpu.host.features.multiDrawIndirect && gpu.host.features.drawIndirectFirstInstance) gpu.vk.CmdDrawIndexedIndirect(cmd, c.buffer, c.offset, k, sizeof(VkDrawIndexedIndirectCommand)), out.told.draws += !cast;
-    else for (uint32_t i = 0; i < k; i++) gpu.vk.CmdDrawIndexed(cmd, call[i].indexCount, call[i].instanceCount, call[i].firstIndex, call[i].vertexOffset, call[i].firstInstance), out.told.draws += !cast;
+    for (const auto& [pipe, begin, end] : {std::tuple{whole, 0u, many}, std::tuple{thin, many, k}}) {
+      if (begin == end) continue;
+      gpu.vk.CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
+      if (gpu.host.features.multiDrawIndirect && gpu.host.features.drawIndirectFirstInstance) gpu.vk.CmdDrawIndexedIndirect(cmd, c.buffer, c.offset + begin * sizeof(VkDrawIndexedIndirectCommand), end - begin, sizeof(VkDrawIndexedIndirectCommand)), out.told.draws += !cast;
+      else for (uint32_t i = begin; i < end; i++) gpu.vk.CmdDrawIndexed(cmd, call[i].indexCount, call[i].instanceCount, call[i].firstIndex, call[i].vertexOffset, call[i].firstInstance), out.told.draws += !cast;
+    }
   }
-  /** Whether any leaf falls or comes at this time of the year. */
-  bool falls() const { const double y = std::fmod(now->light.year + 3.5, 4.0); return !(y > 0.85 && y < 1.15); }
+  /** Whether something of a shape is not there at this time of the year, for the earliest of its kind or the latest (`yearOf` in `facet_texts.ts`). */
+  bool shedding(const Shape& h) const {
+    if (h.bare) for (const double early : {-0.13, 0.13}) {
+      const double y = std::fmod(now->light.year + 3.5 + early, 4.0), f = y - std::floor(y);
+      const int q = (int)y & 3;
+      if ((f < 0.68 && h.bare >> q & 1) || (f > 0.32 && h.bare >> ((q + 1) & 3) & 1)) return true;
+    }
+    return false;
+  }
   void shade(VkCommandBuffer cmd, int map) {
     if (!castPipe || !now) return;
     const Shade& to = stage.shade(map);
@@ -482,7 +506,7 @@ struct Facets::Inside {
     const VkDescriptorSet d[2] = {stage.set(), sets[stage.slot()]};
     gpu.vk.CmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, castPipes, 0, 2, d, 0, nullptr);
     gpu.vk.CmdPushConstants(cmd, castPipes, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, 64, &to.clip);
-    gpu.vk.CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, falls() ? castThinPipe : castPipe), stood(cmd, true);
+    stood(cmd, true, castPipe, castThinPipe);
   }
 
   // ---- which triangles are drawn --------------------------------------------------------------------------------------------
@@ -627,6 +651,7 @@ struct Facets::Inside {
   }
   void say() {
     const uint32_t s = stage.slot();
+    if (cloth && !(clothed >> s & 1)) gpu.bind(sets[s], 3, weave, cloth.view), clothed |= 1u << s;
     if (tintsOld >> s & 1) std::memcpy(tintsOf[s].memory.at, tints.data(), tints.size() * 16), tintsOld &= ~(1u << s);
     if (coatsOld >> s & 1 && !coats.empty()) std::memcpy(coatsOf[s].memory.at, coats.data(), coats.size() * 16), coatsOld &= ~(1u << s);
     const Told& t = now->told;
@@ -670,7 +695,7 @@ struct Facets::Inside {
     if (!corners.buffer()) return;
     bind(cmd);
     // (what stands there hides ground)
-    gpu.vk.CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, falls() ? thinPipe : thingPipe), stood(cmd, false);
+    stood(cmd, false, thingPipe, thinPipe);
     const VkBuffer from = corners.buffer();
     const VkDeviceSize zero = 0;
     gpu.vk.CmdBindVertexBuffers(cmd, 0, 1, &from, &zero), gpu.vk.CmdBindIndexBuffer(cmd, triangles.buffer(), 0, VK_INDEX_TYPE_UINT16);

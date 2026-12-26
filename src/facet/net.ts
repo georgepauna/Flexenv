@@ -16,6 +16,15 @@ export const STEEP = 1.3;
  * face to the eye, and would be a few large triangles among small ones.
  */
 export const steepOf = (s: number): number => lerp(STEEP, 0.3, smooth(4, 14, s));
+/**
+ * To the 1024th of a metre: two tiles have a point they share on two sums, and only what a card can add up without a rest is the same on both, or the sky shines through between them here and there.
+ */
+export const onGrid = (v: number): number => Math.round(v * 1024) / 1024;
+/**
+ * How much higher than the edge that it comes to lie on a point goes, in squares: the coarser tile beside it has no point there, and by a hair of that edge now the one and now the other would be left open.
+ * So the finer one, which is the nearer, covers it.
+ */
+export const LIFT = 0.001;
 /** No level is higher than this: which way a square is cut goes by those over it. */
 export const HIGHEST = 18;
 
@@ -51,7 +60,7 @@ export class Net {
     (this.level = level), (this.i0 = i0), (this.j0 = j0), (this.n = n);
     const seed = netSeed(land, 'facet points', level);
     (this.s = facetStep(land, level)), (this.cut = cutsOf(land, level, i0, j0, n, n));
-    for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) { const p = looseBy(seed, i0 + i, j0 + j); this.x.push(p[0] * this.s), this.z.push(p[1] * this.s); }
+    for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) { const p = looseBy(seed, i0 + i, j0 + j); this.x.push(onGrid(p[0] * this.s)), this.z.push(onGrid(p[1] * this.s)); }
   }
   /** The three points of the triangle `t` (0 or 1) of a square, seen from above the way the clock does not go. */
   corners(i: number, j: number, t: number): Three {
@@ -90,16 +99,4 @@ function cutsOf(land: Land, level: number, i0: number, j0: number, ni: number, n
     out[k] = (d[0] - a[0]) * (d[0] - a[0]) + (d[1] - a[1]) * (d[1] - a[1]) < (c[0] - b[0]) * (c[0] - b[0]) + (c[1] - b[1]) * (c[1] - b[1]) ? 1 : 0;
   }
   return out;
-}
-/** Gives every triangle a first corner that is no other's: the corners of a mesh and three a triangle in, the points it stands for (some twice) and the triangles in their new numbers out. The first of a triangle's new three is its own. */
-export function ownCorners(points: number, index: readonly number[]): { from: number[]; index: number[] } {
-  const from = Array.from({ length: points }, (_, i) => i), out: number[] = [], taken = new Uint8Array(points);
-  for (let t = 0; t < index.length; t += 3) {
-    let e = 0, first: number;
-    while (e < 3 && taken[index[t + e]]) e++;
-    if (e < 3) (first = index[t + e]), (taken[first] = 1);
-    else (e = 0), (first = from.length), from.push(index[t]);
-    out.push(first, index[t + ((e + 1) % 3)], index[t + ((e + 2) % 3)]);
-  }
-  return { from, index: out };
 }

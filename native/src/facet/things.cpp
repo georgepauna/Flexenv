@@ -6,7 +6,6 @@
 #include "../mesh/build.h"
 #include "../rng.h"
 #include "../scatter/index.h"
-#include "net.h"
 
 namespace env::facet {
 namespace {
@@ -36,34 +35,23 @@ void paintInto(Doubles& to, const Paint& p) {
   for (int e = 0; e < 3; e++) to.push_back(clamp(other[e] / max(own[e], 1e-3), by * 0.78, by * 1.28));
   to.push_back(p.kind == "leaf" ? 1 : p.kind == "glow" ? 2 : p.kind == "ice" || p.kind == "glass" ? 3 : 0);
 }
-/** Triangles as they come, before each has a corner of its own. */
+/** Corners as they come: where they are, how they sway, the sum of how their triangles face and are tinted, and by which of the paints. */
 struct Heap {
   Floats at, sway;
-  List<int> index;
-  struct Face { P3 way, tint; int paint = 0; };
-  List<Face> faces;
+  List<P3> way, tint;
+  List<int> times, paint, index;
 };
 ThingFacets told(const Heap& h, Doubles paints) {
   ThingFacets o;
-  o.paints = std::move(paints);
-  const Owned own = ownCorners(static_cast<int>(h.at.size() / 3), h.index);
-  const std::size_t n = own.from.size();
-  o.mid.resize(n * 3), o.normal.resize(n * 3), o.tint.resize(n * 4);
-  for (const int f : own.from) {
-    for (int e = 0; e < 3; e++) o.at.push_back(h.at[f * 3 + e]);
-    o.sway.push_back(byte(h.sway[f * 3] / SWAYS)), o.sway.push_back(byte(h.sway[f * 3 + 1] * 4)), o.sway.push_back(byte(h.sway[f * 3 + 2]));
-    o.wide = max(o.wide, sqrt(h.at[f * 3] * h.at[f * 3] + h.at[f * 3 + 2] * h.at[f * 3 + 2])), o.high = max(o.high, h.at[f * 3 + 1]);
+  o.paints = std::move(paints), o.at = h.at;
+  for (std::size_t v = 0; v < h.paint.size(); v++) {
+    const P3 way = mesh::unit(h.way[v]);
+    o.sway.push_back(byte(h.sway[v * 3] / SWAYS)), o.sway.push_back(byte(h.sway[v * 3 + 1] * 4)), o.sway.push_back(byte(h.sway[v * 3 + 2]));
+    for (int e = 0; e < 3; e++) o.normal.push_back(short_(way[e])), o.tint.push_back(byte(h.tint[v][e] / h.times[v] * 128 / 255));
+    o.tint.push_back(static_cast<uint8_t>(h.paint[v]));
+    o.wide = max(o.wide, sqrt(h.at[v * 3] * h.at[v * 3] + h.at[v * 3 + 2] * h.at[v * 3 + 2])), o.high = max(o.high, h.at[v * 3 + 1]);
   }
-  for (std::size_t t = 0; t < h.faces.size(); t++) {
-    const Heap::Face& f = h.faces[t];
-    const int v = own.index[t * 3];
-    for (int e = 0; e < 3; e++) {
-      const int a = own.index[t * 3], b = own.index[t * 3 + 1], c = own.index[t * 3 + 2];
-      o.mid[v * 3 + e] = (o.at[a * 3 + e] + o.at[b * 3 + e] + o.at[c * 3 + e]) / 3 - o.at[v * 3 + e], o.normal[v * 3 + e] = short_(f.way[e]), o.tint[v * 4 + e] = byte(f.tint[e] * 128 / 255);
-    }
-    o.tint[v * 4 + 3] = static_cast<uint8_t>(f.paint);
-  }
-  for (const int i : own.index) o.index.push_back(static_cast<uint16_t>(i));
+  for (const int i : h.index) o.index.push_back(static_cast<uint16_t>(i));
   return o;
 }
 }  // namespace
@@ -71,7 +59,7 @@ ThingFacets told(const Heap& h, Doubles paints) {
 ThingFacets thingFacets(const Mesh& mesh) {
   Heap h;
   Doubles paints;
-  std::map<std::array<double, 6>, int> had;
+  std::map<std::array<double, 8>, int> had;
   for (const auto& [name, p] : mesh.paints) {
     const int own = static_cast<int>(paints.size()) / MANY;
     int bole = -1;
@@ -81,22 +69,30 @@ ThingFacets thingFacets(const Mesh& mesh) {
       if (!b) continue;
       const int many = static_cast<int>(b->index ? b->index->size() : b->position.size() / 3);
       for (int t = 0; t < many; t += 3) {
-        Heap::Face f{.way = {}, .tint = {}, .paint = own};
         bool stalk = p.turns.has_value();
-        std::array<int, 3> c{};
-        for (int e = 0; e < 3; e++) {
-          const int v = b->index ? static_cast<int>((*b->index)[t + e]) : t + e;
-          std::array<double, 6> k{};
-          for (int q = 0; q < 3; q++) k[q] = b->position[v * 3 + q], k[q + 3] = b->sway ? double((*b->sway)[v * 3 + q]) : 0, f.way[q] += b->normal[v * 3 + q], f.tint[q] += b->color[v * 3 + q] / 3;
-          const auto [it, fresh] = had.try_emplace(k, static_cast<int>(h.at.size() / 3));
-          if (fresh) for (int q = 0; q < 3; q++) h.at.push_back(k[q]), h.sway.push_back(k[q + 3]);
-          c[e] = it->second, stalk = stalk && b->uv[v * 2] == AT_STALK[0] && b->uv[v * 2 + 1] == AT_STALK[1];
-        }
-        if (c[0] == c[1] || c[1] == c[2] || c[2] == c[0]) continue;
+        std::array<int, 3> from{}, c{};
+        for (int e = 0; e < 3; e++) from[e] = b->index ? static_cast<int>((*b->index)[t + e]) : t + e, stalk = stalk && b->uv[from[e] * 2] == AT_STALK[0] && b->uv[from[e] * 2 + 1] == AT_STALK[1];
         // (from afar the wood is laid in with the leaves, and does not turn with them)
         if (stalk && bole < 0) { Paint wood; wood.color = p.color, wood.kind = "matte", bole = static_cast<int>(paints.size()) / MANY, paintInto(paints, wood); }
-        if (stalk) f.paint = bole;
-        f.way = mesh::unit(f.way), append(h.index, c), h.faces.push_back(f);
+        const auto place = [&](int v) { return P3{b->position[v * 3], b->position[v * 3 + 1], b->position[v * 3 + 2]}; };
+        if (place(from[0]) == place(from[1]) || place(from[1]) == place(from[2]) || place(from[2]) == place(from[0])) continue;
+        for (int e = 0; e < 3; e++) {
+          const int v = from[e];
+          const P3 way{b->normal[v * 3], b->normal[v * 3 + 1], b->normal[v * 3 + 2]};
+          std::array<double, 8> k{0, 0, 0, 0, 0, 0, double(stalk ? bole : own), 0};
+          for (int q = 0; q < 3; q++) k[q] = b->position[v * 3 + q], k[q + 3] = b->sway ? double((*b->sway)[v * 3 + q]) : 0;
+          // (the two sides of a leaf are two corners in one place)
+          const auto add = [&] {
+            const auto [it, fresh] = had.try_emplace(k, static_cast<int>(h.paint.size()));
+            if (fresh) { for (int q = 0; q < 3; q++) h.at.push_back(k[q]), h.sway.push_back(k[q + 3]); h.way.push_back({}), h.tint.push_back({}), h.times.push_back(0), h.paint.push_back(stalk ? bole : own); }
+            return it->second;
+          };
+          int at = add();
+          if (const P3& sum = h.way[at]; sum[0] * way[0] + sum[1] * way[1] + sum[2] * way[2] < 0) k[7] = 1, at = add();
+          for (int q = 0; q < 3; q++) h.way[at][q] += way[q], h.tint[at][q] += b->color[v * 3 + q];
+          h.times[at]++, c[e] = at;
+        }
+        append(h.index, c);
       }
     }
   }
@@ -149,7 +145,7 @@ ThingFacets farFacets(const Mesh& mesh, uint32_t seed) {
   // (what sits wide on the ground has a flat foot, as a clump of box does, and no point to stand on; and what is wide at the top is flatter there)
   const bool flat = low < 0.1 * high && wide[2] > 0.6 * wide[0];
   ring[0][1] = flat ? low : lerp(low, high, AT[0]), ring[1][1] = lerp(low, high, lerp(AT[1], 0.86, clamp((wide[3] / max(wide[1], 1e-6) - 0.3) / 0.4)));
-  const auto put = [&](double x, double y, double z) { append(h.at, P3{x, y, z}), append(h.sway, P3{bends * (y / high) * (y / high), 0, 0.5}); };
+  const auto put = [&](double x, double y, double z) { append(h.at, P3{x, y, z}), append(h.sway, P3{bends * (y / high) * (y / high), 0, 0.5}), h.way.push_back({}), h.tint.push_back({}), h.times.push_back(0), h.paint.push_back(0); };
   for (int r = 0; r < 2; r++) for (int i = 0; i < SIDES; i++) {
     const double a = (i + r * 0.5 + (roll2(seed, i, r) - 0.5) * 0.6) / SIDES * TAU, k = wide[r] * (0.85 + 0.3 * roll2(seed, i, r + 2));
     put(ring[r][0] + cos(a) * k, ring[r][1] + (flat && !r ? 0 : (roll2(seed, i, r + 4) - 0.5) * 0.16 * (high - low)), ring[r][2] + sin(a) * k);
@@ -160,8 +156,8 @@ ThingFacets farFacets(const Mesh& mesh, uint32_t seed) {
   const auto tri = [&](int a, int b, int c, double light) {
     P3 p{}, q{};
     for (int e = 0; e < 3; e++) p[e] = h.at[b * 3 + e] - h.at[a * 3 + e], q[e] = h.at[c * 3 + e] - h.at[a * 3 + e];
-    const double k = light * lerp(0.9, 1.1, roll2(seed, static_cast<int>(h.faces.size()), 9));
-    h.faces.push_back({.way = mesh::unit(mesh::cross(p, q)), .tint = {tint[0] * k, tint[1] * k, tint[2] * k}, .paint = 0}), append(h.index, std::array{a, b, c});
+    const P3 way = mesh::unit(mesh::cross(p, q));
+    for (const int v : {a, b, c}) { for (int e = 0; e < 3; e++) h.way[v][e] += way[e], h.tint[v][e] += tint[e] * light; h.times[v]++, h.index.push_back(v); }
   };
   for (int i = 0; i < SIDES; i++) {
     const int n = (i + 1) % SIDES;

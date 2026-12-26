@@ -403,16 +403,16 @@ struct Finishing {
 struct FacetNet { double side = 0, block = 0, step = 0, finest = 0, highest = 0; };
 /** A tile of it for the card. The numbers at its corners are told in `GroundFacets` (src/facet/ground.h). */
 struct FacetGround {
-  std::vector<float> at, to, mid, over;
+  std::vector<float> at, to;
   std::vector<int16_t> normal;
-  std::vector<uint8_t> grid, kind, lies, lands;
+  std::vector<uint8_t> grid, kind, other, lies, lands;
   std::vector<uint16_t> index;
   std::vector<double> blocks;
   double low = 0, high = 0;
 };
 /** A plant or a rock of triangles, told in `ThingFacets` (src/facet/things.h). */
 struct FacetThing {
-  std::vector<float> at, mid;
+  std::vector<float> at;
   std::vector<uint8_t> sway;
   std::vector<int16_t> normal;
   std::vector<uint8_t> tint;
@@ -428,9 +428,9 @@ struct FacetPlot {
   std::vector<float> at, turn, scale, lean, tint, about;
 };
 /** Its sky: ways from the eye and not places, told in `SkyFacets` (src/facet/dome.h). */
-struct FacetSky { std::vector<float> at, mid; std::vector<uint8_t> tone; std::vector<uint16_t> index; };
+struct FacetSky { std::vector<float> at, on; std::vector<uint16_t> index; };
 /** A heap of cloud, told in `CloudFacets` (src/facet/clouds.h). */
-struct FacetCloud { std::vector<float> at, mid, way; std::vector<uint8_t> tone; std::vector<uint16_t> index; };
+struct FacetCloud { std::vector<float> at, way; std::vector<uint16_t> index; };
 
 // ---- what a body meets -----------------------------------------------------------------------------------
 /** The water at a place. `kind`: `sea`, `lake`, `river` or `pool`; `of`: whose it is; `liquid`: what it is of. `depth` is from its level down to the bed, `flow` how it runs in plan, m/s, and `ice` how thick ice lies on it, metres: 0.1 bears a body, 0.4 a cart. */
@@ -543,9 +543,12 @@ Answer<bool> isFacets(double place, const std::string& look);
 Answer<FacetNet> facetNet(double place);
 /** A tile of its ground, of any level from `finest` on and anywhere: past the place's edge the country goes on. */
 Answer<FacetGround> facetGround(double place, const Tile& tile);
-Answer<FacetSky> facetSky(double place);
+Answer<FacetSky> facetSky();
+/** The cloth of small triangles that lies over all of it, told in `ShardCloth` (src/facet/shards.h): four bytes a pixel, `side` of them a row; and how many ways between two of its points it is wide, and how many of those its last two numbers reach. */
+struct FacetCloth { std::vector<uint8_t> data; double side = 0, wide = 0, reach = 0; };
+Answer<FacetCloth> facetCloth(double side);
 /** The water of the same tile, told in `WaterFacets` (src/facet/water.h): no vertices where there is none. */
-struct FacetWater { std::vector<float> at, to, mid, over, depth, flow; std::vector<uint8_t> grid, kind, around, trees; std::vector<uint16_t> index; std::vector<double> blocks; double low = 0, high = 0; };
+struct FacetWater { std::vector<float> at, to, depth, flow; std::vector<uint8_t> grid, kind, around, trees; std::vector<uint16_t> index; std::vector<double> blocks; double low = 0, high = 0; };
 Answer<FacetWater> facetWater(double place, const Tile& tile);
 /** What comes down where its rivers fall, all of it, told in `FallFacets` (src/facet/falls.h): every three corners are a triangle. */
 struct FacetFalls { std::vector<float> at, mid, way, down; std::vector<uint8_t> tone; std::vector<double> each; };
@@ -608,7 +611,7 @@ FLEXENV_JSON(Weather) FLEXENV_JSON(StateWind) FLEXENV_JSON(State) FLEXENV_JSON(B
 FLEXENV_JSON(Over) FLEXENV_JSON(Chosen) FLEXENV_JSON(Ground) FLEXENV_JSON(Sheet) FLEXENV_JSON(Sheets) FLEXENV_JSON(Surface) FLEXENV_JSON(Eye) FLEXENV_JSON(Light)
 FLEXENV_JSON(Told) FLEXENV_JSON(Body) FLEXENV_JSON(Overhead) FLEXENV_JSON(Moment) FLEXENV_JSON(Finishing) FLEXENV_JSON(Water) FLEXENV_JSON(GroundGrid) FLEXENV_JSON(Floor) FLEXENV_JSON(Collider) FLEXENV_JSON(Ledge)
 FLEXENV_JSON(Bounds) FLEXENV_JSON(Mark) FLEXENV_JSON(Gate) FLEXENV_JSON(Parcel) FLEXENV_JSON(MapRiver) FLEXENV_JSON(MapLake) FLEXENV_JSON(Crossing) FLEXENV_JSON(GameData)
-FLEXENV_JSON(Standing) FLEXENV_JSON(FacetNet) FLEXENV_JSON(FacetGround) FLEXENV_JSON(FacetSky) FLEXENV_JSON(FacetCloud) FLEXENV_JSON(FacetWater) FLEXENV_JSON(FacetFalls) FLEXENV_JSON(FacetThing) FLEXENV_JSON(FacetPlot)
+FLEXENV_JSON(Standing) FLEXENV_JSON(FacetNet) FLEXENV_JSON(FacetGround) FLEXENV_JSON(FacetSky) FLEXENV_JSON(FacetCloud) FLEXENV_JSON(FacetCloth) FLEXENV_JSON(FacetWater) FLEXENV_JSON(FacetFalls) FLEXENV_JSON(FacetThing) FLEXENV_JSON(FacetPlot)
 #undef FLEXENV_JSON
 
 /** Makes the library ready, which the first call does otherwise: some hundredths of a second. */

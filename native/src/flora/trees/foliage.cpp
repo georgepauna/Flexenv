@@ -55,18 +55,15 @@ void foliage(const Tree& t, Sink& leaf, const Foliage& o) {
     using Three = std::array<int, 3>;
     const bool sharp = look.leaves == "shards", flat = sharp || look.leaves == "facets";
     const auto tint = [&](double h, double up, double by = 1) { return times(lights(h, up, by), dim); };
-    if (sharp && !is.tiers && !is.column && !(lod == 2 && p.flat < 0.3)) {
-      // (a dim heart, that no sky shows through)
-      const List<Lobe> heart = lod == 2 ? masses(t, is.weeps ? 1 : 2) : bulks;
-      for (int i = 0; i < static_cast<int>(heart.size()); i++) lump(t, to, heart[i], 0, {.rough = 0.2, .under = 0.66, .grow = 0.84, .tint = [&](const P3& w, const P3& at) { return tint((at[1] - t.clear) / (t.height - t.clear), w[1] - 0.5, 0.8); }, .seed = hash(t.seed, "heart" + std::to_string(i))});
-      shards(t, to, bulks, {.most = Three{1430, 300, 30}[lod], .size = std::array{0.5, 1.05, 2.0}[lod], .fill = std::array{1.5, 1.45, 1.6}[lod], .reach = std::array{1.4, 1.08, 1.0}[lod], .tint = [&](const P3& w, const P3& at, int i, double tone) { return tint((at[1] - t.clear) / (t.height - t.clear), w[1], (0.8 + 0.4 * tone) * (1 - 0.35 * shut(bulks[i], at))); }});
+    if (sharp && !is.tiers && !is.column && !is.plates) {
+      hull(t, to, bulks, {.cuts = 3 - lod, .rough = std::array{0.085, 0.11, 0.1}[lod], .leaves = Three{110, 34, 0}[lod], .leaf = t.crown * (lod ? 0.2 : 0.14), .tint = [&](const P3& w, const P3& at) { return tint((at[1] - t.clear) / (t.height - t.clear), w[1]); }});
     } else if (is.tiers && sharp) skirts(t, to, {.sides = Three{14, 10, 6}[lod], .grow = grow, .wave = 0, .tint = [&](double h, int i) { return tint(h, std::array{-1.2, -0.5, 0.4, 1.0}[i]); }, .many = Three{7, 5, 3}[lod], .droop = 0.12 + p.hangs * 0.14, .plain = lod == 2, .star = lod == 2 ? 0 : 0.2});
     else if (is.tiers) skirts(t, to, {.sides = (flat ? Three{8, 6, 5} : Three{22, 12, 6})[lod], .grow = grow, .wave = flat ? 0.12 : 0.06, .tint = [&](double h, int i) { return tint(h, std::array{-1.2, -0.5, 0.4, 1.0}[i]); }, .many = lod == 2 ? 4 : 5, .droop = 0.12 + p.hangs * 0.14, .plain = lod == 2});
     else if (is.column) flame(t, to, {.sides = (flat ? Three{8, 6, 5} : Three{18, 10, 5})[lod], .rings = (flat ? Three{6, 5, 4} : Three{14, 8, 4})[lod], .grow = grow, .rough = flat ? 0.2 : 0.18, .tint = [&](double h, const P3& out) { return tint(h, out[1]); }});
     else for (int i = 0; i < static_cast<int>(bulks.size()); i++) {
       const Lobe& l = bulks[i];
       const auto own = [&](const P3& w, const P3& at) { return tint((at[1] - t.clear) / (t.height - t.clear), w[1], (0.93 + 0.14 * roll2(t.seed, i, 61)) * (1 - 0.4 * shut(l, at))); };
-      lump(t, to, l, lod == 2 ? 0 : flat || lod || bulks.size() > 12 ? 1 : 2, {.rough = flat ? 0.3 : lod == 2 ? 0.16 : 0.07, .under = 0.72, .grow = grow, .tint = own, .seed = hash(t.seed, "mass" + std::to_string(i))});
+      lump(t, to, l, lod == 2 || (sharp && lod && bulks.size() > 6) ? 0 : flat || lod || bulks.size() > 12 ? 1 : 2, {.rough = flat ? 0.3 : lod == 2 ? 0.16 : 0.07, .under = 0.72, .grow = grow, .tint = own, .seed = hash(t.seed, "mass" + std::to_string(i))});
     }
   };
   if (o.picture && lod == 2) {

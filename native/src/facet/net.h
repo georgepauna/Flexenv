@@ -16,6 +16,13 @@ inline constexpr double STEEP = 1.3;
  * face to the eye, and would be a few large triangles among small ones.
  */
 inline double steepOf(double s) { return lerp(STEEP, 0.3, smooth(4, 14, s)); }
+/** To the 1024th of a metre: two tiles have a point they share on two sums, and only what a card can add up without a rest is the same on both, or the sky shines through between them here and there. */
+inline double onGrid(double v) { return round(v * 1024) / 1024; }
+/**
+ * How much higher than the edge that it comes to lie on a point goes, in squares: the coarser tile beside it has no point there, and by a hair of that edge now the one and now the other would be left open.
+ * So the finer one, which is the nearer, covers it.
+ */
+inline constexpr double LIFT = 0.001;
 /** No level is higher than this: which way a square is cut goes by those over it. */
 inline constexpr int HIGHEST = 18;
 
@@ -43,8 +50,5 @@ struct Net {
   std::array<int, 2> between(const Net& up, int i, int j) const;
 };
 Net netOf(const Land& land, int level, int i0, int j0, int n);
-/** Gives every triangle a first corner that is no other's: the corners of a mesh and three a triangle in, the points it stands for (some twice) and the triangles in their new numbers out. The first of a triangle's new three is its own. */
-struct Owned { List<int> from, index; };
-Owned ownCorners(int points, const List<int>& index);
 
 }  // namespace env::facet

@@ -1,5 +1,6 @@
 #include "../../facet/clouds.h"
 #include "../../facet/dome.h"
+#include "../../facet/shards.h"
 #include "../../facet/things.h"
 #include "../../flora/index.h"
 #include "../../rng.h"
@@ -9,7 +10,8 @@
 namespace env::test {
 Given make_facets(const Asked& q) {
   const Str of = q.get<Str>("of");
-  if (of == "sky") return apart(facet::skyFacets(static_cast<uint32_t>(q.get<int>("seed"))));
+  if (of == "sky") return apart(facet::skyFacets());
+  if (of == "cloth") return apart(facet::shardCloth(q.get<int>("side")));
   if (of == "cloud") return apart(facet::cloudFacets(q.get<int>("which"), q.get<int>("cuts")));
   const int variant = q.get<int>("variant"), lod = q.get<int>("lod");
   const Str id = q.get<Str>("id");

@@ -1473,7 +1473,7 @@ How a place is drawn; every number is a slider (`look: { id, set }`). The land i
 | Ink: `ink` | A hand-inked comic, as Flexoid draws its people: heavy outlines, hatched shade, flat colour | clumps | spikes | ink | cel, 3 steps | 3 |
 | Cartoon: `toon` | Round crowns, fat trunks, bright colour in two or three steps of light | blobs | spikes | flat | cel, 2 steps | 1.2 |
 | Low poly: `lowpoly` | Flat facets and few colours, each with an edge to it | facets | spikes | flat | soft | none |
-| Faceted: `faceted` | Everything from triangles large enough to be seen, each a flat patch of a tone of its own, in light as it is | shards | spikes | flat | real | none |
+| Faceted: `faceted` | Everything from small triangles that can be seen, each a brushed patch of a tone of its own, in light as it is | shards | spikes | flat | real | none |
 
 ## Weathers
 

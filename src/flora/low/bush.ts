@@ -302,31 +302,10 @@ function tub(k: Kit, out: Sink, b: Bush, c: Clump, v: number, i: number): void {
   skin(out, [[-0.8, 0.82], [0.3, 1], [1, 0]].map(([q, r], j) => hoop([x, Math.max(-0.03, y + h * q), z], 4, (e) => c.size[0] * r * 1.15 * off(j, e)).map((p): P3 => { const a = i * 0.9, d = add(p, c.at, -1); return [x + d[0] * cos(a) - d[2] * sin(a), p[1], z + d[0] * sin(a) + d[2] * cos(a)]; })), { round: true, tint: (j) => grey(v * lerp(0.74, 1.14, smooth(-0.1, 0.9, (y + h * [-0.8, 0.3, 1][j]) / b.plant.height)) * [0.84, 0.98, 1.05][j]), moves: (j) => [swayAt(b, Math.max(0, y + h * (j - 1))), 0.01, roll2(k.seed, i, 48)] });
 }
 /** The same bush as round masses: what of one lies within another is left out. */
-/** A mass in loose shards: leaves of one flat piece each round a dim heart, so that its outline is ragged and one sees into it. */
-function ragged(k: Kit, b: Bush, leaves: Sink, c: Clump, i: number, all: Clump[]): void {
-  const [x, y, z] = c.size, H = b.plant.height, light = (p: P3, n: P3): number => lerp(0.62, 1.12, smooth(-0.1, 0.9, p[1] / H)) * lerp(0.74, 1.05, smooth(-0.9, 0.5, n[1])), olive = (v: number): P3 => [v * 1.12, v * 0.94, v];
-  const moved = roll2(k.seed, i, 48), big = Math.max(k.at(0.2, 0.34, 0), pow(x * y * z, 1 / 3) * k.at(0.34, 0.5, 0)), many = Math.min(k.at(90, 26, 0), Math.round((14 * (x * z + x * y + z * y)) / 3 / (big * big)));
-  mass(leaves, c.at, [x * 0.8, 0, 0], [0, y * 0.8, 0], [0, 0, z * 0.8], 0, { tint: (p, n) => olive(light(p, n) * 0.6), moves: (p) => [swayAt(b, Math.max(0, p[1])), 0.01, moved] });
-  const r = stream(k.seed, `shards/${i}`), turn = r() * TAU;
-  for (let q = 0; q < many; q++) {
-    const h = 1 - (2 * (q + r())) / many, a = turn + q * GOLD, s = Math.sqrt(1 - h * h), w: P3 = [cos(a) * s, h, sin(a) * s], off = 0.88 + 0.2 * r(), at: P3 = [c.at[0] + w[0] * x * off, c.at[1] + w[1] * y * off, c.at[2] + w[2] * z * off], spin = r() * TAU, by = [r(), r(), r(), r(), r(), r(), r(), r()];
-    if (at[1] < 0 || all.some((d) => { if (d === c || d.to) return false; const e: P3 = [(at[0] - d.at[0]) / d.size[0], (at[1] - d.at[1]) / d.size[1], (at[2] - d.at[2]) / d.size[2]]; return dot(e, e) < 0.6; })) continue;
-    const out = unit([w[0] / x, w[1] / y, w[2] / z]), u = square(out), v = cross(out, u), p = [0, 1, 2].map((e): P3 => {
-      const g = spin + (e / 3) * TAU + (by[e] - 0.5) * 0.9, d = big * (0.7 + 0.5 * by[6]) * (0.75 + 0.5 * by[e + 3]);
-      const t = add(add(add(at, u, cos(g) * d), v, sin(g) * d), out, big * ((e ? -0.12 : 0.5) + (by[e] - 0.5) * 0.4)), n: P3 = [(t[0] - c.at[0]) / x, (t[1] - c.at[1]) / y, (t[2] - c.at[2]) / z], off = Math.sqrt(dot(n, n));
-      // (none stands out of its mass by more than a little, or a bush would be another size in every look)
-      return off > 1.05 ? add(c.at, add(t, c.at, -1), 1.05 / off) : t;
-    });
-    const face = unit(add(out, unit(cross(add(p[1], p[0], -1), add(p[2], p[0], -1))), 0.8)), tint = olive(light(at, out) * (0.8 + 0.4 * by[7])), first = leaves.count;
-    p.forEach((v3, e) => leaves.vertex([v3[0], Math.max(v3[1], -0.02), v3[2]], face, [v3[0] + v3[2], v3[1]], tint, [swayAt(b, Math.max(0, v3[1])), e ? 0.02 : 0.05, moved]));
-    leaves.tri(first, first + 1, first + 2);
-  }
-}
 function drawMasses(k: Kit, b: Bush, leaves: Sink, list: Clump[], cuts: (i: number) => number, rough: number, all = list): void {
-  const lumps = noise3(hash(k.seed, 'mass')), sharp = k.look.facet;
+  const lumps = noise3(hash(k.seed, 'mass')), sharp = k.look.facet, cut = k.look.leaves === 'shards';
   list.forEach((c, i) => {
     const v = 0.96 + 0.08 * roll2(k.seed, i, 47), f = 1.9 + 0.2 * i, from = leaves.idx.length;
-    if (k.look.leaves === 'shards' && !c.to && k.lod < 2) return ragged(k, b, leaves, c, i, all);
     if (k.lod === 2 && !c.to) return tub(k, leaves, b, c, v, i);
     if (c.to) {
       const rows = k.at(sharp ? 6 : 9, 4, 2), sides = k.at(sharp ? 7 : 12, 6, 4), torn = rough * (c.bow ? 4 : 1.5);
@@ -338,7 +317,8 @@ function drawMasses(k: Kit, b: Bush, leaves: Sink, list: Clump[], cuts: (i: numb
         });
       }), { round: true, uv: (j, q) => [(q / sides) * TAU * c.size[0], (j / rows) * c.size[1]], tint: (j) => grey(v * lerp(0.62, 1.12, j / rows)), moves: (j) => [swayAt(b, (j / rows) * c.size[1]), 0.01, roll2(k.seed, i, 48)] });
     }
-    mass(leaves, c.at, [c.size[0], 0, 0], [0, c.size[1], 0], [0, 0, c.size[2]], cuts(i), { lump: (w) => 1 + rough * lumps(w[0] * f + i * 3.3, w[1] * f, w[2] * f), tint: (p, n) => grey(v * lerp(sharp ? 0.6 : 0.62, 1.12, smooth(-0.1, 0.9, p[1] / b.plant.height)) * lerp(0.74, 1.05, smooth(-0.9, 0.5, n[1]))), moves: (p) => [swayAt(b, Math.max(0, p[1])), 0.01, roll2(k.seed, i, 48)] });
+    // (crumpled, where all the light on it goes by how it lies)
+    mass(leaves, c.at, [c.size[0], 0, 0], [0, c.size[1], 0], [0, 0, c.size[2]], cut ? (k.lod || all.length > 3 ? 1 : 2) : cuts(i), { lump: (w) => 1 + rough * lumps(w[0] * f + i * 3.3, w[1] * f, w[2] * f) + (cut ? 0.12 * lumps(w[0] * 5.3 + i * 7.1, w[1] * 5.3, w[2] * 5.3) : 0), tint: (p, n) => grey(v * lerp(sharp ? 0.6 : 0.62, 1.12, smooth(-0.1, 0.9, p[1] / b.plant.height)) * lerp(0.74, 1.05, smooth(-0.9, 0.5, n[1]))), moves: (p) => [swayAt(b, Math.max(0, p[1])), 0.01, roll2(k.seed, i, 48)] });
     const kept = leaves.idx.splice(from), within = (q: number): boolean => {
       const x = leaves.pos[q * 3], y = leaves.pos[q * 3 + 1], z = leaves.pos[q * 3 + 2];
       return y < -0.05 || all.some((d) => d !== c && !d.to && ((x - d.at[0]) * (x - d.at[0])) / (d.size[0] * d.size[0]) + ((y - d.at[1]) * (y - d.at[1])) / (d.size[1] * d.size[1]) + ((z - d.at[2]) * (z - d.at[2])) / (d.size[2] * d.size[2]) < 0.8);
@@ -430,13 +410,14 @@ const shrub: Grower = {
     else drawMasses(k, b, leaves, list, fine, rough);
     // (what is white in May and black in September is not drawn where one tint has to do for all the year)
     if (f && !bloom && (!lod || !f.turns || p.head)) {
-      const many = Math.round(k.at(Math.min(k.s.p.head ? 20 : 34, f.many * 0.42), p.head ? 6 : 8, 0)), size = f.size * (f.berry ? 2.4 : 0.42) * (lod && !p.head ? 1.7 : 1);
+      // (on a crumpled skin a round button is a ball that somebody threw there: twice as many small splinters)
+      const cut = look.leaves === 'shards' && !p.head && !f.umbel, many = Math.round(k.at(Math.min(k.s.p.head ? 20 : 34, f.many * 0.42), p.head ? 6 : 8, 0)) * (cut ? 2 : 1), size = f.size * (f.berry ? 2.4 : 0.42) * (lod && !p.head ? 1.7 : 1) * (cut ? 0.66 : 1);
       upon(list, hash(k.seed, 'flowers'), many, f.low ?? -0.1).forEach(({ at, out }, i) => {
         const z = size * (0.75 + 0.5 * roll2(k.seed, i, 58)), v = grey(1.05);
         flowers!.moves = [swayAt(b, at[1]), 0, roll2(k.seed, i, 57)], (flowers!.tint = v);
         if (p.head) { const d = unit(add(out, UP, 0.9)), l = b.plant.height * p.head * lerp(0.75, 1.15, roll2(k.seed, i, 59)); leaves.moves = flowers!.moves, leaves.tube([add(at, d, -l * 0.1), add(at, d, l * 0.38)], [0.012, 0.012], 3), flowers!.tube([add(at, d, l * 0.35), add(at, d, l * 0.55), add(at, d, l)], [0.01, l * 0.13, 0], lod ? 3 : 5, undefined, (q) => grey(1 + 0.1 * q)); }
         else if (f.umbel) button(flowers!, at, unit(add(UP, out, 0.6)), z * 2, lod ? 5 : 8, 0.28, grey(0.84));
-        else button(flowers!, at, out, z, lod ? 4 : 6, f.berry ? 0.9 : 0.55, grey(0.84));
+        else button(flowers!, at, out, z, cut ? 3 : lod ? 4 : 6, f.berry ? 0.9 : 0.55, grey(0.84));
       });
     }
     return k.mesh({ ...b.plant, boughs: k.at(0.98, 0.98, 0.965) });

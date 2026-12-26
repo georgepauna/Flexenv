@@ -1,18 +1,18 @@
-// The sky as flat triangles: a half ball cut into pieces of about four degrees that lie as loose as the ground's, and what closes it below.
+// The sky as half a ball, and what closes it below: its colours at its points, a cloth of triangles over it (`shards.h`).
 #pragma once
 #include "../base.h"
 
 namespace env::facet {
 
 struct SkyFacets {
-  /** Three a vertex: the way there from the eye, a unit vector; and the way to the middle of the triangle whose first corner it is (each has one of its own). */
-  Floats at, mid;
-  /** Two a vertex: how light and how warm that triangle is beside others. */
-  Bytes tone;
+  /** Three a vertex: the way there from the eye, a unit vector. */
+  Floats at;
+  /** Two a vertex: where that is on the cloth, in ways between two of its points. */
+  Floats on;
   List<uint16_t> index;
 };
-FIELDS(SkyFacets, at, mid, tone, index)
-/** The same sky every time. */
-SkyFacets skyFacets(uint32_t seed);
+FIELDS(SkyFacets, at, on, index)
+/** Always the same. */
+SkyFacets skyFacets();
 
 }  // namespace env::facet

@@ -18,7 +18,7 @@ The owner also expects it to be faster: "that should improve performance also, f
 
 They are paintings from a picture service. They are a target for the eye. Do not use them, or parts of them, as textures. The look is made by rules, like everything else in the library.
 
-Two things in them are habits of painting and are not wanted: the dark frame round the edges, and the canvas grain that lies over the whole picture.
+Two things in them are habits of painting and are not wanted: the dark frame round the edges, and the canvas grain that lies over the whole picture. (The second no longer holds: see [the correction of 26 December](#correction-of-26-december).)
 
 ## What the look is
 
@@ -32,7 +32,7 @@ These rules are the same in all four libraries.
    | A face and the hands | 2 to 3 cm |
    | A thing a person carries | 3 to 6 cm |
    | A building, a cart, a rock, the trunk of a tree | 25 to 50 cm |
-   | Ground and water near the camera | 0.5 to 1 m, and larger with distance, so that triangles stay about the same size on the screen |
+   | Ground and water near the camera ([corrected](#correction-of-26-december): 3% of the distance, not under 12 cm) | 0.5 to 1 m, and larger with distance, so that triangles stay about the same size on the screen |
    | The crown of a tree, a cloud, the sky | as large as keeps the shape |
    | An effect (a flame, smoke, a trail, a shield) | 5 to 30 cm, by the size of the effect |
 
@@ -41,7 +41,7 @@ These rules are the same in all four libraries.
 4. **Irregular.** The triangles are not a regular grid. Neighbours differ in size and direction, as in the pictures.
 5. **Angular outlines.** The edge of a thing against the sky shows its corners. A round thing is not round.
 6. **No lines, no relief, no gloss.** No drawn outlines, no fine relief on a surface, no shine. What a surface is made of is told by its colours and by how its triangles lie.
-7. **Brush strokes inside a triangle** are in the pictures and are the least important part. Add a faint grain inside each triangle only if it costs next to nothing. Never lay a filter over the whole screen: it would swim when the camera moves.
+7. **Brush strokes inside a triangle** are in the pictures and are the least important part. Add a faint grain inside each triangle only if it costs next to nothing. Never lay a filter over the whole screen: it would swim when the camera moves. (No longer the least important: see [the correction](#correction-of-26-december).)
 8. **Light.** The pictures have one warm light and one cold one: fire and night, or sun and sky. The look takes the light the scene gives it. It should stand up in plain daylight as well as by a fire at night; half of the pictures are in daylight for that reason.
 9. **A look of its own, beside the ones there are.** Its name is `faceted` in all four libraries. Every look that exists today stays as it is, to the last pixel: other projects use it.
 
@@ -78,3 +78,30 @@ What to make, in this order:
 9. **Near and far:** triangles grow with distance so that they stay about the same size on the screen, and the step from one size to the next is not seen as a jump.
 
 The ground is what a handheld spends most of its frame on. If the new look can make it cheaper, that is the larger half of the "double win" the owner hopes for.
+
+## Correction of 26 December
+
+As it was sent on 26 December by the session that directs the four libraries, after the owner had seen the pictures at e78a460. Where it differs from what stands above, it holds.
+
+The owner has seen the pictures of look/faceted at e78a460 and says the look is not there yet: the triangles are too large and too plain. This note directs the next round, and it corrects two lines of REQUEST.md.
+
+The owner's words: "But something is missing in the faceted looks. In the images, triangles still have some texture on them, and some noise. And the triangles in the world are smaller, I think. You analyze the differences and prompt the sessions to direct them, until you're happy with the results." So from now on I compare every push with the paintings and tell you what is still off. Your last round (water, slopes, shade, the hours) was taken up well and the owner saw it.
+
+I enlarged pieces of the paintings and of your pictures side by side and measured both halves of each sheet. What I found, in order of weight:
+
+1. **Size.** In the paintings a triangle spans 2 to 3% of the picture's width almost everywhere: ground near and far, crowns, rocks, water. In the sky it is 4 to 6%. Nothing is larger than about 7%. In yours (1-hills-and-road.jpg) the ground and the road near the eye are 10 to 20% of the width, the sky 12 to 20%, the pieces of a crown 5 to 8%.
+   This replaces the row "Ground and water near the camera: 0.5 to 1 m" of the table. The new aim: an edge is about 3% of its distance from the eye (12 cm at 4 m, 30 cm at 10 m, 3 m at 100 m), and not smaller than about 12 cm. Same for water. Sky and clouds: about 5% of the width.
+2. **Crowns.** In the painting a crown is one closed, crumpled surface: triangles that share their edges, lit on one side and shaded on the other, with gentle steps between neighbours. Yours is loose pointed shards that cross each other, and neighbours jump from near black to bright green. Please make crowns and bushes closed faceted hulls of small triangles (a few loose leaves at the rim are fine). Clouds likewise: in the paintings they are part of the sky's net with soft tones and a shaded underside in facets; yours are plain white solids.
+3. **Tone between neighbours.** In the paintings neighbours differ all the time but gently: the median step in lightness is about 12 of 255, and the colour wanders a little warmer and cooler. Under that jitter the large shape of light and shade stays smooth. In yours the steps are 14 to 18 and there are far fewer of them.
+4. **Inside a triangle.** REQUEST.md calls brush strokes "the least important part" and says the canvas grain is not wanted. That was my misreading; the owner wants it. Enlarged, each triangle in the paintings has: (a) a slow change of lightness from one side to the other, about 5 to 8% of full, in a direction of its own; (b) a fine grain of streaks, like dry paint brushed one way, 1 to 3% of full, the way differing from triangle to triangle; (c) often a thin lighter or darker line along an edge, like a crease in paper. My measure of grain (spread of lightness inside 5x5 pixels after a 9x9 blur is taken away, median over the picture) gives 3 to 7 for the paintings and 1 to 3 for yours, and yours comes from small plants, not from the triangles.
+   The rules for it: it belongs to the triangle and moves with the surface, never with the screen. Still no filter over the whole screen and no dark frame. It must not flicker: no finer than about two pixels at 1080p, and gone where a triangle is smaller than about 20 pixels.
+5. **Shape.** Triangles about as long as wide (longest edge at most about twice the shortest), irregular, no rows.
+
+A means you may use, your choice: where a surface is nearly flat (ground, water, sky, a rock face), cut the small facets in the shader instead of in the mesh. An irregular net of triangles anchored to the world, each with its own tone and a slightly tilted normal, nested so that a triangle splits into smaller ones whose tones start at the parent's tone and drift apart as they come nearer. That gives small triangles at no more vertices and with no jump. The grain can come from the same triangle number. If you find something better, do that.
+
+What I need back:
+- The six sheets again (painting left, library right), and for each one enlarged piece of a quarter of the width from both halves, so that triangles can be compared at the same scale.
+- In REPORT.md: the three numbers for each sheet (triangle size as % of width, median step between neighbours, grain), and what a frame costs before and after in your software renderer. The ground is still where a handheld spends most; if small facets in the shader cost more than a little, say so and say what size is free.
+- Add this note to REQUEST.md on the branch as "Correction of 26 December", so that the request and the work agree.
+
+The same numbers for tone and grain go to the other three libraries, so that a person, a house and the ground match in one picture. The local session of this library is checking e78a460 on a real card now; I pass you what it finds. Keep working on the branch only.

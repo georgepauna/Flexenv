@@ -5,7 +5,7 @@ import type { Look } from '../../look';
 import { clamp, cos, lerp, pow, sin, smooth, TAU } from '../../maths';
 import { ball, cross, Sink, unit } from '../../mesh/build';
 import { noise3 } from '../../noise';
-import { hash, hash2, rng, roll2 } from '../../rng';
+import { hash, roll2 } from '../../rng';
 import { PLAIN } from '../../surface';
 import { RIM } from '../seen';
 import { GOLDEN, type Lobe, type Site, type Tree } from './grow';
@@ -201,27 +201,44 @@ export function lump(t: Tree, to: Sink, l: Lobe, cuts: number, o: { rough: numbe
   for (const [a, b, c] of faces) to.tri(first + a, first + b, first + c);
 }
 /**
- * A crown of single flat shards, three corners each, laid over the skins of its lumps as slates are over a roof that is too steep for them: none lies quite as the next, and at the rim their tips stand out in the air. `fill`: how many
- * times over they cover it; `size`: how far their corners are from their middles, metres, or farther where that would take more than `most` of them; `reach`: how far out of its lump one may stand, in radii of it.
+ * One closed and crumpled skin over all the lumps of a crown: as far out from its middle every way as the last of them goes. A few leaves stand off it, so that its outline is not that of a stone. `cuts`: how often the ball it is
+ * made of is cut; `rough`: how uneven it is besides; `leaves`: how many of them, and `leaf`: how long, metres.
  */
-export function shards(t: Tree, to: Sink, lumps: Lobe[], o: { most: number; size: number; fill: number; reach: number; tint: (way: P3, at: P3, i: number, tone: number) => P3 }): void {
-  // (none stands out of its lump by more than `reach`, or a tree would grow with each step back from it)
-  const held = (p: P3, l: Lobe): P3 => { const d = less(p, l.at), e = long([d[0] / l.wide, d[1] / l.high, d[2] / l.wide]); return e > o.reach ? plus(l.at, times(d, o.reach / e)) : p; };
-  const seed = hash(t.seed, 'shards'), room = lumps.map((l) => l.wide * (l.wide + 2 * l.high)), all = room.reduce((s, v) => s + v, 0), skin = (o.fill * all * 4.19) / 1.3, many = Math.min(o.most, skin / (o.size * o.size)), size = Math.sqrt(skin / many);
-  lumps.forEach((l, i) => {
-    const n = Math.max(3, Math.round((many * room[i]) / all)), r = rng(hash2(seed, i, 0)), turn = r() * TAU;
-    for (let q = 0; q < n; q++) {
-      // (evenly round it, by the golden angle)
-      const y = 1 - (2 * (q + r())) / n, a = turn + q * GOLDEN, s = Math.sqrt(1 - y * y), w: P3 = [cos(a) * s, y, sin(a) * s], k = 0.9 + 0.2 * r(), at: P3 = [l.at[0] + w[0] * l.wide * k, l.at[1] + w[1] * l.high * k * (y < 0 ? 0.8 : 1), l.at[2] + w[2] * l.wide * k];
-      const spin = r() * TAU, by = [r(), r(), r(), r(), r(), r(), r(), r()], big = Math.min(size * (0.72 + 0.5 * by[6]), l.wide);
-      if (lumps.some((c) => c !== l && long([(at[0] - c.at[0]) / c.wide, (at[1] - c.at[1]) / c.high, (at[2] - c.at[2]) / c.wide]) < 0.74)) continue;
-      const out = unit([w[0] / l.wide, w[1] / l.high, w[2] / l.wide]), u = unit(cross(Math.abs(out[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], out)), v = cross(out, u);
-      const p = [0, 1, 2].map((e): P3 => { const c = spin + (e / 3) * TAU + (by[e] - 0.5) * 0.9, d = big * (0.75 + 0.5 * by[e + 3]), f = e ? -0.12 : 0.55; return held(plus(at, plus(plus(times(u, cos(c) * d), times(v, sin(c) * d)), times(out, big * (f + (by[e] - 0.5) * 0.5)))), l); });
-      const own = unit(cross(less(p[1], p[0]), less(p[2], p[0]))), way = unit(plus(times(out, 0.55), times(own, 0.45))), tint = o.tint(way, at, i, by[7]), phase = roll2(seed, i, q);
-      const [f, g, h] = p.map((c, e) => to.vertex(c, way, [c[0] + c[2], c[1]], tint, [swayOf(t, c[1]), e ? 0.03 : 0.08, phase]));
-      to.tri(f, g, h);
+export function hull(t: Tree, to: Sink, lumps: Lobe[], o: { cuts: number; rough: number; leaves: number; leaf: number; tint: (way: P3, at: P3) => P3 }): void {
+  const seed = hash(t.seed, 'hull');
+  let all = 0, from: P3 = [0, 0, 0], half: P3 = [0, 0, 0];
+  for (const l of lumps) { const v = l.wide * l.wide * l.high; (all += v), (from = plus(from, l.at, v)); }
+  from = times(from, 1 / all);
+  for (const l of lumps) half = [Math.max(half[0], Math.abs(l.at[0] - from[0]) + l.wide), Math.max(half[1], Math.abs(l.at[1] - from[1]) + l.high), Math.max(half[2], Math.abs(l.at[2] - from[2]) + l.wide)];
+  const b = ball(o.cuts), n = b.ways.length, first = to.count, loose = o.cuts > 2 ? 0.1 : o.cuts > 1 ? 0.18 : 0.3, phase = roll2(seed, 1, 2), far: number[] = [], beside = new Array<number>(n).fill(0), many = new Array<number>(n).fill(0);
+  const ways = b.ways.map((v, i): P3 => {
+    const w = unit(plus(v, wild(seed, i, 3), loose * 0.5)), d: P3 = [w[0] * half[0], w[1] * half[1], w[2] * half[2]];
+    let out = 0;
+    for (const l of lumps) {
+      const g: P3 = [d[0] / l.wide, d[1] / l.high, d[2] / l.wide], h: P3 = [(from[0] - l.at[0]) / l.wide, (from[1] - l.at[1]) / l.high, (from[2] - l.at[2]) / l.wide], a = dot(g, g), c = dot(g, h), left = c * c - a * (dot(h, h) - 1);
+      if (left > 0) out = Math.max(out, (Math.sqrt(left) - c) / a);
     }
+    far.push(Math.max(out, 0.3));
+    return d;
   });
+  // (between two lumps it does not go down to where they meet: leaves bridge that)
+  for (const f of b.faces) for (let e = 0; e < 3; e++) { const p = f[e], q = f[(e + 1) % 3]; (beside[p] += far[q]), (beside[q] += far[p]), many[p]++, many[q]++; }
+  const at = ways.map((d, i) => plus(from, d, lerp(far[i], beside[i] / many[i], 0.35) * (1 + (roll2(seed, i, 7) - 0.5) * 2 * o.rough))), sum = at.map((): P3 => [0, 0, 0]);
+  for (const f of b.faces) { const g = cross(less(at[f[1]], at[f[0]]), less(at[f[2]], at[f[0]])); for (const q of f) sum[q] = plus(sum[q], g); }
+  const nor = sum.map(unit);
+  at.forEach((p, i) => to.vertex(p, nor[i], [p[0] + p[2], p[1]], o.tint(nor[i], p), [swayOf(t, p[1]), 0.02, phase]));
+  for (const f of b.faces) to.tri(first + f[0], first + f[1], first + f[2]);
+  for (let k = 0; k < o.leaves; k++) {
+    const i = (roll2(seed, k, 11) * n) | 0;
+    // (none in a fold: it would lie dark on what is lit)
+    if (dot(nor[i], unit(ways[i])) < 0.75) continue;
+    const p = at[i], out = nor[i], u = square(wild(seed, k, 12), out), v = cross(out, u), big = o.leaf * lerp(0.6, 1.2, roll2(seed, k, 15)), leans = roll2(seed, k, 16) - 0.5;
+    const c = [plus(plus(p, out, -0.15 * big), u, -0.36 * big), plus(plus(p, out, -0.15 * big), u, 0.36 * big), plus(plus(plus(p, out, 0.62 * big), v, 0.5 * big), u, leans * big)];
+    // (its outer side is that which looks out of the crown)
+    if (dot(cross(less(c[1], c[0]), less(c[2], c[0])), out) < 0) [c[0], c[1]] = [c[1], c[0]];
+    const way = unit(plus(times(out, 0.8), unit(cross(less(c[1], c[0]), less(c[2], c[0]))), 0.35)), tint = o.tint(out, p), [f, g, h] = c.map((w, e) => to.vertex(w, way, [w[0] + w[2], w[1]], tint, [swayOf(t, p[1]), e === 2 ? 0.07 : 0.02, phase]));
+    to.tri(f, g, h);
+  }
 }
 /** A column as lumps one over another, each near as wide as the crown is there: the twig of a cypress fills more of its card than the round. */
 export const beads = (t: Tree, many: number): Lobe[] => Array.from({ length: many }, (_, i) => {

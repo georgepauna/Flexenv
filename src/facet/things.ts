@@ -1,4 +1,4 @@
-// Plants and rocks as big flat triangles: what `flora` and `rocks` make for a look of shards, told by the triangle, and a shape of a few triangles for whoever is far off.
+// Plants and rocks as closed meshes of few triangles: what `flora` and `rocks` make for a look of shards, told by the corner, and a shape of a score of triangles for whoever is far off.
 import { HAZE } from '../flora/trees';
 import { STALK } from '../flora/trees/crown';
 import { linearOf } from '../flora/trees/wood';
@@ -10,19 +10,17 @@ import { cross, unit } from '../mesh/build';
 import type { Buffers, Mesh, Paint } from '../mesh/types';
 import { roll2 } from '../rng';
 import { PLOT, treesOver, type Strewn } from '../scatter';
-import { ownCorners } from './net';
 
 /** The least of a thing there is: level 3 is of some twenty triangles, whatever it is. */
 export const LEAST = 3;
 /** Metres that 255 stands for in how far a bough is moved. */
 export const SWAYS = 2;
 export interface ThingFacets {
-  /** Three a vertex, metres from its foot; and the way from there to the middle of the triangle whose first corner it is. What follows but for `sway` is of that triangle too. */
+  /** Three a vertex, metres from its foot. */
   at: Float32Array;
-  mid: Float32Array;
   /** Three a vertex: how far wind moves its bough (255: `SWAYS` metres) and its leaf (255: a quarter of a metre), and when. */
   sway: Uint8Array;
-  /** Three a vertex, in 16 bits: the way it faces. */
+  /** Three a vertex, in 16 bits: the way it faces between all its triangles. */
   normal: Int16Array;
   /** Four a vertex: a tint, 128 for as it is; and which of the paints. */
   tint: Uint8Array;
@@ -52,25 +50,21 @@ function paintInto(to: number[], p: Paint): void {
   for (let e = 0; e < 3; e++) to.push(clamp(other[e] / Math.max(own[e], 1e-3), by * 0.78, by * 1.28));
   to.push(p.kind === 'leaf' ? 1 : p.kind === 'glow' ? 2 : p.kind === 'ice' || p.kind === 'glass' ? 3 : 0);
 }
-interface Face { way: P3; tint: P3; paint: number }
-/** Triangles as they come, before each has a corner of its own. */
-interface Heap { at: number[]; sway: number[]; index: number[]; faces: Face[] }
-const heap = (): Heap => ({ at: [], sway: [], index: [], faces: [] });
+/** Corners as they come: where they are, how they sway, the sum of how their triangles face and are tinted, and by which of the paints. */
+interface Heap { at: number[]; sway: number[]; way: P3[]; tint: P3[]; times: number[]; paint: number[]; index: number[] }
+const heap = (): Heap => ({ at: [], sway: [], way: [], tint: [], times: [], paint: [], index: [] });
 function told(h: Heap, paints: number[]): ThingFacets {
   // (as they are kept, so that what is reckoned from them is the same in every language)
-  const from = Float32Array.from(h.at), moves = Float32Array.from(h.sway), own = ownCorners(from.length / 3, h.index), n = own.from.length, at = new Float32Array(n * 3), sway = new Uint8Array(n * 3), mid = new Float32Array(n * 3), normal = new Int16Array(n * 3), tint = new Uint8Array(n * 4);
+  const at = Float32Array.from(h.at), moves = Float32Array.from(h.sway), n = h.paint.length, sway = new Uint8Array(n * 3), normal = new Int16Array(n * 3), tint = new Uint8Array(n * 4);
   let wide = 0, high = 0;
-  own.from.forEach((f, v) => {
-    for (let e = 0; e < 3; e++) at[v * 3 + e] = from[f * 3 + e];
-    sway.set([byte(moves[f * 3] / SWAYS), byte(moves[f * 3 + 1] * 4), byte(moves[f * 3 + 2])], v * 3);
-    (wide = Math.max(wide, Math.sqrt(from[f * 3] * from[f * 3] + from[f * 3 + 2] * from[f * 3 + 2]))), (high = Math.max(high, from[f * 3 + 1]));
-  });
-  h.faces.forEach((f, t) => {
-    const a = own.index[t * 3], b = own.index[t * 3 + 1], c = own.index[t * 3 + 2];
-    for (let e = 0; e < 3; e++) (mid[a * 3 + e] = (at[a * 3 + e] + at[b * 3 + e] + at[c * 3 + e]) / 3 - at[a * 3 + e]), (normal[a * 3 + e] = short(f.way[e])), (tint[a * 4 + e] = byte((f.tint[e] * 128) / 255));
-    tint[a * 4 + 3] = f.paint;
-  });
-  return { at, mid, sway, normal, tint, index: Uint16Array.from(own.index), paints, wide, high };
+  for (let v = 0; v < n; v++) {
+    const way = unit(h.way[v]);
+    sway.set([byte(moves[v * 3] / SWAYS), byte(moves[v * 3 + 1] * 4), byte(moves[v * 3 + 2])], v * 3);
+    for (let e = 0; e < 3; e++) (normal[v * 3 + e] = short(way[e])), (tint[v * 4 + e] = byte(((h.tint[v][e] / h.times[v]) * 128) / 255));
+    tint[v * 4 + 3] = h.paint[v];
+    (wide = Math.max(wide, Math.sqrt(at[v * 3] * at[v * 3] + at[v * 3 + 2] * at[v * 3 + 2]))), (high = Math.max(high, at[v * 3 + 1]));
+  }
+  return { at, sway, normal, tint, index: Uint16Array.from(h.index), paints, wide, high };
 }
 const cornerOf = (b: Buffers, i: number): number => (b.index ? b.index[i] : i), cornersIn = (b: Buffers): number => (b.index ? b.index.length : b.position.length / 3);
 
@@ -84,19 +78,25 @@ export function thingFacets(mesh: Mesh): ThingFacets {
       const b = g.parts[name];
       if (!b) continue;
       for (let t = 0; t < cornersIn(b); t += 3) {
-        const way: P3 = [0, 0, 0], tint: P3 = [0, 0, 0], c: number[] = [];
-        let stalk = !!p.turns;
-        for (let e = 0; e < 3; e++) {
-          const v = cornerOf(b, t + e), k = [0, 1, 2, 3, 4, 5].map((q) => (q < 3 ? b.position[v * 3 + q] : b.sway ? b.sway[v * 3 + q - 3] : 0)), key = k.join();
-          for (let q = 0; q < 3; q++) (way[q] += b.normal[v * 3 + q]), (tint[q] += b.color[v * 3 + q] / 3);
-          let at = had.get(key);
-          if (at === undefined) had.set(key, (at = h.at.length / 3)), h.at.push(k[0], k[1], k[2]), h.sway.push(k[3], k[4], k[5]);
-          c.push(at), (stalk &&= b.uv[v * 2] === AT_STALK[0] && b.uv[v * 2 + 1] === AT_STALK[1]);
-        }
-        if (c[0] === c[1] || c[1] === c[2] || c[2] === c[0]) continue;
+        const from = [0, 1, 2].map((e) => cornerOf(b, t + e)), stalk = !!p.turns && from.every((v) => b.uv[v * 2] === AT_STALK[0] && b.uv[v * 2 + 1] === AT_STALK[1]);
         // (from afar the wood is laid in with the leaves, and does not turn with them)
         if (stalk && bole < 0) (bole = paints.length / MANY), paintInto(paints, { color: p.color, kind: 'matte' });
-        h.index.push(...c), h.faces.push({ way: unit(way), tint, paint: stalk ? bole : own });
+        const one = (v: number, w: number): boolean => [0, 1, 2].every((q) => b.position[v * 3 + q] === b.position[w * 3 + q]);
+        if (one(from[0], from[1]) || one(from[1], from[2]) || one(from[2], from[0])) continue;
+        for (const v of from) {
+          const way = [0, 1, 2].map((q) => b.normal[v * 3 + q]), k = [0, 1, 2, 3, 4, 5].map((q) => (q < 3 ? b.position[v * 3 + q] : b.sway ? b.sway[v * 3 + q - 3] : 0)), paint = stalk ? bole : own;
+          // (the two sides of a leaf are two corners in one place)
+          const add = (side: number): number => {
+            const key = `${k.join()},${paint},${side}`;
+            let i = had.get(key);
+            if (i === undefined) had.set(key, (i = h.paint.length)), h.at.push(k[0], k[1], k[2]), h.sway.push(k[3], k[4], k[5]), h.way.push([0, 0, 0]), h.tint.push([0, 0, 0]), h.times.push(0), h.paint.push(paint);
+            return i;
+          };
+          let i = add(0);
+          if (h.way[i][0] * way[0] + h.way[i][1] * way[1] + h.way[i][2] * way[2] < 0) i = add(1);
+          for (let q = 0; q < 3; q++) (h.way[i][q] += way[q]), (h.tint[i][q] += b.color[v * 3 + q]);
+          h.times[i]++, h.index.push(i);
+        }
       }
     }
   });
@@ -139,7 +139,7 @@ export function farFacets(mesh: Mesh, seed: number): ThingFacets {
   // (what sits wide on the ground has a flat foot, as a clump of box does, and no point to stand on; and what is wide at the top is flatter there)
   const flat = low < 0.1 * high && wide[2] > 0.6 * wide[0];
   (ring[0][1] = flat ? low : lerp(low, high, AT[0])), (ring[1][1] = lerp(low, high, lerp(AT[1], 0.86, clamp((wide[3] / Math.max(wide[1], 1e-6) - 0.3) / 0.4))));
-  const put = (x: number, y: number, z: number): void => void (h.at.push(Math.fround(x), Math.fround(y), Math.fround(z)), h.sway.push(bends * (y / high) * (y / high), 0, 0.5));
+  const put = (x: number, y: number, z: number): void => void (h.at.push(Math.fround(x), Math.fround(y), Math.fround(z)), h.sway.push(bends * (y / high) * (y / high), 0, 0.5), h.way.push([0, 0, 0]), h.tint.push([0, 0, 0]), h.times.push(0), h.paint.push(0));
   for (let r = 0; r < 2; r++) for (let i = 0; i < SIDES; i++) {
     const a = ((i + r * 0.5 + (roll2(seed, i, r) - 0.5) * 0.6) / SIDES) * TAU, k = wide[r] * (0.85 + 0.3 * roll2(seed, i, r + 2));
     put(ring[r][0] + cos(a) * k, ring[r][1] + (flat && !r ? 0 : (roll2(seed, i, r + 4) - 0.5) * 0.16 * (high - low)), ring[r][2] + sin(a) * k);
@@ -148,8 +148,8 @@ export function farFacets(mesh: Mesh, seed: number): ThingFacets {
   // (its foot, that nothing shows under it)
   put(ring[0][0], low, ring[0][2]);
   const tri = (a: number, b: number, c: number, light: number): void => {
-    const p = [0, 1, 2].map((e) => h.at[b * 3 + e] - h.at[a * 3 + e]) as P3, q = [0, 1, 2].map((e) => h.at[c * 3 + e] - h.at[a * 3 + e]) as P3, k = light * lerp(0.9, 1.1, roll2(seed, h.faces.length, 9));
-    h.faces.push({ way: unit(cross(p, q)), tint: [tint[0] * k, tint[1] * k, tint[2] * k], paint: 0 }), h.index.push(a, b, c);
+    const p = [0, 1, 2].map((e) => h.at[b * 3 + e] - h.at[a * 3 + e]) as P3, q = [0, 1, 2].map((e) => h.at[c * 3 + e] - h.at[a * 3 + e]) as P3, way = unit(cross(p, q));
+    for (const v of [a, b, c]) { for (let e = 0; e < 3; e++) (h.way[v][e] += way[e]), (h.tint[v][e] += tint[e] * light); h.times[v]++, h.index.push(v); }
   };
   for (let i = 0; i < SIDES; i++) {
     const n = (i + 1) % SIDES;

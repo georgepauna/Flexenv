@@ -40,7 +40,7 @@ const List<Look>& LOOKS() {
       .water = "toon", .haze = 1,
     },
     {
-      .id = "faceted", .label = "Faceted", .says = "Everything from triangles large enough to be seen, each a flat patch of a tone of its own, in light as it is", .leaves = "shards", .chunk = 0.8,
+      .id = "faceted", .label = "Faceted", .says = "Everything from small triangles that can be seen, each a brushed patch of a tone of its own, in light as it is", .leaves = "shards", .chunk = 0.8,
       .facet = true, .rough = 1, .grass = "spikes", .surface = "flat", .grain = 0, .relief = 0, .shade = "real", .bands = 0, .edge = 1, .shadow = "#33456e", .shadowed = 0, .fill = 0, .rim = 0,
       .line = 0, .lineColor = "#000000", .lineOwn = 0, .hatch = 0, .saturation = 1.04, .contrast = 1.14, .warm = 0, .poster = 0, .tone = "film", .bright = 1, .bloom = 0.2, .smear = 0,
       .sky = "flat", .clouds = "puffs", .water = "toon", .haze = 1,

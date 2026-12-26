@@ -1,0 +1,25 @@
+// A cloth of small triangles that goes on over all its sides without a seam. A mesh cannot have as many triangles as a painter lays side by side, but it need not: a renderer lays this over what is one flat
+// piece to it, as large as triangles are to be seen there. Each of them has a tone of its own, which grows from one of its sides to the other, streaks as of a dry brush, and often a crease along an edge.
+#pragma once
+#include "../base.h"
+
+namespace env::facet {
+
+/** Points along a side of it, as they would stand in rows; a triangle's edge is about 1.2 of the ways between two of them. */
+inline constexpr int CLOTH = 20;
+/** How far off a pixel the place that its triangle goes by may be told, in ways between two points: 0 to 255 is from less than none of it to that. */
+inline constexpr double REACH = 2;
+struct ShardCloth {
+  /** Pixels along a side. */
+  int side = 0;
+  /**
+   * Four a pixel, row by row. How light it is on the screen beside what lies there (128: as light); how warm (128: as it is); and, along and across, from this pixel to the place whose light and colour all of its
+   * triangle has: somewhere about its middle, but not just there, so that where two surfaces meet some triangles are of the one and some of the other.
+   */
+  Bytes data;
+};
+FIELDS(ShardCloth, side, data)
+/** The same cloth every time. `side`: how many pixels it has along a side. */
+ShardCloth shardCloth(int side);
+
+}  // namespace env::facet
