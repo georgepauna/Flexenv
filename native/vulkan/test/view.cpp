@@ -116,7 +116,7 @@ static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL ofInstance(VkInstance i, const c
 int main(int argc, char** argv) {
   std::string out = argc > 1 ? argv[1] : "view.png", quality = "medium", place = "hills/3", look = "real", heavens, world, works;
   uint32_t W = 960, H = 600, which = ~0u;
-  int frames = 60, shadow = -1, samples = 0;
+  int frames = 60, shadow = -1, samples = 0, clouds = -1;
   double x = 0, z = 0, up = 1.7, bearing = 0, tilt = 0, tx = 0, tz = 0, fly = 0, wide = 0, fine = 0;
   float fov = 55;
   bool validate = false, plain = false, hollows = true, still = false, to = false, tilted = false, run = false, bare = false, counts = false, own = false, later = false, undo = false, stir = false;
@@ -159,6 +159,7 @@ int main(int argc, char** argv) {
     else if (k == "--wide") wide = std::atof(v);
     else if (k == "--fine") fine = std::atof(v);
     else if (k == "--samples") samples = std::atoi(v);
+    else if (k == "--clouds") clouds = std::atoi(v);
     else if (k == "--eye") std::sscanf(v, "%lf,%lf", &x, &z);
     else if (k == "--up") up = std::atof(v);
     else if (k == "--way") bearing = std::atof(v) * 3.14159265358979 / 180;
@@ -265,7 +266,7 @@ int main(int argc, char** argv) {
   Gpu gpu(host);
   Stage stage(gpu, q);
   flexenv::ViewOptions options;
-  options.look = look, options.fine = (float)fine;
+  options.look = look, options.fine = (float)fine, options.clouds = clouds;
   // (the finish is there before the view that is drawn into it)
   Look finishing;
   try { finishing = flexenv::View::finish(planned->model, look); } catch (const std::exception& e) { std::fprintf(stderr, "%s\n", e.what()); return 1; }
@@ -324,13 +325,15 @@ int main(int argc, char** argv) {
   }
   const Target target = finished ? finish->target() : Target{pass, 0, S};
 
-  std::vector<double> cpu[2], card, parts[3], whole;
+  std::vector<double> cpu[2], card, parts[4], whole;
   {
     const auto t1 = Clock::now();
     const std::unique_ptr<flexenv::View> view = own ? std::make_unique<flexenv::View>(gpu, stage, target, planned->model, options) : std::make_unique<flexenv::View>(gpu, stage, target, *flexenv::made(*held), options);
     flexenv::View& land = *view;
     std::printf("pipelines %.0f ms\n", ms(t1));
-    flexenv::State now = *flexenv::stateAt(land.place(), begins);
+    const auto first = flexenv::stateAt(land.place(), begins);
+    if (!first) { std::fprintf(stderr, "%s\n", first.why.c_str()); std::_Exit(1); }
+    flexenv::State now = *first;
     Frame f;
     f.width = (float)W, f.height = (float)H, f.near_ = 0.1f, f.far_ = 40000, f.projection = lens(fov * 3.14159265f / 180, (float)W / (float)H, f.near_, f.far_), f.look = &finishing;
     std::vector<Lamp> lamps;
@@ -382,7 +385,7 @@ int main(int argc, char** argv) {
       vkWaitForFences(host.device, 1, &fences[s], VK_TRUE, ~0ull), vkResetFences(host.device, 1, &fences[s]);
       if (left < frames - 4) whole.push_back(ms(last));
       last = Clock::now();
-      if (left < frames - 2) { uint64_t v[6]; if (vkGetQueryPoolResults(host.device, times, s * 6, 6, sizeof v, v, 8, VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) { const double t = gpu.card.limits.timestampPeriod / 1e6; card.push_back((double)(v[5] - v[0]) * t); for (int k = 0; k < 3; k++) parts[k].push_back((double)(v[k + 2] - v[k + 1]) * t); } }
+      if (left < frames - 2) { uint64_t v[6]; if (vkGetQueryPoolResults(host.device, times, s * 6, 6, sizeof v, v, 8, VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) { const double t = gpu.card.limits.timestampPeriod / 1e6; card.push_back((double)(v[5] - v[0]) * t); for (int k = 0; k < 3; k++) parts[k].push_back((double)(v[k + 2] - v[k + 1]) * t); parts[3].push_back((double)(v[1] - v[0]) * t); } }
       VkCommandBuffer cmd = cmds[s];
       VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
       vkBeginCommandBuffer(cmd, &bi), vkCmdResetQueryPool(cmd, times, s * 6, 6);
@@ -474,7 +477,7 @@ int main(int argc, char** argv) {
       std::printf("the view's land was there after %.0f ms; the first height asked of it took %.1f ms; of 10000 %d are other than those of a land of its own\n", landed, first, other);
       unlike = other;
     }
-    std::printf("card %.3f ms (ground %.3f, sky and water %.3f, finish %.3f), processor %.3f ms to look round (at most %.3f) and %.3f to record\n", mid(card), mid(parts[0]), mid(parts[1]), mid(parts[2]), mid(cpu[0]), cpu[0].empty() ? 0 : *std::max_element(cpu[0].begin(), cpu[0].end()), mid(cpu[1]));
+    std::printf("card %.3f ms (painted beforehand %.3f, at most %.3f, ground %.3f, sky and water %.3f, finish %.3f), processor %.3f ms to look round (at most %.3f) and %.3f to record\n", mid(card), mid(parts[3]), *std::max_element(parts[3].begin(), parts[3].end()), mid(parts[0]), mid(parts[1]), mid(parts[2]), mid(cpu[0]), cpu[0].empty() ? 0 : *std::max_element(cpu[0].begin(), cpu[0].end()), mid(cpu[1]));
     std::printf("%u tiles and %u sheets of water; %u draws of %u triangles; meshes %.1f MB, surfaces %.1f MB, all of it %.1f MB%s%s\n", d.tiles, d.sheets, d.draws, d.triangles, d.meshes / 1e6, d.surfaces / 1e6, gpu.taken() / 1e6, d.why.empty() ? "" : "; could not be made: ", d.why.c_str());
     png(out.c_str(), back.memory.at, W, H);
   }

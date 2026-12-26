@@ -53,7 +53,7 @@ FIELDS(Pictures, blots, crowns, foam, clouds, shore, country, ripples, chop)
 FIELDS(HillShade, points, data, from, wide)
 FIELDS(Weather, cloud, dark, falls, hard, sight, lies, haze, tints, wind, gusts, thunder)
 FIELDS(StateWind, to, speed)
-FIELDS(State, time, day, hour, weather, wind, run, tide, flood, snow, wet, ice)
+FIELDS(State, time, day, hour, weather, wind, run, drift, tide, flood, snow, wet, ice)
 FIELDS(Begins, day, hour, weather)
 FIELDS(Passing, hoursPerSecond, wander)
 FIELDS(Tile, level, i, j)
@@ -67,7 +67,8 @@ FIELDS(Sheets, here, open)
 FIELDS(Surface, deep, color, detail)
 FIELDS(Eye, at, over)
 FIELDS(Light, sunTo, sun, secondTo, second, above, below, fog, glow, hue, thick, thins, floor, exposure, film, wind, speed, gusts, run, drowned, level, murk, underColor, underFades, snow, line, wet, pools, seed, year, drift, cloudFrom, cloudTakes)
-FIELDS(Told, uShade, uShadowTint, uMore, uGrade, uPoster, uExpose, uAbove, uBelow, uLine, uGround, uShore, uWaves, uWaveAgo, uWaveTime, uFoam, uSurf, uSteep, uIceAt, uTint, uShadeOf, uTakes, uDrops, uWeed, uWind, uRun, uTide, uFlood, uTo, uLight, uSkyRay, uSkyMie, uSkyLost, uSkyNight, uSkyEdge, uSkyMore, uSkyMost, uOwnDay, uOwnEdge, uOwnDusk, uZenith, uHorizon, uGlow)
+FIELDS(Told::Body, kind, rings, seen, to, right, up, color, lamp, size, bright)
+FIELDS(Told, uShade, uShadowTint, uMore, uGrade, uPoster, uExpose, uAbove, uBelow, uLine, uGround, uShore, uWaves, uWaveAgo, uWaveTime, uFoam, uSurf, uSteep, uIceAt, uTint, uShadeOf, uTakes, uDrops, uWeed, uWind, uRun, uTide, uFlood, uTo, uLight, uSkyRay, uSkyMie, uSkyLost, uSkyNight, uSkyEdge, uSkyMore, uSkyMost, uOwnDay, uOwnEdge, uOwnDusk, uZenith, uHorizon, uGlow, uNight, uTurn, uHidden, uCloudLit, uCloudShade, uCloudHigh, uHigh, uCloud, bodies, mood)
 FIELDS(Moment, light, told, turned, changed)
 FIELDS(Finishing, line, lineColor, lineOwn, folds, hollows, corners, opens, bloom, smear, saturation, shadow, mixed, drawn)
 FIELDS(Water, kind, of, liquid, level, depth, flow, ice)
@@ -142,7 +143,6 @@ struct Held {
   /** What was worked out once: the hills under the sun's sweep, and the paint of each look's leaves. */
   std::optional<env::paint::Hills> hills;
   std::map<std::string, env::Named<env::Paint>> leaves;
-  env::paint::Drift drift;
   /** What the hills' shade and the painted sky were last asked for at. */
   env::P3 sun{9, 9, 9};
   std::vector<double> mood;
@@ -180,12 +180,12 @@ Tile told(const env::Tile& t) { return {double(t.level), double(t.i), double(t.j
 env::Weather weatherOf(const Weather& w) { return {.cloud = w.cloud, .dark = w.dark, .falls = w.falls, .hard = w.hard, .sight = w.sight, .lies = w.lies, .haze = w.haze, .tints = w.tints, .wind = w.wind, .gusts = w.gusts, .thunder = w.thunder}; }
 Weather told(const env::Weather& w) { return {.cloud = w.cloud, .dark = w.dark, .falls = w.falls, .hard = w.hard, .sight = w.sight, .lies = w.lies, .haze = w.haze, .tints = w.tints, .wind = w.wind, .gusts = w.gusts, .thunder = w.thunder}; }
 env::State stateOf(const State& s) {
-  env::State o{.time = s.time, .day = s.day, .hour = s.hour, .weather = weatherOf(s.weather), .run = s.run, .tide = s.tide, .flood = s.flood, .snow = s.snow, .wet = s.wet, .ice = s.ice};
+  env::State o{.time = s.time, .day = s.day, .hour = s.hour, .weather = weatherOf(s.weather), .run = s.run, .drift = s.drift, .tide = s.tide, .flood = s.flood, .snow = s.snow, .wet = s.wet, .ice = s.ice};
   if (s.wind) o.wind = env::Blows{s.wind->to, s.wind->speed};
   return o;
 }
 State told(const env::State& s) {
-  State o{.time = s.time, .day = s.day, .hour = s.hour, .weather = told(s.weather), .run = s.run, .tide = s.tide, .flood = s.flood, .snow = s.snow, .wet = s.wet, .ice = s.ice};
+  State o{.time = s.time, .day = s.day, .hour = s.hour, .weather = told(s.weather), .run = s.run, .drift = s.drift, .tide = s.tide, .flood = s.flood, .snow = s.snow, .wet = s.wet, .ice = s.ice};
   if (s.wind) o.wind = StateWind{s.wind->to, s.wind->speed};
   return o;
 }
@@ -317,6 +317,12 @@ Answer<Pictures> pictures(double place) {
     return p;
   });
 }
+SkyPictures skyPictures() {
+  SkyPictures p{.block = env::paint::cloudBlock(), .high = env::paint::highPicture()};
+  const env::paint::StarField stars = env::paint::starField();
+  for (std::size_t i = 0; i < stars.at.size(); i += 3) for (const env::Floats* f : {&stars.at, &stars.of}) for (std::size_t k = 0; k < 3; k++) p.stars.push_back((*f)[i + k]);
+  return p;
+}
 Answer<HillShade> hillShade(double place, const Vec3& to) {
   return answered([&] {
     using env::paint::SWEEP;
@@ -435,8 +441,8 @@ Answer<Moment> moment(double place, const State& state, const std::string& look,
     const double floor = env::max(0, low);
     const paint::LookTold t = paint::lookTold(l);
     const paint::ShadeTold shade = paint::shadeTold(l, n, floor);
-    h.drift = paint::drifted(h.drift, n);
-    const paint::CloudsTold clouds = paint::cloudsTold(model, n, h.drift);
+    const paint::CloudsTold clouds = paint::cloudsTold(model, n);
+    const paint::SkyTold up = paint::skyTold(model, l, n, shade.fill);
     const paint::SwellTold swell = paint::swellTold(n, static_cast<int>(few));
     const paint::LiquidTold liquid = paint::liquidTold(model);
     const paint::SkyLights lamps = paint::skyLights(n);
@@ -451,7 +457,7 @@ Answer<Moment> moment(double place, const State& state, const std::string& look,
     if (m.changed) h.mood = std::move(mood);
 
     Light& o = m.light;
-    o.sunTo = d.to, o.sun = d.sun, o.above = paint::paled(d.above), o.below = d.below, o.fog = d.fog.color, o.glow = d.glow, o.hue = d.fog.hue;
+    o.sunTo = d.to, o.sun = d.sun, o.above = paint::paled(d.above), o.below = d.below, o.fog = up.fog, o.glow = up.glow, o.hue = d.fog.hue;
     if (!d.others.empty()) o.secondTo = d.others[0].to, o.second = d.others[0].sun;
     o.thick = d.fog.dense * l.haze, o.thins = d.fog.thins, o.floor = floor, o.exposure = d.expose * l.bright, o.film = l.tone == "film";
     o.wind = w.to, o.speed = w.speed, o.gusts = w.gusts, o.run = w.run;
@@ -470,7 +476,9 @@ Answer<Moment> moment(double place, const State& state, const std::string& look,
     u.uWind = {w.to[0], w.to[1], w.speed, w.gusts}, u.uRun = w.run - env::floor(w.run / sky::GUST_LOOP) * sky::GUST_LOOP, u.uTide = state.tide.value_or(0), u.uFlood = state.flood.value_or(0);
     u.uTo = {lamps.to[0], lamps.to[1]}, u.uLight = {lamps.light[0], lamps.light[1]};
     u.uSkyRay = s.ray, u.uSkyMie = s.mie, u.uSkyLost = s.lost, u.uSkyNight = s.night, u.uSkyEdge = s.edge, u.uSkyMore = {s.ozone, s.gain, s.own ? s.own->low : 0, s.own ? 1.0 : 0.0}, u.uSkyMost = s.most;
-    u.uOwnDay = s.own ? s.own->day : none, u.uOwnEdge = s.own ? s.own->edge : none, u.uOwnDusk = s.own ? s.own->dusk : none, u.uZenith = d.zenith, u.uHorizon = d.horizon, u.uGlow = d.glow;
+    u.uOwnDay = s.own ? s.own->day : none, u.uOwnEdge = s.own ? s.own->edge : none, u.uOwnDusk = s.own ? s.own->dusk : none, u.uZenith = up.zenith, u.uHorizon = up.horizon, u.uGlow = up.glow;
+    u.uNight = numbers(up.night), u.uTurn = {up.turn.begin(), up.turn.end()}, u.uHidden = {up.hidden.begin(), up.hidden.end()}, u.uCloudLit = up.lit, u.uCloudShade = up.shade, u.uCloudHigh = up.high, u.uHigh = up.veils, u.uCloud = numbers(clouds.cloud), u.mood = numbers(paint::cloudMood(n));
+    for (const paint::BodyTold& b : up.bodies) u.bodies.push_back({.kind = b.kind, .rings = b.rings, .seen = b.seen, .to = b.to, .right = b.right, .up = b.up, .color = b.color, .lamp = b.lamp, .size = b.size, .bright = b.bright});
     return m;
   });
 }

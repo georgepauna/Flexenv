@@ -258,6 +258,8 @@ struct State {
   std::optional<StateWind> wind;
   /** Metres of air gone by since the clock began: gusts, clouds and rain go by it, never by time times speed, which would jump when the wind changes. Left out, as if this wind had blown all along. */
   std::optional<double> run;
+  /** Metres the clouds have gone by now, along x and z: with the air, and as the wind turns they turn from where they are. Left out, as if this wind had blown all along. */
+  std::optional<Vec2> drift;
   /** Metres the sea stands over its mean, and rivers and their lakes over theirs. */
   std::optional<double> tide, flood;
   /** Lying snow on level open ground at the sea's height, metres. Left out, the season's own. */
@@ -338,7 +340,7 @@ struct Light {
   double level = 0, murk = 0;
   Vec3 underColor{}, underFades{};
   double snow = 0, line = 0, wet = 0, pools = 0, seed = 0, year = 0;
-  /** How far the clouds have gone, in maps; from what number of the map on there is a cloud, and how much of the sun one takes. */
+  /** How far the clouds have gone, in maps (a hundred of them on, all is where it was); from what number of the map on there is a cloud, and how much of the sun one takes. */
   Vec2 drift{};
   double cloudFrom = 0, cloudTakes = 0;
 };
@@ -364,6 +366,17 @@ struct Told {
   std::vector<double> uSkyMore;
   double uSkyMost = 0;
   Vec3 uOwnDay{}, uOwnEdge{}, uOwnDusk{}, uZenith{}, uHorizon{}, uGlow{};
+  /** Stars, northern lights, which way the pole is, and whether a sun is up; how the stars' own sky is turned, three columns; and behind what no star is seen. */
+  std::vector<double> uNight;
+  std::vector<Vec3> uTurn;
+  std::vector<std::array<double, 4>> uHidden;
+  Vec3 uCloudLit{}, uCloudShade{}, uCloudHigh{}, uHigh{};
+  std::vector<double> uCloud;
+  /** Suns, moons and planets, as cards that are turned to the eye: `kind` is `sun`, `moon` or `planet`; the way to it, which ways are right and up on it, and half as wide as it is at one metre. */
+  struct Body { std::string kind; bool rings = false, seen = false; Vec3 to{}, right{}, up{}, color{}, lamp{}; double size = 0, bright = 0; };
+  std::vector<Body> bodies;
+  /** What makes the picture of clouds another when it changes. */
+  std::vector<double> mood;
 };
 struct Moment {
   Light light;
@@ -467,6 +480,9 @@ Answer<Facts> facts(double place);
 /** How high the ground is at a place, or the water that stands on it. */
 Answer<double> heightOver(double place, double x, double z);
 Answer<Pictures> pictures(double place);
+/** What a sky is drawn from, the same over every place. Two bytes a point: a block of the heads of clouds, 64 points along each side, and the high clouds, 384 a side. The stars, six numbers each: the way to it, how bright and how warm it is, and when it twinkles. */
+struct SkyPictures { std::vector<uint8_t> block, high; std::vector<float> stars; };
+SkyPictures skyPictures();
 /** Of the pictures the shore's alone: the one that another is made of when something is built. */
 Answer<Field> shoreOf(double place);
 Answer<HillShade> hillShade(double place, const Vec3& to);

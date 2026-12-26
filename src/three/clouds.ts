@@ -6,13 +6,11 @@
 // and moved with the wind between two paintings, so it costs a frame next to nothing and serves any camera, a mirror's
 // too; where the quality has steps to spend, the picture's own view is marched anew each frame at half its size.
 import * as THREE from 'three';
-import { CLOUD_TILE as TILE, cloudPicture, CLOUDS as N, cloudsTold, drifted, heads, swell } from '../paint/clouds';
+import { CLOUD_BLOCK, CLOUD_TILE as TILE, cloudBlock, cloudMood, cloudPicture, CLOUDS as N, cloudsTold, HIGH_CLOUDS, highPicture, moodsApart } from '../paint/clouds';
 import { hash2, rng } from '../rng';
-import type { Now } from '../sky';
 import { AIR_GLSL } from './air';
 import { eyeOf, tallOf, type Frame, type Stage } from './types';
 
-const M = 64, H = 384;
 /** Metres the feet of clouds stand high, and how deep a fair day's are. */
 const BASE = 1250, DEEP = 950;
 interface CloudMap {
@@ -21,25 +19,6 @@ interface CloudMap {
   mass: Float32Array;
 }
 let made: CloudMap | undefined, solid: THREE.Data3DTexture | undefined, veils: THREE.DataTexture | undefined;
-/** Round heads (`heads`) in a block of `M` points a side, laid on ball by ball: past a head's own reach there is nothing of it. */
-function headsIn(seed: number, p: number): Float32Array {
-  const out = new Float32Array(M * M * M).fill(1), wide = M / p, r2 = wide * wide, turn = M - 1;
-  for (let q = 0; q < p * p * p; q++) {
-    const x = ((q % p) + hash2(seed, q, 0) / 4294967296) * wide, y = ((Math.floor(q / p) % p) + hash2(seed, q, 1) / 4294967296) * wide, z = (Math.floor(q / p / p) + hash2(seed, q, 2) / 4294967296) * wide;
-    for (let k = Math.ceil(z - wide); k <= z + wide; k++) for (let j = Math.ceil(y - wide); j <= y + wide; j++) {
-      const d0 = (k - z) * (k - z) + (j - y) * (j - y);
-      if (d0 >= r2) continue;
-      const row = ((k & turn) * M + (j & turn)) * M, half = Math.sqrt(r2 - d0);
-      for (let i = Math.ceil(x - half); i <= x + half; i++) {
-        const at = row + (i & turn), d = (d0 + (i - x) * (i - x)) / r2;
-        if (d < out[at]) out[at] = d;
-      }
-    }
-  }
-  for (let k = 0; k < out.length; k++) out[k] = 1 - Math.sqrt(out[k]);
-  return out;
-}
-const byte = (v: number): number => Math.max(0, Math.min(255, Math.round(v * 255)));
 /** The core's map, made once for the page. */
 export function cloudMap(): CloudMap {
   if (made) return made;
@@ -48,52 +27,16 @@ export function cloudMap(): CloudMap {
   (texture.wrapS = texture.wrapT = THREE.RepeatWrapping), (texture.generateMipmaps = true), (texture.minFilter = THREE.LinearMipmapLinearFilter), (texture.magFilter = THREE.LinearFilter), (texture.anisotropy = 8), (texture.needsUpdate = true);
   return (made = { texture, mass });
 }
-/** Heads in space: large ones with small ones on them (red), and finer ones to wear edges with (green). */
-function cloudBlock(): THREE.Data3DTexture {
+/** The core's block of heads, and its high clouds. */
+function blockOf(): THREE.Data3DTexture {
   if (solid) return solid;
-  const data = new Uint8Array(M * M * M * 2), a = headsIn(21, 4), b = headsIn(22, 8), c = headsIn(23, 15);
-  for (let k = 0; k < a.length; k++) (data[k * 2] = byte((a[k] * 0.64 + b[k] * 0.36) * 1.3)), (data[k * 2 + 1] = byte((b[k] * 0.55 + c[k] * 0.45) * 1.25));
-  solid = new THREE.Data3DTexture(data, M, M, M);
+  solid = new THREE.Data3DTexture(cloudBlock() as Uint8Array<ArrayBuffer>, CLOUD_BLOCK, CLOUD_BLOCK, CLOUD_BLOCK);
   (solid.format = THREE.RGFormat), (solid.wrapS = solid.wrapT = solid.wrapR = THREE.RepeatWrapping), (solid.minFilter = solid.magFilter = THREE.LinearFilter), (solid.unpackAlignment = 1), (solid.needsUpdate = true);
   return solid;
 }
-/**
- * The high clouds, as thin as pictures. Red: ice that falls out of small heads and is drawn out by winds that turn, so that no two of its fibres
- * run the same way for long. Green: fleece, small round clouds side by side in rows that bend.
- */
 function highMap(): THREE.DataTexture {
   if (veils) return veils;
-  const L = H / 3, way = new Float32Array(L * L * 3), from = new Float32Array(H * H), sum = new Float32Array(H * H), data = new Uint8Array(H * H * 2), a = swell(31, 2), b = swell(32, 5), c = swell(33, 11), thick = swell(34, 7), one = heads(35, 30), two = heads(36, 47);
-  // (what changes slowly is reckoned at every third point: which way it is drawn, and how much falls there)
-  for (let j = 0, k = 0; j < L; j++) for (let i = 0; i < L; i++, k += 3) {
-    const x = i / L, y = j / L, turn = 6.5 * a(x, y) + 2.8 * b(x, y) + 0.8 * c(x, y);
-    (way[k] = Math.cos(turn) * 1.6), (way[k + 1] = Math.sin(turn) * 1.6), (way[k + 2] = Math.max(0, 0.45 + 1.5 * thick(x, y)));
-  }
-  const slow = (x: number, y: number): number => (((y / 3) | 0) * L + ((x / 3) | 0)) * 3;
-  for (let j = 0, k = 0; j < H; j++) for (let i = 0; i < H; i++, k++) {
-    const r = hash2(39, i, j) / 4294967296;
-    from[k] = r * r * r * r * r * way[slow(i, j) + 2];
-  }
-  // (each point has what fell upwind of it, less and less of it the farther off)
-  let most = 0;
-  for (let j = 0, k = 0; j < H; j++) for (let i = 0; i < H; i++, k++) {
-    let x = i + 0.5, y = j + 0.5, left = 1, v = 0;
-    for (let n = 0; n < 20; n++) {
-      const w = slow(x, y);
-      (v += from[(y | 0) * H + (x | 0)] * left), (left *= 0.9), (x -= way[w]), (y -= way[w + 1]);
-      if (x < 0) x += H;
-      else if (x >= H) x -= H;
-      if (y < 0) y += H;
-      else if (y >= H) y -= H;
-    }
-    (sum[k] = v), (most += v / (H * H));
-  }
-  const inside = (v: number): number => v - Math.floor(v), wave = (v: number): number => Math.sin(v * Math.PI * 2);
-  for (let j = 0, k = 0; j < H; j++) for (let i = 0; i < H; i++, k++) {
-    const x = i / H, y = j / H, bent = wave(3 * x + 0.3 * wave(2 * y)), u = inside(x + 0.025 * wave(2 * y + 0.35 * wave(x + 0.2))), v = inside(y + 0.022 * bent), rows = 0.5 + 0.5 * wave(y * 22 + 1.1 * bent + x * 4);
-    (data[k * 2] = byte((sum[k] / most) * 0.34)), (data[k * 2 + 1] = byte((one(u, v) * 0.7 + two(u, v) * 0.3) * (0.78 + 0.36 * rows)));
-  }
-  veils = new THREE.DataTexture(data, H, H, THREE.RGFormat);
+  veils = new THREE.DataTexture(highPicture() as Uint8Array<ArrayBuffer>, HIGH_CLOUDS, HIGH_CLOUDS, THREE.RGFormat);
   (veils.wrapS = veils.wrapT = THREE.RepeatWrapping), (veils.generateMipmaps = true), (veils.minFilter = THREE.LinearMipmapLinearFilter), (veils.magFilter = THREE.LinearFilter), (veils.unpackAlignment = 1), (veils.needsUpdate = true);
   return veils;
 }
@@ -200,7 +143,7 @@ vec4 cloudsAlong(vec3 way, float start) {
   return vec4((sum * alpha + high.rgb * a) / max(alpha + a, 1e-4), clamp(alpha + a, 0.0, 1.0));
 }`;
 /** The whole sky as one picture: round it across, and up it by the root of the height, so that most of its rows are near the horizon. */
-const PAINT_FRAGMENT = /* glsl */ `
+export const PAINT_FRAGMENT = /* glsl */ `
 #define STANDS cameraPosition
 ${AIR_GLSL}${CLOUD_SHADE_GLSL}${SLAB_GLSL}
 varying vec2 vUv; uniform vec3 uAcross, uUpward, uAhead;
@@ -270,7 +213,7 @@ vec4 stroked(vec3 w) {
   }
   return c;
 }`;
-const LAYER_FRAGMENT = /* glsl */ `${AIR_GLSL}${CLOUDS_SEEN_GLSL}${FLASH_GLSL}
+export const LAYER_FRAGMENT = /* glsl */ `${AIR_GLSL}${CLOUDS_SEEN_GLSL}${FLASH_GLSL}
 /* the painted sky with four looks between its points, which take the grain of the march out of it: one look shows it as a comb along the edges of clouds */
 vec4 evenAt(sampler2D t, vec3 way, vec2 gone) {
   vec2 q = paintedWhere(way, gone), e = 0.55 / vec2(textureSize(t, 0));
@@ -286,7 +229,7 @@ uniform vec3 uFrom, uGlow;
 /* the sun between clouds: what of the way across the sky to it is open lets a beam through into the haze on this side of them, and the beams stand like the sticks of a fan (from the last painting alone: how two are mixed shows in a cloud, but not in what it lets by) */
 vec3 beams(vec3 w, float start) {
   float near = dot(w, uFrom), much = smoothstep(0.55, 0.96, near) * smoothstep(-0.01, 0.05, uFrom.y) * smoothstep(0.62, 0.3, uFrom.y) * smoothstep(1.1, 0.85, uCloud.x) * (1.0 - uCloud.y); if (much <= 0.0) return vec3(0.0);
-  float open = 0.0, all = 0.0; for (int i = 0; i < 8; i++) { float k = (float(i) + start) / 8.0; vec3 at = normalize(mix(w, uFrom, k * 0.94)); float part = 1.0 - 0.6 * k; open += part * (1.0 - (at.y > 0.0 ? paintedAt(uPainted[1], at, uPaintedAt[1].xy).a : 0.0)); all += part; }
+  float open = 0.0, all = 0.0; for (int i = 0; i < 12; i++) { float k = (float(i) + start) / 12.0; vec3 at = normalize(mix(w, uFrom, k * 0.94)); float part = 1.0 - 0.6 * k; open += part * (1.0 - (at.y > 0.0 ? paintedAt(uPainted[1], at, uPaintedAt[1].xy).a : 0.0)); all += part; }
   open /= all; return uGlow * much * open * open * 0.42;
 }
 #endif
@@ -303,7 +246,7 @@ void main() {
 #endif
   c.rgb += flashOn(w);
 #ifdef BEAMS
-  if (w.y > 0.0) { vec3 b = beams(w, hashed(vec3(gl_FragCoord.xy, 1.0)).x); float a = max(c.a, min(dot(b, vec3(1.0)) * 4.0, 0.02)); c = vec4((c.rgb * c.a + b) / max(a, 1e-4), a); }
+  if (w.y > 0.0) { vec3 b = beams(w, fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))); float a = max(c.a, min(dot(b, vec3(1.0)) * 4.0, 0.02)); c = vec4((c.rgb * c.a + b) / max(a, 1e-4), a); }
 #endif
   if (c.a < 0.004) discard;
   gl_FragColor = vec4(throughAir(c.rgb, cameraPosition + vec3(w.x, max(w.y, 0.0), w.z) * 1e6), 1.0);
@@ -314,7 +257,8 @@ void main() {
 
 /** The size of the painted sky and the steps through it, by how much is asked of the machine. */
 const pictureOf = (texture: number): { wide: number; high: number; steps: number } => (texture <= 128 ? { wide: 1024, high: 192, steps: 22 } : texture <= 256 ? { wide: 2048, high: 320, steps: 32 } : { wide: 1536, high: 256, steps: 28 });
-const STRIPS = 32;
+/** So many strips a sky is painted in; and so many kilometres clouds and eye may have gone since, or it is another sky. */
+const STRIPS = 32, FAR_OFF = 0.6;
 export interface Clouds {
   /** Lets the clouds go with the air, and says to the shaders how many there are. */
   update(f: Frame): void;
@@ -334,14 +278,14 @@ export function cloudsView(stage: Stage, object: THREE.Group, uniforms: Record<s
     return t;
   };
   // the sky as it was painted last, the time before, and the one that is being painted
-  let sheets = [0, 1, 2].map(() => ({ at: target(wide, high), drift: new THREE.Vector2(), eye: new THREE.Vector3() })), shown = sheets.slice(0, 2), strip = STRIPS, last: Mood | undefined, before: Mood | undefined, view: THREE.WebGLRenderTarget | undefined, seen = '', clock = -1;
+  let sheets = [0, 1, 2].map(() => ({ at: target(wide, high), drift: new THREE.Vector2(), eye: new THREE.Vector3() })), shown = sheets.slice(0, 2), strip = STRIPS, last: number[] | undefined, before: number[] | undefined, view: THREE.WebGLRenderTarget | undefined, seen = '', clock = -1;
   const across = new THREE.Vector3(), upward = new THREE.Vector3(), ahead = new THREE.Vector3(), stood = new THREE.Vector3(), eye = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), card = new THREE.PlaneGeometry(2, 2);
-  const u = { ...uniforms, uCloudBlock: { value: cloudBlock() }, uCloudVeil: { value: highMap() }, uPixel: { value: (Math.PI * 2) / wide }, uAcross: { value: across }, uUpward: { value: upward }, uAhead: { value: ahead } };
+  const u = { ...uniforms, uCloudBlock: { value: blockOf() }, uCloudVeil: { value: highMap() }, uPixel: { value: (Math.PI * 2) / wide }, uAcross: { value: across }, uUpward: { value: upward }, uAhead: { value: ahead } };
   const vertex = 'varying vec2 vUv; void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }', painter = (more: Record<string, unknown>, set = {}): THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> => {
     const m = new THREE.Mesh(card, new THREE.ShaderMaterial({ uniforms: { ...u, ...set }, vertexShader: vertex, fragmentShader: PAINT_FRAGMENT, defines: more, depthTest: false, depthWrite: false, blending: THREE.NoBlending }));
     m.frustumCulled = false;
     return m;
-  }, round = painter({ ROUND: 1, SLICES: steps }), pixel = { value: 0.002 }, through = own ? painter({ SLICES: q.clouds, FINE: 1 }, { uPixel: pixel }) : undefined;
+  }, begun = new THREE.Vector2(), round = painter({ ROUND: 1, SLICES: steps }, { uCloudDrift: { value: begun } }), pixel = { value: 0.002 }, through = own ? painter({ SLICES: q.clouds, FINE: 1 }, { uPixel: pixel }) : undefined;
   const seenBy = { uView: { value: null as THREE.Texture | null }, uViewSize: { value: new THREE.Vector3() } };
   const layer = new THREE.Mesh(shape, new THREE.ShaderMaterial({
     uniforms: { ...uniforms, ...seenBy }, side: THREE.DoubleSide, depthWrite: false, defines: { ...(stage.look.clouds === 'strokes' ? { STROKES: 1 } : {}), ...(q.finish ? { BEAMS: 1 } : {}) }, vertexShader: `${far} varying vec3 vWay; void main() { vWay = position; gl_Position = farAway(position); }`, fragmentShader: LAYER_FRAGMENT,
@@ -367,13 +311,15 @@ export function cloudsView(stage: Stage, object: THREE.Group, uniforms: Record<s
     },
     before(f) {
       if (!layer.visible) return;
-      // (another sky: at once after a jump of the hour or the weather, and where the clock stands; while a day goes by in a minute, the strips do it, some of them to a frame)
-      const mood = moodOf(f.now), goes = f.time - clock > 0.004 || f.time < clock, all = !last || !before || apart(before, mood, 0.05) || (!goes && apart(last, mood, 0.03)), many = all ? STRIPS : apart(last!, mood, 0.05) ? 6 : 1;
+      // (another sky: at once after a jump of the hour, the weather, the clock or the eye, and where the clock stands; while a day goes by in a minute, the strips do it, some of them to a frame)
+      const mood = cloudMood(f.now), goes = f.time - clock > 0.004 || f.time < clock, { x, y } = clouds.uPaintedAt.value[1], jumped = !last || !before || moodsApart(before, mood, 0.05) || f.time < clock || Math.hypot(x, y) > FAR_OFF;
+      const all = jumped || (!goes && moodsApart(last!, mood, 0.03)), many = all ? STRIPS : moodsApart(last!, mood, 0.05) ? 6 : 1;
       before = mood;
-      eye.position.copy(stood), eye.updateMatrixWorld();
       // a strip a frame, as long as the game's clock goes
       if (all || goes) {
         if (all || strip === STRIPS) (strip = 0), sheets[2].drift.copy(clouds.uCloudDrift.value), sheets[2].eye.copy(stood);
+        // (all its strips show the sky of the moment it was begun in, from where the eye was)
+        begun.copy(sheets[2].drift), eye.position.copy(sheets[2].eye), eye.updateMatrixWorld();
         const to = sheets[2], w = wide / STRIPS, from = all ? 0 : strip, end = Math.min(STRIPS, from + many);
         to.at.scissorTest = true, to.at.scissor.set(from * w, 0, (end - from) * w, high), pass(f.renderer, round, to.at);
         (strip = end), (clock = f.time);
@@ -388,6 +334,7 @@ export function cloudsView(stage: Stage, object: THREE.Group, uniforms: Record<s
       if (key === seen) return;
       if (!view) view = target(w, h);
       else if (view.width !== w || view.height !== h) view.setSize(w, h);
+      eye.position.copy(stood), eye.updateMatrixWorld();
       const tall = tallOf(c) / 2, e = c.matrixWorld.elements;
       across.set(e[0], e[1], e[2]).multiplyScalar((tall * lens[5]) / lens[0]), upward.set(e[4], e[5], e[6]).multiplyScalar(tall), ahead.set(-e[8], -e[9], -e[10]), (pixel.value = (2 * tall) / h);
       pass(f.renderer, through, view), (seen = key), (camera = c), (seenBy.uView.value = view.texture), seenBy.uViewSize.value.set(f.size[0], f.size[1], 1);
@@ -395,19 +342,11 @@ export function cloudsView(stage: Stage, object: THREE.Group, uniforms: Record<s
     dispose: () => ((clouds.uPainted.value = [nothing, nothing]), sheets.forEach((s) => s.at.dispose()), view?.dispose(), card.dispose(), round.material.dispose(), through?.material.dispose(), layer.material.dispose(), object.remove(layer)),
   };
 }
-/** What makes one painted sky another: the way to the light, (where there is any: from the sun it goes over to the moon while neither gives light) and how much cloud there is and of what light, as bright as it is shown. */
-type Mood = number[];
-const moodOf = ({ light: l, state: { weather: w } }: Now): Mood => [...l.to.map((v) => v * Math.min(1, Math.max(...l.sun) * l.expose)), ...[...l.cloud.lit, ...l.cloud.shade, ...l.cloud.high].map((v) => v * l.expose), w.cloud * 2, w.dark];
-const apart = (a: Mood, b: Mood, by: number): boolean => a.some((v, i) => Math.abs(v - b[i]) > by * (1 + Math.abs(v)));
-
-/** Clouds go with the air; as the wind turns, they turn from where they are. */
-function driftOf(drift: THREE.Vector2, u: CloudUniforms, stage: Stage): (f: Frame) => void {
-  let gone = NaN;
-  return ({ now: n }) => {
-    const d = drifted({ at: [drift.x, drift.y], gone }, n), t = cloudsTold(stage.land.model, n, d);
-    drift.set(...d.at), (gone = d.gone), u.uCloudDrift.value.set(...t.drift), u.uCloud.value.set(...t.cloud);
-  };
-}
+/** Where the clouds are, for a cartoon's in metres and for the shaders in maps. */
+const driftOf = (drift: THREE.Vector2, u: CloudUniforms, stage: Stage) => ({ now: n }: Frame): void => {
+  const t = cloudsTold(stage.land.model, n);
+  drift.set(...n.wind.drift), u.uCloudDrift.value.set(...t.drift), u.uCloud.value.set(...t.cloud);
+};
 
 /** Which row or column of the map a metre is in. */
 const spot = (v: number): number => Math.floor((v / TILE - Math.floor(v / TILE)) * N) % N;

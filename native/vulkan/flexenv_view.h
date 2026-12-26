@@ -21,9 +21,12 @@
 // The thread that holds `held` may go on asking while the view's threads use that land, and may let go of it before the view does.
 // Everything here is called from the thread that records the frame.
 //
+// Where sun, moon, stars and clouds stand is a function of the state, not of how long the program has run. Clouds go by `State::drift`, which `later` carries on:
+// a game that sends a state, or keeps one, sends and keeps that too. One without it stands where the clock and the wind of now put it.
+//
 // A finish (`flex::Finish`) is there before the view that draws into it, and yet is told what the view's look asks of it: that is `View::finish(model)`.
 //
-// There are no plants and no rocks yet, no walls of ground that was built on, no shadow, no cloud in the sky, no sun, moon or star to be seen, and no fall, spray or wake yet; water hides its bed by its
+// There are no plants and no rocks yet, no walls of ground that was built on, no shadow, no rain or snow in the air, and no fall, spray or wake yet; water hides its bed by its
 // colour alone; looks other than real and natural, and seas of lava and tar, are refused.
 #pragma once
 #include "flex/flex_finish.h"
@@ -53,6 +56,8 @@ struct ViewOptions {
   float fine = 0;
   /** Bytes that are sent to the card in one frame at the most, but always one thing. */
   uint32_t sent = 8u << 20;
+  /** Steps a ray takes through the clouds that the eye sees, marched anew in each frame; 0 for clouds that are only painted on the sky, which costs next to nothing; less than 0 for as many as go with the quality: 24 at `high`, 48 at `ultra`, else none. */
+  int clouds = -1;
 };
 
 class View {

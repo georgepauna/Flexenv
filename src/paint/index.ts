@@ -2,4 +2,5 @@
 export * from './clouds';
 export * from './ground';
 export * from './light';
+export * from './sky';
 export * from './water';

@@ -34,6 +34,8 @@ export interface State {
   wind?: { to: V2; speed: number };
   /** Metres of air gone by since the clock began: gusts, clouds and rain go by it, never by time times speed, which would jump when the wind changes. Left out, as if this wind had blown all along. */
   run?: number;
+  /** Metres the clouds have gone by now, along x and z: with the air, and as the wind turns they turn from where they are. Left out, as if this wind had blown all along. */
+  drift?: V2;
   /** Metres the sea stands over its mean, and rivers and their lakes over theirs. */
   tide?: number;
   flood?: number;
@@ -98,11 +100,12 @@ export interface Daylight {
   expose: number;
 }
 export interface Wind {
-  /** The way it blows to, in plan, a unit vector; m/s; how gusty; metres of air gone by. */
+  /** The way it blows to, in plan, a unit vector; m/s; how gusty; metres of air gone by; and how far that has carried the clouds, metres along x and z. */
   to: V2;
   speed: number;
   gusts: number;
   run: number;
+  drift: V2;
 }
 /** What lies on the land for now. */
 export interface Lying {

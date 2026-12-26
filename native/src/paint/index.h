@@ -3,4 +3,5 @@
 #include "clouds.h"
 #include "ground.h"
 #include "light.h"
+#include "sky.h"
 #include "water.h"

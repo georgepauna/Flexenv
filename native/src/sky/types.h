@@ -34,6 +34,8 @@ struct State {
   Opt<Blows> wind;
   /** Metres of air gone by since the clock began: gusts, clouds and rain go by it, never by time times speed, which would jump when the wind changes. Left out, as if this wind had blown all along. */
   Opt<double> run;
+  /** Metres the clouds have gone by now, along x and z: with the air, and as the wind turns they turn from where they are. Left out, as if this wind had blown all along. */
+  Opt<V2> drift;
   /** Metres the sea stands over its mean, and rivers and their lakes over theirs. */
   Opt<double> tide, flood;
   /** Lying snow on level open ground at the sea's height, metres. Left out, the season's own. */
@@ -41,7 +43,7 @@ struct State {
   /** How wet everything is, 0 to 1, and how thick ice lies on still water, metres. Left out, what weather and season make them. */
   Opt<double> wet, ice;
 };
-FIELDS(State, time, day, hour, weather, wind, run, tide, flood, snow, wet, ice)
+FIELDS(State, time, day, hour, weather, wind, run, drift, tide, flood, snow, wet, ice)
 /** What a clear sky is made of just now: all that `skyAt` and the shader beside it need to colour any part of it. */
 struct Sky {
   struct Lamp { P3 to{}, light{}; };
@@ -104,9 +106,9 @@ FIELDS(Daylight::Cloud, lit, shade, high)
 FIELDS(Daylight::Fog, color, dense, hue, thins)
 FIELDS(Daylight::Under, color, dense, fades)
 FIELDS(Daylight, to, sun, night, bodies, others, above, below, zenith, horizon, glow, sky, cloud, fog, under, stars, aurora, expose)
-/** The way it blows to, in plan, a unit vector; m/s; how gusty; metres of air gone by. */
-struct Wind { V2 to{}; double speed = 0, gusts = 0, run = 0; };
-FIELDS(Wind, to, speed, gusts, run)
+/** The way it blows to, in plan, a unit vector; m/s; how gusty; metres of air gone by; and how far that has carried the clouds, metres along x and z. */
+struct Wind { V2 to{}; double speed = 0, gusts = 0, run = 0; V2 drift{}; };
+FIELDS(Wind, to, speed, gusts, run, drift)
 /** What lies on the land for now. */
 struct Lying {
   /** Metres of snow on level open ground at the snow line and above it, and how high the line is, metres over the sea: below it none lies. */

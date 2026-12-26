@@ -18,12 +18,16 @@ struct StateLike {
   Opt<double> time, day, hour;
   Opt<std::variant<Str, Weather>> weather;
   Opt<Blows> wind;
-  Opt<double> run, tide, flood, snow, wet, ice;
+  Opt<double> run;
+  Opt<V2> drift;
+  Opt<double> tide, flood, snow, wet, ice;
 };
-FIELDS(StateLike, time, day, hour, weather, wind, run, tide, flood, snow, wet, ice)
+FIELDS(StateLike, time, day, hour, weather, wind, run, drift, tide, flood, snow, wet, ice)
 State stateOf(const Model& model, const StateLike& from = {});
 /** A state settled: all a frame needs. */
 Now now(const Model& model, const State& s);
+/** Where the clouds are some seconds later. */
+V2 blown(const Wind& wind, double seconds);
 struct AdvanceOptions {
   /** Hours of the day that go by in a second of the game; left out, as fast as real ones. */
   Opt<double> hoursPerSecond;

@@ -92,6 +92,8 @@ function asked(lands: Prints['lands']): Case[] {
   for (const place of ['hills', 'jungle', 'dunes', 'icefield']) put('weather', { request: { place, seed: 1 }, days: 120, every: 3 });
   Object.keys(env.WEATHERS).forEach((weather, i) => put('now', { request: { place: 'coast', seed: 1 }, state: { day: (i * 53) % 365, hour: (i * 7) % 24, weather, time: i * 41 } }));
   Object.keys(env.HEAVENS).forEach((heavens, i) => put('now', { request: { place: 'craters', heavens, seed: 1 }, state: { day: i * 30, hour: 8 + (i % 3) * 5, weather: 'clear', time: 0 } }));
+  put('clouds', {});
+  Object.keys(env.HEAVENS).forEach((heavens, i) => [3, 7.2, 13, 19.5].forEach((hour, k) => put('sky', { request: { place: ['coast', 'craters', 'moor'][(i + k) % 3], heavens, seed: 1 }, state: { day: i * 41 + k * 90, hour, weather: Object.keys(env.WEATHERS)[(i * 5 + k * 3) % Object.keys(env.WEATHERS).length], time: k * 900 }, ...(k % 2 ? { goes: 37.5 } : {}) })));
   for (const [land, q] of Object.entries(lands)) out.push(...(q.cell ? [{ of: 'land', land, ask: {} }] : ofLand(land, q)));
   env.SPECIES.forEach(({ id: species }, i) => {
     put('plantOf', { species });

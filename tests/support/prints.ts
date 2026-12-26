@@ -96,6 +96,9 @@ export const MAKES: Record<string, { does: (q: Ask, land?: Land) => unknown; apa
   plan: { does: (q) => env.plan(q as Request), apart: true },
   weather: { does: (q) => ((m) => Array.from({ length: q.days }, (_, i) => env.weatherAt(m, i * q.every, (i * 5) % 24)))(modelOf(q.request)) },
   now: { does: (q) => ((m) => { const n = env.now(m, env.stateOf(m, q.state)), r = rng(7); return { ...n, seen: Array.from({ length: 64 }, () => { const a = r() * maths.TAU, y = r.range(-0.2, 1), c = Math.sqrt(1 - Math.min(1, y * y)); return env.skyAt(n.light.sky, [c * maths.cos(a), y, c * maths.sin(a)]); }) }; })(modelOf(q.request)), apart: true },
+  // the pictures a sky is drawn from; and what of a moment it is told, look by look
+  clouds: { does: () => ({ map: env.cloudPicture().data, block: env.cloudBlock(), high: env.highPicture(), stars: env.starField() }), apart: true },
+  sky: { does: (q) => ((m) => { const n = env.now(m, q.goes ? env.advance(m, env.stateOf(m, q.state), q.goes) : env.stateOf(m, q.state)); return { told: ['real', 'painted', 'toon'].map((look) => env.skyTold(m, env.lookOf(look), n, 0.3)), clouds: env.cloudsTold(m, n), mood: env.cloudMood(n), state: n.state }; })(modelOf(q.request)), apart: true },
   land: { does: (_, l) => { const { model: _m, ...rest } = l!; return { ...rest, printOf: env.printOf(l!) }; }, apart: true },
   points: { apart: true, does: (q, l) => {
     const at = spots(l!, q as never), each = (f: (land: Land, x: number, z: number) => unknown): unknown[] => at.map(([x, z]) => f(l!, x, z));

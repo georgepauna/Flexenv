@@ -1,14 +1,8 @@
 #include "flexenv_view.h"
-#include "flexenv_shaders.h"
-#include <algorithm>
-#include <atomic>
+#include "flexenv_sky.h"
 #include <condition_variable>
-#include <cstring>
 #include <deque>
-#include <exception>
 #include <map>
-#include <mutex>
-#include <thread>
 #include <unordered_map>
 #include <unordered_set>
 #ifdef _WIN32
@@ -25,11 +19,8 @@
 
 namespace flexenv {
 using namespace flex;
+using namespace kit;
 namespace {
-
-V3 v3(const std::array<double, 3>& a) { return {(float)a[0], (float)a[1], (float)a[2]}; }
-template <size_t N, class T> void put(float (&o)[N], const T& v) { for (size_t i = 0; i < N && i < v.size(); i++) o[i] = (float)v[i]; }
-template <size_t N, size_t K> void rows(float (&o)[N][4], const std::vector<std::array<double, K>>& v) { for (size_t i = 0; i < N && i < v.size(); i++) put(o[i], v[i]); }
 
 /** The nearest number of sixteen bits, and never one without end. */
 uint16_t half(float v) {
@@ -47,7 +38,6 @@ std::vector<uint16_t> halves(const std::vector<float>& v) {
   return o;
 }
 
-uint32_t levelsOf(uint32_t side) { uint32_t n = 1; while (side >>= 1) n++; return n; }
 /** The light a byte of a picture's colour stands for. */
 float lightOf(uint8_t c) { const float s = (float)c / 255; return s <= 0.04045f ? s / 12.92f : std::pow((s + 0.055f) / 1.055f, 2.4f); }
 /** A square picture of four bytes a point with the smaller ones of itself after it, each half as wide. `screen`: its colour is told by the screen's curve, and mixed as the light it stands for. */
@@ -97,7 +87,7 @@ struct Pool {
 struct Grid { uint32_t wide = 0, high = 0; std::vector<uint16_t> data; std::array<double, 4> by{}; };
 /** What is made once. */
 struct Beginning { Facts facts; std::vector<uint8_t> blots, crowns, foam, clouds; Grid shore, country; std::vector<float> trains[2]; };
-enum class What : uint8_t { begin, choose, hills, woods, shore, surface, ground, water };
+enum class What : uint8_t { begin, sky, choose, hills, woods, shore, surface, ground, water };
 struct Job {
   What what = What::begin;
   uint64_t key = 0;
@@ -120,6 +110,7 @@ struct Done {
   uint64_t version = 0;
   std::string why;
   std::unique_ptr<Beginning> begun;
+  std::unique_ptr<SkyPictures> sky;
   Chosen chosen;
   HillShade hills;
   Grid shore;
@@ -132,18 +123,16 @@ struct Done {
   size_t bytes = 0;
 };
 
-constexpr uint64_t CHOOSE = 1, HILLS = 2, WOODS = 3, BEGIN = 4, SHORE = 5, SURFACE = 1ull << 60, WATER = 1ull << 61, COUNTRY = 1ull << 59;
+constexpr uint64_t CHOOSE = 1, HILLS = 2, WOODS = 3, BEGIN = 4, SHORE = 5, SKY = 6, SURFACE = 1ull << 60, WATER = 1ull << 61, COUNTRY = 1ull << 59;
 /** A tile by one number: its level may be a few under nothing, and it may lie on either side of the middle. */
 uint64_t keyOf(int level, int i, int j, uint64_t of) { return of | 1ull << 58 | (uint64_t)(level + 8) << 48 | (uint64_t)(uint32_t)(i + (1 << 23)) << 24 | (uint64_t)(uint32_t)(j + (1 << 23)); }
 uint64_t keyOf(const Tile& t, uint64_t of) { return keyOf((int)t.level, (int)t.i, (int)t.j, of); }
 
 /** Of a surface: five rows as `kind` tells them, but with its other colour ready to be multiplied with; and what makes the colour of its whole picture white. */
-constexpr uint32_t COLUMNS = 64, ROWS = 5, OVER = 5, NONE = ~0u, DOME = 72 * 43 * 6;
+constexpr uint32_t COLUMNS = 64, ROWS = 5, OVER = 5, NONE = ~0u;
 constexpr float PI = 3.14159265f;
 /** How far the snow's line is thrown up and down (`src/mesh/tile.ts`). */
 constexpr float RAGGED = 80;
-constexpr VkImageLayout READ = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, TAKES = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, GIVES = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, NEW = VK_IMAGE_LAYOUT_UNDEFINED;
-constexpr VkPipelineStageFlags LOOKS = VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, SENDS = VK_PIPELINE_STAGE_TRANSFER_BIT;
 
 }  // namespace
 
@@ -231,29 +220,24 @@ struct View::Inside {
   float hillsAt[2] = {0, 0}, hillsSize = 0;
   bool hillsWanted = false;
   std::array<double, 3> hillsTo{};
-  struct Painted { Image image; VkImageView top = VK_NULL_HANDLE; VkFramebuffer into = VK_NULL_HANDLE; bool there = false; };
-  Painted ripples, chop, sky;
+  Painted ripples, chop;
   VkRenderPass paints = VK_NULL_HANDLE;
-  double painted = -1, mirrored = -1e9;
+  double painted_ = -1;
   bool mirrorDue = true;
-  Buffer dome;
+  SkyView sky;
 
   // ---- the moment, and what goes with each slot
   std::optional<Moment> now;
   VkSampler round = VK_NULL_HANDLE, fine = VK_NULL_HANDLE, plain = VK_NULL_HANDLE, edge = VK_NULL_HANDLE, points = VK_NULL_HANDLE;
-  VkDescriptorSetLayout groundSet = VK_NULL_HANDLE, waterSet = VK_NULL_HANDLE, trainSet = VK_NULL_HANDLE;
-  VkPipelineLayout groundPipes = VK_NULL_HANDLE, waterPipes = VK_NULL_HANDLE, airPipes = VK_NULL_HANDLE, trainPipes = VK_NULL_HANDLE;
-  std::vector<VkDescriptorPool> pools;
-  std::vector<VkDescriptorSet> groundSets, waterSets, trainSets;
-  std::vector<Buffer> groundTold, waterTold, trainTold;
-  std::vector<std::array<VkImageView, 8>> groundWas, waterWas;
+  VkPipelineLayout groundPipes = VK_NULL_HANDLE, waterPipes = VK_NULL_HANDLE, trainPipes = VK_NULL_HANDLE;
+  Sets groundSets, waterSets, trainSets;
   /** Each eight times: 1 for ground with snow or puddles on it, 2 for ground with rock in it, which is drawn from its sides as well, 4 for ground that a lamp reaches. What a tile has not is not asked for at every point. */
   std::array<VkPipeline, 8> soil{}, wooded{};
   /** (and water that a lamp reaches) */
   std::array<VkPipeline, 2> nearWater{}, openWater{};
-  VkPipeline air = VK_NULL_HANDLE, mirrorPipe = VK_NULL_HANDLE, ripplePipe = VK_NULL_HANDLE;
+  VkPipeline ripplePipe = VK_NULL_HANDLE;
 
-  Inside(Gpu& g, Stage& s, const Target& t, const std::string& m, const MadePtr& has, const ViewOptions& o) : gpu(g), stage(s), to(t), options(o), model(m), land(has), mine(has), corners(g, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, {sizeof(Corner)}), places(g, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, {sizeof(shaders::Placed)}), triangles(g, VK_BUFFER_USAGE_INDEX_BUFFER_BIT, {2}), drops(g, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, {sizeof(Drop)}), waves(g, VK_BUFFER_USAGE_INDEX_BUFFER_BIT, {4}) {
+  Inside(Gpu& g, Stage& s, const Target& t, const std::string& m, const MadePtr& has, const ViewOptions& o) : gpu(g), stage(s), to(t), options(o), model(m), land(has), mine(has), corners(g, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, {sizeof(Corner)}), places(g, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, {sizeof(shaders::Placed)}), triangles(g, VK_BUFFER_USAGE_INDEX_BUFFER_BIT, {2}), drops(g, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, {sizeof(Drop)}), waves(g, VK_BUFFER_USAGE_INDEX_BUFFER_BIT, {4}), sky(g, s, o.clouds) {
     const auto p = land ? hold(land) : hold(model, false);
     if (!p) throw Refused(p.why);
     place = *p;
@@ -261,7 +245,7 @@ struct View::Inside {
     if (land) (void)groundAt(place, 0, 0), (void)waterAt(place, 0, 0);
     // (what cannot be drawn is said here, and not by a picture that is wrong)
     if (const auto f = finishing(place, options.look); !f) throw Refused(f.why);
-    ask(job(What::begin, BEGIN, -2));
+    ask(job(What::begin, BEGIN, -2)), ask(job(What::sky, SKY, 3));
     alive = std::max(1, options.makers), followed.assign((size_t)alive, ~0ull);
     for (int i = 0; i < alive; i++) threads.emplace_back([this, i] { run((size_t)i); });
     // (pipelines take a second and more on a small card, and the land is made meanwhile)
@@ -277,14 +261,11 @@ struct View::Inside {
     stop();
     dropPipes();
     for (Image* i : {&none, &colors, &details, &woodMap, &blots, &crowns, &foam, &clouds, &shore, &country, &hills}) gpu.dropLater(*i);
-    for (Painted* p : {&ripples, &chop, &sky}) gpu.later([g = &gpu, v = p->top, f = p->into] { g->vk.DestroyFramebuffer(g->host.device, f, nullptr), g->vk.DestroyImageView(g->host.device, v, nullptr); }), gpu.dropLater(p->image);
-    for (auto* v : {&groundTold, &waterTold, &trainTold}) for (Buffer& b : *v) gpu.dropLater(b);
-    gpu.dropLater(dome);
-    gpu.later([g = &gpu, samplers = std::vector{round, fine, plain, edge, points}, ps = pools, ls = std::vector{groundSet, waterSet, trainSet}, os = std::vector{groundPipes, waterPipes, airPipes, trainPipes}, pass = paints] {
+    for (Painted* p : {&ripples, &chop}) dropLater(gpu, *p);
+    for (Sets* s : {&groundSets, &waterSets, &trainSets}) s->drop(gpu);
+    gpu.later([g = &gpu, samplers = std::vector{round, fine, plain, edge, points}, os = std::vector{groundPipes, waterPipes, trainPipes}, pass = paints] {
       const VkDevice d = g->host.device;
       for (auto x : samplers) g->vk.DestroySampler(d, x, nullptr);
-      for (auto x : ps) g->vk.DestroyDescriptorPool(d, x, nullptr);
-      for (auto x : ls) g->vk.DestroyDescriptorSetLayout(d, x, nullptr);
       for (auto x : os) g->vk.DestroyPipelineLayout(d, x, nullptr);
       g->vk.DestroyRenderPass(d, pass, nullptr);
     });
@@ -373,6 +354,7 @@ struct View::Inside {
         if (p->country) b.country = field(*p->country);
         break;
       }
+      case What::sky: d.sky = std::make_unique<SkyPictures>(skyPictures()), d.bytes = d.sky->block.size() + d.sky->high.size(); break;
       case What::choose: if (auto a = flexenv::chosen(land, j.state, j.at, j.fine, j.reach, j.wet, j.least); had(a)) d.chosen = std::move(*a); break;
       case What::hills: if (auto a = hillShade(land, j.at); had(a)) d.hills = std::move(*a); break;
       case What::shore: if (auto a = shoreOf(land); had(a)) if (const auto f = flexenv::facts(land); had(f)) d.facts = *f, d.shore = {(uint32_t)a->wide, (uint32_t)a->high, halves(a->data), a->by}; break;
@@ -465,68 +447,37 @@ struct View::Inside {
 
   // ---- things of the card's ---------------------------------------------------------------------------------------------
   void makeSets() {
-    const VkShaderStageFlags both = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
     const uint32_t slots = std::max(1u, gpu.host.slots);
-    const auto told_ = [&](uint32_t many) { std::vector<Gpu::Bound> b{{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, both}}; for (uint32_t i = 1; i <= many; i++) b.push_back({i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, both}); return b; };
-    const auto made = [&](const std::vector<Gpu::Bound>& b, uint32_t n, size_t bytes, VkDescriptorSetLayout& layout, std::vector<VkDescriptorSet>& sets, std::vector<Buffer>& told) {
-      layout = gpu.layout(b), sets.resize(n), pools.push_back(gpu.sets(layout, b, n, sets.data()));
-      for (uint32_t i = 0; i < n; i++) told.push_back(gpu.buffer(bytes, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, Where::sent)), gpu.bind(sets[i], 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, told[i].buffer);
-    };
-    made(told_(7), slots, sizeof(shaders::Ground), groundSet, groundSets, groundTold), made(told_(7), slots, sizeof(shaders::Water), waterSet, waterSets, waterTold), made(told_(0), slots * 2, sizeof(shaders::Trains), trainSet, trainSets, trainTold);
-    groundWas.resize(slots), waterWas.resize(slots);
-    groundPipes = gpu.pipes({stage.layout, groundSet}, sizeof(shaders::Tile), VK_SHADER_STAGE_FRAGMENT_BIT), waterPipes = gpu.pipes({stage.layout, waterSet}, sizeof(shaders::Sheet), VK_SHADER_STAGE_FRAGMENT_BIT), airPipes = gpu.pipes({stage.layout, waterSet}), trainPipes = gpu.pipes({stage.layout, trainSet});
+    groundSets.make(gpu, slots, sizeof(shaders::Ground), 6), waterSets.make(gpu, slots, sizeof(shaders::Water), 7), trainSets.make(gpu, slots * 2, sizeof(shaders::Trains), 0);
+    groundPipes = gpu.pipes({stage.layout, groundSets.layout}, sizeof(shaders::Tile), VK_SHADER_STAGE_FRAGMENT_BIT), waterPipes = gpu.pipes({stage.layout, waterSets.layout}, sizeof(shaders::Sheet), VK_SHADER_STAGE_FRAGMENT_BIT), trainPipes = gpu.pipes({stage.layout, trainSets.layout});
     const float aniso = (float)stage.quality().aniso;
     fine = gpu.sampler(VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_REPEAT, aniso), round = gpu.sampler(VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_REPEAT, std::min(aniso, 4.0f)), plain = gpu.sampler(VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_REPEAT);
     edge = gpu.sampler(VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE), points = gpu.sampler(VK_FILTER_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
   }
-  Image picture(VkFormat format, uint32_t wide, uint32_t high, uint32_t levels = 1, uint32_t deep = 0, VkImageUsageFlags more = 0) {
-    if (std::max(wide, high) > gpu.card.limits.maxImageDimension2D) throw Refused("the card has no picture " + std::to_string(std::max(wide, high)) + " points wide, which this place's shore takes");
-    ImageWish w;
-    w.format = format, w.width = wide, w.height = high, w.levels = levels, w.layers = std::max(1u, deep), w.usage |= more, w.view = deep ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D;
-    return gpu.image(w);
-  }
+  Image picture(VkFormat format, uint32_t wide, uint32_t high, uint32_t levels = 1, uint32_t deep = 0, VkImageUsageFlags more = 0) { return kit::picture(gpu, format, wide, high, levels, deep, more); }
   Image sheets(VkFormat format, uint32_t deep) { const uint32_t n = (uint32_t)stage.quality().texture; return picture(format, n, n, levelsOf(n), deep, VK_IMAGE_USAGE_TRANSFER_SRC_BIT); }
   void makePictures() {
     none = picture(VK_FORMAT_R8G8B8A8_UNORM, 1, 1), woodMap = picture(VK_FORMAT_R32G32B32A32_SFLOAT, COLUMNS, 1);
     colors = sheets(VK_FORMAT_R8G8B8A8_SRGB, 16), details = sheets(VK_FORMAT_R8G8B8A8_UNORM, 16);
-    // the pictures that are painted here: the ripples under the eye, the sea from afar, and the sky as water mirrors it
-    VkAttachmentDescription a{};
-    a.format = VK_FORMAT_R16G16B16A16_SFLOAT, a.samples = VK_SAMPLE_COUNT_1_BIT, a.loadOp = a.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE, a.storeOp = VK_ATTACHMENT_STORE_OP_STORE, a.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE, a.finalLayout = GIVES;
-    const VkAttachmentReference c{0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
-    VkSubpassDescription s{};
-    s.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS, s.colorAttachmentCount = 1, s.pColorAttachments = &c;
-    const VkSubpassDependency d[2] = {{VK_SUBPASS_EXTERNAL, 0, LOOKS | SENDS, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, 0}, {0, VK_SUBPASS_EXTERNAL, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, SENDS, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT, 0}};
-    VkRenderPassCreateInfo i{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
-    i.attachmentCount = 1, i.pAttachments = &a, i.subpassCount = 1, i.pSubpasses = &s, i.dependencyCount = 2, i.pDependencies = d;
-    check(gpu.vk.CreateRenderPass(gpu.host.device, &i, nullptr, &paints), "a pass for pictures");
-    for (auto [p, w, h] : {std::tuple{&ripples, 256u, 256u}, {&chop, 128u, 128u}, {&sky, 512u, 128u}}) {
-      p->image = picture(a.format, w, h, levelsOf(std::max(w, h)), 0, VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT), p->top = gpu.view(p->image, VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1);
-      VkFramebufferCreateInfo f{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
-      f.renderPass = paints, f.attachmentCount = 1, f.pAttachments = &p->top, f.width = w, f.height = h, f.layers = 1;
-      check(gpu.vk.CreateFramebuffer(gpu.host.device, &f, nullptr, &p->into), "a picture to paint");
-    }
-    dome = gpu.buffer(DOME * 2, VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+    // the pictures that are painted here: the ripples under the eye, and the sea from afar
+    paints = passOf(gpu, false), ripples = painted(gpu, paints, 256, 256, true), chop = painted(gpu, paints, 128, 128, true);
   }
   void makePipes() {
     const Quality& q = stage.quality();
     // (the ground of a small machine, as in src/three/ground.ts: two surfaces mixed at a place and not three, and no grain of its own close by. Steep rock it draws from its sides too, for here only the tiles with rock in them pay for that)
     const auto f = finishing(place, options.look);
-    struct Says { VkBool32 maps, straight; int32_t taps; float stretch; int32_t mixes; VkBool32 sides, close, fallen, mixed, drawn, lamps; } says{stage.maps() > 0, to.straight, q.taps, (float)std::min(q.aniso, 8), q.closer > 0.5f ? 3 : 2, true, q.closer > 0.75f, true, !f || f->mixed, !f || f->drawn, false};
-    const VkSpecializationMapEntry in[11] = {{0, 0, 4}, {1, 4, 4}, {2, 8, 4}, {16, 12, 4}, {17, 16, 4}, {18, 20, 4}, {19, 24, 4}, {20, 28, 4}, {21, 32, 4}, {22, 36, 4}, {23, 40, 4}};
-    const VkSpecializationInfo info{11, in, sizeof says, &says};
-    // (a driver takes half a second and more for one: they are written down first, and made side by side)
-    struct Wish { Pipe pipe; Says says; VkPipeline* to; };
-    std::vector<Wish> wishes;
-    std::vector<VkShaderModule> made;
-    const auto shader = [&](const uint32_t* code, size_t bytes) { return made.emplace_back(gpu.shader(code, bytes)); };
+    Says says;
+    says(0, stage.maps() > 0)(1, to.straight)(2, (int32_t)q.taps)(16, (float)std::min(q.aniso, 8))(17, (int32_t)(q.closer > 0.5f ? 3 : 2))(18, true)(19, q.closer > 0.75f)(20, true)(21, !f || f->mixed)(22, !f || f->drawn)(23, false);
+    Wishes wishes(gpu);
+    const auto shader = [&](const uint32_t* code, size_t bytes) { return wishes.shader(code, bytes); };
     Pipe p;
-    p.pass = to.pass, p.subpass = to.subpass, p.samples = to.samples, p.vertexSays = p.fragmentSays = &info, p.blends.assign(to.ink ? 2 : 1, Pipe::solid());
+    p.pass = to.pass, p.subpass = to.subpass, p.samples = to.samples, p.blends.assign(to.ink ? 2 : 1, Pipe::solid());
     p.layout = groundPipes, p.runs = {{0, sizeof(Corner), VK_VERTEX_INPUT_RATE_VERTEX}, {1, sizeof(shaders::Placed), VK_VERTEX_INPUT_RATE_INSTANCE}};
     const auto small = VK_FORMAT_R8G8B8A8_UNORM;
     p.inputs = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Corner, at)}, {1, 0, VK_FORMAT_R16G16B16A16_SNORM, offsetof(Corner, normal)}, {2, 0, VK_FORMAT_R16G16_SNORM, offsetof(Corner, above)}, {3, 0, VK_FORMAT_R32_SFLOAT, offsetof(Corner, morph)}, {4, 0, small, offsetof(Corner, share)}, {5, 0, small, offsetof(Corner, share) + 4}, {6, 0, small, offsetof(Corner, over)}, {7, 0, small, offsetof(Corner, over) + 4}, {8, 0, small, offsetof(Corner, lies)}, {9, 0, small, offsetof(Corner, lands)}, {11, 1, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(shaders::Placed, tile)}};
     p.vertex = shader(SPV(shaders::ground_vert)), p.fragment = to.ink ? shader(SPV(shaders::ground_ink_frag)) : shader(SPV(shaders::ground_frag));
-    const auto wish = [&](VkPipeline& into) { wishes.push_back({p, says, &into}); };
-    const auto each = [&](std::array<VkPipeline, 8>& of) { for (uint32_t k = 0; k < 8; k++) says.fallen = k & 1, says.sides = k >> 1 & 1, says.lamps = k >> 2, wish(of[k]); };
+    const auto wish = [&](VkPipeline& into) { wishes(p, says, into); };
+    const auto each = [&](std::array<VkPipeline, 8>& of) { for (uint32_t k = 0; k < 8; k++) says(20, (k & 1) != 0)(18, (k >> 1 & 1) != 0)(23, k >> 2 != 0), wish(of[k]); };
     each(soil);
     p.inputs.insert(p.inputs.end(), {{10, 0, small, offsetof(Corner, wood)}, {12, 1, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(shaders::Placed, facet)}, {13, 1, VK_FORMAT_R32_SINT, offsetof(shaders::Placed, first)}});
     p.vertex = shader(SPV(shaders::wooded_vert)), p.fragment = to.ink ? shader(SPV(shaders::wooded_ink_frag)) : shader(SPV(shaders::wooded_frag));
@@ -538,52 +489,20 @@ struct View::Inside {
     p.vertex = shader(SPV(shaders::water_vert)), both(nearWater);
     // (the sea past the edge lies in the place's own where the two meet, and a little nearer)
     p.vertex = shader(SPV(shaders::open_vert)), p.biased = true, both(openWater), p.biased = false;
-    p.layout = airPipes, p.runs.clear(), p.inputs.clear(), p.writes = false, p.blends.assign(to.ink ? 2 : 1, Pipe::solid());
-    p.vertex = shader(SPV(shaders::sky_vert)), p.fragment = to.ink ? shader(SPV(shaders::sky_ink_frag)) : shader(SPV(shaders::sky_frag)), wish(air);
-    p.pass = paints, p.subpass = 0, p.samples = VK_SAMPLE_COUNT_1_BIT, p.depth = false, p.blends.assign(1, Pipe::solid()), p.vertexSays = nullptr;
-    p.vertex = shader(SPV(shaders::whole_vert)), p.fragment = shader(SPV(shaders::mirror_frag)), wish(mirrorPipe);
-    p.layout = trainPipes, p.fragmentSays = nullptr, p.fragment = shader(SPV(shaders::ripples_frag)), wish(ripplePipe);
-    std::atomic<size_t> next{0};
-    std::mutex one;
-    std::exception_ptr broke;
-    const auto work = [&] {
-      for (size_t i; (i = next++) < wishes.size();) try {
-        Wish& w = wishes[i];
-        const VkSpecializationInfo is{11, in, sizeof w.says, &w.says};
-        if (w.pipe.vertexSays) w.pipe.vertexSays = &is;
-        if (w.pipe.fragmentSays) w.pipe.fragmentSays = &is;
-        *w.to = w.pipe.make(gpu);
-      } catch (...) { const std::lock_guard<std::mutex> l(one); broke = std::current_exception(); }
-    };
-    std::vector<std::thread> hands(std::clamp<size_t>(std::thread::hardware_concurrency() / 2, 1, 8) - 1);
-    for (auto& h : hands) h = std::thread(work);
-    work();
-    for (auto& h : hands) h.join();
-    for (auto m : made) gpu.vk.DestroyShaderModule(gpu.host.device, m, nullptr);
-    if (broke) std::rethrow_exception(broke);
+    sky.wish(wishes, to);
+    p.pass = paints, p.subpass = 0, p.samples = VK_SAMPLE_COUNT_1_BIT, p.depth = p.writes = false, p.blends.assign(1, Pipe::solid()), p.runs.clear(), p.inputs.clear();
+    p.layout = trainPipes, p.vertex = shader(SPV(shaders::whole_vert)), p.fragment = shader(SPV(shaders::ripples_frag)), wish(ripplePipe);
+    wishes.make();
   }
   void dropPipes() {
-    std::vector<VkPipeline> all{air, mirrorPipe, ripplePipe};
+    sky.dropPipes();
+    std::vector<VkPipeline> all{ripplePipe};
     for (const auto& of : {soil, wooded}) all.insert(all.end(), of.begin(), of.end());
     for (const auto& of : {nearWater, openWater}) all.insert(all.end(), of.begin(), of.end());
     gpu.later([g = &gpu, ps = std::move(all)] { for (auto p : ps) g->vk.DestroyPipeline(g->host.device, p, nullptr); });
   }
 
-  /** Sends a layer of a picture, all its levels one after the other. `was`: how it lies now; one that is read is waited for. */
-  void send(VkCommandBuffer cmd, const Image& i, const void* from, size_t bytes, uint32_t texel, VkImageLayout was, uint32_t layer = 0, uint32_t levels = ~0u) {
-    const uint32_t n = std::min(levels, i.levels);
-    const Gpu::Sent s = gpu.sent((const uint8_t*)from, bytes);
-    std::vector<VkBufferImageCopy> parts;
-    VkDeviceSize at = s.offset;
-    for (uint32_t l = 0; l < n; l++) {
-      const uint32_t w = std::max(1u, i.width >> l), h = std::max(1u, i.height >> l);
-      parts.push_back({at, 0, 0, {VK_IMAGE_ASPECT_COLOR_BIT, l, layer, 1}, {}, {w, h, 1}}), at += (VkDeviceSize)w * h * texel;
-    }
-    if (at - s.offset != bytes) throw Refused("a picture that is not as large as it says");
-    gpu.turn(cmd, i.image, was, TAKES, LOOKS, 0, SENDS, VK_ACCESS_TRANSFER_WRITE_BIT, VK_IMAGE_ASPECT_COLOR_BIT, 0, n, layer, 1);
-    gpu.vk.CmdCopyBufferToImage(cmd, s.buffer, i.image, TAKES, (uint32_t)parts.size(), parts.data());
-    gpu.turn(cmd, i.image, TAKES, READ, SENDS, VK_ACCESS_TRANSFER_WRITE_BIT, LOOKS, VK_ACCESS_SHADER_READ_BIT, VK_IMAGE_ASPECT_COLOR_BIT, 0, n, layer, 1);
-  }
+  void send(VkCommandBuffer cmd, const Image& i, const void* from, size_t bytes, uint32_t texel, VkImageLayout was, uint32_t layer = 0) { kit::send(gpu, cmd, i, from, bytes, texel, was, layer); }
   Image sent(VkCommandBuffer cmd, VkFormat format, uint32_t wide, uint32_t high, const std::vector<uint8_t>& data) { const Image i = picture(format, wide, high, levelsOf(std::max(wide, high))); send(cmd, i, data.data(), data.size(), 4, NEW); return i; }
   Image sent(VkCommandBuffer cmd, const Grid& g) { const Image i = picture(VK_FORMAT_R16G16_SFLOAT, g.wide, g.high); send(cmd, i, g.data.data(), g.data.size() * 2, 4, NEW); return i; }
   /** Room for more surfaces: all of them once over, which is seldom. */
@@ -887,9 +806,6 @@ struct View::Inside {
     const uint8_t dark[4] = {0, 0, 0, 0};
     send(cmd, none, dark, 4, 4, NEW);
     for (const Image* i : {&colors, &details}) gpu.turn(cmd, i->image, NEW, READ, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, 0, LOOKS, VK_ACCESS_SHADER_READ_BIT);
-    std::vector<uint16_t> o;
-    for (int j = 0; j < 43; j++) for (int i = 0; i < 72; i++) { const uint16_t a = (uint16_t)(j * 73 + i), b = (uint16_t)(a + 73); for (int c : {(int)a, a + 1, (int)b, (int)b, a + 1, b + 1}) o.push_back((uint16_t)c); }
-    gpu.put(cmd, dome.buffer, 0, o.data(), o.size() * 2);
     const auto w = woodsFrom();
     if (w) woodsAt[0] = (*w)[0], woodsAt[1] = (*w)[1];
   }
@@ -908,6 +824,7 @@ struct View::Inside {
         trains[0] = std::move(b.trains[0]), trains[1] = std::move(b.trains[1]), begun = true;
         break;
       }
+      case What::sky: sky.take(cmd, *d.sky), mirrorDue = true; break;
       case What::choose: want = std::move(d.chosen.ground), next = std::move(d.chosen.water), water = d.chosen.over, dirty = true; break;
       case What::hills: {
         const auto h = halves(d.hills.data);
@@ -947,63 +864,43 @@ struct View::Inside {
     if (const auto at = std::find(layers.begin(), layers.end(), "snow"); at != layers.end()) g.uSnowLayer = (float)(at - layers.begin());
     static_assert(sizeof g.uKindOf == COLUMNS * (ROWS + 1) * 16);
     std::memcpy(g.uKindOf, kinds.data(), sizeof g.uKindOf);
-    std::memcpy(groundTold[stage.slot()].memory.at, &g, sizeof g);
+    groundSets.say(stage.slot(), g);
 
     shaders::Water w{};
     put(w.uLie, std::array{t.uTide, t.uFlood, (double)wetTo(), facts.step});
     if (t.uWaves.size() * 4 == sizeof w.uWaves) std::memcpy(w.uWaves, t.uWaves.data(), sizeof w.uWaves);
     if (t.uWaveAgo.size() * 4 == sizeof w.uWaveAgo) std::memcpy(w.uWaveAgo, t.uWaveAgo.data(), sizeof w.uWaveAgo);
     for (size_t i = 0; i < std::size(w.uIceAt) && i < t.uIceAt.size(); i++) w.uIceAt[i][0] = t.uIceAt[i];
-    w.uWaveTime = (float)t.uWaveTime, w.uWaveCount = shaders::TRAINS, w.uSurf = (float)t.uSurf, w.uDrops = (float)t.uDrops, w.uWeed = (float)t.uWeed, w.uRun = (float)t.uRun, w.uExpose = (float)t.uExpose, w.uSkyMost = (float)t.uSkyMost, w.uClear = 1;
+    w.uWaveTime = (float)t.uWaveTime, w.uWaveCount = shaders::TRAINS, w.uSurf = (float)t.uSurf, w.uDrops = (float)t.uDrops, w.uWeed = (float)t.uWeed, w.uRun = (float)t.uRun, w.uExpose = (float)t.uExpose;
     put(w.uShoreBy, shoreBy), put(w.uCountryBy, countryBy), put(w.uHalf, std::array{facts.size[0] / 2, facts.size[1] / 2, facts.highest}), put(w.uFoam, t.uFoam), put(w.uShadeOf, t.uShadeOf), put(w.uTakes, t.uTakes), put(w.uTint, t.uTint), put(w.uSteep, t.uSteep), put(w.uWind, t.uWind);
-    put(w.uAbove, t.uAbove), put(w.uBelow, t.uBelow), put(w.uLine, t.uLine), put(w.uGrade, t.uGrade), put(w.uZenith, t.uZenith), put(w.uHorizon, t.uHorizon), put(w.uGlow, t.uGlow);
-    put(w.uSkyRay, t.uSkyRay), put(w.uSkyMie, t.uSkyMie), put(w.uSkyLost, t.uSkyLost), put(w.uSkyNight, t.uSkyNight), put(w.uSkyEdge, t.uSkyEdge), put(w.uOwnDay, t.uOwnDay), put(w.uOwnEdge, t.uOwnEdge), put(w.uOwnDusk, t.uOwnDusk), put(w.uSkyMore, t.uSkyMore);
-    rows(w.uTo, t.uTo), rows(w.uLight, t.uLight), rows(w.uBedOf, std::vector(facts.beds.begin(), facts.beds.end()));
+    put(w.uAbove, t.uAbove), put(w.uBelow, t.uBelow), put(w.uLine, t.uLine);
+    rows(w.uBedOf, std::vector(facts.beds.begin(), facts.beds.end()));
     // (the lens as three.js has it: up is up in it)
     std::memcpy(w.uClip, f.projection.m, sizeof w.uClip), w.uClip[5] = std::fabs(w.uClip[5]);
     put(w.uSight, std::array{f.near_, f.far_, 2.0f}), put(w.uSeen, std::array{1 / std::max(1.0f, f.width), 1 / std::max(1.0f, f.height), 0.0f, 0.0f});
-    std::memcpy(waterTold[stage.slot()].memory.at, &w, sizeof w);
+    waterSets.say(stage.slot(), w);
   }
   void bindAll() {
     const uint32_t s = stage.slot();
-    const auto shown = [&](VkDescriptorSet set, std::array<VkImageView, 8>& was, uint32_t at, VkSampler by, const Image& i, bool there = true) { const VkImageView v = i && there ? i.view : none.view; if (was[at] != v) was[at] = v, gpu.bind(set, at, by, v); };
+    const auto shown = [&](Sets& of, uint32_t at, VkSampler by, const Image& i, bool there = true) { of.show(gpu, s, at, by, i && there ? i.view : none.view); };
     using namespace shaders;
-    const VkDescriptorSet g = groundSets[s], w = waterSets[s];
-    auto &a = groundWas[s], &b = waterWas[s];
-    shown(g, a, ground_at::uWoods, points, woodMap), shown(g, a, ground_at::uBlots, round, blots), shown(g, a, ground_at::uRipple, round, ripples.image, ripples.there || begun), shown(g, a, ground_at::uColors, fine, colors), shown(g, a, ground_at::uDetails, fine, details), shown(g, a, ground_at::uCrowns, round, crowns);
-    shown(w, b, water_at::uShore, edge, shore), shown(w, b, water_at::uCountry, edge, country ? country : shore), shown(w, b, water_at::uFoamMap, round, foam), shown(w, b, water_at::uChop, round, chop.image, chop.there || begun), shown(w, b, water_at::uWake, round, foam), shown(w, b, water_at::uRipple, round, ripples.image, ripples.there || begun), shown(w, b, water_at::uSkySeen, plain, sky.image);
+    Sets &g = groundSets, &w = waterSets;
+    shown(g, ground_at::uWoods, points, woodMap), shown(g, ground_at::uBlots, round, blots), shown(g, ground_at::uRipple, round, ripples.image, ripples.there || begun), shown(g, ground_at::uColors, fine, colors), shown(g, ground_at::uDetails, fine, details), shown(g, ground_at::uCrowns, round, crowns);
+    shown(w, water_at::uShore, edge, shore), shown(w, water_at::uCountry, edge, country ? country : shore), shown(w, water_at::uFoamMap, round, foam), shown(w, water_at::uChop, round, chop.image, chop.there || begun), shown(w, water_at::uWake, round, foam), shown(w, water_at::uRipple, round, ripples.image, ripples.there || begun), shown(w, water_at::uSkySeen, plain, sky.mirror().image);
   }
   void paint(VkCommandBuffer cmd) {
     const uint32_t s = stage.slot();
-    if (begun && (painted != now->told.uWaveTime || !ripples.there)) {
-      painted = now->told.uWaveTime;
+    if (begun && (painted_ != now->told.uWaveTime || !ripples.there)) {
+      painted_ = now->told.uWaveTime;
       for (uint32_t i = 0; i < 2; i++) {
         shaders::Trains t{};
-        std::memcpy(t.uTrains, trains[i].data(), std::min(sizeof t.uTrains, trains[i].size() * 4)), t.uWaveTime = (float)painted;
-        std::memcpy(trainTold[s * 2 + i].memory.at, &t, sizeof t);
-        paint(cmd, i ? chop : ripples, ripplePipe, trainPipes, trainSets[s * 2 + i]);
+        std::memcpy(t.uTrains, trains[i].data(), std::min(sizeof t.uTrains, trains[i].size() * 4)), t.uWaveTime = (float)painted_;
+        trainSets.say(s * 2 + i, t);
+        Painted& p = i ? chop : ripples;
+        kit::paint(gpu, cmd, paints, p, ripplePipe, trainPipes, {stage.set(), trainSets.sets[s * 2 + i]}), lessen(gpu, cmd, p);
       }
     }
-    // (haze and hour go on while nothing has changed by enough: now and then all the same)
-    if (!sky.there || mirrorDue || std::fabs(state.time - mirrored) >= 1.5) mirrorDue = false, mirrored = state.time, paint(cmd, sky, mirrorPipe, airPipes, waterSets[s]);
-  }
-  void paint(VkCommandBuffer cmd, Painted& p, VkPipeline by, VkPipelineLayout layout, VkDescriptorSet set) {
-    const Image& i = p.image;
-    VkRenderPassBeginInfo b{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
-    b.renderPass = paints, b.framebuffer = p.into, b.renderArea = {{0, 0}, {i.width, i.height}};
-    const VkViewport v{0, 0, (float)i.width, (float)i.height, 0, 1};
-    const VkDescriptorSet sets[2] = {stage.set(), set};
-    gpu.vk.CmdBeginRenderPass(cmd, &b, VK_SUBPASS_CONTENTS_INLINE), gpu.vk.CmdSetViewport(cmd, 0, 1, &v), gpu.vk.CmdSetScissor(cmd, 0, 1, &b.renderArea);
-    gpu.vk.CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, by), gpu.vk.CmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 2, sets, 0, nullptr), gpu.vk.CmdDraw(cmd, 3, 1, 0, 0), gpu.vk.CmdEndRenderPass(cmd);
-    // and the smaller ones of it, each from the one before
-    for (uint32_t l = 1; l < i.levels; l++) {
-      gpu.turn(cmd, i.image, NEW, TAKES, LOOKS | SENDS, 0, SENDS, VK_ACCESS_TRANSFER_WRITE_BIT, VK_IMAGE_ASPECT_COLOR_BIT, l, 1);
-      const auto size = [&](uint32_t k) { return VkOffset3D{(int32_t)std::max(1u, i.width >> k), (int32_t)std::max(1u, i.height >> k), 1}; };
-      const VkImageBlit c{{VK_IMAGE_ASPECT_COLOR_BIT, l - 1, 0, 1}, {{}, size(l - 1)}, {VK_IMAGE_ASPECT_COLOR_BIT, l, 0, 1}, {{}, size(l)}};
-      gpu.vk.CmdBlitImage(cmd, i.image, GIVES, i.image, TAKES, 1, &c, VK_FILTER_LINEAR);
-      gpu.turn(cmd, i.image, TAKES, GIVES, SENDS, VK_ACCESS_TRANSFER_WRITE_BIT, SENDS, VK_ACCESS_TRANSFER_READ_BIT, VK_IMAGE_ASPECT_COLOR_BIT, l, 1);
-    }
-    gpu.turn(cmd, i.image, GIVES, READ, SENDS, 0, LOOKS, VK_ACCESS_SHADER_READ_BIT), p.there = true;
+    sky.prepare(cmd, state, *now, none.view, clouds ? clouds.view : VK_NULL_HANDLE, mirrorDue), mirrorDue = false;
   }
 
   /** What is seen, the nearest of the ground first and the farthest of the water. */
@@ -1017,7 +914,7 @@ struct View::Inside {
     told.tiles = told.sheets = told.draws = told.triangles = 0, told.meshes = corners.used() + places.used() + triangles.used() + drops.used() + waves.used();
     told.surfaces = (uint64_t)colors.layers * stage.quality().texture * stage.quality().texture * 32 / 3;
     uint32_t paints_ = 0;
-    for (uint64_t k : asked) if (k == BEGIN || k == HILLS || k == WOODS || k == SHORE || k & SURFACE) paints_++;
+    for (uint64_t k : asked) if (k == BEGIN || k == HILLS || k == WOODS || k == SHORE || k == SKY || k & SURFACE) paints_++;
     told.painting = paints_, told.coming = begun ? left + dry + (uint32_t)arrived.size() + (asked.count(CHOOSE) || want.empty() ? 1u : 0u) : 1u;
   }
   void set(VkCommandBuffer cmd, VkPipelineLayout layout, VkDescriptorSet mine) { const VkDescriptorSet sets[2] = {stage.set(), mine}; gpu.vk.CmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 2, sets, 0, nullptr); }
@@ -1032,7 +929,7 @@ struct View::Inside {
     if (drawn.empty()) return;
     const VkBuffer from[2] = {corners.buffer(), places.buffer()};
     const VkDeviceSize zero[2] = {0, 0};
-    set(cmd, groundPipes, groundSets[stage.slot()]), gpu.vk.CmdBindVertexBuffers(cmd, 0, 2, from, zero), gpu.vk.CmdBindIndexBuffer(cmd, triangles.buffer(), 0, VK_INDEX_TYPE_UINT16);
+    set(cmd, groundPipes, groundSets.sets[stage.slot()]), gpu.vk.CmdBindVertexBuffers(cmd, 0, 2, from, zero), gpu.vk.CmdBindIndexBuffer(cmd, triangles.buffer(), 0, VK_INDEX_TYPE_UINT16);
     VkPipeline by = VK_NULL_HANDLE;
     // (a tile that stays below the snow's line does not ask for it)
     const Light& l = now->light;
@@ -1048,11 +945,11 @@ struct View::Inside {
     }
   }
   void waters(VkCommandBuffer cmd) {
-    set(cmd, airPipes, waterSets[stage.slot()]);
-    gpu.vk.CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, air), gpu.vk.CmdBindIndexBuffer(cmd, dome.buffer, 0, VK_INDEX_TYPE_UINT16), gpu.vk.CmdDrawIndexed(cmd, DOME, 1, 0, 0, 0), told.draws++, told.triangles += DOME / 3;
+    const auto took = sky.draw(cmd);
+    told.draws += took[0], told.triangles += took[1];
     if (lays.empty()) return;
     // (a lamp's numbers go with the call, which the sky has no use for: it is the slower for them on a card for the hand)
-    set(cmd, waterPipes, waterSets[stage.slot()]);
+    set(cmd, waterPipes, waterSets.sets[stage.slot()]);
     const VkBuffer from = drops.buffer();
     const VkDeviceSize zero = 0;
     gpu.vk.CmdBindVertexBuffers(cmd, 0, 1, &from, &zero), gpu.vk.CmdBindIndexBuffer(cmd, waves.buffer(), 0, VK_INDEX_TYPE_UINT32);

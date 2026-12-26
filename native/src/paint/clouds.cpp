@@ -71,15 +71,80 @@ CloudPicture cloudPicture() {
   return {std::move(data), std::move(m)};
 }
 
-Drift drifted(const Drift& d, const Now& n) {
-  const double x = n.wind.to[0], z = n.wind.to[1], run = n.wind.run, step = run - d.gone;
-  return {abs(step) < 2000 ? V2{d.at[0] + x * step, d.at[1] + z * step} : V2{x * run, z * run}, run};
+namespace {
+/** Round heads (`Heads`) in a block, `p` to a side, laid on ball by ball: past a head's own reach there is nothing of it. */
+Floats headsIn(double seed, int p) {
+  constexpr int M = CLOUD_BLOCK, turn = M - 1;
+  const double wide = double(M) / p, r2 = wide * wide;
+  Floats out(M * M * M, 1);
+  for (int q = 0; q < p * p * p; q++) {
+    const double x = (q % p + hash2(seed, q, 0) / 4294967296.0) * wide, y = (q / p % p + hash2(seed, q, 1) / 4294967296.0) * wide, z = (q / p / p + hash2(seed, q, 2) / 4294967296.0) * wide;
+    for (int k = static_cast<int>(ceil(z - wide)); k <= z + wide; k++) for (int j = static_cast<int>(ceil(y - wide)); j <= y + wide; j++) {
+      const double d0 = (k - z) * (k - z) + (j - y) * (j - y);
+      if (d0 >= r2) continue;
+      const int row = ((k & turn) * M + (j & turn)) * M;
+      const double half = sqrt(r2 - d0);
+      for (int i = static_cast<int>(ceil(x - half)); i <= x + half; i++) {
+        const int at = row + (i & turn);
+        const double d = (d0 + (i - x) * (i - x)) / r2;
+        if (d < out[at]) out[at] = d;
+      }
+    }
+  }
+  for (std::size_t k = 0; k < out.size(); k++) out[k] = 1 - sqrt(out[k]);
+  return out;
 }
-CloudsTold cloudsTold(const Model& model, const Now& n, const Drift& d) {
+}  // namespace
+Bytes cloudBlock() {
+  const Floats a = headsIn(21, 4), b = headsIn(22, 8), c = headsIn(23, 15);
+  Bytes data(a.size() * 2);
+  for (std::size_t k = 0; k < a.size(); k++) data[k * 2] = byteOf((a[k] * 0.64 + b[k] * 0.36) * 1.3), data[k * 2 + 1] = byteOf((b[k] * 0.55 + c[k] * 0.45) * 1.25);
+  return data;
+}
+Bytes highPicture() {
+  constexpr int H = HIGH_CLOUDS, L = H / 3;
+  Floats way(L * L * 3), from(H * H), sum(H * H);
+  Bytes data(H * H * 2);
+  const Billows a{31, 2}, b{32, 5}, c{33, 11}, thick{34, 7};
+  const Heads one{35, 30}, two{36, 47};
+  // (what changes slowly is reckoned at every third point: which way it is drawn, and how much falls there)
+  for (int j = 0, k = 0; j < L; j++) for (int i = 0; i < L; i++, k += 3) {
+    const double x = double(i) / L, y = double(j) / L, turn = 6.5 * a(x, y) + 2.8 * b(x, y) + 0.8 * c(x, y);
+    way[k] = cos(turn) * 1.6, way[k + 1] = sin(turn) * 1.6, way[k + 2] = max(0, 0.45 + 1.5 * thick(x, y));
+  }
+  const auto slow = [&](double x, double y) { return (static_cast<int>(y / 3) * L + static_cast<int>(x / 3)) * 3; };
+  for (int j = 0, k = 0; j < H; j++) for (int i = 0; i < H; i++, k++) {
+    const double r = hash2(39, i, j) / 4294967296.0;
+    from[k] = r * r * r * r * r * way[slow(i, j) + 2];
+  }
+  // (each point has what fell upwind of it, less and less of it the farther off)
+  double most = 0;
+  for (int j = 0, k = 0; j < H; j++) for (int i = 0; i < H; i++, k++) {
+    double x = i + 0.5, y = j + 0.5, left = 1, v = 0;
+    for (int n = 0; n < 20; n++) {
+      const int w = slow(x, y);
+      v += from[static_cast<int>(y) * H + static_cast<int>(x)] * left, left *= 0.9, x -= way[w], y -= way[w + 1];
+      if (x < 0) x += H;
+      else if (x >= H) x -= H;
+      if (y < 0) y += H;
+      else if (y >= H) y -= H;
+    }
+    sum[k] = v, most += v / (H * H);
+  }
+  const auto inside = [](double v) { return v - floor(v); };
+  const auto wave = [](double v) { return sin(v * TAU); };
+  for (int j = 0, k = 0; j < H; j++) for (int i = 0; i < H; i++, k++) {
+    const double x = double(i) / H, y = double(j) / H, bent = wave(3 * x + 0.3 * wave(2 * y)), u = inside(x + 0.025 * wave(2 * y + 0.35 * wave(x + 0.2))), v = inside(y + 0.022 * bent), rows = 0.5 + 0.5 * wave(y * 22 + 1.1 * bent + x * 4);
+    data[k * 2] = byteOf((sum[k] / most) * 0.34), data[k * 2 + 1] = byteOf((one(u, v) * 0.7 + two(u, v) * 0.3) * (0.78 + 0.36 * rows));
+  }
+  return data;
+}
+
+CloudsTold cloudsTold(const Model& model, const Now& n) {
   const bool bare = model.heavens && model.heavens->air == 0;
   const double c = bare ? 0 : n.state.weather.cloud, shut = smooth(0.42, 1, c);
   return {
-    {mod(d.at[0] / CLOUD_TILE, 100), mod(d.at[1] / CLOUD_TILE, 100)},
+    {mod(n.wind.drift[0] / CLOUD_TILE, 100), mod(n.wind.drift[1] / CLOUD_TILE, 100)},
     {bare ? 2 : 1.03 - 0.82 * c - 0.62 * c * c * c * c + 0.22 * (1 - smooth(0, 0.28, c)), shut, n.state.weather.dark, n.light.night ? 0 : 0.8 * (1 - shut) * min(1, c * 5)},
   };
 }
@@ -89,6 +154,18 @@ List<double> skyMood(const Now& n) {
   for (const P3& c : {l.zenith, l.horizon, l.glow, l.cloud.lit}) append(out, c);
   out.push_back(n.state.weather.cloud * 2), out.push_back(l.fog.dense * 2000);
   return out;
+}
+List<double> cloudMood(const Now& n) {
+  const Daylight& l = n.light;
+  const double by = min(1, max(l.sun[0], max(l.sun[1], l.sun[2])) * l.expose);
+  List<double> out = {l.to[0] * by, l.to[1] * by, l.to[2] * by};
+  for (const P3& c : {l.cloud.lit, l.cloud.shade, l.cloud.high}) for (const double v : c) out.push_back(v * l.expose);
+  out.push_back(n.state.weather.cloud * 2), out.push_back(n.state.weather.dark);
+  return out;
+}
+bool moodsApart(const List<double>& a, const List<double>& b, double by) {
+  for (std::size_t i = 0; i < a.size(); i++) if (abs(a[i] - b[i]) > by * (1 + abs(a[i]))) return true;
+  return false;
 }
 bool sameMood(const List<double>& a, const List<double>& b) {
   if (a.size() != b.size()) return false;
