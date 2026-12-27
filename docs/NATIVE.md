@@ -205,7 +205,15 @@ It has a renderer of its own beside the others (`native/vulkan/facets.cpp`), whi
 | that meadow in a storm | 17.3 / 1.4 | **8.7** / 1.7 | 33.7 / 2.0 | **12.2** / 2.5 |
 | the sea from a cliff, no plants | 16.3 / 1.0 | **6.2** / 0.9 | 18.4 / 1.3 | **7.8** / 1.0 |
 
-So it takes a third to two thirds off, and most where `real` is dearest. Gliding through the wood at 10 m/s takes no more of the card than standing. At `medium` it was drawn once there and not measured.
+So it takes a third to two thirds off, and most where `real` is dearest. Gliding through the wood at 10 m/s takes no more of the card than standing. At `medium`, 60 frames: the lake 18.4 / 4.7 beside 53.3 / 3.3 in `real`, the wood 18.8 / 7.9 beside 65.1 / 3.4, the meadow 18.7 / 3.9 beside 58.0 / 3.1.
+
+**Lit grass as light as in the other looks** (c22d1be) costs that card 0.2 ms at most and loses no device. Before and with it, by turns, twice at `phone` and once at `low`:
+
+| ms of the card / of the processor | `phone`: before | with it | `real` | `low`: before | with it | `real` |
+|---|---|---|---|---|---|---|
+| the lake | 8.2 / 1.4 | **8.2** / 1.4 | 13.8 / 1.4 | 10.9 / 2.3 | **11.1** / 2.3 | 27.5 / 2.1 |
+| the wood | 9.3 / 1.7 | **9.4** / 1.7 | 22.7 / 1.5 | 12.4 / 3.3 | **12.5** / 3.5 | 41.7 / 2.1 |
+| the meadow | 7.8 / 1.6 | **7.8** / 1.6 | 14.8 / 1.4 | 10.5 / 2.3 | **10.6** / 2.5 | 30.9 / 1.9 |
 
 What is closed all round (`closes` in `facets.cpp` counts its edges) is drawn from its outer side alone; leaves, and all that throws a shadow, from both.
 

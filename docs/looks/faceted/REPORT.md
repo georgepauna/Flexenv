@@ -8,11 +8,11 @@ Everything called *seen* below was drawn by the C++ renderer on Vulkan, in softw
 
 ## Where this stands
 
-On 27 December 2026 the work was laid down as a milestone. The branch is `main` at 70cfc0b and, on top of it, one thing that `main` lacks: a meadow as light as in the other looks (c22d1be). Whoever goes on needs nothing but this repository.
+`main` has all of it, the meadow as light as in the other looks (c22d1be) too. Whoever goes on needs nothing but this repository.
 
 **Done and seen drawn:** ground, water, falls, plants, rocks, sky, clouds, rain, snow, fire and night, in forty kinds of place ([part by part](#parts)); in the light of the other looks ([how near](#the-light-is-that-of-the-other-looks)). New since `main` took it in: [lit grass](#lit-grass-is-as-light-as-in-the-other-looks). The older looks are as they were. All 905 tests pass, and the C++ core gives all 3,760 fingerprints.
 
-**Done and not timed on a card or a handheld:** the grass, c22d1be. It works out a little more at the corners of the ground, gives the points nothing more than before, and costs nothing that can be told in software. Of the look as a whole there are times of [a card](#on-a-card) and of [a handheld](../../NATIVE.md#the-look-faceted) (7.8 to 12.4 ms at `low`, where `real` takes 18 to 42); of the shadow that trees throw on water since d324d85 there is no time from before beside it.
+**Timed on a handheld:** the look, and the grass, c22d1be, beside the look without it: 0.0 to 0.2 ms more of the card at `phone` and `low` ([the numbers](../../NATIVE.md#the-look-faceted)). There are times of [a card](#on-a-card) too; of the shadow that trees throw on water since d324d85 there is no time from before beside it.
 
 **Asked for and open**, in this order:
 
