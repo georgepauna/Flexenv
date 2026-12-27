@@ -129,7 +129,9 @@ export function thingFacets(mesh: Mesh, stone = false): ThingFacets {
   return told(h, paints);
 }
 
-/** The same thing from so far that it is all of one lump: its outline, as wide at two heights as it is there, and what it is of for the most part. What has a stem stands on the ground without it, and dark there: many side by side are one wood. */
+/** How far a stem that is seen from afar goes into the ground, for there that is laid out more coarsely than what stands on it; and how much thicker it is than it is. Of its height. */
+const ROOTED = 0.03, STOUT = 0.006;
+/** The same thing from so far that it is all of one lump: its outline, as wide at two heights as it is there, and what it is of for the most part. A tree is that on a stem, and a dead one a stem and two boughs. */
 export function farFacets(mesh: Mesh, seed: number): ThingFacets {
   // (what it is of: the paint that covers the most, seen from the side)
   let most: Paint | undefined, shape: Buffers | undefined, best = 0, tint: P3 = [0, 0, 0];
@@ -149,41 +151,77 @@ export function farFacets(mesh: Mesh, seed: number): ThingFacets {
   const h = heap(), paints: number[] = [];
   if (!shape || !most) return told(h, paints);
   paintInto(paints, most);
-  const at = shape.position, AT = [0.22, 0.6], FROM = [0, 0.42, 0, 0.88], TO = [0.5, 0.8, 0.12, 1], ring: P3[] = [], wide: number[] = [];
-  let low = Infinity, high = -Infinity, bends = 0;
-  for (let v = 0; v < at.length; v += 3) (low = Math.min(low, at[v + 1])), (high = Math.max(high, at[v + 1])), (bends = Math.max(bends, shape.sway ? shape.sway[v] : 0));
+  // (a dozen triangles with half of them gone are no haze of twigs)
+  for (let s = 0; s < 4; s++) if (paints[s * 4 + 3] > 0) paints[s * 4 + 3] = 1;
+  const at = shape.position, uv = shape.uv, AT = [0.22, 0.6], FROM = [0, 0.42, 0, 0.88], TO = [0.5, 0.8, 0.12, 1], ring: P3[] = [], wide: number[] = [];
+  // (the wood of a tree is laid in with its leaves: what is not of that is its crown)
+  const turns = !!most.turns, wood = (v: number): boolean => turns && uv[(v / 3) * 2] === AT_STALK[0] && uv[(v / 3) * 2 + 1] === AT_STALK[1];
+  let low = Infinity, high = -Infinity, bends = 0, crown = Infinity;
+  for (let v = 0; v < at.length; v += 3) (low = Math.min(low, at[v + 1])), (high = Math.max(high, at[v + 1])), (bends = Math.max(bends, shape.sway ? shape.sway[v] : 0)), (crown = wood(v) ? crown : Math.min(crown, at[v + 1]));
   low = Math.max(low, 0);
+  // (one whose leaves begin near the ground is a bush, and that lies on it)
+  const clad = crown > low + 0.04 * high && crown < high, tree = clad && crown > 0.15 * high;
+  if (tree) low = crown;
   // as wide as it is there for the most part, and its middle where that has it; and so at its foot and at its top
   for (let r = 0; r < 4; r++) {
-    const mid: P3 = [0, 0, 0], inside = (v: number): boolean => { const k = Math.max(0, at[v + 1] - low) / Math.max(high - low, 1e-6); return k >= FROM[r] && k <= TO[r]; };
+    const mid: P3 = [0, 0, 0], inside = (v: number): boolean => { if (clad && wood(v)) return false; const k = Math.max(0, at[v + 1] - low) / Math.max(high - low, 1e-6); return k >= FROM[r] && k <= TO[r]; };
     let n = 0, sum = 0;
     for (let v = 0; v < at.length; v += 3) if (inside(v)) (mid[0] += at[v]), (mid[2] += at[v + 2]), n++;
     if (n > 0) (mid[0] /= n), (mid[2] /= n);
     for (let v = 0; v < at.length; v += 3) if (inside(v)) { const x = at[v] - mid[0], z = at[v + 2] - mid[2]; sum += x * x + z * z; }
     ring.push(mid), wide.push(n > 0 ? 1.25 * Math.sqrt(sum / n) : 0);
   }
-  // (what sits wide on the ground has a flat foot, as a clump of box does, and no point to stand on; and what is wide at the top is flatter there)
-  const stem = low > 0.05 * high || (high > 2 && wide[2] < 0.5 * wide[1]), flat = stem || wide[2] > 0.6 * wide[0], SIDES = stem ? 4 : 5;
-  (ring[0][1] = stem ? 0 : flat ? low : lerp(low, high, AT[0])), (ring[1][1] = lerp(low, high, lerp(AT[1], 0.86, clamp((wide[3] / Math.max(wide[1], 1e-6) - 0.3) / 0.4))));
+  // (what sits wide on the ground has a flat foot, as a clump of box does, and no point to stand on, and nor has a clump of sedge or a fern; and what is wide at the top is flatter there)
+  const stem = !clad && (low > 0.05 * high || (high > 2 && wide[2] < 0.5 * wide[1])), flat = clad || stem || wide[2] > 0.6 * wide[0] || (most.kind === 'leaf' && high > 0.6 && wide[1] > 0.35 * high), SIDES = tree || stem ? 4 : 5;
+  (ring[0][1] = stem ? 0 : tree ? low : flat ? low - ROOTED * high : lerp(low, high, AT[0])), (ring[1][1] = lerp(low, high, lerp(AT[1], 0.86, clamp((wide[3] / Math.max(wide[1], 1e-6) - 0.3) / 0.4))));
   // (the higher its crown begins the narrower its foot)
   if (stem) (wide[0] = 0.62 * wide[1]), (wide[1] *= 1.12), (ring[1][1] = 0.48 * high), (ring[0] = [ring[1][0], 0, ring[1][2]]);
-  const put = (x: number, y: number, z: number): void => void (h.at.push(Math.fround(x), Math.fround(y), Math.fround(z)), h.sway.push(bends * (y / high) * (y / high), 0, 0.5), h.way.push([0, 0, 0]), h.tint.push([0, 0, 0]), h.times.push(0), h.paint.push(0));
+  if (flat && !stem && !tree && most.kind === 'leaf') wide[0] = Math.max(wide[0], 0.85 * wide[1]);
+  if (tree) (ring[1][1] = lerp(low, high, 0.52)), (wide[0] *= 0.86), (wide[1] *= 1.06);
+  const put = (x: number, y: number, z: number, paint = 0): void => void (h.at.push(Math.fround(x), Math.fround(y), Math.fround(z)), h.sway.push(bends * (y / high) * (y / high), 0, 0.5), h.way.push([0, 0, 0]), h.tint.push([0, 0, 0]), h.times.push(0), h.paint.push(paint));
+  const tri = (a: number, b: number, c: number, light: number, of = tint): void => {
+    const p = [0, 1, 2].map((e) => h.at[b * 3 + e] - h.at[a * 3 + e]) as P3, q = [0, 1, 2].map((e) => h.at[c * 3 + e] - h.at[a * 3 + e]) as P3, way = unit(cross(p, q));
+    for (const v of [a, b, c]) { for (let e = 0; e < 3; e++) (h.way[v][e] += way[e]), (h.tint[v][e] += of[e] * light); h.times[v]++, h.index.push(v); }
+  };
+  /** Three sides that end in a point. */
+  const spike = (from: P3, to: P3, thick: number, paint: number, of: P3): void => {
+    const first = h.paint.length, turn = roll2(seed, first, 7);
+    for (let i = 0; i < 3; i++) { const a = ((i + turn) / 3) * TAU; put(from[0] + cos(a) * thick, from[1], from[2] + sin(a) * thick, paint); }
+    put(to[0], to[1], to[2], paint);
+    for (let i = 0; i < 3; i++) tri(first + i, first + 3, first + ((i + 1) % 3), 1, of);
+  };
+  if (stem && !turns && shape === mesh.groups[0].parts.bark) {
+    const foot: P3 = [ring[2][0], -ROOTED * high, ring[2][2]], thick = 0.7 * wide[2] + STOUT * high;
+    spike(foot, [ring[1][0], high, ring[1][2]], thick, 0, tint);
+    for (let i = 0; i < 2; i++) {
+      const a = (i * 0.5 + 0.3 * roll2(seed, i, 8)) * TAU, from = high * (0.42 + 0.16 * i), k = 1.3 * wide[1];
+      spike([lerp(foot[0], ring[1][0], from / high), from, lerp(foot[2], ring[1][2], from / high)], [ring[1][0] + cos(a) * k, from + 0.32 * high, ring[1][2] + sin(a) * k], 0.5 * thick, 0, tint);
+    }
+    return told(h, paints);
+  }
   for (let r = 0; r < 2; r++) for (let i = 0; i < SIDES; i++) {
     const a = ((i + r * 0.5 + (roll2(seed, i, r) - 0.5) * 0.6) / SIDES) * TAU, k = wide[r] * (0.78 + 0.44 * roll2(seed, i, r + 2));
-    put(ring[r][0] + cos(a) * k, ring[r][1] + (flat && !r ? 0 : (roll2(seed, i, r + 4) - 0.5) * (stem ? 0.34 : 0.2) * (high - low)), ring[r][2] + sin(a) * k);
+    put(ring[r][0] + cos(a) * k, ring[r][1] + (flat && !tree && !r ? 0 : (roll2(seed, i, r + 4) - 0.5) * (stem ? 0.34 : tree && !r ? 0.12 : 0.2) * (high - low)), ring[r][2] + sin(a) * k);
   }
   // (its top stands over one side of it: a row of points is a fence)
-  { const a = roll2(seed, 0, 6) * TAU, k = stem ? 0.42 * wide[1] : 0; put(ring[1][0] + cos(a) * k, high, ring[1][2] + sin(a) * k); }
+  { const a = roll2(seed, 0, 6) * TAU, k = stem ? 0.42 * wide[1] : tree ? 0.25 * wide[1] : 0; put(ring[1][0] + cos(a) * k, high, ring[1][2] + sin(a) * k); }
   // (its foot, that nothing shows under it)
   put(ring[0][0], low, ring[0][2]);
-  const tri = (a: number, b: number, c: number, light: number): void => {
-    const p = [0, 1, 2].map((e) => h.at[b * 3 + e] - h.at[a * 3 + e]) as P3, q = [0, 1, 2].map((e) => h.at[c * 3 + e] - h.at[a * 3 + e]) as P3, way = unit(cross(p, q));
-    for (const v of [a, b, c]) { for (let e = 0; e < 3; e++) (h.way[v][e] += way[e]), (h.tint[v][e] += tint[e] * light); h.times[v]++, h.index.push(v); }
-  };
   for (let i = 0; i < SIDES; i++) {
     const n = (i + 1) % SIDES;
     if (!flat) tri(2 * SIDES + 1, i, n, 0.72);
     tri(i, SIDES + i, n, stem ? 0.3 : 0.92), tri(n, SIDES + i, SIDES + n, stem ? 0.5 : 1), tri(SIDES + i, 2 * SIDES, SIDES + n, stem ? 0.75 : 1.1);
+  }
+  if (tree) {
+    tri(0, 1, 2, 0.6), tri(0, 2, 3, 0.6);
+    // its stem: as thick as it is over its foot, and it ends within the crown
+    const foot: P3 = [0, 0, 0], own: P3 = [0, 0, 0];
+    let n = 0, thick = 0;
+    for (let v = 0; v < at.length; v += 3) if (wood(v) && at[v + 1] < 0.4 * low) { (foot[0] += at[v]), (foot[2] += at[v + 2]), n++; for (let e = 0; e < 3; e++) own[e] += shape.color[v + e]; }
+    if (n > 0) for (let e = 0; e < 3; e++) (foot[e] /= n), (own[e] /= n);
+    for (let v = 0; v < at.length; v += 3) if (wood(v) && at[v + 1] < 0.4 * low) thick += Math.sqrt((at[v] - foot[0]) * (at[v] - foot[0]) + (at[v + 2] - foot[2]) * (at[v + 2] - foot[2])) / n;
+    paintInto(paints, { color: most.color, kind: 'matte' }), (foot[1] = -ROOTED * high);
+    spike(foot, [ring[1][0], lerp(low, ring[1][1], 0.8), ring[1][2]], thick + STOUT * high, 1, own);
   }
   return told(h, paints);
 }

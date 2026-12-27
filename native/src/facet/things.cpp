@@ -83,6 +83,8 @@ void stoned(Heap& h) {
     h.tint[v][0] *= tone * (1 + warm), h.tint[v][1] *= tone, h.tint[v][2] *= tone * (1 - warm);
   }
 }
+/** How far a stem that is seen from afar goes into the ground, for there that is laid out more coarsely than what stands on it; and how much thicker it is than it is. Of its height. */
+constexpr double ROOTED = 0.03, STOUT = 0.006;
 }  // namespace
 
 ThingFacets thingFacets(const Mesh& mesh, bool stone) {
@@ -157,9 +159,19 @@ ThingFacets farFacets(const Mesh& mesh, uint32_t seed) {
   Doubles paints;
   if (!shape) return {};
   paintInto(paints, *most);
-  double low = INF, high = -INF, bends = 0;
+  // (a dozen triangles with half of them gone are no haze of twigs)
+  for (int s = 0; s < 4; s++) if (paints[s * 4 + 3] > 0) paints[s * 4 + 3] = 1;
+  // (the wood of a tree is laid in with its leaves: what is not of that is its crown)
+  const auto& at = shape->position;
+  const bool turns = most->turns.has_value();
+  const auto wood = [&](std::size_t v) { return turns && shape->uv[v / 3 * 2] == AT_STALK[0] && shape->uv[v / 3 * 2 + 1] == AT_STALK[1]; };
+  double low = INF, high = -INF, bends = 0, crown = INF;
+  for (std::size_t v = 0; v < at.size(); v += 3) if (!wood(v)) crown = min(crown, at[v + 1]);
   for (std::size_t v = 0; v < shape->position.size(); v += 3) low = min(low, shape->position[v + 1]), high = max(high, shape->position[v + 1]), bends = max(bends, shape->sway ? double((*shape->sway)[v]) : 0);
   low = max(low, 0);
+  // (one whose leaves begin near the ground is a bush, and that lies on it)
+  const bool clad = crown > low + 0.04 * high && crown < high, tree = clad && crown > 0.15 * high;
+  if (tree) low = crown;
   constexpr double AT[2] = {0.22, 0.6}, FROM[4] = {0, 0.42, 0, 0.88}, TO[4] = {0.5, 0.8, 0.12, 1};
   // as wide as it is there for the most part, and its middle where that has it; and so at its foot and at its top
   std::array<P3, 4> ring{};
@@ -167,38 +179,71 @@ ThingFacets farFacets(const Mesh& mesh, uint32_t seed) {
   for (int r = 0; r < 4; r++) {
     double n = 0;
     P3 mid{};
-    const auto in = [&](std::size_t v) { const double k = max(0, shape->position[v + 1] - low) / max(high - low, 1e-6); return k >= FROM[r] && k <= TO[r]; };
+    const auto in = [&](std::size_t v) { if (clad && wood(v)) return false; const double k = max(0, shape->position[v + 1] - low) / max(high - low, 1e-6); return k >= FROM[r] && k <= TO[r]; };
     for (std::size_t v = 0; v < shape->position.size(); v += 3) if (in(v)) mid[0] += shape->position[v], mid[2] += shape->position[v + 2], n++;
     if (n > 0) mid[0] /= n, mid[2] /= n;
     double sum = 0;
     for (std::size_t v = 0; v < shape->position.size(); v += 3) if (in(v)) { const double x = shape->position[v] - mid[0], z = shape->position[v + 2] - mid[2]; sum += x * x + z * z; }
     ring[r] = mid, wide[r] = n > 0 ? 1.25 * sqrt(sum / n) : 0;
   }
-  // (what sits wide on the ground has a flat foot, as a clump of box does, and no point to stand on; and what is wide at the top is flatter there)
-  const bool stem = low > 0.05 * high || (high > 2 && wide[2] < 0.5 * wide[1]), flat = stem || wide[2] > 0.6 * wide[0];
-  const int SIDES = stem ? 4 : 5;
-  ring[0][1] = stem ? 0 : flat ? low : lerp(low, high, AT[0]), ring[1][1] = lerp(low, high, lerp(AT[1], 0.86, clamp((wide[3] / max(wide[1], 1e-6) - 0.3) / 0.4)));
+  // (what sits wide on the ground has a flat foot, as a clump of box does, and no point to stand on, and nor has a clump of sedge or a fern; and what is wide at the top is flatter there)
+  const bool stem = !clad && (low > 0.05 * high || (high > 2 && wide[2] < 0.5 * wide[1])), flat = clad || stem || wide[2] > 0.6 * wide[0] || (most->kind == "leaf" && high > 0.6 && wide[1] > 0.35 * high);
+  const int SIDES = tree || stem ? 4 : 5;
+  ring[0][1] = stem ? 0 : tree ? low : flat ? low - ROOTED * high : lerp(low, high, AT[0]), ring[1][1] = lerp(low, high, lerp(AT[1], 0.86, clamp((wide[3] / max(wide[1], 1e-6) - 0.3) / 0.4)));
   // (the higher its crown begins the narrower its foot)
   if (stem) wide[0] = 0.62 * wide[1], wide[1] *= 1.12, ring[1][1] = 0.48 * high, ring[0] = {ring[1][0], 0, ring[1][2]};
-  const auto put = [&](double x, double y, double z) { append(h.at, P3{x, y, z}), append(h.sway, P3{bends * (y / high) * (y / high), 0, 0.5}), h.way.push_back({}), h.tint.push_back({}), h.times.push_back(0), h.paint.push_back(0); };
-  for (int r = 0; r < 2; r++) for (int i = 0; i < SIDES; i++) {
-    const double a = (i + r * 0.5 + (roll2(seed, i, r) - 0.5) * 0.6) / SIDES * TAU, k = wide[r] * (0.78 + 0.44 * roll2(seed, i, r + 2));
-    put(ring[r][0] + cos(a) * k, ring[r][1] + (flat && !r ? 0 : (roll2(seed, i, r + 4) - 0.5) * (stem ? 0.34 : 0.2) * (high - low)), ring[r][2] + sin(a) * k);
-  }
-  // (its top stands over one side of it: a row of points is a fence)
-  { const double a = roll2(seed, 0, 6) * TAU, k = stem ? 0.42 * wide[1] : 0; put(ring[1][0] + cos(a) * k, high, ring[1][2] + sin(a) * k); }
-  // (its foot, that nothing shows under it)
-  put(ring[0][0], low, ring[0][2]);
-  const auto tri = [&](int a, int b, int c, double light) {
+  if (flat && !stem && !tree && most->kind == "leaf") wide[0] = max(wide[0], 0.85 * wide[1]);
+  if (tree) ring[1][1] = lerp(low, high, 0.52), wide[0] *= 0.86, wide[1] *= 1.06;
+  const auto put = [&](double x, double y, double z, int paint = 0) { append(h.at, P3{x, y, z}), append(h.sway, P3{bends * (y / high) * (y / high), 0, 0.5}), h.way.push_back({}), h.tint.push_back({}), h.times.push_back(0), h.paint.push_back(paint); };
+  const auto tri = [&](int a, int b, int c, double light, const P3& of) {
     P3 p{}, q{};
     for (int e = 0; e < 3; e++) p[e] = h.at[b * 3 + e] - h.at[a * 3 + e], q[e] = h.at[c * 3 + e] - h.at[a * 3 + e];
     const P3 way = mesh::unit(mesh::cross(p, q));
-    for (const int v : {a, b, c}) { for (int e = 0; e < 3; e++) h.way[v][e] += way[e], h.tint[v][e] += tint[e] * light; h.times[v]++, h.index.push_back(v); }
+    for (const int v : {a, b, c}) { for (int e = 0; e < 3; e++) h.way[v][e] += way[e], h.tint[v][e] += of[e] * light; h.times[v]++, h.index.push_back(v); }
   };
+  /** Three sides that end in a point. */
+  const auto spike = [&](const P3& from, const P3& to, double thick, int paint, const P3& of) {
+    const int first = static_cast<int>(h.paint.size());
+    const double turn = roll2(seed, first, 7);
+    for (int i = 0; i < 3; i++) { const double a = (i + turn) / 3 * TAU; put(from[0] + cos(a) * thick, from[1], from[2] + sin(a) * thick, paint); }
+    put(to[0], to[1], to[2], paint);
+    for (int i = 0; i < 3; i++) tri(first + i, first + 3, first + (i + 1) % 3, 1, of);
+  };
+  if (stem && !turns && shape == mesh.groups[0].parts.find("bark")) {
+    const P3 foot{ring[2][0], -ROOTED * high, ring[2][2]};
+    const double thick = 0.7 * wide[2] + STOUT * high;
+    spike(foot, {ring[1][0], high, ring[1][2]}, thick, 0, tint);
+    for (int i = 0; i < 2; i++) {
+      const double a = (i * 0.5 + 0.3 * roll2(seed, i, 8)) * TAU, from = high * (0.42 + 0.16 * i), k = 1.3 * wide[1];
+      spike({lerp(foot[0], ring[1][0], from / high), from, lerp(foot[2], ring[1][2], from / high)}, {ring[1][0] + cos(a) * k, from + 0.32 * high, ring[1][2] + sin(a) * k}, 0.5 * thick, 0, tint);
+    }
+    return told(h, std::move(paints));
+  }
+  for (int r = 0; r < 2; r++) for (int i = 0; i < SIDES; i++) {
+    const double a = (i + r * 0.5 + (roll2(seed, i, r) - 0.5) * 0.6) / SIDES * TAU, k = wide[r] * (0.78 + 0.44 * roll2(seed, i, r + 2));
+    put(ring[r][0] + cos(a) * k, ring[r][1] + (flat && !tree && !r ? 0 : (roll2(seed, i, r + 4) - 0.5) * (stem ? 0.34 : tree && !r ? 0.12 : 0.2) * (high - low)), ring[r][2] + sin(a) * k);
+  }
+  // (its top stands over one side of it: a row of points is a fence)
+  { const double a = roll2(seed, 0, 6) * TAU, k = stem ? 0.42 * wide[1] : tree ? 0.25 * wide[1] : 0; put(ring[1][0] + cos(a) * k, high, ring[1][2] + sin(a) * k); }
+  // (its foot, that nothing shows under it)
+  put(ring[0][0], low, ring[0][2]);
   for (int i = 0; i < SIDES; i++) {
     const int n = (i + 1) % SIDES;
-    if (!flat) tri(2 * SIDES + 1, i, n, 0.72);
-    tri(i, SIDES + i, n, stem ? 0.3 : 0.92), tri(n, SIDES + i, SIDES + n, stem ? 0.5 : 1), tri(SIDES + i, 2 * SIDES, SIDES + n, stem ? 0.75 : 1.1);
+    if (!flat) tri(2 * SIDES + 1, i, n, 0.72, tint);
+    tri(i, SIDES + i, n, stem ? 0.3 : 0.92, tint), tri(n, SIDES + i, SIDES + n, stem ? 0.5 : 1, tint), tri(SIDES + i, 2 * SIDES, SIDES + n, stem ? 0.75 : 1.1, tint);
+  }
+  if (tree) {
+    tri(0, 1, 2, 0.6, tint), tri(0, 2, 3, 0.6, tint);
+    // its stem: as thick as it is over its foot, and it ends within the crown
+    P3 foot{}, own{};
+    double n = 0, thick = 0;
+    const auto over = [&](std::size_t v) { return wood(v) && at[v + 1] < 0.4 * low; };
+    for (std::size_t v = 0; v < at.size(); v += 3) if (over(v)) { foot[0] += at[v], foot[2] += at[v + 2], n++; for (int e = 0; e < 3; e++) own[e] += shape->color[v + e]; }
+    if (n > 0) for (int e = 0; e < 3; e++) foot[e] /= n, own[e] /= n;
+    for (std::size_t v = 0; v < at.size(); v += 3) if (over(v)) { const double x = at[v] - foot[0], z = at[v + 2] - foot[2]; thick += sqrt(x * x + z * z) / n; }
+    Paint bole;
+    bole.color = most->color, bole.kind = "matte", paintInto(paints, bole), foot[1] = -ROOTED * high;
+    spike(foot, {ring[1][0], lerp(low, ring[1][1], 0.8), ring[1][2]}, thick + STOUT * high, 1, own);
   }
   return told(h, std::move(paints));
 }

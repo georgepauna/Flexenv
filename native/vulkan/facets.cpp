@@ -37,6 +37,8 @@ struct Stood { float foot[4], how[4], about[4], until; };
 /** The layers there are, and beside how high a thing stands to how many times that it is at its first three levels: what is fine is not to be cut to pieces under one's nose. */
 struct Layer { const char* id; float near[3]; float last; bool shades; };
 constexpr Layer LAYERS[6] = {{"trees", {3.4f, 7, 15}, 135, true}, {"under", {5, 11, 24}, 110, true}, {"rocks", {5, 11, 26}, 120, true}, {"stones", {6, 14, 30}, 70, false}, {"small", {7, 16, 34}, 60, false}, {"grass", {6, 14, 28}, 50, false}};
+/** The level at which a thing is all of one lump (`facet::LEAST`). */
+constexpr int LUMP = 3;
 /** Metres along a plot. */
 constexpr float WIDE = 64;
 /** What throws the shadow of a sort is named by its variant and so many more. */
@@ -451,7 +453,7 @@ struct Facets::Inside {
     const auto c = std::make_shared<std::vector<Point>>(t->at.size() / 3);
     for (size_t i = 0; i < c->size(); i++) {
       Point& p = (*c)[i];
-      std::memcpy(p.at, &t->at[i * 3], 12), std::memcpy(p.sway, &t->sway[i * 3], 3), std::memcpy(p.faces, &t->normal[i * 3], 6), std::memcpy(p.tint, &t->tint[i * 4], 4), p.faces[3] = 0;
+      std::memcpy(p.at, &t->at[i * 3], 12), std::memcpy(p.sway, &t->sway[i * 3], 3), std::memcpy(p.faces, &t->normal[i * 3], 6), std::memcpy(p.tint, &t->tint[i * 4], 4), p.faces[3] = lod == LUMP ? 32767 : 0;
       // (what it has of its own comes with it: the place of a point among all there are is another in every run)
       const float own = (float)(i * 1973 & 1023) * 0.6180339f + (float)(i & 7) * 0.13f;
       p.sway[3] = (uint8_t)((own - std::floor(own)) * 255);
@@ -1117,7 +1119,7 @@ struct Facets::Inside {
     for (int e = 0; e < 3; e++) fallen[e] += goes[e] * past;
     const bool rain = v.falls == "rain" || v.falls == "hail", dust = v.falls == "dust";
     const float many = std::round(f->many * (0.12f + 0.88f * (float)v.hard)), hue[3] = {dust ? (float)v.haze[0] : f->glows && v.falls == "embers" ? 1.6f : v.falls == "spores" ? 0.5f : v.falls == "ash" ? 0.5f : rain ? 0.95f : 1.5f, dust ? (float)v.haze[1] : v.falls == "embers" ? 0.45f : v.falls == "spores" ? 0.9f : v.falls == "ash" ? 0.48f : rain ? 0.98f : 1.54f, dust ? (float)v.haze[2] : v.falls == "embers" ? 0.08f : v.falls == "spores" ? 0.6f : v.falls == "ash" ? 0.46f : rain ? 1.0f : 1.6f};
-    const float says[16] = {goes[0], goes[1], goes[2], f->high, fallen[0], fallen[1], fallen[2], f->wide, hue[0], hue[1], hue[2], f->hides, f->sway, f->flake ? 1.0f : 0.0f, f->glows ? 1.0f : 0.0f, many};
+    const float says[16] = {goes[0], goes[1], goes[2], f->high, fallen[0], fallen[1], fallen[2], f->wide, hue[0], hue[1], hue[2], f->hides, f->sway, v.falls == "snow" ? 2.0f : f->flake ? 1.0f : 0.0f, f->glows ? 1.0f : 0.0f, many};
     bind(cmd, fallPipes);
     gpu.vk.CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, fallPipe), gpu.vk.CmdPushConstants(cmd, fallPipes, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof says, says);
     gpu.vk.CmdDraw(cmd, (uint32_t)many * 9, 1, 0, 0), out.told.draws++, out.told.triangles += (uint32_t)many * 3;

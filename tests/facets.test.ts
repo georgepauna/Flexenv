@@ -110,6 +110,17 @@ it('the cloth covers all of itself, goes on over its edge, and says where the tr
   for (let o = 0; o < data.length; o += 4) (sum += data[o]), (least = Math.min(least, data[o]));
   expect(sum / (S * S)).toBeGreaterThan(118), expect(sum / (S * S)).toBeLessThan(138), expect(least).toBeGreaterThan(50);
 });
+it('from afar a tree is a crown on a stem that stands in the ground, and a bush lies on it', () => {
+  const look = lookOf('faceted');
+  for (const id of ['oak', 'spruce', 'birch', 'pine', 'deadtree', 'hazel', 'sage', 'fern']) for (const v of [0, 1, 2]) {
+    const near = plantMesh(id, v, { look, lod: 2 }), far = farFacets(near, 7), at = (y: (h: number) => boolean): number => { let r = 0; for (let i = 0; i < far.at.length; i += 3) if (y(far.at[i + 1] / far.high)) r = Math.max(r, Math.hypot(far.at[i], far.at[i + 2])); return r; };
+    const foot = at((h) => h < 0), all = at(() => true);
+    expect(foot, id).toBeGreaterThan(0);
+    // (some spruces have boughs down to the ground, and stand on them)
+    if (['hazel', 'sage', 'fern'].includes(id)) expect(foot, id).toBeGreaterThan(0.5 * all); else if (id !== 'spruce') expect(foot, id).toBeLessThan(0.62 * all);
+    for (let s = 0; s < far.paints.length; s += 4) if (s % 20 < 16) expect(far.paints[s + 3], id).toBe(1);
+  }
+});
 it('a plant is of fewer triangles the farther it is, and of a couple of dozen at the last', () => {
   const look = lookOf('faceted');
   for (const id of ['oak', 'spruce']) {

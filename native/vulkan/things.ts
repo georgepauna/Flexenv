@@ -283,7 +283,7 @@ ${SHADE_SO}
 #else
 ${card('uFarEye - seat', 'smoothstep(reach.x, reach.y, away)')}
 ${STANDS_SO}
-  vPlace = transformed; vWho = fract(dot(floor(spot.xz * 8.0 + 0.5), vec2(0.0754877, 0.0438290))); vMore = vec3(flexClouds(vPlace), 1.2 - dot(vPlace - seat, flex.sunTo.xyz), ${rimes('seat', 'vPlace', 'vec3(0.0, 1.0, 0.0)')});
+  vPlace = transformed; vWho = fract(dot(floor(spot.xz * 8.0 + 0.5), vec2(0.0754877, 0.0438290))); vMore = vec3(flexClouds(vPlace), 1.2 - dot(vPlace - seat, flex.sunTo.xyz), ${rimes('foot', 'vPlace', 'vec3(0.0, 1.0, 0.0)')});
   ${SNOWS}
   ${AIR_THERE}
   gl_Position = flex.clip * vec4(vPlace, 1.0);

@@ -166,6 +166,27 @@ Size and grain are where the paintings have them, within a sixth and a quarter. 
 
 Where it is made, painting and c7ff693: in 2 the sky and trees 11.7 and 18.5, the ground 10.4 and 19.0; in 4 the sky 7.8 and 8.2, the land by the fire 9.1 and 16.4; in 6 the sky 7.7 and 10.3, the crop 9.6 and 17.3. So it is what stands on the ground, blades and heather in front of one another, and not the ground's own triangles. To bring the numbers of 2, 4 and 6 to the paintings' the tones would have to be halved, and then 1, 3 and 5 would be flat. It was judged to stay as it is.
 
+### Far trees stand on the ground
+
+Asked for on 28 December: on a white hill a far tree was a dark lump without a stem that seemed to float, and a flake close to the eye was as large as a hand.
+
+![Before and now, at low and phone](results/far-trees.jpg)
+
+- **The last shape of a tree is a crown on a stem** (`farFacets`): the crown begins where its leaves do, and three sides are its stem, as thick as it is and 3% of its height into the ground. A dead tree is a stem and two boughs. That is 17 triangles for 12, and 9 for a dead one.
+- **What has its leaves near the ground lies on it with a broad foot**: bushes, ferns and clumps of sedge. They stood on a narrow end, or on a point. Low meadow grass is as it was, and so are plants with an odd build whose stem is a paint of its own (date palm, banana, joshua tree): they are one body down to the ground.
+- **In winter a far crown is whole.** Half of its dozen triangles were left out for the haze of its twigs, which made wings of it.
+- **Snow and frost lie on it as on many boughs that look up**, however steep the sides of the lump are, and what is white is lit by the white round it. Frost lies on the leaves of near trees too, higher than 1.75 m, or a tree would turn white as it changes its shape. Bare wood takes frost only near the ground, as before.
+- **A flake of snow grows with its distance**: 1 cm from its middle to a corner at a metre, 3.4 cm at four. Ash, spores and hail are as they were.
+- **On the handheld**, card, milliseconds at 1920 × 1080, before and now:
+
+| | `low` | `phone` |
+|---|---|---|
+| a valley in frost | 15.2, **14.7** | 11.0, **10.3** |
+| a moor in snow | 9.5, **9.5** | 7.8, **7.7** |
+| a mountain side of woods in summer | 13.7, **14.3** | 11.6, **11.8** |
+
+The processor takes the same. In winter it is quicker because a whole crown needs no `discard`; a big wood is dearer by its stems. (Timed before clumps of sedge and ferns had their broad foot, which is five triangles fewer each.)
+
 ### Trees show their boughs
 
 A tree of this look was a ball on a stick: one closed skin of leaves went round all of the crown, down to its lowest leaf, and shut in the boughs that are drawn for the winter. Now one looks up into it and sees the trunk part.

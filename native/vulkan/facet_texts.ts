@@ -289,7 +289,8 @@ const YEAR = /* glsl */ `
 vec3 yearOf() { float y = own.more.z - 0.5 + (how.w - 0.5) * 0.26; y -= floor(y * 0.25) * 4.0; return vec3(floor(y), mod(floor(y) + 1.0, 4.0), fract(y)); }
 `;
 const thing = /* glsl */ `${HEAD}${OWN}${LIT}${MOVED}${YEAR}${FROST}${PRESSED}
-layout(location = 3) in vec4 faces; layout(location = 4) in vec4 tint;
+layout(location = 3) in vec4 faces; // and in the last of it 1 for a shape that is all of one lump
+layout(location = 4) in vec4 tint;
 layout(location = 9) flat out float vLeft;
 void main() {
   vec3 m = placed(), way = turned(faces.xyz);
@@ -312,10 +313,12 @@ void main() {
   }
   if (about.y > 0.0) color = mix(color, vec3(0.09, 0.115, 0.027) * (0.7 + 0.6 * one), smoothstep(0.45, 0.6, way.y * 0.6 + about.y * 0.45 + (one - 0.5) * 0.3) * min(1.0, about.y * 1.6));
   float wet = flex.lying.z; color *= 1.0 - (leaf ? 0.12 : 0.35) * wet;
-  if (own.fallen.x > 0.0) color = mix(color, RIMED, frostLeft(vec3(0.0, 1.0, 0.0), foot.xyz) * clamp(${RIMED_TO('m.y - foot.y')}, 0.0, 1.0) * min(0.8, 0.08 + 0.4 * smoothstep(-0.1, 0.8, way.y) + (about.y < 0.0 ? 0.45 * clamp(at.y / max(fract(about.w) * 128.0, 0.05), 0.0, 1.0) : 0.0)) * (0.7 + 0.5 * one));
+  // (what is one lump from afar stands for many boughs that look up, however steep its sides are)
+  float lump = faces.w * float(leaf), boughs = lump * clamp(0.55 + 0.7 * way.y + 0.3 * (one - 0.5), 0.0, 0.92), pale = 0.0;
+  if (own.fallen.x > 0.0) pale = frostLeft(vec3(0.0, 1.0, 0.0), foot.xyz) * clamp(${RIMED_TO('m.y - foot.y')}, lump > 0.0 ? 1.0 : leaf ? 0.6 : 0.0, 1.0) * (lump > 0.0 ? 0.2 + 0.6 * boughs : min(0.8, 0.08 + 0.4 * smoothstep(-0.1, 0.8, way.y) + (about.y < 0.0 ? 0.45 * clamp(at.y / max(fract(about.w) * 128.0, 0.05), 0.0, 1.0) : 0.0))) * (0.7 + 0.5 * one), color = mix(color, RIMED, pale);
   if (flex.lying.x > 0.0) {
     float on = flex.lying.y < -5e5 ? 1.0 : smoothstep(-45.0, 110.0, m.y - flex.lying.y), deep = flex.lying.x * on * smoothstep(leaf ? 0.25 : 0.35, leaf ? 0.7 : 0.75, way.y) * 3.0;
-    float lie = smoothstep(0.012, 0.07, deep + (one - 0.5) * 0.06 * min(1.0, deep * 20.0)); color = mix(color, vec3(0.80, 0.86, 0.94) * (0.93 + 0.12 * one), lie), tip *= 1.0 - smoothstep(0.0, 0.02, flex.lying.x * on);
+    float lie = smoothstep(0.012, 0.07, deep + (one - 0.5) * 0.06 * min(1.0, deep * 20.0)); lie = max(lie, boughs * smoothstep(0.0, 0.05, flex.lying.x * on)); color = mix(color, vec3(0.80, 0.86, 0.94) * (0.93 + 0.12 * one), lie), pale = max(pale, lie), tip *= 1.0 - smoothstep(0.0, 0.02, flex.lying.x * on);
   }
   if (about.y < 0.0 && leaf) way = normalize(way + flex.sunTo.xyz * 0.45);
   float high = clamp((m.y - foot.y) * 0.12, 0.0, 1.0), open = 1.0 - about.x * (1.0 - high) * mix(0.2, 0.6, smoothstep(40.0, 120.0, distance(m, flex.eye.xyz))), sun = 1.0;
@@ -323,6 +326,8 @@ void main() {
     // (a crown is a body: the sky is more open to its top than to its foot, whichever way a piece of it lies. And its skin stands for leaves that shut out some of the sky from one another)
     float tall = fract(about.w) * 128.0, body = smoothstep(1.5, 5.0, tall * how.x) * 0.9; vec3 out_ = normalize(turned(vec3(at.x, (at.y - 0.6 * tall) * 1.4, at.z)) + vec3(0.0, 1e-3, 0.0));
     open *= mix(0.95, (0.58 + 0.32 * smoothstep(-0.7, 0.7, out_.y)) * mix(1.0, 0.82, smoothstep(40.0, 120.0, distance(m, flex.eye.xyz))), body);
+    // (white ground and white boughs throw light at one another)
+    open = mix(open, 1.0, 0.7 * lump * pale);
   }
   if (leaf || fract(about.w) * 128.0 * how.x < 1.2) takes = 0.5;
   shine(color, m, way, open, leaf ? 0.3 : 0.0, sun, about.y < 0.0 ? 0.15 : leaf ? 0.4 : 0.8);
@@ -750,7 +755,7 @@ layout(push_constant) uniform Falls {
   vec4 goes;   // metres a second, and how long a splinter is, metres
   vec4 gone;   // how far it has all come, metres, and how wide a splinter is
   vec4 hue;    // its colour in white light, and how much it hides
-  vec4 how;    // how far it sways; whether it turns over (a flake); whether it glows; how many there are in a box
+  vec4 how;    // how far it sways; whether it turns over (a flake, and 2 of snow); whether it glows; how many there are in a box
 } falls;
 layout(location = 0) flat out vec4 vVeil;
 uint thrown(uint s, uint p) { uint h = s ^ (p * 0x27d4eb2du); h = (h ^ (h >> 15)) * 0x85ebca6bu; h = (h ^ (h >> 13)) * 0xc2b2ae35u; return h ^ (h >> 16); }
@@ -766,9 +771,9 @@ void main() {
   if (box > 0) there *= smoothstep(0.13, 0.2, off);
   vec3 at = flex.eye.xyz + p, away = p / max(far, 1e-3), a;
   if (falls.how.y > 0.5) {
-    // a flake is a triangle that tumbles
-    float s = turn.x + time * (more.y - 0.5) * 3.0, t = turn.y + time * (more.z - 0.5) * 2.4; vec3 u = vec3(cos(s), sin(s) * cos(t), sin(s) * sin(t)), v = normalize(cross(u, vec3(sin(t), cos(s), cos(t)) + 1e-3)); float c = float(corner) * 2.0944 + more.x;
-    a = (u * cos(c) + v * sin(c)) * falls.gone.w * big * (0.6 + 0.8 * more.y);
+    // a flake is a triangle that tumbles; one of snow is as small as it is close by, and farther off, where one stands for many, larger
+    float grows = falls.how.y > 1.5 ? mix(0.2, 1.0, smoothstep(0.1, 0.9, off * 2.0)) : 1.0, s = turn.x + time * (more.y - 0.5) * 3.0, t = turn.y + time * (more.z - 0.5) * 2.4; vec3 u = vec3(cos(s), sin(s) * cos(t), sin(s) * sin(t)), v = normalize(cross(u, vec3(sin(t), cos(s), cos(t)) + 1e-3)); float c = float(corner) * 2.0944 + more.x;
+    a = (u * cos(c) + v * sin(c)) * falls.gone.w * big * grows * (0.6 + 0.8 * more.y);
   } else {
     vec3 go = normalize(falls.goes.xyz), side = normalize(cross(go, away) + vec3(1e-5, 0.0, 0.0));
     a = corner == 0 ? -go * falls.goes.w * big : corner == 1 ? side * falls.gone.w * big * 0.5 : -side * falls.gone.w * big * 0.5 + go * falls.goes.w * big * 0.1;
