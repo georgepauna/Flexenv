@@ -38,6 +38,8 @@ struct Layer { const char* id; float near[3]; float last; bool shades; };
 constexpr Layer LAYERS[6] = {{"trees", {3.4f, 7, 15}, 135, true}, {"under", {5, 11, 24}, 110, true}, {"rocks", {5, 11, 26}, 120, true}, {"stones", {6, 14, 30}, 70, false}, {"small", {7, 16, 34}, 60, false}, {"grass", {6, 14, 28}, 50, false}};
 /** Metres along a plot. */
 constexpr float WIDE = 64;
+/** What throws the shadow of a sort is named by its variant and so many more. */
+constexpr int SHADES = 64;
 /** How far the eye goes before it is asked again which plots are within reach. */
 constexpr float ROAMS = 8;
 /** The sides of what is seen, for balls and for boxes that stand straight; all at once, and two that everything is within, for processors reckon with four or eight numbers at a time. */
@@ -134,7 +136,7 @@ struct Facets::Inside {
   /** `closed`: a body, of which nobody sees the inner side. */
   struct Shape { uint32_t first = 0, corners = 0, index = 0, count = 0, paints = 0, bare = 0; bool there = false, closed = false; };
   /** `came`, `grew`: how many shapes there were when its last one came, and when one last made it larger. */
-  struct Sort { int layer; std::string kind, stone, ore; int variant; Shape shapes[4]; float wide = 0, high = 0; uint32_t came = 0, grew = 0; bool known = false, asked[4]{}, wall = kind == "drystone", crop = kind == "wheat" || kind == "barley" || kind == "maize" || kind == "rice"; };
+  struct Sort { int layer; std::string kind, stone, ore; int variant; Shape shapes[4]; float wide = 0, high = 0; uint32_t came = 0, grew = 0; int casts = -1; bool shade = false, known = false, asked[4]{}, wall = kind == "drystone", crop = kind == "wheat" || kind == "barley" || kind == "maize" || kind == "rice"; };
   std::vector<std::unique_ptr<Sort>> sorts;
   std::map<std::tuple<int, std::string, std::string, std::string, int>, int> sortOf;
   /** What is drawn in one shape, all of a bed together: `of` counts four to a sort; `only`: for which shadow maps, all, the first or all but that. */
@@ -436,7 +438,7 @@ struct Facets::Inside {
     return within > 0 && open <= 3;
   }
   Makers::Made shaped(double land, int sort, int lod, const Sort& of) {
-    auto t = facetThing(land, LAYERS[of.layer].id, of.kind, of.variant, of.stone, options.look, lod, of.ore);
+    auto t = facetThing(land, LAYERS[of.layer].id, of.kind, of.variant, of.stone, options.look, of.shade ? lod + 3 : lod, of.ore);
     if (!t) return {{}, 0, t.why};
     const auto c = std::make_shared<std::vector<Point>>(t->at.size() / 3);
     for (size_t i = 0; i < c->size(); i++) {
@@ -447,7 +449,7 @@ struct Facets::Inside {
       p.sway[3] = (uint8_t)((own - std::floor(own)) * 255);
     }
     const auto index = std::make_shared<std::vector<uint16_t>>(std::move(t->index));
-    return {[this, sort, lod, c, index, closed = closes(*c, *index, (float)t->high), paints = std::move(t->paints), wide = (float)t->wide, high = (float)t->high](VkCommandBuffer cmd) {
+    return {[this, sort, lod, c, index, closed = closes(*c, *index, (float)t->high), open = t->open && !of.shade, paints = std::move(t->paints), wide = (float)t->wide, high = (float)t->high](VkCommandBuffer cmd) {
       Sort& s = *sorts[(size_t)sort];
       Shape& h = s.shapes[lod];
       h.corners = (uint32_t)c->size(), h.count = (uint32_t)index->size(), h.there = true, h.closed = closed;
@@ -461,13 +463,18 @@ struct Facets::Inside {
       // (what is higher is seen from farther off)
       if (high > s.high) around[s.layer].anew = true;
       s.wide = std::max(s.wide, wide), s.high = std::max(s.high, high), s.known = true;
+      // (one whose boughs are seen throws the shadow of another shape, which is a sort of its own)
+      if (open && s.casts < 0) {
+        const auto [by, fresh] = sortOf.try_emplace({s.layer, s.kind, s.stone, s.ore, s.variant + SHADES}, (int)sorts.size());
+        if (s.casts = by->second; fresh) sorts.push_back(std::make_unique<Sort>(Sort{s.layer, s.kind, s.stone, s.ore, s.variant})), sorts.back()->shade = true;
+      }
     }, c->size() * sizeof(Point) + index->size() * 2, {}};
   }
   void wish(int sort, int lod, double away) {
     Sort& s = *sorts[(size_t)sort];
     if (s.asked[lod]) return;
     s.asked[lod] = true;
-    makers.ask({THING | (uint64_t)sort << 2 | (uint64_t)lod, away - 400, [this, sort, lod, layer = s.layer, kind = s.kind, stone = s.stone, ore = s.ore, variant = s.variant](double land) { return shaped(land, sort, lod, Sort{layer, kind, stone, ore, variant}); }});
+    makers.ask({THING | (uint64_t)sort << 2 | (uint64_t)lod, away - 400, [this, sort, lod, layer = s.layer, kind = s.kind, stone = s.stone, ore = s.ore, variant = s.variant, shade = s.shade](double land) { Sort own{layer, kind, stone, ore, variant}; own.shade = shade; return shaped(land, sort, lod, own); }});
   }
   /** The nearest there is to a level of a sort. */
   static int nearest(const Sort& s, int lod) {
@@ -611,8 +618,10 @@ struct Facets::Inside {
       if (x * x + z * z > most * most) continue;
       const bool close = x * x + z * z < tall * tall * 9;
       for (int want = close ? 1 : 2; want < 3; want++) {
-        if (!s.shapes[want].there) wish((int)b.sort[t], want, 100), lacks = true;
-        if (const int has = nearest(s, want); has >= 0) takes(b.sort[t], has, close ? want : 0, o, 0, 1e9f);
+        const int of = s.casts < 0 ? (int)b.sort[t] : s.casts;
+        const Sort& by = *sorts[(size_t)of];
+        if (!by.shapes[want].there) wish(of, want, 100), lacks = true;
+        if (const int has = nearest(by, want); has >= 0) takes(of, has, close ? want : 0, o, 0, 1e9f);
       }
     }
     list(n.casts, b.casts, room);

@@ -45,6 +45,8 @@ struct Hull {
   double leaf = 0;
   /** How much of the way from its lowest leaves to the ground it goes down before its stem. */
   double hangs = 0;
+  /** How far its underside arches up over the trunk, as a share of its height. */
+  double roof = 0;
   Call<P3(const P3& way, const P3& at)> tint;
 };
 /** One closed and crumpled skin over all the lumps of a crown: as far out from its middle every way as the last of them goes. A few leaves stand off it, so that its outline is not that of a stone. */

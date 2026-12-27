@@ -25,6 +25,21 @@ List<Lobe> bulksOf(const Tree& t, int lod) {
   if (c.weeps) append(all, drapes(t, 9 - 3 * lod));
   return all;
 }
+Opened openOf(const Tree& t, int lod) {
+  const Crown is = crownOf(t);
+  if (is.tiers || is.column || is.plates || is.weeps || t.p.tuft != 0) return {};
+  Tree over = t;
+  over.lobes.clear();
+  List<Lobe> low;
+  for (const Lobe& l : t.lobes) {
+    const P3 c = t.axis(l.at[1]);
+    if (l.at[1] - l.high > t.clear + (t.height - t.clear) * 0.2) over.lobes.push_back(l);
+    else if (long_({l.at[0] - c[0], 0, l.at[2] - c[2]}) > 0.4 * t.crown) low.push_back({l.at, l.wide * 0.85, l.high * 0.8});
+  }
+  if (over.lobes.size() < 4) return {};
+  if (lod == 2) append(over.lobes, low);
+  return {bulksOf(over, lod), lod < 2 ? low : List<Lobe>()};
+}
 void foliage(const Tree& t, Sink& leaf, const Foliage& o) {
   const Numbers& p = t.p;
   const Look& look = o.look;
@@ -56,7 +71,12 @@ void foliage(const Tree& t, Sink& leaf, const Foliage& o) {
     const bool sharp = look.leaves == "shards", flat = sharp || look.leaves == "facets";
     const auto tint = [&](double h, double up, double by = 1) { return times(lights(h, up, by), dim); };
     if (sharp && !is.tiers && !is.column && !is.plates) {
-      hull(t, to, bulks, {.cuts = 3 - lod, .rough = std::array{0.085, 0.11, 0.1}[lod], .leaves = Three{54, 17, 0}[lod], .leaf = t.crown * (lod ? 0.2 : 0.14), .hangs = std::array{0.0, 0.0, 0.7}[lod], .tint = [&](const P3& w, const P3& at) { return tint((at[1] - t.clear) / (t.height - t.clear), w[1]); }});
+      const auto own = [&](const P3& w, const P3& at) { return tint((at[1] - t.clear) / (t.height - t.clear), w[1]); };
+      // (a clump is of 80 triangles, or of 20: from the fifth on, on a tree with fruit and from farther off)
+      const bool open = o.low >= 0;
+      const int over = static_cast<int>(bulks.size()) - max(o.low, 0);
+      for (int i = over; i < static_cast<int>(bulks.size()); i++) lump(t, to, bulks[i], lod || i - over > 3 || p.fruit != 0 ? 0 : 1, {.rough = 0.5, .under = 0.7, .grow = 1, .tint = own, .seed = hash(t.seed, "low" + std::to_string(i - over))});
+      hull(t, to, List<Lobe>(bulks.begin(), bulks.begin() + over), {.cuts = 3 - lod, .rough = std::array{0.085, 0.11, 0.1}[lod], .leaves = Three{54, 17, 0}[lod] - (lod < 2 ? max(o.low, 0) : 0), .leaf = t.crown * (lod ? 0.2 : 0.14), .hangs = open ? 0 : std::array{0.0, 0.0, 0.7}[lod], .roof = open ? 0.3 : 0, .tint = own});
     } else if (is.tiers && sharp) skirts(t, to, {.sides = Three{14, 10, 6}[lod], .grow = grow, .wave = 0, .tint = [&](double h, int i) { return tint(h, std::array{-1.2, -0.5, 0.4, 1.0}[i]); }, .many = Three{7, 5, 3}[lod], .droop = 0.12 + p.hangs * 0.14, .plain = lod == 2, .star = lod == 2 ? 0 : 0.2});
     else if (is.tiers) skirts(t, to, {.sides = (flat ? Three{8, 6, 5} : Three{22, 12, 6})[lod], .grow = grow, .wave = flat ? 0.12 : 0.06, .tint = [&](double h, int i) { return tint(h, std::array{-1.2, -0.5, 0.4, 1.0}[i]); }, .many = lod == 2 ? 4 : 5, .droop = 0.12 + p.hangs * 0.14, .plain = lod == 2});
     else if (is.column) flame(t, to, {.sides = (flat ? Three{8, 6, 5} : Three{18, 10, 5})[lod], .rings = (flat ? Three{6, 5, 4} : Three{14, 8, 4})[lod], .grow = grow, .rough = flat ? 0.2 : 0.18, .tint = [&](double h, const P3& out) { return tint(h, out[1]); }});

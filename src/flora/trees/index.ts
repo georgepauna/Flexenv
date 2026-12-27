@@ -10,7 +10,7 @@ import { registerGrower, registerSpecies } from '../registry';
 import type { Grower, Plant, PlantOptions, Species } from '../types';
 import { drawFruit, drawWood, girthOf, propDeep, stiltOf, wallsOf, type Wood } from './bark';
 import { brush, STALK } from './crown';
-import { bulksOf, crownOf, foliage } from './foliage';
+import { bulksOf, crownOf, foliage, openOf } from './foliage';
 import { frameOf, stemAt, treeOf, type Frame, type Lobe, type Tree } from './grow';
 import { TREES } from './species';
 import { between, hexOf, linearOf, pour, tinted, tintTo } from './wood';
@@ -123,12 +123,12 @@ export const HAZE = '#685c44';
 
 function mesh(s: Species, variant: number, o: Required<PlantOptions>): Mesh {
   const t = treeOf(s, variant), { look, lod } = o, { p } = t, wood = new Sink(), leaf = new Sink(), twigs = new Sink(), fruit = new Sink(), leafy = t.sites.length > 0, own = drawnAs(s, look), summer = own[1], paints: Record<string, Paint> = {}, parts: Record<string, Buffers> = {};
-  const drawn = look.leaves === 'cards' || look.leaves === 'clumps', picture = leafy && drawn ? s.leaf : undefined, bulks = leafy && !drawn ? bulksOf(t, lod) : [], bareSome = s.leaves.includes(null);
-  drawWood(t, wood, look, woodOf(t, o, lod, !drawn && bulks.length ? bulks : undefined));
+  const drawn = look.leaves === 'cards' || look.leaves === 'clumps', picture = leafy && drawn ? s.leaf : undefined, open = look.leaves === 'shards' && leafy && !o.shade ? openOf(t, lod) : undefined, bulks = open ? open.up.concat(open.low) : leafy && !drawn ? bulksOf(t, lod) : [], bareSome = s.leaves.includes(null);
+  drawWood(t, wood, look, { ...woodOf(t, o, lod, !drawn && bulks.length ? bulks : undefined), open: !!open });
   if (p.fruit && lod === 0) drawFruit(t, fruit, Math.round(p.fruit * lerp(1, 0.35, look.chunk)), p.fruitsize * (1 + 1.6 * look.chunk), drawn ? [] : bulks);
   if (bareSome && picture && lod < 2) brush(t, twigs, lod ? 110 : Math.round(lerp(340, 150, look.chunk)));
   const all = [wood, leaf, twigs, fruit], most = MOST[look.leaves][lod] * (look.leaves === 'cards' && !lod ? 1 - 0.75 * look.chunk * look.chunk - 0.38 * look.chunk : 1);
-  if (leafy) foliage(t, leaf, { look, lod, picture: drawn, bulks, left: () => Math.max(lod < 2 ? 8 : 3, Math.floor((most - all.reduce((n, k) => n + k.idx.length, 0) / 3) / 2)) });
+  if (leafy) foliage(t, leaf, { look, lod, picture: drawn, bulks, low: open?.low.length, left: () => Math.max(lod < 2 ? 8 : 3, Math.floor((most - all.reduce((n, k) => n + k.idx.length, 0) / 3) / 2)) });
   fit(t, all, drawn && lod === 2 ? leaf : undefined);
   const bark: Paint = { color: hexOf(p.wood), varies: between(hexOf(p.wood), '#8a8478', 0.25), kind: 'matte', surface: s.bark }, make = (k: Sink): Buffers => (look.facet ? cut(k.buffers(), t.seed) : k.buffers());
   // (a tree of blossom is told near by from its leaves, which come when that has gone; farther off one picture is both)

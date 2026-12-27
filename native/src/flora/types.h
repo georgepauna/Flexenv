@@ -52,6 +52,8 @@ struct PlantOptions {
   Look look;
   /** 0 as near as one stands to it, 1 across a clearing, 2 across a valley. Farther than that a renderer shows a picture of level 2. From level 1 up it is one part: bark and leaves on one paint. */
   int lod = 0;
+  /** The shape that throws its shadow: a crown one can look into from below is closed for the sun. */
+  bool shade = false;
 };
 /** What makes the plants of a form: their size and what stops a body, before any look; and their shape in one. A plant always has its leaves on: what season it is, is a matter of paint (`Paint.turns`) and of `Now.lying.year`. */
 struct Grower {

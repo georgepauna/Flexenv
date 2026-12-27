@@ -53,6 +53,8 @@ export interface PlantOptions {
   look: Look;
   /** 0 as near as one stands to it, 1 across a clearing, 2 across a valley. Farther than that a renderer shows a picture of level 2. From level 1 up it is one part: bark and leaves on one paint. */
   lod?: 0 | 1 | 2;
+  /** The shape that throws its shadow: a crown one can look into from below is closed for the sun. */
+  shade?: boolean;
 }
 /** A plant always has its leaves on: what season it is, is a matter of paint (`Paint.turns`) and of `Now.lying.year`. */
 export type PlantMesh = (species: string, variant: number, o: PlantOptions) => Mesh;

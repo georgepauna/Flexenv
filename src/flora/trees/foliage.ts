@@ -23,9 +23,24 @@ export function bulksOf(t: Tree, lod: 0 | 1 | 2): Lobe[] {
   const all = masses(t, many, squat).map((l) => ({ ...l, wide: l.wide * lerp(1.04, 0.84, p.airy), high: l.high * lerp(1.04, 0.86, p.airy) }));
   return (plates ? all : joined(all, lod === 2 ? 0.72 : 0.86)).concat(weeps ? drapes(t, 9 - 3 * lod) : []);
 }
-/** Puts the leaves of a tree into `leaf`. `left` is how many cards there may still be. */
-export function foliage(t: Tree, leaf: Sink, o: { look: Look; lod: 0 | 1 | 2; picture: boolean; bulks: Lobe[]; left: () => number }): void {
-  const { look, lod, picture, bulks, left } = o, { p } = t, { tiers, column, weeps, plates } = crownOf(t);
+/**
+ * The same of a crown one looks into from below: `up` the masses over its boughs, under one skin, and `low` those far out on a low bough, each a clump of its own. What is low and close round the trunk is left out, or it would hide
+ * where the boughs part. Nothing for a crown of another kind, or one with too little over its boughs.
+ */
+export function openOf(t: Tree, lod: 0 | 1 | 2): { up: Lobe[]; low: Lobe[] } | undefined {
+  const { tiers, column, weeps, plates } = crownOf(t);
+  if (tiers || column || plates || weeps || t.p.tuft) return undefined;
+  const over: Lobe[] = [], low: Lobe[] = [];
+  for (const l of t.lobes) {
+    const c = t.axis(l.at[1]);
+    if (l.at[1] - l.high > t.clear + (t.height - t.clear) * 0.2) over.push(l);
+    else if (long([l.at[0] - c[0], 0, l.at[2] - c[2]]) > 0.4 * t.crown) low.push({ at: l.at, wide: l.wide * 0.85, high: l.high * 0.8 });
+  }
+  return over.length < 4 ? undefined : { up: bulksOf({ ...t, lobes: lod < 2 ? over : over.concat(low) }, lod), low: lod < 2 ? low : [] };
+}
+/** Puts the leaves of a tree into `leaf`. `low`: how many of the last bulks are clumps of their own, under a crown that is open below. `left` is how many cards there may still be. */
+export function foliage(t: Tree, leaf: Sink, o: { look: Look; lod: 0 | 1 | 2; picture: boolean; bulks: Lobe[]; low?: number; left: () => number }): void {
+  const { look, lod, picture, bulks, low, left } = o, { p } = t, { tiers, column, weeps, plates } = crownOf(t);
   let plain = 0;
   // (the dark heart of a crown, that stops the sky from showing through all of it; flat beneath, where one who stands under it would see it bare)
   const heart = (many: number, cuts: number, size: number, dark: number, rough = 0.2): void => {
@@ -40,7 +55,10 @@ export function foliage(t: Tree, leaf: Sink, o: { look: Look; lod: 0 | 1 | 2; pi
   const solid = (to: Sink, grow: number, dim: number): void => {
     const sharp = look.leaves === 'shards', flat = sharp || look.leaves === 'facets', tint = (h: number, up: number, by = 1): P3 => { const c = lights(h, up, by); return [c[0] * dim, c[1] * dim, c[2] * dim]; };
     if (sharp && !tiers && !column && !plates) {
-      hull(t, to, bulks, { cuts: 3 - lod, rough: [0.085, 0.11, 0.1][lod], leaves: [54, 17, 0][lod], leaf: t.crown * (lod ? 0.2 : 0.14), hangs: [0, 0, 0.7][lod], tint: (w, at) => tint((at[1] - t.clear) / (t.height - t.clear), w[1]) });
+      // (a clump is of 80 triangles, or of 20: from the fifth on, on a tree with fruit and from farther off)
+      const open = low !== undefined, over = bulks.length - (low ?? 0), own = (w: P3, at: P3): P3 => tint((at[1] - t.clear) / (t.height - t.clear), w[1]);
+      bulks.slice(over).forEach((l, i) => lump(t, to, l, lod || i > 3 || p.fruit ? 0 : 1, { rough: 0.5, under: 0.7, grow: 1, tint: own, seed: hash(t.seed, `low${i}`) }));
+      hull(t, to, bulks.slice(0, over), { cuts: 3 - lod, rough: [0.085, 0.11, 0.1][lod], leaves: [54, 17, 0][lod] - (lod < 2 ? low ?? 0 : 0), leaf: t.crown * (lod ? 0.2 : 0.14), hangs: open ? 0 : [0, 0, 0.7][lod], roof: open ? 0.3 : 0, tint: own });
     } else if (tiers && sharp) skirts(t, to, { sides: [14, 10, 6][lod], grow, wave: 0, star: [0.2, 0.2, 0][lod], many: [7, 5, 3][lod], droop: 0.12 + p.hangs * 0.14, plain: lod === 2, tint: (h, i) => tint(h, [-1.2, -0.5, 0.4, 1][i]) });
     else if (tiers) skirts(t, to, { sides: (flat ? [8, 6, 5] : [22, 12, 6])[lod], grow, wave: flat ? 0.12 : 0.06, many: lod === 2 ? 4 : 5, droop: 0.12 + p.hangs * 0.14, plain: lod === 2, tint: (h, i) => tint(h, [-1.2, -0.5, 0.4, 1][i]) });
     else if (column) flame(t, to, { sides: (flat ? [8, 6, 5] : [18, 10, 5])[lod], rings: (flat ? [6, 5, 4] : [14, 8, 4])[lod], grow, rough: flat ? 0.2 : 0.18, tint: (h, out) => tint(h, out[1]) });

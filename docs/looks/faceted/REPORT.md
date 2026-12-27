@@ -10,21 +10,15 @@ Everything called *seen* below was drawn by the C++ renderer on Vulkan, in softw
 
 `main` has all of it, the meadow as light as in the other looks (c22d1be) too. Whoever goes on needs nothing but this repository.
 
-**Done and seen drawn:** ground, water, falls, plants, rocks, sky, clouds, rain, snow, fire and night, in forty kinds of place ([part by part](#parts)); in the light of the other looks ([how near](#the-light-is-that-of-the-other-looks)). New since `main` took it in: [lit grass](#lit-grass-is-as-light-as-in-the-other-looks). The older looks are as they were. All 905 tests pass, and the C++ core gives all 3,760 fingerprints.
+**Done and seen drawn:** ground, water, falls, plants, rocks, sky, clouds, rain, snow, fire and night, in forty kinds of place ([part by part](#parts)); in the light of the other looks ([how near](#the-light-is-that-of-the-other-looks)). New since `main` took it in: [lit grass](#lit-grass-is-as-light-as-in-the-other-looks) and [boughs that show](#trees-show-their-boughs). The older looks are as they were. All 912 tests pass, and the C++ core gives all 3,826 fingerprints.
 
 **Timed on a handheld:** the look, and the grass, c22d1be, beside the look without it: 0.0 to 0.2 ms more of the card at `phone` and `low` ([the numbers](../../NATIVE.md#the-look-faceted)). There are times of [a card](#on-a-card) too; of the shadow that trees throw on water since d324d85 there is no time from before beside it.
 
 **Asked for and open**, in this order:
 
-1. **Trees that show their boughs.** Not begun: only [the trial](#proposed-not-built-trees-that-show-their-boughs) with its two pictures, which was judged worth building. The trial is kept as [results/boughs.patch](results/boughs.patch): C++ alone, goes on with `git apply`, and the variable `OAK` says 0 for now and 2 for the proposal. It is to try things with and not to be joined. The steps, as they were asked for:
-   - *The far shape first*: it begins higher over a short piece of trunk, so that the outline does not jump between 140 and 200 m. To show: an oak at 100, 140, 170 and 200 m, now and after.
-   - *The shade kept*: the ground under trees within a few of 255 of what it is now at 15:00. To try first: let the closed shape throw the shadow (`shade` in `facets.cpp`; which shape goes into which map is said in `pick`). To show: the wood by the stream at noon, 15:00 and 17:00, with numbers.
-   - *The lowest boughs* a point or two more, for from 15 m they are pipes.
-   - Weeping, tiered, columnar and flat crowns stay as they are, and the smooth edge of the crown too.
-   - In TypeScript and in C++ in one commit, `npm run prints` and `npm run native`. Only near trees of this look may get other fingerprints ([results/whose.py](results/whose.py) says whose they are).
-2. **Lit grass: what is left of it.** From above, with plants, it is within 1.06 of `real` at noon, 15:00 and 17:00. Where no sun shines it is still 1.09 to 1.22 (dusk, midnight, a shut sky), and bare turf with nothing growing on it is 1.09 to 1.30 seen slantwise. Why was not looked into. Next: `shine` in `facet_texts.ts` with the sun off, beside `real` under a shut sky, where nothing but the light of the sky is in play.
-3. **The missing stretch of shade by the stream** is no fault of this look: [`real` draws another oak there](#the-stretch-of-shade-that-real-has). Nothing to do here. Whether `real` should stand in one tree for another where that changes the shade so much is a question for that look.
-4. What nobody has asked for yet stands under [Open](#open): lightning, rings of rain on water, rain under roofs, banks of mist, the view from under water, the three.js view.
+1. **Lit grass: what is left of it.** From above, with plants, it is within 1.06 of `real` at noon, 15:00 and 17:00. Where no sun shines it is still 1.09 to 1.22 (dusk, midnight, a shut sky), and bare turf with nothing growing on it is 1.09 to 1.30 seen slantwise. Why was not looked into. Next: `shine` in `facet_texts.ts` with the sun off, beside `real` under a shut sky, where nothing but the light of the sky is in play.
+2. **The missing stretch of shade by the stream** is no fault of this look: [`real` draws another oak there](#the-stretch-of-shade-that-real-has). Nothing to do here. Whether `real` should stand in one tree for another where that changes the shade so much is a question for that look.
+3. What nobody has asked for yet stands under [Open](#open): lightning, rings of rain on water, rain under roofs, banks of mist, the view from under water, the three.js view.
 
 **Traps:**
 
@@ -129,36 +123,26 @@ Size and grain are where the paintings have them, within a sixth and a quarter. 
 
 Where it is made, painting and c7ff693: in 2 the sky and trees 11.7 and 18.5, the ground 10.4 and 19.0; in 4 the sky 7.8 and 8.2, the land by the fire 9.1 and 16.4; in 6 the sky 7.7 and 10.3, the crop 9.6 and 17.3. So it is what stands on the ground, blades and heather in front of one another, and not the ground's own triangles. To bring the numbers of 2, 4 and 6 to the paintings' the tones would have to be halved, and then 1, 3 and 5 would be flat. It was judged to stay as it is.
 
-### Proposed, not built: trees that show their boughs
+### Trees show their boughs
 
-From near, a tree of this look is a ball on a stick. Nothing of what follows is in the code; both pictures are of a trial that has been taken out again.
+A tree of this look was a ball on a stick: one closed skin of leaves went round all of the crown, down to its lowest leaf, and shut in the boughs that are drawn for the winter. Now one looks up into it and sees the trunk part.
 
-![A great oak from 30 m: the painting, now, proposed](results/boughs-1.jpg)
+![An oak from 30, 100, 140, 170 and 200 m, before and now](results/boughs-1.jpg)
 
-![In a wood by a stream, 15:00: "real", now, proposed](results/boughs-2.jpg)
+![In a wood by a stream at noon, 15:00 and 17:00, before and now](results/boughs-2.jpg)
 
-**What is wrong.** The boughs are there: each tree of this look has them drawn, up to 60, for the winter. In summer one closed skin of leaves goes round all of the crown, down to its lowest leaf, and shuts them in.
+- **The skin goes round the upper lumps of the crown alone** (`openOf` in `flora/trees/foliage`), and its underside arches up by three tenths of its height (`roof` of `hull`).
+- **A low lump that stands well out**, beyond 0.4 of the crown's radius, is a small clump of leaves of its own on its bough. One close round the trunk is left out: that is what hid the fork.
+- **From afar as well:** the third shape is one skin over the upper lumps and the low ones that stand out, arched beneath, over a trunk that goes up into it. So an oak keeps its outline from 100 to 200 m. The last shape, of some 30 triangles, from 135 times its height on, is made from that one.
+- **The shade is kept.** The tree throws the shadow of the closed shape (`PlantOptions::shade`; `FacetThing::open` tells the renderer). In the wood above the ground is 125, 60.5 and 86.8 of 255 at noon, 15:00 and 17:00, before and now. With the shadow of the open shape it was 75.6 at 15:00, with the closed one made 0.85 as large 64.3.
+- **The low boughs bend at more points**, near by, for from 15 m they were pipes. A tree with fruit has no triangles to spare for that.
+- The most triangles that a tree may have are what they were, and `tests/boughs.test.ts` holds every variant to them.
 
-**What I would do**, to the near and the middle shape of trees with boughs:
+It is so for every tree with boughs. Weeping, tiered, columnar and flat crowns (willow, spruce, poplar, cypress, cedar) are as they were, and so are the other looks. The land does not change, nor what is said of a tree's height and width.
 
-- the skin goes round the upper lumps of the crown alone, and its underside arches up by three tenths of its height, so that one looks into it from below and sees the trunk part;
-- a low lump that stands well out (beyond 0.4 of the crown's radius) becomes a small clump of leaves of its own, at the end of the bough it grew on;
-- a low lump close round the trunk is left out: that is what hid the fork.
+**What it costs** on a handheld: 0.2 to 0.3 ms more of the card at `phone` and 0.2 to 0.7 at `low`, most in a wood, and nothing of the processor ([the numbers](../../NATIVE.md#the-look-faceted)).
 
-Height and width of the crown stay as they are said to the game. No other look is touched, and the land is the same.
-
-**Seen in the trial:** oak, maple, beech, linden, ash, apple, plane, birch, alder, olive and cherry, each alone: all gain, a birch and an alder least. The weeping willow, trees in tiers or columns (spruce, poplar, cypress) and in plates (cedar) stay as they are. In winter an oak has a few small low boughs fewer than now.
-
-**What it costs** in software: nothing I could tell from the scatter. The least of four runs, now and proposed, whole frame: in the wood above 245 and 242 ms at `low`, 328 and 334 at `medium`; `hills/3` at `low`, in three rounds, 129 and 143, 144 and 149, 146 and 141. Triangles of the whole picture: 0.5 to 2.3 % more.
-
-**What speaks against it, or is still to be solved:**
-
-- **More sun under the trees.** Light comes in below the crowns, and where `real` has shade that is a step away from it: in the wood at 15:00 the left bank is 78 of 255 in `real`, 84 now and 129 in the trial, the whole ground 68, 77 and 90. At noon, 17:00 and midnight it changes nothing there (at most 1 of 255). It might be had back by letting the closed far shape cast the shadow; not tried.
-- **The far shape stays a closed one.** An oak of 21 m has boughs at 140 m and none at 200 (`medium`), so between the two it changes its outline more than it does now. The far shape would have to begin higher over a short piece of trunk; that is not tried, and it is what I would do first.
-- The lowest boughs have hard bends that nobody saw while they were hidden; from 15 m they look like pipes. They would want a point or two more.
-- The crown's edge is still smooth where the painting's is ragged with single leaves. That is another matter, and I would leave it.
-
-To build it: it is one rule in `foliage` and one in `hull`, in TypeScript and in C++, and it would change the fingerprints of this look's near trees and no others.
+**Left as it is:** the crown's edge is smooth where the painting's is ragged with single leaves. In winter an oak has a few small low boughs fewer. In the three.js view, which has no second shape for shadows, such a tree throws the shadow of what is seen, so more sun falls under it there.
 
 ### Two faults found since b4587af
 
@@ -410,7 +394,7 @@ So walking over near ground is hardly better, and that is not the paint: with no
 
 | # | Part | State |
 |---|---|---|
-| 1 | One place like picture 1 | Seen. Against the painting: it is lighter, the boughs of the oak are hidden ([a proposal](#proposed-not-built-trees-that-show-their-boughs)), the greens are fresher, the clouds have a simpler outline, and there is one valley where the painting has ridge behind ridge, so the blue of far hills hardly comes in |
+| 1 | One place like picture 1 | Seen. Against the painting: it is lighter, the greens are fresher, the clouds have a simpler outline, and there is one valley where the painting has ridge behind ridge, so the blue of far hills hardly comes in |
 | 2 | Ground | Seen: grass, road, field, earth, sand, heath, snow, bare rock, blades of grass. The mesh under it is a net of loose triangles that double with distance; what is seen as triangles is a cloth laid over it. Where an edge of the mesh falls more than 1.3 times its width it is folded, so that a cliff is broken rock and no streaks, and from about a hundred metres on every slope is. Two surfaces meet in teeth, triangle by triangle. Meadows go from gold to dark green a field at a time. Bare ground in the rain mirrors the sky in puddles some steps wide. Between two tiles the sky shone through at single pixels (8 of them in a picture of 1536 x 1024 of `plains/2` with a low sun behind, as many at e78a460); now 2 are left there that look the same, and it was not found out whether they are such holes. Not looked at: pebbles |
 | 3 | Trees and plants | Seen: broadleaves, conifers near and far, bushes, heather, reeds, bananas, bamboo, flowers, wheat. The crown of a broadleaf is one closed, crumpled skin over all its lumps, whose triangles share their edges, and near by some of them (54, then 17, far off none) rise to a point; a bush is a few such skins with short, wide splinters standing out of them, and its blossom small ones, of which white ones are only a paler leaf; from some way off both reach down before their stems; what never grows over a metre is an open tuft. Crowns in plates (acacia, cedar) are several skins, columns and tiers of a conifer what they were. A tree that sheds its leaves stands in winter with its boughs, up to sixty of them near by. Far off, what has its leaves to the ground stands without a stem. Not every species was looked at. That each is whole and within its triangles is tested. No willow with hanging points was seen yet |
 | 4 | Rocks and cliffs | Seen: loose stones, a dry-stone wall (each stone with a tone of its own), cliffs, spires, an arch. Not drawn: a forest path between boulders as in picture 2 |

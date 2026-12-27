@@ -259,6 +259,14 @@ So it takes a third to two thirds off, and most where `real` is dearest. Gliding
 | the wood | 9.3 / 1.7 | **9.4** / 1.7 | 22.7 / 1.5 | 12.4 / 3.3 | **12.5** / 3.5 | 41.7 / 2.1 |
 | the meadow | 7.8 / 1.6 | **7.8** / 1.6 | 14.8 / 1.4 | 10.5 / 2.3 | **10.6** / 2.5 | 30.9 / 1.9 |
 
+**Trees that show their boughs** cost it 0.2 to 0.3 ms at `phone` and 0.2 to 0.7 at `low`; the tables above are from before them. Before and with them, by turns, twice each, ms of the card / of the processor:
+
+| | `phone`: before | with them | `low`: before | with them |
+|---|---|---|---|---|
+| a wood in the highlands | 9.3 / 1.7 | **9.6** / 1.7 | 12.5 / 3.5 | **13.1** / 3.5 |
+| a lake with trees | 8.1 / 1.4 | **8.2** / 1.4 | 11.1 / 2.3 | **11.3** / 2.4 |
+| a wood by a stream, 15:00 | 7.9 / 1.5 | **8.1** / 1.5 | 10.3 / 2.6 | **10.8** / 2.5 |
+
 What is closed all round (`closes` in `facets.cpp` counts its edges) is drawn from its outer side alone; leaves, and all that throws a shadow, from both.
 
 Plants and rocks stand in plots 64 m wide (`Bed`). Each plot keeps a list of what is seen of it and in which shape, for the picture and for the shadow maps, that holds good while the eye goes a few metres; the shader works out from the distance how far each has grown out of one shape into the next. A frame only asks of the lists what lies within the picture (`stands`, `find`), and what they are asked lies number by number side by side, for nearly all of the time went into waiting for the memory. A list is made anew when the eye has gone on (`pick`), when a shape that it lacked has come, or when the plot itself is another. Shapes come in another order in every run, so nothing may go by that order: what is drawn first goes by the names of the kinds (`stood`), and a kind's height by its largest shape.

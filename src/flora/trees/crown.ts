@@ -202,9 +202,9 @@ export function lump(t: Tree, to: Sink, l: Lobe, cuts: number, o: { rough: numbe
 }
 /**
  * One closed and crumpled skin over all the lumps of a crown: as far out from its middle every way as the last of them goes. Here and there it stands up in leaves, so that its outline is not that of a stone. `cuts`: how often the ball it is
- * made of is cut; `rough`: how uneven it is besides; `leaves`: how many of them, and `leaf`: how large, metres; `hangs`: how much of the way from its lowest leaves to the ground it goes down before its stem.
+ * made of is cut; `rough`: how uneven it is besides; `leaves`: how many of them, and `leaf`: how large, metres; `hangs`: how much of the way from its lowest leaves to the ground it goes down before its stem; `roof`: how far its underside arches up over the trunk, as a share of its height.
  */
-export function hull(t: Tree, to: Sink, lumps: Lobe[], o: { cuts: number; rough: number; leaves: number; leaf: number; hangs: number; tint: (way: P3, at: P3) => P3 }): void {
+export function hull(t: Tree, to: Sink, lumps: Lobe[], o: { cuts: number; rough: number; leaves: number; leaf: number; hangs: number; roof: number; tint: (way: P3, at: P3) => P3 }): void {
   const seed = hash(t.seed, 'hull');
   let all = 0, from: P3 = [0, 0, 0], half: P3 = [0, 0, 0];
   for (const l of lumps) { const v = l.wide * l.wide * l.high; (all += v), (from = plus(from, l.at, v)); }
@@ -225,6 +225,10 @@ export function hull(t: Tree, to: Sink, lumps: Lobe[], o: { cuts: number; rough:
   for (const f of b.faces) for (let e = 0; e < 3; e++) { const p = f[e], q = f[(e + 1) % 3]; (beside[p] += far[q]), (beside[q] += far[p]), many[p]++, many[q]++; }
   const at = ways.map((d, i) => plus(from, d, lerp(far[i], beside[i] / many[i], 0.35) * (1 + (roll2(seed, i, 7) - 0.5) * 2 * o.rough))), sum = at.map((): P3 => [0, 0, 0]), low = at.reduce((m, p) => Math.min(m, p[1]), Infinity);
   if (o.hangs && low > 0) at.forEach((p, i) => { const k = clamp((from[1] - p[1]) / (from[1] - low)); p[1] -= low * o.hangs * k * k * lerp(0.6, 1.1, roll2(seed, i, 8)), (p[0] += (p[0] - from[0]) * o.hangs * k), (p[2] += (p[2] - from[2]) * o.hangs * k); });
+  if (o.roof) for (const p of at) if (p[1] < from[1]) {
+    const c = t.axis(p[1]), out = clamp(long([p[0] - c[0], 0, p[2] - c[2]]) / t.crown), u = (from[1] - p[1]) / (from[1] - low), high = low + (t.height - low) * o.roof * (1 - out * out);
+    p[1] = Math.max(p[1], lerp(from[1], high, u));
+  }
   for (const f of b.faces) { const g = cross(less(at[f[1]], at[f[0]]), less(at[f[2]], at[f[0]])); for (const q of f) sum[q] = plus(sum[q], g); }
   const nor = sum.map(unit);
   at.forEach((p, i) => to.vertex(p, nor[i], [p[0] + p[2], p[1]], o.tint(nor[i], p), [swayOf(t, p[1]), 0.02, phase]));

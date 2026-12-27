@@ -109,6 +109,8 @@ function asked(lands: Prints['lands']): Case[] {
     for (const look of ['toon', 'lowpoly']) put('plant', { species, variant: (i + 4) % env.VARIANTS, lod: 0, look });
     for (const lod of [0, 1, 2]) put('plant', { species, variant: (i + lod + 1) % env.VARIANTS, lod, look: 'faceted' });
     for (const lod of [i % 3, 3]) put('facets', { of: 'plant', id: species, variant: (i + 1) % env.VARIANTS, lod, look: 'faceted' });
+    // (what throws the shadow of a tree whose boughs are seen)
+    if (i % 4 === 0) for (const lod of [1, 2]) put('facets', { of: 'plant', id: species, variant: (i + 1) % env.VARIANTS, lod, look: 'faceted', shade: true });
     if (i % 10 === 0) for (const look of ['real', 'ink']) put('plant', { species, variant: 1, lod: 0, look });
   });
   env.ROCKS.forEach(({ id: form, of }, i) => {

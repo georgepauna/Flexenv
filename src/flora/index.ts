@@ -21,6 +21,6 @@ export function plantOf(species: string, variant: number): Plant {
   return p;
 }
 export function plantMesh(species: string, variant: number, o: PlantOptions): Mesh {
-  const s = speciesOf(species), q = { lod: 0 as const, ...o };
+  const s = speciesOf(species), q = { lod: 0 as const, shade: false, ...o };
   return ownOf('plants', species)?.(variant, q) ?? growerOf(s).mesh(s, variant, q);
 }

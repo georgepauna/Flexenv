@@ -170,6 +170,7 @@ std::array<Opt<Str>, 4> drawnAs(const Species& s, const Look& look) {
   return out;
 }
 
+static bool opens(const Tree& t, const Look& look) { return look.leaves == "shards" && !t.sites.empty() && !openOf(t, 2).up.empty(); }
 Mesh meshOf(const Species& s, int variant, const PlantOptions& o) {
   const Tree& t = treeOf(s, variant);
   const Look& look = o.look;
@@ -178,13 +179,18 @@ Mesh meshOf(const Species& s, int variant, const PlantOptions& o) {
   Sink wood, leaf, twigs, fruit;
   const bool leafy = !t.sites.empty(), cards = look.leaves == "cards", drawn = cards || look.leaves == "clumps", picture = leafy && drawn, falls = bareSome(s);
   const auto own = drawnAs(s, look);
-  const List<Lobe> bulks = leafy && !drawn ? bulksOf(t, lod) : List<Lobe>();
-  drawWood(t, wood, look, woodOf(t, o, bulks.empty() ? nullptr : &bulks));
+  List<Lobe> bulks;
+  int low = -1;
+  if (look.leaves == "shards" && leafy && !o.shade) if (Opened open = openOf(t, lod); !open.up.empty()) bulks = std::move(open.up), low = static_cast<int>(open.low.size()), append(bulks, open.low);
+  if (bulks.empty() && leafy && !drawn) bulks = bulksOf(t, lod);
+  Wood has = woodOf(t, o, bulks.empty() ? nullptr : &bulks);
+  has.open = low >= 0;
+  drawWood(t, wood, look, has);
   if (p.fruit != 0 && lod == 0) drawFruit(t, fruit, static_cast<int>(round(p.fruit * lerp(1, 0.35, look.chunk))), p.fruitsize * (1 + 1.6 * look.chunk), bulks);
   if (falls && picture && lod < 2) brush(t, twigs, lod ? 110 : static_cast<int>(round(lerp(340, 150, look.chunk))));
   const double most = MOST(look.leaves)[lod] * (cards && !lod ? 1 - 0.75 * look.chunk * look.chunk - 0.38 * look.chunk : 1);
   const auto left = [&] { return static_cast<int>(max(lod < 2 ? 8 : 3, floor((most - double(wood.idx.size() + leaf.idx.size() + twigs.idx.size() + fruit.idx.size()) / 3) / 2))); };
-  if (leafy) foliage(t, leaf, {.look = look, .lod = lod, .picture = drawn, .bulks = bulks, .left = left});
+  if (leafy) foliage(t, leaf, {.look = look, .lod = lod, .picture = drawn, .bulks = bulks, .low = low, .left = left});
   fit(t, {&wood, &leaf, &twigs, &fruit}, drawn && lod == 2 ? &leaf : nullptr);
   const Str brown = hexOf(p.wood);
   const auto make = [&](const Sink& k) { return look.facet ? cut(k.buffers(), t.seed) : k.buffers(); };
@@ -230,6 +236,7 @@ Mesh meshOf(const Species& s, int variant, const PlantOptions& o) {
 }
 }  // namespace
 
+bool showsBoughs(const Species& s, int variant, const Look& look) { return GROWERS().find(s.form) && opens(treeOf(s, variant), look); }
 const Named<Grower>& GROWERS() {
   static const Grower grower{.plant = plantOf, .mesh = meshOf};
   static const Named<Grower> all{{"boughs", grower}, {"tiers", grower}, {"forks", grower}, {"stubs", grower}};

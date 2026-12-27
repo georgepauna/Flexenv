@@ -434,6 +434,8 @@ struct FacetThing {
   std::vector<uint16_t> index;
   std::vector<double> paints;
   double wide = 0, high = 0;
+  /** Whether another shape throws its shadow: a crown one can look into from below is closed for the sun. */
+  bool open = false;
 };
 /** What stands in a plot of 64 metres: of which kind each thing is, by its place in `kinds`, and of a rock of what stone, and what ore it bears (one more than its place in `ores`, 0 for none); where it stands, how it is turned, how large it is, and what is told of it besides (`aboutOf`). */
 struct FacetPlot {
@@ -645,7 +647,7 @@ struct FacetFalls { std::vector<float> at, mid, way, down; std::vector<uint8_t> 
 Answer<FacetFalls> facetFalls(double place);
 /** What stands in a plot, of a layer: `trees`, `under`, `rocks`, `stones`, `small` or `grass`. Anywhere, past the edge of the place too. */
 Answer<FacetPlot> facetPlot(double place, const std::string& layer, double px, double pz);
-/** One of them, as a look has it: at levels 0 to 2, and 3 for the least there is. */
+/** One of them, as a look has it: at levels 0 to 2, and 3 for the least there is; 4 and 5 are what throws the shadow of one that is `open`, at levels 1 and 2. */
 Answer<FacetThing> facetThing(double place, const std::string& layer, const std::string& kind, double variant, const std::string& stone, const std::string& look, double lod, const std::string& ore = {});
 /** Of the pictures the clouds' alone, by which they shade the land. */
 Answer<std::vector<uint8_t>> cloudShade(double place);

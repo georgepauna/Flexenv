@@ -19,7 +19,7 @@ const BY: Record<Species['layer'], string[]> = {
 const NAMES = Object.values(BY).flat(), mine = SPECIES.filter((s) => NAMES.includes(s.id)), of = (id: string): Species => mine.find((s) => s.id === id)!;
 type Level = 0 | 1 | 2;
 const LEVELS: Level[] = [0, 1, 2], VARIANTS = [0, 1, 2, 3, 4];
-const mesh = (s: Species, v: number, look: Look, lod: Level): Mesh => GROWERS[s.form].mesh(s, v, { look, lod }), plant = (s: Species, v: number) => GROWERS[s.form].plant(s, v);
+const mesh = (s: Species, v: number, look: Look, lod: Level): Mesh => GROWERS[s.form].mesh(s, v, { look, lod, shade: false }), plant = (s: Species, v: number) => GROWERS[s.form].plant(s, v);
 const parts = (m: Mesh): [string, Buffers][] => m.groups.flatMap((g) => Object.entries(g.parts));
 /** Triangles agreed for each level. */
 const CROPS = list('wheat barley maize rice cabbages'), CORAL: Record<string, [number, number, number]> = { coralhead: [1500, 80, 15], coralbranch: [900, 240, 15], coralfan: [320, 60, 12], kelp: [450, 60, 12], vines: [500, 90, 12] };

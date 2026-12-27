@@ -95,6 +95,8 @@ export interface Wood {
   rough: number;
   /** A limb begins on the line of its own as that is drawn, and not where it would run with nothing spared. */
   seated?: boolean;
+  /** Its crown is open below: from afar the trunk goes on up into it, and near by its boughs, that were hidden, bend at more points (not one with fruit, which has no triangles to spare). */
+  open?: boolean;
 }
 /** The place on a line that is nearest to a point. */
 function onto(line: P3[], p: P3): P3 {
@@ -152,9 +154,9 @@ export function drawWood(t: Tree, to: Sink, look: Look, o: Wood): void {
       radii[0] = Math.min(radii[1] * 1.35, radii[0] * 0.92), (move[0] = [t.sway[nodes[0]], 0, t.phase[nodes[1]]]);
     }
     if (!broken && (nodes.length === all.length || (!root && (o.falls || o.reach < 1)))) radii[radii.length - 1] = root && t.s.form !== 'tiers' ? radii[radii.length - 1] : 0;
-    let keep = thinned(line, radii, o.spare * (1 + fat) * (root ? 0.4 : 1));
+    let keep = thinned(line, radii, o.spare * (1 + fat) * (root ? 0.4 : o.open && o.sides > 5 && !t.p.fruit ? 0.35 : 1));
     // (seen from afar the trunk of a tree in leaf stops where it parts, but it does not lean the way its longest limb goes)
-    if (root && o.rough < 0 && leafy) keep = [0, line.findIndex((c, i) => i > 0 && (c[1] >= Math.min(clear, t.lead) || i === line.length - 1)), line.findIndex((c, i) => i === line.length - 1 || c[1] >= (t.skirts.length ? clear * 1.6 : Math.max(t.lead * 0.98, clear * 1.3)))].filter((k, i, l) => !i || k > l[i - 1]);
+    if (root && o.rough < 0 && leafy) keep = [0, line.findIndex((c, i) => i > 0 && (c[1] >= Math.min(clear, t.lead) || i === line.length - 1)), line.findIndex((c, i) => i === line.length - 1 || c[1] >= (t.skirts.length ? clear * 1.6 : o.open ? clear + (height - clear) * 0.45 : Math.max(t.lead * 0.98, clear * 1.3)))].filter((k, i, l) => !i || k > l[i - 1]);
     const whole = line, girths = radii;
     (line = keep.map((i) => line[i])), (radii = keep.map((i) => (radii[i] ? stout(radii[i], root, fat) : 0))), (move = keep.map((i) => move[i]));
     let level = 0;

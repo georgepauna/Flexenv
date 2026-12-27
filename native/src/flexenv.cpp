@@ -7,6 +7,7 @@
 #include "facet/things.h"
 #include "facet/water.h"
 #include "flora/index.h"
+#include "flora/trees/index.h"
 #include "game/index.h"
 #include "json.h"
 #include "kept.h"
@@ -543,10 +544,10 @@ Answer<FacetThing> facetThing(double place, const std::string& layer, const std:
   return answered([&] {
     const env::Look l = looked(of(place), look);
     const bool rock = layer == "rocks" || layer == "stones";
-    const int v = static_cast<int>(variant), of = static_cast<int>(lod), at = std::min(of, 2);
-    const env::Mesh m = rock ? env::rocks::rockMesh(kind, v, stone, {.look = l, .lod = at, .ore = ore.empty() ? env::Opt<env::Str>() : env::Opt<env::Str>(ore)}) : env::flora::plantMesh(kind, v, {.look = l, .lod = at});
-    env::facet::ThingFacets t = of >= env::facet::LEAST ? env::facet::farFacets(m, env::hash(v, kind)) : env::facet::thingFacets(m, rock);
-    return FacetThing{.at = floats(t.at), .sway = std::move(t.sway), .normal = std::move(t.normal), .tint = std::move(t.tint), .index = std::move(t.index), .paints = std::move(t.paints), .wide = t.wide, .high = t.high};
+    const int v = static_cast<int>(variant), of = static_cast<int>(lod), at = of > 3 ? of - 3 : std::min(of, 2);
+    const env::Mesh m = rock ? env::rocks::rockMesh(kind, v, stone, {.look = l, .lod = at, .ore = ore.empty() ? env::Opt<env::Str>() : env::Opt<env::Str>(ore)}) : env::flora::plantMesh(kind, v, {.look = l, .lod = at, .shade = of > 3});
+    env::facet::ThingFacets t = of == env::facet::LEAST ? env::facet::farFacets(m, env::hash(v, kind)) : env::facet::thingFacets(m, rock);
+    return FacetThing{.at = floats(t.at), .sway = std::move(t.sway), .normal = std::move(t.normal), .tint = std::move(t.tint), .index = std::move(t.index), .paints = std::move(t.paints), .wide = t.wide, .high = t.high, .open = !rock && env::flora::trees::showsBoughs(env::flora::speciesOf(kind), v, l)};
   });
 }
 Answer<std::vector<uint8_t>> cloudShade(double place) { return answered([&] { of(place); return env::paint::cloudPicture().data; }); }

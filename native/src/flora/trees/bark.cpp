@@ -235,12 +235,12 @@ void drawWood(const Tree& t, Sink& to, const Look& look, const Wood& o) {
       radii[0] = min(radii[1] * 1.35, radii[0] * 0.92), move[0] = {t.sway[nodes[0]], 0, t.phase[nodes[1]]};
     }
     if (!broken && (nodes.size() == all.size() || (!root && (o.falls || o.reach < 1))) && (!root || tiered)) radii.back() = 0;
-    List<int> keep = thinned(line, radii, o.spare * (1 + fat) * (root ? 0.4 : 1));
+    List<int> keep = thinned(line, radii, o.spare * (1 + fat) * (root ? 0.4 : o.open && o.sides > 5 && t.p.fruit == 0 ? 0.35 : 1));
     // (seen from afar the trunk of a tree in leaf stops where it parts, but it does not lean the way its longest limb goes)
     if (root && o.rough < 0 && leafy) {
       const int last = static_cast<int>(line.size()) - 1;
       const auto over = [&](int from, double y) { while (from < last && line[from][1] < y) from++; return from; };
-      const int lower = over(1, min(clear, t.lead)), upper = over(0, skirted ? clear * 1.6 : max(t.lead * 0.98, clear * 1.3));
+      const int lower = over(1, min(clear, t.lead)), upper = over(0, skirted ? clear * 1.6 : o.open ? clear + (height - clear) * 0.45 : max(t.lead * 0.98, clear * 1.3));
       keep = {0};
       if (lower > 0) keep.push_back(lower);
       if (upper > lower) keep.push_back(upper);

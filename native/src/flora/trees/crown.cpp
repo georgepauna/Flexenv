@@ -268,6 +268,11 @@ void hull(const Tree& t, Sink& to, const List<Lobe>& lumps, const Hull& o) {
   double low = INF;
   for (const P3& p : at) low = min(low, p[1]);
   if (o.hangs != 0 && low > 0) for (int i = 0; i < n; i++) { const double k = clamp((from[1] - at[i][1]) / (from[1] - low)); at[i][1] -= low * o.hangs * k * k * lerp(0.6, 1.1, roll2(seed, i, 8)), at[i][0] += (at[i][0] - from[0]) * o.hangs * k, at[i][2] += (at[i][2] - from[2]) * o.hangs * k; }
+  if (o.roof != 0) for (P3& p : at) if (p[1] < from[1]) {
+    const P3 c = t.axis(p[1]);
+    const double out = clamp(long_({p[0] - c[0], 0, p[2] - c[2]}) / t.crown), u = (from[1] - p[1]) / (from[1] - low), high = low + (t.height - low) * o.roof * (1 - out * out);
+    p[1] = max(p[1], lerp(from[1], high, u));
+  }
   for (const auto& f : b.faces) { const P3 g = cross(less(at[f[1]], at[f[0]]), less(at[f[2]], at[f[0]])); for (const int q : f) nor[q] = plus(nor[q], g); }
   for (int i = 0; i < n; i++) { nor[i] = unit(nor[i]); to.vertex(at[i], nor[i], {at[i][0] + at[i][2], at[i][1]}, o.tint(nor[i], at[i]), P3{swayOf(t, at[i][1]), 0.02, phase}); }
   // (a leaf that stood off by itself would be a dark spike to whoever sees it from its edge: so it is a piece of the skin that rises to a low peak, broad at its foot from every side. None in a fold, where it would lie dark on what is lit)

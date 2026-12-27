@@ -40,6 +40,8 @@ struct Wood {
   double rough = 0;
   /** A limb begins on the line of its own as that is drawn, and not where it would run with nothing spared. */
   bool seated = false;
+  /** Its crown is open below: from afar the trunk goes on up into it. */
+  bool open = false;
 };
 void drawWood(const Tree& t, Sink& to, const Look& look, const Wood& o);
 /** Fruit and berries through the crown. */
