@@ -4,7 +4,7 @@ Branch `look/faceted`. The request is [REQUEST.md](REQUEST.md); what is wanted o
 
 Everything called *seen* below was drawn by the C++ renderer on Vulkan, in software (llvmpipe, 4 cores, no graphics card), and looked at.
 
-**On a graphics card** it was drawn twice by another session on a PC, as it stood at e78a460 and at 054f05b; what that found stands under [On a card](#on-a-card). Everything since then, which is nearly all that is seen today, has run on no card. Nothing has run on a handheld. It is ready to be measured there, in the C++ renderer on Vulkan. In three.js it is not ready: its ground, water and sky there are still those of the other looks.
+**On a graphics card** it was drawn twice by another session on a PC, as it stood at e78a460 and at 054f05b; what that found stands under [On a card](#on-a-card). Everything since then, which is nearly all that is seen today, was measured there again as it stood at 88870a5, and on a handheld when it came to `main` ([its times](../../NATIVE.md#the-look-faceted)); the pictures below are all from software. In three.js it is not ready: its ground, water and sky there are still those of the other looks.
 
 ![Reference 1 and the same subject drawn](results/1-hills-and-road.jpg)
 
@@ -444,7 +444,18 @@ Measured by another session on a PC with a graphics card, in two rounds, e78a460
 | 1920 x 1080, `medium` | 0.51 (0.27) | **0.54** (0.34) | 0.33 (0.104) | **0.36** (0.138) | 0.72 |
 | 1920 x 1080, `low` | 0.25 (0.19) | **0.36** (0.28) | 0.12 (0.062) | **0.20** (0.141) | 0.66 |
 
-So with all its plants it costs about half of `real` without any. The shadows take 0.01 to 0.03 ms there: they are dear in software only. (Numbers that stood here before, 1.29 ms and the like, were taken while the card ran at a part of its clock.)
+A third round, 88870a5 (light at the corners, the clouds of the other looks) beside 054f05b, 1920 x 1080, card / processor to look round:
+
+| | 054f05b | 88870a5 |
+|---|---|---|
+| hills, `medium` | 0.55 to 0.90 / 1.72 | 0.72 to 0.80 / **0.36** |
+| the same, flying | 0.62 / 1.75 | 0.77 / **0.72** |
+| meadow, `medium` | 0.69 to 0.82 / 1.4 | 0.92 / **0.37** |
+| the same, flying | 1.18 / 1.14 | 1.28 / **0.70** |
+| hills, `low` | 0.36 / 0.96 | 0.41 / **0.18** |
+| meadow, `low` | 0.49 / 1.04 | 0.60 / **0.18** |
+
+In the first two rounds, with all its plants it costs about half of `real` without any. The shadows take 0.01 to 0.03 ms there: they are dear in software only. (Numbers that stood here before, 1.29 ms and the like, were taken while the card ran at a part of its clock.)
 
 **In motion**, share of points that go one way and back by more than 6 of 255 within two frames, before and with the cloth: flying at 40 m/s over bare ground 0.40 % and 3.3 %, with plants 2.9 and 5.6, over mountains 0.39 and 0.90; walking 0.22 and 1.5, with plants 1.0 and 2.8. Far off it stays at 0 to 0.2 %: there it does not shimmer. What is new lies in the lowest third of the picture, where the paint near the eye goes past. Nothing jumps where one size goes over into the next.
 

@@ -2,20 +2,22 @@
 
 ## What there is
 
+**Where the work stood on 27 December 2026**, and where to go on: [WANTED.md](WANTED.md#where-the-work-was-laid-down).
+
 Everything the [README](../README.md) names exists and runs together: the places, plants, rocks and surfaces of the [catalogue](CATALOGUE.md), seven looks, five
 qualities, weather, seasons, snow and ice, water, game data, the view for three.js, and a page to walk about in (`demo/preview.html`).
 
 Five scenes were made with [Flexoid](https://github.com/georgepauna/Flexoid) and Flexitect as `CONTRACT.md` says (medieval, norse, a caravan's oasis, the south seas, another planet: houses with their yards on sites the land offered, ways between
 them, people before the door): yards, floors, ways, colliders and light fit, and no library knows of another.
 
-The core is there a second time in C++, written by hand ([NATIVE.md](NATIVE.md)). It gives every one of the 2,994 fingerprints, built by GCC and by MSVC on Windows, by Clang on Linux and by Clang for an ARM processor, and is faster than the TypeScript: four times over all, lands a little less and plants a little more. A renderer for Vulkan draws a place in the looks `real` and `natural` as the three.js view does: ground, water, the whole sky, trees, plants, grass and rocks through the seasons with their shadows, and rain, snow and what else falls ([what it lacks](NATIVE.md#the-renderer-so-far)).
+The core is there a second time in C++, written by hand ([NATIVE.md](NATIVE.md)). It gives every one of the 3,760 fingerprints, built by GCC and by MSVC on Windows, by Clang on Linux and by Clang for an ARM processor, and is faster than the TypeScript: four times over all, lands a little less and plants a little more. A renderer for Vulkan draws a place in the looks `real` and `natural` as the three.js view does: ground, water, the whole sky, trees, plants, grass and rocks through the seasons with their shadows, and rain, snow and what else falls; the look [`faceted`](NATIVE.md#the-look-faceted) has a renderer of its own beside it, chosen by its name ([what it lacks](NATIVE.md#the-renderer-so-far)).
 
 ## What has not been tried
 
 - **Any graphics card but one.** What a frame costs was measured on a laptop's strong one ([BUDGETS.md](BUDGETS.md)): 6 ms at `medium` and 10 at `high` in the dearest place. A weak card, one built into a processor and a Mac's are unknown. The sheets are still drawn by a software renderer.
 - Firefox, Safari, a real phone, a headset.
 - The Vulkan renderer on other cards than the one above and one of a handheld ([NATIVE.md](NATIVE.md#the-renderer-so-far)).
-- The look `faceted` was measured on one graphics card, by another session, and on no handheld; here it was drawn with Vulkan in software only. In three.js it has its own plants and rocks, but the ground, water and sky of the other looks. [Its report](looks/faceted/REPORT.md) says part by part what was seen.
+- The look `faceted` was measured on one strong card and on one handheld ([NATIVE.md](NATIVE.md#the-look-faceted)): there at `phone` and `low` in six views, looked at in four pictures, `medium` drawn once, `high` and `ultra` never. In three.js it has its own plants and rocks, but the ground, water and sky of the other looks. [Its report](looks/faceted/REPORT.md) says part by part what was seen.
 - Long play: hours of it were run without a picture (walking, flying, turning, changing look and works, a lost context), and pictures were looked at still, not moving.
 
 ## What is known to be weak
@@ -26,7 +28,7 @@ The core is there a second time in C++, written by hand ([NATIVE.md](NATIVE.md))
 - Where works are heaped on one another at dug water (a hole half in a ditch, a pit or a walled pool in its way) water may stand upright at an edge, in a few places of ten thousand.
 - A pond at the upper end of a ditch that falls stays full where the ditch is dug away more than some 3 m from it. A smooth hollow dug within some two metres of a pond draws its water down, though a low bank stands between; a cellar or a walled yard does not.
 - A hole dug by a lake or the sea may have its water in one part and be dry in the other: that water goes on 24 m under the bank and no farther.
-- The waterline on ledges of rock is toothed: the ground there is triangles of 1 m.
+- The waterline on ledges of rock is toothed: the ground there is triangles of 1 m. So is a steep river bank, as a row of like spikes with stone on them, at every quality ([what is known of it](WANTED.md#where-the-work-was-laid-down)).
 - A tall, narrow rock in the sea is mirrored in pieces, its foot and its top without what is between (ocean 7): a mirrored ray looks for what stands in its way in steps wider than the rock. So with WebGL and with Vulkan.
 - Seen from afar, the ground is pressed down along a river also where a work was laid over the river.
 

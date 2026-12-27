@@ -114,7 +114,7 @@ void lay(vec3 seen, vec3 n, float big, vec2 much, float by) {
 `;
 /** What light does to a surface, at a corner of its mesh. */
 const LIT = /* glsl */ `${LAMPS}${LAID}
-layout(location = 5) out vec4 vShade; layout(location = 6) out vec4 vSun; layout(location = 7) out vec3 vWay; layout(location = 8) out vec3 vPlace; layout(location = 11) out vec3 vNear; layout(location = 12) out float vOff; // the last two: what the lamps add, and how far off towards the sun it is asked whether that shines here
+layout(location = 5) out vec4 vShade; layout(location = 6) out vec4 vSun; layout(location = 7) out vec3 vWay; layout(location = 8) out vec3 vPlace; layout(location = 11) out vec3 vNear; // vNear: what the lamps add. vShade.w: how much of its own a face has; a leaf in a crown has 0.4 of it, and says there instead, as -1 less that, how far off towards the sun it is asked whether that shines on it. (An output of its own for that lost the whole device on a handheld, as soon as a pixel read it: look at one again before another is added)
 /** \`open\`: how much of the sky is open to it; \`through\`: how much light comes through it from behind (a leaf); \`sun\`: how much of the sun there is at all; \`crisp\`: how much of the light goes by how each triangle of the mesh lies, and not by how all of it does. */
 void shine(vec3 color, vec3 at, vec3 way, float open, float through, float sun, float crisp) {
   // (it is the light of the other looks, term for term: what the sky gives, what of it a dull surface throws back as it is, and the sun. A look cuts and tones a place and does not light it: people and houses stand in the same light)
@@ -123,7 +123,7 @@ void shine(vec3 color, vec3 at, vec3 way, float open, float through, float sun, 
   vNear = flex.count.y > 0.5 ? flexAir(color * lamps(at, way), at) - flexAir(vec3(0.0), at) : vec3(0.0);
   // (told is what the sun would add if it stood straight over the face: how it stands to it, and what throws a shadow on it, a pixel asks itself)
   vec3 light = shade + color * flex.sun.rgb / PI;
-  vShade = vec4(dark, crisp); vSun = vec4((flexAir(light, at) - dark) * sun * flexClouds(at) * flexHills(at), through); vWay = way; vPlace = at; vOff = 0.0;
+  vShade = vec4(dark, crisp); vSun = vec4((flexAir(light, at) - dark) * sun * flexClouds(at) * flexHills(at), through); vWay = way; vPlace = at;
 }
 vec3 toned(vec3 c, vec2 tone, float much) { tone -= 0.5; return max(c * (1.0 + tone.x * much) * (1.0 + vec3(0.55, 0.05, -0.6) * tone.y * much), vec3(0.0)); }
 `;
@@ -289,7 +289,7 @@ void main() {
   // in by: whether the sun is there is asked where it comes in)
   if (leaf && about.y >= 0.0) {
     float ahead = max(dot(normalize(m - flex.eye.xyz), flex.sunTo.xyz), 0.0);
-    vSun = vec4(vSun.rgb * vec3(${natureOf({ kind: 'leaf' }).through.slice(1).map((v) => n(0.5 + 0.5 * v)).join(', ')}), 1.195 + 0.3 * ahead * ahead * ahead), vOff = 2.0 * how.x * max(-dot(turned(vec3(at.x, at.y - 0.6 * fract(about.w) * 128.0, at.z)), flex.sunTo.xyz), 0.0);
+    vSun = vec4(vSun.rgb * vec3(${natureOf({ kind: 'leaf' }).through.slice(1).map((v) => n(0.5 + 0.5 * v)).join(', ')}), 1.195 + 0.3 * ahead * ahead * ahead), vShade.w = -1.0 - 2.0 * how.x * max(-dot(turned(vec3(at.x, at.y - 0.6 * fract(about.w) * 128.0, at.z)), flex.sunTo.xyz), 0.0);
   }
   if (tip > 0.0) {
     float burns = own.burns.w * smoothstep(0.1, 0.75, own.cloudDim.w) * tip;
@@ -372,7 +372,7 @@ vec3 told(vec3 c, vec2 t) { return c * t.x * t.x * (1.0 + vec3(0.30, 0.02, -0.34
 `;
 const solid = /* glsl */ `${HEAD}#ifdef FLEX_FRAGMENT
 ${CLOTHED}
-layout(location = 5) in vec4 vShade; layout(location = 6) in vec4 vSun; layout(location = 7) in vec3 vWay; layout(location = 8) in vec3 vPlace; layout(location = 11) in vec3 vNear; layout(location = 12) in float vOff;
+layout(location = 5) in vec4 vShade; layout(location = 6) in vec4 vSun; layout(location = 7) in vec3 vWay; layout(location = 8) in vec3 vPlace; layout(location = 11) in vec3 vNear;
 layout(location = 0) out vec4 color0;
 #ifdef INK
 layout(location = 1) out vec4 color1;
@@ -392,11 +392,11 @@ void main() {
   // (a leaf has two sides, and no two leaves lie alike)
   if (leaf && dot(way, face) < 0.0) way = reflect(way, face);
   float off = tone.y * (leaf ? 1.0 : 0.3);
-  vec3 n = normalize(mix(way, face, vShade.w)), color = there(vShade.rgb, 0.5) * (1.0 + 0.8 * off + 0.5 * dot(n - way, normalize(vec3(flex.sunTo.x, 0.6, flex.sunTo.z) + 1e-4)));
+  vec3 n = normalize(mix(way, face, vShade.w < 0.0 ? 0.4 : vShade.w)), color = there(vShade.rgb, 0.5) * (1.0 + 0.8 * off + 0.5 * dot(n - way, normalize(vec3(flex.sunTo.x, 0.6, flex.sunTo.z) + 1e-4)));
   float l = dot(n, flex.sunTo.xyz) + off, lit = vSun.w > 1.0 ? vSun.w - 1.0 + 0.16 * max(l, 0.0) : max(l, 0.0) + vSun.w * max(-l, 0.0);
   vec3 sun = there(vSun.rgb, 0.5) * lit;
   if (sun.r + sun.g + sun.b > 1e-5) {
-    vec3 from = vPlace + flex.sunTo.xyz * (vOff + 0.01 + 0.004 / gl_FragCoord.w), x = dFdx(vPlace), y = dFdy(vPlace); if (l < 0.0) n = -n;
+    vec3 from = vPlace + flex.sunTo.xyz * (max(-1.0 - vShade.w, 0.0) + 0.01 + 0.004 / gl_FragCoord.w), x = dFdx(vPlace), y = dFdy(vPlace); if (l < 0.0) n = -n;
     // (a triangle is in the sun or it is not, by its middle)
     float shines = other < 0.995 ? flexMapped(from + x * by.x + y * by.y, n) : 0.0; if (other > 0.005) shines = mix(shines, flexMapped(from + x * by2.x + y * by2.y, n), other);
     // (through leaves some of it comes all the same, and the less the lower it stands: it has more of them to go through)
