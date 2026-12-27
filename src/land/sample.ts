@@ -568,8 +568,14 @@ export function slimTo(s: Stream, step: number): number {
 }
 /** Every river's line, for those who draw it. */
 export const streamsOf = (land: Land): readonly Stream[] => indexOf(land).wild.streams;
+/**
+ * How the ground pressed down for a river comes up again: from so many squares off the water by so much a metre, and what is steeper has its own
+ * height back so many squares past those that must lie low. Were it low as far as those and all there past them, each step of the river's way
+ * would fall between two rows of points, and a steep bank would be a row of teeth.
+ */
+const START = 0.3, GRADE = 0.5, SLOPES = 1.5;
 function press(x: Index, s: number, i0: number, j0: number, mi: number, mj: number, out: Float32Array): void {
-  const land = x.wild.land, diag = s * 1.45, r: Rect = [i0 * s, j0 * s, (i0 + mi - 1) * s, (j0 + mj - 1) * s], sunk = 0.1 + 0.12 * s;
+  const land = x.wild.land, diag = s * 1.45, most = diag + s * SLOPES, r: Rect = [i0 * s, j0 * s, (i0 + mi - 1) * s, (j0 + mj - 1) * s], sunk = 0.1 + 0.12 * s;
   let near: Float32Array | null = null, low: Float32Array | null = null;
   for (const st of x.wild.streams) {
     const n = Math.min(st.x.length, slimTo(st, s) + 1);
@@ -577,7 +583,7 @@ function press(x: Index, s: number, i0: number, j0: number, mi: number, mj: numb
       const to = Math.min(n - 1, c + 16);
       let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity, half = 0;
       for (let i = c; i <= to; i++) (x0 = Math.min(x0, st.x[i])), (x1 = Math.max(x1, st.x[i])), (z0 = Math.min(z0, st.z[i])), (z1 = Math.max(z1, st.z[i])), (half = Math.max(half, st.half[i]));
-      if (x0 - half - diag > r[2] || x1 + half + diag < r[0] || z0 - half - diag > r[3] || z1 + half + diag < r[1]) continue;
+      if (x0 - half - most > r[2] || x1 + half + most < r[0] || z0 - half - most > r[3] || z1 + half + most < r[1]) continue;
       for (let i = c, ahead = c, under = buried(land, st, c); i < to; i++) {
         const was = under;
         under = buried(land, st, i + 1);
@@ -585,13 +591,13 @@ function press(x: Index, s: number, i0: number, j0: number, mi: number, mj: numb
         if (ahead <= i) ahead = i + 1;
         while (ahead + 1 < n && st.at[ahead] < st.at[i + 1] + diag && st.leg[ahead] === st.leg[i]) ahead++;
         // (as low as the water a square farther down, so that no triangle that crosses it stands out of it)
-        const lo = st.river.level[ahead] - sunk, ax = st.x[i], az = st.z[i], bx = st.x[i + 1], bz = st.z[i + 1], h = Math.max(st.half[i], st.half[i + 1]), d = h + diag, dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1e-12;
+        const lo = st.river.level[ahead] - sunk, ax = st.x[i], az = st.z[i], bx = st.x[i + 1], bz = st.z[i + 1], h = Math.max(st.half[i], st.half[i + 1]), d = h + most, dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1e-12;
         const ia = Math.max(0, Math.ceil((Math.min(ax, bx) - d) / s) - i0), ib = Math.min(mi - 1, Math.floor((Math.max(ax, bx) + d) / s) - i0), ja = Math.max(0, Math.ceil((Math.min(az, bz) - d) / s) - j0), jb = Math.min(mj - 1, Math.floor((Math.max(az, bz) + d) / s) - j0);
         for (let j = ja; j <= jb; j++)
           for (let q = ia; q <= ib; q++) {
             const k = j * mi + q, px = (i0 + q) * s - ax, pz = (j0 + j) * s - az, t = clamp((px * dx + pz * dz) / l2), ex = px - dx * t, ez = pz - dz * t, far = Math.sqrt(ex * ex + ez * ez) - h;
-            if (far > diag) continue;
-            if (!near || !low) (near = new Float32Array(mi * mj).fill(diag)), (low = new Float32Array(mi * mj).fill(1e9));
+            if (far > most) continue;
+            if (!near || !low) (near = new Float32Array(mi * mj).fill(most)), (low = new Float32Array(mi * mj).fill(1e9));
             // (each point goes by the stretch it is nearest to: above a fall it stays above)
             if (far <= near[k]) (near[k] = Math.max(far, 0)), (low[k] = far <= 0 ? Math.min(low[k], lo) : lo);
           }
@@ -601,7 +607,8 @@ function press(x: Index, s: number, i0: number, j0: number, mi: number, mj: numb
   if (low) for (let k = 0; k < out.length; k++) if (out[k] > low[k]) {
     // (but by a shore not under the level of the sea, which would come up it)
     const still = levelOf(land, bodyOf(x.wild, (i0 + (k % mi)) * s, (j0 + Math.floor(k / mi)) * s));
-    out[k] = out[k] > still ? Math.max(low[k], still + 0.05) : low[k];
+    const down = out[k] > still ? Math.max(low[k], still + 0.05) : low[k], cap = down + GRADE * Math.max(0, near![k] - s * START), t = smooth(diag, most, near![k]);
+    out[k] = out[k] > cap ? lerp(cap, out[k], t) : out[k];
   }
 }
 function hold(x: Index, s: number, i0: number, j0: number, mi: number, mj: number, out: Float32Array): void {

@@ -654,9 +654,15 @@ double pointIn(const Index& x, double px, double pz, double s) {
   const Done* c = cutOf(x, px, pz);
   return walled(c) && offFlat(c->ring, px, pz) < -1.5 * s ? floorOf(*c) : uncut(x, px, pz).top();
 }
+/**
+ * How the ground pressed down for a river comes up again: from so many squares off the water by so much a metre, and what is steeper has its own
+ * height back so many squares past those that must lie low. Were it low as far as those and all there past them, each step of the river's way
+ * would fall between two rows of points, and a steep bank would be a row of teeth.
+ */
+constexpr double START = 0.3, GRADE = 0.5, SLOPES = 1.5;
 void press(const Index& x, double s, int i0, int j0, int mi, int mj, Floats& out) {
   const Land& land = x.wild->land;
-  const double diag = s * 1.45, sunk = 0.1 + 0.12 * s;
+  const double diag = s * 1.45, most = diag + s * SLOPES, sunk = 0.1 + 0.12 * s;
   const Rect r{i0 * s, j0 * s, (i0 + mi - 1) * s, (j0 + mj - 1) * s};
   Floats near, low;
   // (whether its water can be seen goes by the land as it was before anything was laid over it, as TypeScript has it: `buried` of the land the rasters are of)
@@ -667,7 +673,7 @@ void press(const Index& x, double s, int i0, int j0, int mi, int mj, Floats& out
       const int to = min(n - 1, c + 16);
       double x0 = INF, z0 = INF, x1 = -INF, z1 = -INF, half = 0;
       for (int i = c; i <= to; i++) x0 = min(x0, st.x[i]), x1 = max(x1, st.x[i]), z0 = min(z0, st.z[i]), z1 = max(z1, st.z[i]), half = max(half, st.half[i]);
-      if (x0 - half - diag > r[2] || x1 + half + diag < r[0] || z0 - half - diag > r[3] || z1 + half + diag < r[1]) continue;
+      if (x0 - half - most > r[2] || x1 + half + most < r[0] || z0 - half - most > r[3] || z1 + half + most < r[1]) continue;
       bool under = shut(st, c);
       for (int i = c, ahead = c; i < to; i++) {
         const bool was = under;
@@ -676,14 +682,14 @@ void press(const Index& x, double s, int i0, int j0, int mi, int mj, Floats& out
         if (ahead <= i) ahead = i + 1;
         while (ahead + 1 < n && st.at[ahead] < st.at[i + 1] + diag && st.leg[ahead] == st.leg[i]) ahead++;
         // (as low as the water a square farther down, so that no triangle that crosses it stands out of it)
-        const double lo = st.river->level[ahead] - sunk, ax = st.x[i], az = st.z[i], bx = st.x[i + 1], bz = st.z[i + 1], h = max(st.half[i], st.half[i + 1]), d = h + diag, dx = bx - ax, dz = bz - az, l2 = either(dx * dx + dz * dz, 1e-12);
+        const double lo = st.river->level[ahead] - sunk, ax = st.x[i], az = st.z[i], bx = st.x[i + 1], bz = st.z[i + 1], h = max(st.half[i], st.half[i + 1]), d = h + most, dx = bx - ax, dz = bz - az, l2 = either(dx * dx + dz * dz, 1e-12);
         const int ia = static_cast<int>(max(0, ceil((min(ax, bx) - d) / s) - i0)), ib = static_cast<int>(min(mi - 1, floor((max(ax, bx) + d) / s) - i0)), ja = static_cast<int>(max(0, ceil((min(az, bz) - d) / s) - j0)), jb = static_cast<int>(min(mj - 1, floor((max(az, bz) + d) / s) - j0));
         for (int j = ja; j <= jb; j++)
           for (int q = ia; q <= ib; q++) {
             const int k = j * mi + q;
             const double px = (i0 + q) * s - ax, pz = (j0 + j) * s - az, t = clamp((px * dx + pz * dz) / l2), ex = px - dx * t, ez = pz - dz * t, far = sqrt(ex * ex + ez * ez) - h;
-            if (far > diag) continue;
-            if (low.empty()) near = Floats(out.size(), diag), low = Floats(out.size(), 1e9);
+            if (far > most) continue;
+            if (low.empty()) near = Floats(out.size(), most), low = Floats(out.size(), 1e9);
             // (each point goes by the stretch it is nearest to: above a fall it stays above)
             if (far <= near[k]) near[k] = max(far, 0), low[k] = far <= 0 ? min(low[k], lo) : lo;
           }
@@ -693,7 +699,8 @@ void press(const Index& x, double s, int i0, int j0, int mi, int mj, Floats& out
   if (!low.empty()) for (int k = 0; k < static_cast<int>(out.size()); k++) if (out[k] > low[k]) {
     // (but by a shore not under the level of the sea, which would come up it)
     const double still = levelOf(land, bodyOf(*x.wild, (i0 + (k % mi)) * s, (j0 + k / mi) * s));
-    out[k] = out[k] > still ? max(low[k], still + 0.05) : double(low[k]);
+    const double down = out[k] > still ? max(low[k], still + 0.05) : double(low[k]), cap = down + GRADE * max(0, near[k] - s * START), t = smooth(diag, most, near[k]);
+    if (out[k] > cap) out[k] = lerp(cap, out[k], t);
   }
 }
 void hold(const Index& x, double s, int i0, int j0, int mi, int mj, Floats& out) {

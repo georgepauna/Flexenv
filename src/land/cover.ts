@@ -204,7 +204,7 @@ function wild(land: Land, x: number, z: number, wide: number, y0?: number): void
     // (it holds on ledges and on what is no steeper than a roof, and leaves the walls bare)
     over(rough > 0.12 ? S.firn : S.snow, smooth(4.9, 2.4, cold + land.model.climate.swing + rough * 3 + dry * (9 + 18 * a)) * smooth(1.75, 0.95, slope + rough * 0.6 - ledgeAt(land, x, z) * 0.45));
   }
-  if (ice < 1 && l.near[pointOf(land, x, z)]) water(land, l, x, z, y0, slope, rough, a, main, rock, u, v);
+  if (ice < 1 && l.near[pointOf(land, x, z)]) water(land, l, x, z, wide, y0, slope, rough, a, main, rock, u, v);
   if (land.model.use) fields(land, x, z, wide, rough);
 }
 const score = new Float64Array(12);
@@ -217,7 +217,7 @@ function glacier(ice: number, cold: number, slope: number, rough: number, gravel
   over(S.snow, smooth(-5, -9, cold + rough * 4) * smooth(1.5, 4, ice) * smooth(0.9, 0.5, slope));
 }
 /** What lies at the edge of water and under it. */
-function water(land: Land, l: Lie, x: number, z: number, y0: number | undefined, slope: number, rough: number, a: number, main: Country, rock: number, u: number, v: number): void {
+function water(land: Land, l: Lie, x: number, z: number, wide: number, y0: number | undefined, slope: number, rough: number, a: number, main: Country, rock: number, u: number, v: number): void {
   const body = bodyAt(land, x, z), hot = main.warmth > 20 && main.rain > 0.2, strange = land.model.waters.of !== 'water';
   let y = y0 ?? NaN;
   if (body !== NONE) {
@@ -248,9 +248,11 @@ function water(land: Land, l: Lie, x: number, z: number, y0: number | undefined,
     // on the inside of a bend a bar of stones or sand, on the outside a bare bank
     const i = Math.min(Math.floor(r.at), r.river.line.length - 2), p = r.river.line[Math.max(0, i - 2)], q = r.river.line[i], n = r.river.line[Math.min(r.river.line.length - 1, i + 3)], turn = (q[0] - p[0]) * (n[1] - q[1]) - (q[1] - p[1]) * (n[0] - q[0]), side = r.way[0] * (z - q[1]) - r.way[1] * (x - q[0]), inner = turn * side > 0 ? 1 : 0;
     const quick = smooth(0.35, 1.1, r.speed + slope * 2), sandy = main.rain < 0.15, reach = Math.min(r.bank, 1.2 + r.width * (0.1 + 0.16 * inner));
+    // (painted on wide squares, it goes over into what lies above it no faster than they can hold: else it is a row of teeth. What grows there and what is close goes by narrower ones)
+    const square = wide < 2 ? 0 : Math.min(wide, 3), out = square * 0.9, rise = square * 0.7 * clamp(up / Math.max(off, 0.5), 0, 1.5);
     if (up > 0) {
-      if (inner || quick > 0.4) over(quick > 0.5 ? floorOf(main).pebbles : sandy ? S.sand : S.mud, smooth(reach, reach * 0.35, off + rough * reach * 0.8) * smooth(0.9, 0.3, up + rough * 0.3) * 0.95);
-      else over(S.mud, smooth(0.5, 0.1, up + rough * 0.35) * 0.8);
+      if (inner || quick > 0.4) over(quick > 0.5 ? floorOf(main).pebbles : sandy ? S.sand : S.mud, smooth(Math.max(reach, reach * 0.675 + out), Math.min(reach * 0.35, reach * 0.675 - out), off + rough * reach * 0.8) * smooth(Math.max(0.9, 0.6 + rise), Math.min(0.3, 0.6 - rise), up + rough * 0.3) * 0.95);
+      else over(S.mud, smooth(Math.max(0.5, 0.3 + rise), Math.min(0.1, 0.3 - rise), up + rough * 0.35) * 0.8);
       if (!inner && up > 0.25) over(S.dirt, smooth(0.35, 0.8, rough + 0.45) * smooth(r.bank * 0.7, 0, off) * 0.55);
     } else over(quick > 0.3 ? S.streambed : sandy ? S.wetsand : S.mud, smooth(0.02, -0.18, up + rough * 0.06));
   }

@@ -28,9 +28,10 @@ The core is there a second time in C++, written by hand ([NATIVE.md](NATIVE.md))
 - Where works are heaped on one another at dug water (a hole half in a ditch, a pit or a walled pool in its way) water may stand upright at an edge, in a few places of ten thousand.
 - A pond at the upper end of a ditch that falls stays full where the ditch is dug away more than some 3 m from it. A smooth hollow dug within some two metres of a pond draws its water down, though a low bank stands between; a cellar or a walled yard does not.
 - A hole dug by a lake or the sea may have its water in one part and be dry in the other: that water goes on 24 m under the bank and no farther.
-- The waterline on ledges of rock is toothed: the ground there is triangles of 1 m. So is a steep river bank, as a row of like spikes with stone on them, at every quality ([what is known of it](WANTED.md#where-the-work-was-laid-down)).
+- The waterline on ledges of rock is toothed: the ground there is triangles of 1 m.
 - A tall, narrow rock in the sea is mirrored in pieces, its foot and its top without what is between (ocean 7): a mirrored ray looks for what stands in its way in steps wider than the rock. So with WebGL and with Vulkan.
-- Seen from afar, the ground is pressed down along a river also where a work was laid over the river.
+- Seen from afar, the ground is pressed down along a river also where a work was laid over the river. What stands by a brook does not go down with it: from some 60 m on a tree there may hang some decimetres over the ground, past 200 m now and then two metres. It is less than before the banks were smoothed: in hills 3, of the trees over tiles of 2 m, 10 hang more than 0.6 m where 52 did.
+- In `faceted` a brook that is looked at from some 40 m above comes and goes among the triangles of its banks.
 
 **What stands on it**
 - `reach` steps over a cleft that is narrower than its raster, and `pathFor` may find no way up steep, broken ground where there is one.

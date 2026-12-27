@@ -145,7 +145,7 @@ void sea(Table& t, int sand, const Floor& f, double up, double slope, double sof
   if (hot) t.over(S.reef, smooth(-0.6, -1.8, up) * smooth(-24, -12, up) * smooth(-0.02, 0.1, a * 0.5 + rough * 0.6));
 }
 /** What lies at the edge of water and under it. */
-void water(Table& t, const Land& land, const Lie& l, double x, double z, const Opt<double>& y0, double slope, double rough, double a, const Country& main, double rock, double u, double v) {
+void water(Table& t, const Land& land, const Lie& l, double x, double z, double wide, const Opt<double>& y0, double slope, double rough, double a, const Country& main, double rock, double u, double v) {
   const Ids& S = ids();
   const int body = bodyAt(land, x, z);
   const bool hot = main.warmth > 20 && main.rain > 0.2;
@@ -182,9 +182,11 @@ void water(Table& t, const Land& land, const Lie& l, double x, double z, const O
     const double turn = (q[0] - p[0]) * (n[1] - q[1]) - (q[1] - p[1]) * (n[0] - q[0]), side = r.way[0] * (z - q[1]) - r.way[1] * (x - q[0]);
     const bool inner = turn * side > 0, sandy = main.rain < 0.15;
     const double quick = smooth(0.35, 1.1, r.speed + slope * 2), reach = min(r.bank, 1.2 + r.width * (0.1 + 0.16 * (inner ? 1 : 0)));
+    // (painted on wide squares, it goes over into what lies above it no faster than they can hold: else it is a row of teeth. What grows there and what is close goes by narrower ones)
+    const double square = wide < 2 ? 0 : min(wide, 3), out = square * 0.9, rise = square * 0.7 * clamp(up / max(off, 0.5), 0, 1.5);
     if (up > 0) {
-      if (inner || quick > 0.4) t.over(quick > 0.5 ? floorOf(main).pebbles : sandy ? S.sand : S.mud, smooth(reach, reach * 0.35, off + rough * reach * 0.8) * smooth(0.9, 0.3, up + rough * 0.3) * 0.95);
-      else t.over(S.mud, smooth(0.5, 0.1, up + rough * 0.35) * 0.8);
+      if (inner || quick > 0.4) t.over(quick > 0.5 ? floorOf(main).pebbles : sandy ? S.sand : S.mud, smooth(max(reach, reach * 0.675 + out), min(reach * 0.35, reach * 0.675 - out), off + rough * reach * 0.8) * smooth(max(0.9, 0.6 + rise), min(0.3, 0.6 - rise), up + rough * 0.3) * 0.95);
+      else t.over(S.mud, smooth(max(0.5, 0.3 + rise), min(0.1, 0.3 - rise), up + rough * 0.35) * 0.8);
       if (!inner && up > 0.25) t.over(S.dirt, smooth(0.35, 0.8, rough + 0.45) * smooth(r.bank * 0.7, 0, off) * 0.55);
     } else t.over(quick > 0.3 ? S.streambed : sandy ? S.wetsand : S.mud, smooth(0.02, -0.18, up + rough * 0.06));
   }
@@ -298,7 +300,7 @@ void wild(Table& t, const Land& land, double x, double z, double wide, const Opt
     // (it holds on ledges and on what is no steeper than a roof, and leaves the walls bare)
     t.over(rough > 0.12 ? S.firn : S.snow, smooth(4.9, 2.4, cold + swing + rough * 3 + dry * (9 + 18 * a)) * smooth(1.75, 0.95, slope + rough * 0.6 - ledgeAt(land, x, z) * 0.45));
   }
-  if (ice < 1 && l.near[pointOf(land, x, z)]) water(t, land, l, x, z, y0, slope, rough, a, main, rock, u, v);
+  if (ice < 1 && l.near[pointOf(land, x, z)]) water(t, land, l, x, z, wide, y0, slope, rough, a, main, rock, u, v);
   if (model.use) kept(t, land, x, z, wide, rough);
 }
 

@@ -169,6 +169,7 @@ On the handheld:
 
 - `phone` is the quality for such a card, and `medium` and above are not: at `ultra` not all was there after two and a half minutes. In winter `phone` takes 3 ms more by the lake, for snow.
 - Of that, at `phone`, by leaving parts out: sky, water and the empty picture 2.9 / 3.7 / 2.6, ground 5.0 / 9.5 / 4.7, plants and rocks 5.9 / 9.4 / 7.5. So the land without a single plant takes 7.9 / 13.2 / 7.3. Gliding at 10 m/s takes no more than standing.
+- **River banks seen from afar** rise from the water as a slope now and no longer as a row of teeth (`press` in `land/sample`, `water` in `land/cover`), and that costs nothing: `hills/3 --eye 0,0 --up 44 --to 60,-60` without plants, before and now by turns, twice: 17.0 and 16.9 ms at `low`, 13.1 and 13.1 at `phone`; the lake with trees is the same to 0.1.
 - What a game can choose there: no grass takes 3.0 / 0.2 / 2.7 ms off at `phone`, nothing beyond 150 m 0.6 / 1.1 / 2.5 and nothing beyond 60 m 2.2 / 3.2 / 4.4; 2 samples take 1.8 ms less at `phone` and none 3.5 less, 1280 × 720 takes a third off.
 - **Leaves are drawn twice**: cut out of the depth first, by a short shader, and lit after that only where they are seen. A wood hides most of its own leaves. Lit at once, that wood took 31 ms at `phone` and 61 at `low`.
 - **The corners tell where in its season a leaf is** at `phone` and `low`, and not every point: two noises in space were the dearest thing in it.
