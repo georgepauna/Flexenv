@@ -434,7 +434,7 @@ const water = /* glsl */ `${HEAD}${OWN}${LAMPS}${LAID}${SKY}${CLOUDS}
 layout(location = 0) in vec3 at; layout(location = 1) in vec3 to; layout(location = 2) in uvec4 grid; layout(location = 3) in vec4 flow; // how it runs, in 8 m/s; how deep it is, now and on the next level, as d / (4 + d)
 layout(location = 4) in uvec4 kind; layout(location = 6) in vec4 round0; layout(location = 7) in vec4 round1; layout(location = 8) in vec4 trees;
 layout(location = 10) in vec4 tile;
-layout(location = 5) out vec3 vShade; layout(location = 6) out vec3 vMirrored; layout(location = 8) out vec4 vDark; layout(location = 9) out vec3 vGold; layout(location = 11) out vec3 vNear;
+layout(location = 5) out vec3 vShade; layout(location = 6) out vec3 vMirrored; layout(location = 7) out vec4 vSun; layout(location = 8) out vec4 vDark; layout(location = 9) out vec3 vGold; layout(location = 11) out vec3 vNear;
 layout(location = 12) out vec4 vHow; layout(location = 13) out vec4 vRound; layout(location = 14) out vec4 vFoam; // as in the pixels' text
 float gone(vec2 place) { vec2 d = place - own.net.xy; return clamp((sqrt(dot(d, d) + own.net.z * own.net.z) / (own.net.w * tile.z) - 0.74) / 0.26, 0.0, 1.0); }
 /** How high a wave stands at a place: few and long, as triangles can show them; none far off, where a triangle is as large as one. */
@@ -464,7 +464,7 @@ void main() {
   float ice = still <= 0.0 ? 0.0 : of < 0.5 ? still * 0.75 - 0.42 - 0.25 * smoothstep(0.0, 25.0, deep) : of > 1.5 && of < 2.5 ? still - 0.08 - 0.3 * runs : still - 0.13 * smoothstep(0.3, 14.0, deep);
   vec3 look = normalize(m - flex.eye.xyz), run = normalize(vec3(flow.x * 0.5, 1.0, flow.y * 0.5)), back = reflect(look, run); back = normalize(vec3(back.x, max(back.y, 0.015), back.z));
   float face = clamp(-dot(look, run), 0.0, 1.0);
-  vec3 light = flexSky(vec3(0.0, 1.0, 0.0)) + flex.sun.rgb * max(flex.sunTo.y, 0.0) * flexClouds(m) * flexHills(m) * 0.32;
+  vec3 sunny = flex.sun.rgb * max(flex.sunTo.y, 0.0) * flexClouds(m) * flexHills(m) * 0.32, light = flexSky(vec3(0.0, 1.0, 0.0)) + sunny;
   // what is there where it looks were it still: sky, and whether a cloud
   float shut = smoothstep(0.1, 0.75, own.cloudDim.w); vec3 seen = shut >= 1.0 ? vec3(0.0) : skyAlong(normalize(back + vec3(0.0, 0.03, 0.0)));
   if (shut < 1.0) { vec4 c = cloudsSeen(normalize(back + vec3(0.0, 0.05, 0.0))); seen = seen * (1.0 - c.a) + c.rgb; }
@@ -509,6 +509,8 @@ void main() {
     float lies = flex.lying.x * (flex.lying.y < -5e5 ? 1.0 : smoothstep(-45.0, 110.0, m.y - flex.lying.y));
     cold = mix(cold, snow, step(1.0 - 0.62 * smoothstep(0.0, 0.25, lies), 0.75 * swept + 0.25 * tone.y)); color = cold * light * (0.8 + 0.34 * tone.y), vHow.x = 0.6;
   }
+  // (what of all that is the sun's: a pixel asks whether a tree stands in its way)
+  sunny /= max(light, vec3(1e-6)); vSun = vec4(max(flexAir(color, m) - flexAir(color * (1.0 - sunny), m), vec3(0.0)), sunny.g);
   vShade = max(flexAir(color, m), vec3(0.0)); vRound = vec4(stands, up, ice > 0.0 ? 0.0 : even * lively, ice > 0.0 ? 0.0 : (1.0 - even) * (0.08 + 0.014 * min(blows, 14.0)));
   vAt = vec4(m, 1.0); lay(m - flex.eye.xyz, vec3(0.0, 1.0, 0.0), 1.0, mix(vec2(0.5, 0.3), vec2(1.0, 0.7), ice > 0.0 ? 1.0 : lively), passes(m));
 }`;
@@ -543,7 +545,7 @@ void main() {
 const wet = /* glsl */ `${HEAD}#ifdef FLEX_FRAGMENT
 ${OWN}${CLOTHED}
 layout(location = 5) in vec3 vShade; // of its bed, and its own
-layout(location = 6) in vec3 vMirrored; layout(location = 8) in vec4 vDark; layout(location = 9) in vec3 vGold; layout(location = 11) in vec3 vNear;
+layout(location = 6) in vec3 vMirrored; layout(location = 7) in vec4 vSun; /* what of that is the sun's; and how much of the light is */ layout(location = 8) in vec4 vDark; layout(location = 9) in vec3 vGold; layout(location = 11) in vec3 vNear;
 layout(location = 12) in vec4 vHow;  // how much of it mirrors; how it leans with its waves; how much of the sun there is
 layout(location = 13) in vec4 vRound; // how high stands what is round it, and how high it looks, both as a slope; how lively it is; how much it is roughened by waves too far off to be told one by one
 layout(location = 14) in vec4 vFoam; // where it is white, of what colour, and how much of it there is
@@ -569,9 +571,15 @@ void main() {
     float side = atan(back.z, back.x), crown = 0.5 + 0.5 * sin(side * 19.0 + 1.3 * sin(side * 7.0)), lit = 0.5 + 0.5 * sin(side * 11.0 + 4.0);
     seen = mix(seen, max(there(vDark.rgb) + there(vGold) * smoothstep(0.3, 0.7, lit), vec3(0.0)), (1.0 - 3.0 * round_.w) * smoothstep(-soft, soft, round_.x * (0.85 + 0.35 * crown) - up));
   }
+  // (a tree on the bank throws its shadow over the water too: a triangle is in it or is not, by its middle)
+  float hidden = 0.0;
+  if (vSun.r + vSun.g + vSun.b > 1e-5) {
+    vec3 x = dFdx(vAt.xyz), y = dFdy(vAt.xyz), n = vec3(0.0, 1.0, 0.0);
+    hidden = other < 0.995 ? 1.0 - flexMapped(vAt.xyz + x * by.x + y * by.y, n) : 0.0; if (other > 0.005) hidden = mix(hidden, 1.0 - flexMapped(vAt.xyz + x * by2.x + y * by2.y, n), other);
+  }
   // (and towards the sun some flash, which lean a little more than the rest)
-  if (vHow.w > 0.0) seen += flex.sun.rgb * vHow.w * step(round_.x, up) * pow(max(dot(normalize(back + vec3(own_, 0.0).xzy * 0.06), flex.sunTo.xyz), 0.0), 220.0) * 2.5;
-  vec3 color = there(vShade, 0.5); if (white > 0.0) color = mix(color, there(vFoam.rgb, 0.5), white);
+  if (vHow.w > 0.0) seen += flex.sun.rgb * vHow.w * (1.0 - hidden) * step(round_.x, up) * pow(max(dot(normalize(back + vec3(own_, 0.0).xzy * 0.06), flex.sunTo.xyz), 0.0), 220.0) * 2.5;
+  vec3 color = max(there(vShade, 0.5) - there(vSun.rgb, 0.5) * hidden, vec3(0.0)); if (white > 0.0) color = mix(color, there(vFoam.rgb, 0.5) * (1.0 - vSun.w * hidden), white);
   color = mix(color, seen, mirror); if (vNear.r > 0.0) color += there(vNear, 0.5) * mirror * smoothstep(-0.5, 0.7, own_.x) * 1.7;
   color0 = flexOut(told(color, tone), 1.0);
 #ifdef INK

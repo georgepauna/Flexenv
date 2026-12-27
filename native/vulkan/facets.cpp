@@ -822,7 +822,8 @@ struct Facets::Inside {
     eye = undone(f.view).at({0, 0, 0}), lens = std::fabs(f.projection(1, 1)) / 1.732f;
     // (one that is somewhere else all at once has not gone there)
     const V3 on = eye - wasAt;
-    went = dot(on, on) < 100 ? went + (on - went) * 0.12f : V3{}, wasAt = eye;
+    // (in its first frame it has come from nowhere)
+    went = now && dot(on, on) < 100 ? went + (on - went) * 0.12f : V3{}, wasAt = eye;
     std::optional<Over> water;
     auto m = flexenv::moment(out.place, s, options.look, begun ? facts.low : 0, {{eye.x, eye.y, eye.z}, water}, 14);
     if (!m) throw Refused(m.why);
