@@ -273,7 +273,8 @@ struct Facets::Inside {
     const VkShaderModule plain = to.ink ? shader(SPV(facet_shaders::plain_ink_frag)) : shader(SPV(facet_shaders::plain_frag));
     p.vertex = shader(SPV(facet_shaders::ground_vert)), p.fragment = solid, groundPipe = p.make(gpu);
     p.cull = VK_CULL_MODE_NONE, grassPipe = p.make(gpu);
-    p.vertex = shader(SPV(facet_shaders::water_vert)), p.fragment = to.ink ? shader(SPV(facet_shaders::wet_ink_frag)) : shader(SPV(facet_shaders::wet_frag)), waterPipe = p.make(gpu), p.fragment = solid;
+    // (water asks the shadow map once: a triangle of it is in the shade or it is not, so there is no edge that more looks would soften, and it may fill the picture)
+    says.taps = std::min(says.taps, 1), p.vertex = shader(SPV(facet_shaders::water_vert)), p.fragment = to.ink ? shader(SPV(facet_shaders::wet_ink_frag)) : shader(SPV(facet_shaders::wet_frag)), waterPipe = p.make(gpu), p.fragment = solid, says.taps = stage.quality().taps;
     // (what stands there is seen from both sides: a leaf has two)
     p.runs = {{0, sizeof(Point), VK_VERTEX_INPUT_RATE_VERTEX}, {1, sizeof(Stood), VK_VERTEX_INPUT_RATE_INSTANCE}};
     p.inputs = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Point, at)}, {1, 0, small, offsetof(Point, sway)}, {3, 0, VK_FORMAT_R16G16B16A16_SNORM, offsetof(Point, faces)}, {4, 0, small, offsetof(Point, tint)}, {5, 1, VK_FORMAT_R32G32B32A32_SFLOAT, 0}, {6, 1, VK_FORMAT_R32G32B32A32_SFLOAT, 16}, {7, 1, VK_FORMAT_R32G32B32A32_SFLOAT, 32}, {2, 1, VK_FORMAT_R32_SFLOAT, offsetof(Stood, until)}};
