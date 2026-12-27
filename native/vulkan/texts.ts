@@ -14,20 +14,21 @@ import { CLOUDY_GLSL, LOOK_GLSL, NOISE_GLSL, STANDS_GLSL } from '../../src/three
 import { BODY_FRAGMENT, DOME_FRAGMENT, OUT_GLSL, STARS_FRAGMENT, STARS_VERTEX } from '../../src/three/sky';
 import { RIPPLE_GLSL, RIPPLES_PAINT } from '../../src/three/swell';
 import { COLOR, DULL, FRAGMENT, FRAME, INK, instead, LAMPS_NEAR, SHARED_AIR, SHARED_CLOUDS, SHARED_HILLS, VERTEX } from './heads';
+import { FALLS } from './fall';
 import { PAINT, THINGS, THINGS_IN } from './things';
 
 export { FRAME } from './heads';
 export { KIND_ROOM, KIND_ROWS, PAINT, THINGS_IN } from './things';
 
 /** Numbers of a tile that its points ask for, sent with the call that draws it; and those its corners ask for, a row to a tile. (Not all of them with the call: where both shaders ask for what comes with it, the driver of a card for the hand has been seen to lose what the corners reckon.) */
-export const PUSHED = { ground: ['uvec4 layers', 'uvec2 lamps'], water: ['uvec2 lamps'], sky: [] as string[], trains: [] as string[], things: ['uvec2 lamps'] }, PLACED = ['vec4 tile', 'vec4 facet', 'int first'];
+export const PUSHED = { ground: ['uvec4 layers', 'uvec2 lamps'], water: ['uvec2 lamps'], sky: [] as string[], trains: [] as string[], things: ['uvec2 lamps'], fall: [] as string[] }, PLACED = ['vec4 tile', 'vec4 facet', 'int first'];
 /** Numbers that are no place and no length are told the ground's shader as short ones, or all that is reckoned with them would be long: a small card is twice as fast with short ones. */
 export const SHORT = ['uShade', 'uShadowTint', 'uMore', 'uPoster', 'uAbove', 'uBelow', 'uLine', 'uGrade', 'uGround', 'uSnowLayer', 'uNet'];
 /** What goes from the corners to the points of a triangle: the same place in every shader. */
-export const VARIES = ['vPlace', 'vCloudy', 'vFacing', 'vShareA', 'vShareB', 'vLies', 'vLands', 'vAir', 'vWood', 'vHides', 'vViewPosition', 'vFlow', 'vOf', 'vHigh', 'vWay', 'vRay', 'vMist', 'vEven', 'vRay2', 'vMist2', 'vEven2', 'vUv', 'vColor', 'vSoft', 'vP', 'vAt', 'vRight', 'vUp', 'vTint', 'vLamp'];
+export const VARIES = ['vPlace', 'vCloudy', 'vFacing', 'vShareA', 'vShareB', 'vLies', 'vLands', 'vAir', 'vWood', 'vHides', 'vViewPosition', 'vFlow', 'vOf', 'vHigh', 'vWay', 'vRay', 'vMist', 'vEven', 'vRay2', 'vMist2', 'vEven2', 'vUv', 'vColor', 'vSoft', 'vP', 'vAt', 'vRight', 'vUp', 'vTint', 'vLamp', 'vOn', 'vSay'];
 /** (no pair of shaders uses all of them, and a card need not have more than fifteen places) */
-export const PLACE: Record<string, number> = { vThrough: 10, vViewPosition: 2, vFlow: 3, vOf: 4, vHigh: 5, vWay: 0, vRay: 1, vMist: 2, vEven: 3, vRay2: 4, vMist2: 5, vEven2: 6, vUv: 0, vColor: 1, vSoft: 2, vP: 1, vAt: 2, vRight: 3, vUp: 4, vTint: 5, vLamp: 6 };
-export const INPUTS: Record<string, number> = { position: 0, normal: 1, above: 2, morph: 3, shareA: 4, shareB: 5, overA: 6, overB: 7, lies: 8, lands: 9, wood: 10, tile: 11, facet: 12, first: 13, depth: 1, flow: 2, of: 3, star: 1, at: 0, right: 1, up: 2, tint: 3, lamp: 4 };
+export const PLACE: Record<string, number> = { vThrough: 10, vViewPosition: 2, vFlow: 3, vOf: 4, vHigh: 5, vWay: 0, vRay: 1, vMist: 2, vEven: 3, vRay2: 4, vMist2: 5, vEven2: 6, vUv: 0, vColor: 1, vSoft: 2, vP: 1, vAt: 2, vRight: 3, vUp: 4, vTint: 5, vLamp: 6, vOn: 1, vSay: 2 };
+export const INPUTS: Record<string, number> = { position: 0, normal: 1, above: 2, morph: 3, shareA: 4, shareB: 5, overA: 6, overB: 7, lies: 8, lands: 9, wood: 10, tile: 11, facet: 12, first: 13, depth: 1, flow: 2, of: 3, star: 1, at: 0, right: 1, up: 2, tint: 3, lamp: 4, seed: 0 };
 
 const GROUND = `#define MIXES cMixes\n#define SIDES cSides\n#define CLOSE cClose\n#define FALLEN cFallen\n#define STRETCH cStretch\n`;
 /** (which surfaces a tile has goes with the call that draws it: nothing of that is carried from its corners) */
@@ -147,7 +148,7 @@ const wholeVertex = 'varying vec2 vUv;\nvoid main() { vec2 p = vec2(gl_VertexID 
 const panorama = `${COLOR}${FRAGMENT.replace('#define cameraPosition flex.eye.xyz', '#define cameraPosition vec3(flex.eye.x, max(flex.eye.y, 1.0), flex.eye.z)').replace(/#define STANDS .*\n/, '').replace(/vec3 toEye.*\n/, '')}#define MANNER 0\n${twoNamed(SKY_PAINT).replace(/gl_FragColor/g, 'color0')}`;
 const ripples = `${COLOR}${RIPPLES_PAINT.replace(/gl_FragColor/g, 'color0')}`;
 
-export interface Shader { name: string; stage: 'vert' | 'frag'; text: string; group: 'ground' | 'water' | 'sky' | 'trains' | 'things'; defines?: string[]; frame?: Record<string, string>; bare?: boolean }
+export interface Shader { name: string; stage: 'vert' | 'frag'; text: string; group: 'ground' | 'water' | 'sky' | 'trains' | 'things' | 'fall'; defines?: string[]; frame?: Record<string, string>; bare?: boolean }
 const both = (name: string, text: string, group: Shader['group'], defines: string[] = []): Shader[] => [{ name: `${name}_frag`, stage: 'frag', text, group, defines }, { name: `${name}_ink_frag`, stage: 'frag', text, group, defines: [...defines, 'INK'] }];
 export const LIST: Shader[] = [
   { name: 'ground_vert', stage: 'vert', text: groundVertex, group: 'ground' }, { name: 'wooded_vert', stage: 'vert', text: groundVertex, group: 'ground', defines: ['WOODED'] }, ...both('ground', groundFragment, 'ground'), ...both('wooded', groundFragment, 'ground', ['WOODED']),
@@ -159,7 +160,7 @@ export const LIST: Shader[] = [
   // (beams of the sun between clouds where there is a finish, as in the three.js view)
   { name: 'layer_vert', stage: 'vert', text: layerVertex, group: 'sky' }, ...both('layer', layerFragment, 'sky'), ...both('beams', layerFragment, 'sky', ['BEAMS']), { name: 'painted_frag', stage: 'frag', text: paintedClouds, group: 'sky' }, { name: 'own_frag', stage: 'frag', text: ownClouds, group: 'sky' },
   { name: 'whole_vert', stage: 'vert', text: wholeVertex, group: 'trains', bare: true }, { name: 'mirror_frag', stage: 'frag', text: panorama, group: 'sky', frame: { ...FRAME, uUnder: 'vec3(0.0)' } }, { name: 'ripples_frag', stage: 'frag', text: ripples, group: 'trains', bare: true },
-  { name: 'ground_shade_vert', stage: 'vert', text: groundShade, group: 'ground' }, ...THINGS.map((s) => ({ ...s, frame: THINGS_IN.frame })),
+  { name: 'ground_shade_vert', stage: 'vert', text: groundShade, group: 'ground' }, ...THINGS.map((s) => ({ ...s, frame: THINGS_IN.frame })), ...FALLS,
 ];
 /** The test program's own: a slab of what buildings are drawn with, to hold the light of lamps on the ground to. */
 export const SLAB = [['slab_vert', 'slab.vert'], ['slab_frag', 'slab.frag'], ['slab_ink_frag', 'slab.frag', '-DINK']];

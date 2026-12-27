@@ -2,11 +2,11 @@
 // pictures, what is sent to the card, what is let go once the card is done with it, and pipelines. One `Gpu` serves all three
 // if the game makes it and hands it to each; a library that is given none makes its own.
 #pragma once
-#if defined(FLEX_GPU_H) && FLEX_GPU_H != 0x1e1dbc4b
+#if defined(FLEX_GPU_H) && FLEX_GPU_H != 0x250d518d
 #error "Two libraries of this program carry different copies of the shared files in flex/. Give all of them the same copy."
 #endif
 #ifndef FLEX_GPU_H
-#define FLEX_GPU_H 0x1e1dbc4b
+#define FLEX_GPU_H 0x250d518d
 #include "flex_host.h"
 #include <functional>
 #include <memory>
@@ -15,7 +15,7 @@
 #include <vector>
 
 namespace flex {
-inline namespace v1_1e1dbc4b {
+inline namespace v1_250d518d {
 
 #define FLEX_CALLS(X) \
   X(GetPhysicalDeviceProperties) X(GetPhysicalDeviceMemoryProperties) X(GetPhysicalDeviceFormatProperties)
@@ -25,7 +25,7 @@ inline namespace v1_1e1dbc4b {
   X(CreateShaderModule) X(DestroyShaderModule) X(CreatePipelineLayout) X(DestroyPipelineLayout) X(CreateGraphicsPipelines) X(CreateComputePipelines) X(DestroyPipeline) \
   X(CreateDescriptorSetLayout) X(DestroyDescriptorSetLayout) X(CreateDescriptorPool) X(DestroyDescriptorPool) X(AllocateDescriptorSets) X(UpdateDescriptorSets) \
   X(CreateRenderPass) X(DestroyRenderPass) X(CreateFramebuffer) X(DestroyFramebuffer) X(CmdBeginRenderPass) X(CmdNextSubpass) X(CmdEndRenderPass) \
-  X(CmdBindPipeline) X(CmdBindDescriptorSets) X(CmdBindVertexBuffers) X(CmdBindIndexBuffer) X(CmdPushConstants) X(CmdSetViewport) X(CmdSetScissor) X(CmdSetDepthBias) \
+  X(CmdBindPipeline) X(CmdBindDescriptorSets) X(CmdBindVertexBuffers) X(CmdBindIndexBuffer) X(CmdPushConstants) X(CmdSetViewport) X(CmdSetScissor) X(CmdClearAttachments) X(CmdSetDepthBias) \
   X(CmdDraw) X(CmdDrawIndexed) X(CmdDrawIndexedIndirect) X(CmdDispatch) X(CmdDispatchIndirect) X(CmdCopyBuffer) X(CmdCopyBufferToImage) X(CmdCopyImage) X(CmdBlitImage) X(CmdFillBuffer) X(CmdPipelineBarrier)
 
 /** Something Vulkan would not do. */
@@ -458,6 +458,6 @@ class Store {
   }
 };
 
-}  // namespace v1_1e1dbc4b
+}  // namespace v1_250d518d
 }  // namespace flex
 #endif  // FLEX_GPU_H

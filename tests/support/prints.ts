@@ -100,6 +100,8 @@ export const MAKES: Record<string, { does: (q: Ask, land?: Land) => unknown; apa
   // the pictures a sky is drawn from; and what of a moment it is told, look by look
   clouds: { does: () => ({ map: env.cloudPicture().data, block: env.cloudBlock(), high: env.highPicture(), stars: env.starField() }), apart: true },
   sky: { does: (q) => ((m) => { const n = env.now(m, q.goes ? env.advance(m, env.stateOf(m, q.state), q.goes) : env.stateOf(m, q.state)); return { told: ['real', 'painted', 'toon'].map((look) => env.skyTold(m, env.lookOf(look), n, 0.3)), clouds: env.cloudsTold(m, n), mood: env.cloudMood(n), state: n.state }; })(modelOf(q.request)), apart: true },
+  // what falls: how a shader is told of it look by look, on a small machine and a large one, from over and under the water; and where each of it is
+  fall: { apart: true, does: (q) => ((m) => { const n = env.now(m, env.stateOf(m, q.state)); return { falls: (q.looks as string[]).map((look) => (q.asks as Omit<env.FallAsk, 'look'>[]).map((o) => env.fallOf(n.state, n.wind, { ...o, look: env.lookOf(look) }))), seeds: env.fallSeeds(m.seed, 500) }; })(modelOf(q.request)) },
   land: { does: (_, l) => { const { model: _m, ...rest } = l!; return { ...rest, printOf: env.printOf(l!) }; }, apart: true },
   points: { apart: true, does: (q, l) => {
     const at = spots(l!, q as never), each = (f: (land: Land, x: number, z: number) => unknown): unknown[] => at.map(([x, z]) => f(l!, x, z));
@@ -118,6 +120,7 @@ export const MAKES: Record<string, { does: (q: Ask, land?: Land) => unknown; apa
     const m = l!.model, n = env.now(m, env.stateOf(m, q.state as Partial<State>)), at = spots(l!, q as never), each = (f: (land: Land, x: number, z: number, n: env.Now) => unknown): unknown[] => at.map(([x, z]) => f(l!, x, z, n));
     return { snow: each(env.snowAt), wet: each(env.wetAt), puddle: each(env.puddleAt), frozen: each(env.frozenAt), wave: each(env.waveOver), facing: each(env.waveNormalOver), water: each(env.waterAt), gust: at.map(([x, z]) => env.gustAt(n, x, z)), cover: at.map(([x, z]) => coverOf(l!, x, z, n)) };
   } },
+  patch: { does: (q, l) => ((out) => (env.patchOf(l!, env.patchFrom(q.at[0], q.at[1], q.cell), q.cell, 0, env.PATCH, out), out))(new Float32Array(env.PATCH * env.PATCH * 4)) },
   derive: { does: (_, l) => ({ ...env.derive(l!) }), apart: true },
   solids: { apart: true, does: (q, l) => ({ colliders: env.collidersIn(l!, q.rect), ledges: env.ledgesIn(l!, q.rect) }) },
   heightfield: { does: (q, l) => env.heightfield(l!, q.tile) },

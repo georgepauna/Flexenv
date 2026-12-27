@@ -735,6 +735,30 @@ Answer<Dirty> setWorks(double place, const std::string& works) {
 }
 Answer<std::string> modelOf(double place) { return answered([&] { return env::toJson(*of(place).model); }); }
 
+Answer<std::optional<Falling>> falling(double place, const State& state, const std::string& look, const FallAsk& ask) {
+  return answered([&]() -> std::optional<Falling> {
+    const Held& h = of(place);
+    const env::State s = stateOf(state);
+    env::paint::FallAsk o{.at = ask.at, .calls = ask.calls, .look = looked(h, look), .under = ask.under};
+    if (ask.flat) o.flat = env::paint::FallAsk::Flat{ask.flat->box, ask.flat->at, ask.flat->large};
+    const auto f = env::paint::fallOf(s, env::sky::windOf(*h.model, s), o);
+    if (!f) return {};
+    Falling t{.what = f->what, .many = f->many, .near = f->near, .far = f->far, .box = f->box, .wider = f->wider, .goes = f->goes, .size = f->size, .long_ = f->long_, .sway = f->sway, .form = f->form, .drawn = f->drawn, .hides = f->hides, .open = f->open, .turns = f->turns, .clock = f->clock, .hue = f->hue};
+    if (const auto& p = f->splash) t.splash = Falling::Splash{p->many, p->wide, p->size, p->hail, p->at, p->hides};
+    if (const auto& p = f->sheets) t.sheets = Falling::Sheets{p->many, p->wide, p->far, p->hides, p->hue};
+    return t;
+  });
+}
+Answer<std::vector<float>> fallSeeds(double place) { return answered([&] { return floats(env::paint::fallSeeds(of(place).model->seed, env::paint::FALLING)); }); }
+Answer<Landing> landingAt(double place, double x, double z, double cell) {
+  return answered([&] {
+    using env::paint::PATCH;
+    const env::V2 from = env::paint::patchFrom(x, z, cell);
+    env::Floats out(static_cast<std::size_t>(PATCH * PATCH * 4));
+    env::paint::patchOf(landOf(place), from, cell, 0, PATCH, out);
+    return Landing{double(PATCH), floats(out), from, PATCH * cell};
+  });
+}
 Answer<Vec2> woodsFrom() { return {env::paint::WOODS, {}}; }
 
 void start() { env::SPECIES(), env::growerOf("boughs"), env::rocks::ROCKS(), env::surface::SURFACE_INFO(), env::LOOKS(), env::catalogue::PLACES(); }

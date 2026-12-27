@@ -50,6 +50,11 @@ Fineness finenessOf(const Quality& q) {
   const auto at = [&](float x, float y) { return (double)(x + (y - x) * t); };
   return {.plants = {at(a.near[0], b.near[0]), at(a.near[1], b.near[1]), at(a.near[2], b.near[2])}, .far = q.reach, .grass = at(a.grass, b.grass), .thick = at(a.thick, b.thick), .calls = at(a.calls, b.calls)};
 }
+/** A kind as it is drawn where a game lets nothing be seen from farther than `most` metres. */
+Sort within(Sort s, double most) {
+  for (double* d : {&s.near[0], &s.near[1], &s.near[2], &s.far}) *d = std::min(*d, most);
+  return s;
+}
 }  // namespace
 
 /** A shape as it goes to the card. */
@@ -61,8 +66,8 @@ struct ThingsView::Packed {
   std::string why;
 };
 
-ThingsView::ThingsView(Gpu& g, Stage& s, const std::string& l, Helps h)
-    : gpu(g), stage(s), look(l), help(std::move(h)), fine_(finenessOf(s.quality())), corners_(g, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, {sizeof(Corner), sizeof(Face)}), index_(g, VK_BUFFER_USAGE_INDEX_BUFFER_BIT, {2}), tufts_(g, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, {sizeof(Tuft)}), fars_(g, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, {sizeof(Far)}) {
+ThingsView::ThingsView(Gpu& g, Stage& s, const std::string& l, const Limits& to, Helps h)
+    : gpu(g), stage(s), look(l), help(std::move(h)), fine_(finenessOf(s.quality())), most_(to.things < 0 ? 1e9 : to.things), corners_(g, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, {sizeof(Corner), sizeof(Face)}), index_(g, VK_BUFFER_USAGE_INDEX_BUFFER_BIT, {2}), tufts_(g, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, {sizeof(Tuft)}), fars_(g, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, {sizeof(Far)}) {
   const uint32_t slots = std::max(1u, gpu.host.slots);
   // (one more to each slot for painting with: a set may not be changed once something of the frame is drawn with it)
   sets_.make(gpu, slots * 2, sizeof(shaders::Things), 8), slots_.resize(slots);
@@ -72,6 +77,9 @@ ThingsView::ThingsView(Gpu& g, Stage& s, const std::string& l, Helps h)
   fineSampler_ = gpu.sampler(VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_REPEAT, aniso), edge_ = gpu.sampler(VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, aniso), round_ = gpu.sampler(VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_REPEAT, std::min(aniso, 4.0f)), level_ = gpu.sampler(VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
   const uint32_t n = (uint32_t)stage.quality().texture;
   leaves_ = picture(gpu, VK_FORMAT_R8G8B8A8_SRGB, n, n, levelsOf(n), 4, VK_IMAGE_USAGE_TRANSFER_SRC_BIT), ways_ = picture(gpu, VK_FORMAT_R8G8B8A8_UNORM, n, n, levelsOf(n), 4, VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
+  if (to.grass >= 0) fine_.grass = to.grass;
+  if (to.thick >= 0) fine_.thick = std::min(to.thick, 1.0f);
+  if (fine_.grass <= 0 || fine_.thick <= 0) fine_.grass = fine_.thick = 0;
   across_ = fine_.calls < 1000 ? 5 : fine_.calls < 1600 ? 6 : fine_.calls < 3000 ? 7 : 8;
   // the passes that a plant is painted in, from all its ways and three times as sharp as is kept, and laid down on its sheets
   const auto pass = [&](bool deep) {
@@ -175,14 +183,14 @@ void ThingsView::dropPipes() {
 /** What there may be in the place is asked first: how far each layer is looked for, and which plants have pictures. */
 void ThingsView::begin() {
   asked_ = true;
-  ask(-1.5, [this, fine = fine_](double place) {
+  ask(-1.5, [this, fine = fine_, most = most_](double place) {
     auto all = std::make_shared<std::vector<Known>>();
-    for (const char* layer : NAMES) if (const auto ids = kindsIn(place, layer)) for (const std::string& id : *ids) if (auto s = sortOf(layer, id, fine)) all->push_back({std::string(layer) + "/" + id, layer, id, "", "", std::move(*s)});
+    if (most > 0) for (const char* layer : NAMES) if (const auto ids = kindsIn(place, layer)) for (const std::string& id : *ids) if (auto s = sortOf(layer, id, fine)) all->push_back({std::string(layer) + "/" + id, layer, id, "", "", within(std::move(*s), most)});
     return Made{[this, all](VkCommandBuffer) {
       auto rows = std::make_shared<std::map<std::string, int>>();
       for (const Known& k : *all) {
         const int l = (int)(std::find(std::begin(NAMES), std::end(NAMES), k.layer) - std::begin(NAMES));
-        reach_[l] = std::max({reach_[l], (float)k.sort.far, l == TREES ? (float)fine_.far : (float)fine_.plants[1]});
+        reach_[l] = std::max({reach_[l], (float)k.sort.far, (float)std::min(most_, l == TREES ? fine_.far : fine_.plants[1])});
         if (!k.sort.pictured || rows->size() >= shaders::KIND_ROOM) continue;
         rows->emplace(k.name, (int)rows->size());
       }
@@ -372,7 +380,7 @@ template <class T> bool ThingsView::update(Plots<T>& p, float side, float reach,
 }
 void ThingsView::seekBed(int layer, int px, int pz, double near) {
   struct Come { Bed bed; std::vector<Known> kinds; std::vector<uint16_t> of; };
-  ask(near + (layer == TREES ? 20 : 45), [this, layer, px, pz, fine = fine_, rows = rowOf_](double place) {
+  ask(near + (layer == TREES ? 20 : 45), [this, layer, px, pz, fine = fine_, most = most_, reach = lastOf(layer), rows = rowOf_](double place) {
     auto o = std::make_shared<Come>();
     Bed& b = o->bed;
     b.layer = layer, b.px = px, b.pz = pz, b.low = 1e30f, b.top = -1e30f;
@@ -383,14 +391,13 @@ void ThingsView::seekBed(int layer, int px, int pz, double near) {
       std::vector<std::vector<Far>> lots(LOTS.size());
       b.variant.assign(s->variant.begin(), s->variant.end()), b.number.assign(s->number.begin(), s->number.end()), b.scale = s->scale;
       b.level.assign(n, NOWHERE), b.was.assign(n, NOWHERE), b.fresh.assign(n, 1), b.meant.assign(n, 0), b.come.assign(n, 1), b.high.resize(n), b.round.resize(n), b.laid.resize(n);
-      const double reach = fine.far * (layer == TREES ? 1 : 0.32);
       for (uint32_t i = 0; i < n; i++) {
         const int stone = rock && !s->stone.empty() ? s->stone[i] : -1, ore = rock && !s->ore.empty() ? s->ore[i] : 0;
         const auto [at, is_new] = known.try_emplace({s->kind[i], stone, ore}, (uint16_t)o->kinds.size());
         if (is_new) {
           const std::string &name = s->kinds[s->kind[i]], of = stone >= 0 ? s->stones[(size_t)stone] : "", bears = ore ? s->ores[(size_t)ore - 1] : "";
           const auto sort = sortOf(NAMES[layer], name, fine);
-          o->kinds.push_back({std::string(NAMES[layer]) + "/" + name + (of.empty() ? "" : "/" + of) + (bears.empty() ? "" : "/" + bears), NAMES[layer], name, of, bears, sort ? *sort : Sort{}});
+          o->kinds.push_back({std::string(NAMES[layer]) + "/" + name + (of.empty() ? "" : "/" + of) + (bears.empty() ? "" : "/" + bears), NAMES[layer], name, of, bears, sort ? within(*sort, most) : Sort{}});
         }
         o->of.push_back(at->second);
         const Sort& sort = o->kinds[at->second].sort;
@@ -608,7 +615,7 @@ void ThingsView::place(Bed& b) {
 /** Sorts what stands round the eye into what is drawn of it. */
 void ThingsView::things() {
   const V3 e = sight_.eye;
-  for (int l = 0; l < 4; l++) if (update<Bed>(beds_[l], PLOT, reach_[l], l == TREES ? 8 : 5, [&, l](int x, int z, double near) { seekBed(l, x, z, near); }, [&](Bed& b) { leave(b); })) from_ = {1e30f, 0, 0};
+  for (int l = 0; l < 4; l++) if (reach_[l] > 0 && update<Bed>(beds_[l], PLOT, reach_[l], l == TREES ? 8 : 5, [&, l](int x, int z, double near) { seekBed(l, x, z, near); }, [&](Bed& b) { leave(b); })) from_ = {1e30f, 0, 0};
   if (length(from_ - stage.eye) > CLOSE) {
     from_ = stage.eye, near_.clear(), stirred_ = true;
     for (auto& p : beds_) for (auto& [k, b] : p.at) if (b->n && off(b->px, b->pz, PLOT, from_) <= b->last + CLOSE) near_.push_back(b.get());
@@ -645,6 +652,7 @@ void ThingsView::grass() {
   for (auto& l : blades_) l.clear();
   const V3 e = stage.eye;
   const float reach = (float)fine_.grass;
+  if (reach <= 0) return;
   for (int l = 0; l < 2; l++) {
     const float side = WIDE[l];
     update<Square>(squares_[l], side, reach, 12, [&, l](int x, int z, double near) { seekSquare(l, x, z, near); }, [&](Square& s) { tufts_.give(s.at, s.n); });
@@ -793,6 +801,7 @@ void ThingsView::paintKind(VkCommandBuffer cmd, int row, const Batch& b) {
 // ---- a frame ------------------------------------------------------------------------------------------------------------
 void ThingsView::prepare(VkCommandBuffer cmd, const Seeing& s) {
   drawn_ = {}, bound_ = VK_NULL_HANDLE, boundSet_ = ~0u;
+  if (none()) return;
   if (!asked_) {
     if (const auto f = finishing(s.place, look)) finishing_ = *f;
     for (const Image* i : {&leaves_, &ways_}) gpu.turn(cmd, i->image, NEW, READ, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, 0, LOOKS, VK_ACCESS_SHADER_READ_BIT);
@@ -908,7 +917,7 @@ void ThingsView::draw(VkCommandBuffer cmd, Part part) {
   }
   std::sort(all.begin(), all.end(), [](const auto& a, const auto& b) { return a.first != b.first ? a.first < b.first : std::array{a.second->layer, a.second->bx, a.second->bz} < std::array{b.second->layer, b.second->bx, b.second->bz}; });
   for (const auto& [near, b] : all) {
-    const double reach = fine_.far * (b->layer == TREES ? 1 : 0.32);
+    const double reach = lastOf(b->layer);
     size_t q = 0;
     while (q < LOTS.size() && (q ? LOTS[q - 1] : 1) * reach > near) q++;
     if (!q || !b->ends[q - 1]) continue;
@@ -944,6 +953,7 @@ void ThingsView::shade(VkCommandBuffer cmd, int k) {
   }
 }
 uint32_t ThingsView::coming() const {
+  if (none()) return 0;
   if (!begun_) return 1;
   size_t n = shapes_ + (fading_ ? 1 : 0) + (stirred_ ? 1 : 0);
   for (const auto& p : beds_) n += p.asked.size() + p.missing.size() + p.stale.size();

@@ -20,6 +20,7 @@ class Facets {
   void shade(VkCommandBuffer cmd, int map);
   void draw(VkCommandBuffer cmd);
   void waters(VkCommandBuffer cmd);
+  void falls(VkCommandBuffer cmd);
 
   double place = 0;
   /** The land as this thread has it, once it is made. */

@@ -53,8 +53,8 @@ struct Way { float at[3], on[2]; };
 struct Tumble { float at[3], mid[3], way[3], down[2]; uint8_t tone[4]; };
 struct Veil { float at[4], color[4]; };
 /** What falls: metres a second down, metres a splinter is long and wide, how far it sways, how much of the wind takes it, how many there are in a box of the hardest, how much one hides, and whether it turns over, and glows. */
-struct Falling { const char* name; float down, high, wide, sway, blown, many, hides; bool flake, glows; };
-constexpr Falling FALLING[] = {{"rain", 8.2f, 0.55f, 0.012f, 0, 0.85f, 520, 0.5f, false, false}, {"hail", 13, 0.05f, 0.02f, 0, 0.5f, 300, 0.95f, true, false}, {"snow", 1.15f, 0.05f, 0.034f, 0.22f, 0.9f, 760, 0.95f, true, false}, {"dust", 0.12f, 0.12f, 0.02f, 0.1f, 1, 420, 0.45f, false, false}, {"ash", 0.5f, 0.05f, 0.036f, 0.35f, 0.8f, 420, 0.95f, true, false}, {"spores", 0.03f, 0.05f, 0.04f, 0.7f, 0.35f, 240, 0.7f, true, true}, {"embers", -0.8f, 0.05f, 0.024f, 0.5f, 0.8f, 260, 1, true, true}};
+struct Splinters { const char* name; float down, high, wide, sway, blown, many, hides; bool flake, glows; };
+constexpr Splinters FALLING[] = {{"rain", 8.2f, 0.55f, 0.012f, 0, 0.85f, 520, 0.5f, false, false}, {"hail", 13, 0.05f, 0.02f, 0, 0.5f, 300, 0.95f, true, false}, {"snow", 1.15f, 0.05f, 0.034f, 0.22f, 0.9f, 760, 0.95f, true, false}, {"dust", 0.12f, 0.12f, 0.02f, 0.1f, 1, 420, 0.45f, false, false}, {"ash", 0.5f, 0.05f, 0.036f, 0.35f, 0.8f, 420, 0.95f, true, false}, {"spores", 0.03f, 0.05f, 0.04f, 0.7f, 0.35f, 240, 0.7f, true, true}, {"embers", -0.8f, 0.05f, 0.024f, 0.5f, 0.8f, 260, 1, true, true}};
 /** A number from 0 to 1 that a few whole numbers always give. */
 float dice(uint32_t a, uint32_t b, uint32_t c = 0) {
   uint32_t h = a * 0x27d4eb2du ^ b * 0x165667b1u ^ c * 0x9e3779b9u;
@@ -273,7 +273,8 @@ struct Facets::Inside {
     const VkShaderModule plain = to.ink ? shader(SPV(facet_shaders::plain_ink_frag)) : shader(SPV(facet_shaders::plain_frag));
     p.vertex = shader(SPV(facet_shaders::ground_vert)), p.fragment = solid, groundPipe = p.make(gpu);
     p.cull = VK_CULL_MODE_NONE, grassPipe = p.make(gpu);
-    // (water asks the shadow map once: a triangle of it is in the shade or it is not, so there is no edge that more looks would soften, and it may fill the picture)
+    // (water asks the shadow map once: a triangle of it is in the shade or it is not, so there is no edge that more looks would soften, and it may fill the picture. Its shader has no use for two of the inputs)
+    std::erase_if(p.inputs, [](const auto& i) { return i.location == 5 || i.location == 9; });
     says.taps = std::min(says.taps, 1), p.vertex = shader(SPV(facet_shaders::water_vert)), p.fragment = to.ink ? shader(SPV(facet_shaders::wet_ink_frag)) : shader(SPV(facet_shaders::wet_frag)), waterPipe = p.make(gpu), p.fragment = solid, says.taps = stage.quality().taps;
     // (what stands there is seen from both sides: a leaf has two)
     p.runs = {{0, sizeof(Point), VK_VERTEX_INPUT_RATE_VERTEX}, {1, sizeof(Stood), VK_VERTEX_INPUT_RATE_INSTANCE}};
@@ -473,6 +474,8 @@ struct Facets::Inside {
     for (int d = 0; d < 4; d++) for (const int l : {lod + d, lod - d}) if (l >= 0 && l < 4 && s.shapes[l].there) return l;
     return -1;
   }
+  /** Metres beyond which a game lets nothing of a layer be seen. */
+  float farthest(int layer) const { const float o = layer < 4 ? options.things : options.thick == 0 ? 0 : options.grass; return o < 0 ? 1e9f : o; }
   /** Which beds of a layer are within reach, and asks for those that are not there. */
   void round(int layer) {
     Round& r = around[layer];
@@ -483,7 +486,7 @@ struct Facets::Inside {
     float most = 0;
     for (const auto& s : sorts) if (s->layer == layer) most = std::max(most, s->known ? s->high * 1.5f : 0.5f);
     constexpr float FIRST[6] = {600, 200, 300, 60, 30, 30};
-    const float reach = std::min(stage.quality().reach, std::max(FIRST[layer], most * l.last) * sharp) + ROAMS * 2;
+    const float reach = std::min({stage.quality().reach, std::max(FIRST[layer], most * l.last) * sharp, farthest(layer)}) + ROAMS * 2;
     r.reach = reach;
     const int i0 = (int)std::floor((eye.x - reach) / WIDE), i1 = (int)std::floor((eye.x + reach) / WIDE), j0 = (int)std::floor((eye.z - reach) / WIDE), j1 = (int)std::floor((eye.z + reach) / WIDE);
     size_t w = 0;
@@ -552,33 +555,39 @@ struct Facets::Inside {
   size_t pick(Near& n, Short& to) {
     Bed& b = *n.bed;
     const Layer& l = LAYERS[n.layer];
-    const float away = awayFrom(n.x, n.z), margin = std::max(3.0f, away * 0.05f);
+    const float away = awayFrom(n.x, n.z), margin = std::max(3.0f, away * 0.05f), most = farthest(n.layer);
     to.lacks = false, picked.clear();
     V3 low{1e9f, 1e9f, 1e9f}, high{-1e9f, -1e9f, -1e9f};
     // (most beds are too far off for anything in them to be seen)
     bool any = false;
-    for (const auto& [of, most] : b.sorts) {
+    for (const auto& [of, large] : b.sorts) {
       const Sort& s = *sorts[(size_t)of];
       if (!s.known) wish(of, 3, away), to.lacks = true;
-      else any = any || away <= std::max(s.high, s.wide * 0.8f) * most * sharp * l.last + margin;
+      else any = any || away <= std::min(std::max(s.high, s.wide * 0.8f) * large * sharp * l.last, most) + margin;
     }
     const size_t many = any ? b.stood.size() : 0;
     for (size_t t = 0; t < many; t++) {
       const int of = b.sort[t];
       const Sort& s = *sorts[(size_t)of];
       // (the ground has shards of its own: of what grows on it a part is enough)
-      if (n.layer == 5 && (t * 40503u >> 4) % 100 >= (s.crop ? 60u : 30u)) continue;
+      if (n.layer == 5 && (t * 40503u >> 4) % 100 >= (options.thick >= 0 ? (uint32_t)(options.thick * 100 + 0.5f) : s.crop ? 60u : 30u)) continue;
       if (!s.known) continue;
       const Stood& o = b.stood[t];
       const float x = o.foot[0] - eye.x, y = o.foot[1] - eye.y, z = o.foot[2] - eye.z, size = s.high * o.how[0], tall = std::max(size, s.wide * o.how[0] * 0.8f) * sharp, d = std::sqrt(x * x + y * y + z * z);
-      if (d > tall * l.last + margin) continue;
+      // (whether a game lets it be seen less far than it would be)
+      const bool sooner = most < tall * l.last;
+      if (d > (sooner ? most : tall * l.last) + margin) continue;
       // (corn is stalks as fine as straw: near by too it is told by the shapes that others have a little farther off. And a dry wall is its stones)
       const float fine = n.layer == 5 && s.crop ? 0.22f : s.wall ? 2.4f : 1;
       for (int lod = 0; lod < 4; lod++) {
-        const float from = lod ? tall * l.near[lod - 1] * fine : 0, until = lod < 3 ? tall * l.near[lod] * fine : tall * l.last;
+        const float from = lod ? tall * l.near[lod - 1] * fine : 0;
+        float until = lod < 3 ? tall * l.near[lod] * fine : tall * l.last;
+        if (sooner && from >= most) break;
+        const bool ends = lod == 3 || (sooner && until >= most);
+        if (sooner) until = std::min(until, most);
         if (d > until + margin || d < from * 0.86f - margin) continue;
         if (!s.shapes[lod].there) wish(of, lod, d), to.lacks = true;
-        if (const int has = nearest(s, lod); has >= 0) takes(of, has, 0, o, from, lod < 3 ? until : -until);
+        if (const int has = nearest(s, lod); has >= 0) takes(of, has, 0, o, from, ends ? -until : until);
       }
       const float r = std::max(size * 0.6f, s.wide * o.how[0]) * 1.15f, m = o.foot[1] + size * 0.5f;
       low = {std::min(low.x, o.foot[0] - r), std::min(low.y, m - r), std::min(low.z, o.foot[2] - r)}, high = {std::max(high.x, o.foot[0] + r), std::max(high.y, m + r), std::max(high.z, o.foot[2] + r)};
@@ -592,19 +601,21 @@ struct Facets::Inside {
   void pickCasts(Near& n) {
     Bed& b = *n.bed;
     bool lacks = false;
+    const float room = std::max(3.0f, awayFrom(n.x, n.z) * 0.1f), most = farthest(n.layer) + room;
     picked.clear();
     for (size_t t = 0; t < b.stood.size(); t++) {
       const Sort& s = *sorts[(size_t)b.sort[t]];
       if (!s.known) { lacks = true; continue; }
       const Stood& o = b.stood[t];
       const float x = o.foot[0] - eye.x, z = o.foot[2] - eye.z, tall = std::max(s.high, s.wide * 0.8f) * o.how[0] * sharp;
+      if (x * x + z * z > most * most) continue;
       const bool close = x * x + z * z < tall * tall * 9;
       for (int want = close ? 1 : 2; want < 3; want++) {
         if (!s.shapes[want].there) wish((int)b.sort[t], want, 100), lacks = true;
         if (const int has = nearest(s, want); has >= 0) takes(b.sort[t], has, close ? want : 0, o, 0, 1e9f);
       }
     }
-    list(n.casts, b.casts, std::max(3.0f, awayFrom(n.x, n.z) * 0.1f));
+    list(n.casts, b.casts, room);
     n.casts.lacks = lacks;
   }
   /** What is seen of what stands there: from lists that each bed keeps, for to go over every single plant in every frame took the processor longer than all else. */
@@ -614,7 +625,7 @@ struct Facets::Inside {
     if (as != sharp) { sharp = as; for (Round& r : around) r.beds.clear(), r.shorts.clear(), r.anew = true; }
     // (the eye has gone on: a layer a frame is looked round for)
     bool went = false;
-    for (int l = 0; l < 6; l++) {
+    for (int l = 0; l < 6; l++) if (farthest(l) > 0) {
       Round& r = around[l];
       const V3 d = eye - r.at;
       const bool far = !went && dot(d, d) > ROAMS * ROAMS;
@@ -873,7 +884,7 @@ struct Facets::Inside {
       over = 0;
       if (const auto g = heightOver(out.place, eye.x, eye.z)) over = std::max(0.0f, eye.y - (float)*g);
       choose();
-      if (options.things) stands();
+      stands();
     }
     if (std::fabs(now->light.year - year) >= 0.01) paint();
     if (clouds) painter.prepare(cmd, state, *now, clouds.view, heads ? clouds.view : VK_NULL_HANDLE, false);
@@ -1071,8 +1082,8 @@ struct Facets::Inside {
     const Light& l = now->light;
     const float past = told < 0 ? 0 : (float)std::clamp(state.time - told, 0.0, 0.25);
     told = state.time;
-    const Falling* f = nullptr;
-    for (const Falling& k : FALLING) if (v.falls == k.name) f = &k;
+    const Splinters* f = nullptr;
+    for (const Splinters& k : FALLING) if (v.falls == k.name) f = &k;
     if (!f || v.hard < 0.01 || l.drowned) return;
     const float goes[3] = {(float)l.wind[0] * (float)l.speed * f->blown, -f->down, (float)l.wind[1] * (float)l.speed * f->blown};
     for (int e = 0; e < 3; e++) fallen[e] += goes[e] * past;
@@ -1096,7 +1107,6 @@ struct Facets::Inside {
       gpu.vk.CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, veilPipe), gpu.vk.CmdBindVertexBuffers(cmd, 0, 1, &s.buffer, &s.offset), gpu.vk.CmdDraw(cmd, (uint32_t)veils.size(), 1, 0, 0);
       out.told.draws++, out.told.triangles += (uint32_t)veils.size() / 3;
     }
-    falls(cmd);
   }
 };
 
@@ -1125,5 +1135,6 @@ void Facets::prepare(VkCommandBuffer cmd) { in->prepare(cmd); }
 void Facets::shade(VkCommandBuffer cmd, int map) { in->shade(cmd, map); }
 void Facets::draw(VkCommandBuffer cmd) { in->draw(cmd); }
 void Facets::waters(VkCommandBuffer cmd) { in->waters(cmd); }
+void Facets::falls(VkCommandBuffer cmd) { in->falls(cmd); }
 
 }  // namespace flexenv

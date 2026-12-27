@@ -601,6 +601,33 @@ Answer<State> later(double place, const State& state, double seconds, const Pass
 /** Settles a state for the one frame that is drawn at it. `low`: how low the land goes (`Facts`); `few`: how many trains of waves a point of the screen reckons with. */
 Answer<Moment> moment(double place, const State& state, const std::string& look, double low, const Eye& from, double few);
 Answer<Finishing> finishing(double place, const std::string& look);
+/**
+ * What is in the air at a moment, or nothing: rain, snow, hail, dust, ash, spores or embers, and what floats in water. It fills a box that goes with the eye and wraps round it. Where each drop and flake is follows from the state alone.
+ * It is asked with: `at` what it all goes on round, the eye; `calls` draws a frame of this machine may take; `under` the colour of the water the eye is in, if it is; for a camera without perspective, metres a side of a box all of its picture is within, the middle of that, and how much larger what falls is shown.
+ */
+struct FallAsk { struct Flat { double box = 0; Vec3 at{}; double large = 1; }; Vec3 at{}; double calls = 0; std::optional<Vec3> under; std::optional<Flat> flat; };
+/** (src/paint/fall.h says what each number is) */
+struct Falling {
+  struct Splash { double many = 0, wide = 0, size = 0; bool hail = false; Vec2 at{}; double hides = 0; };
+  struct Sheets { double many = 0, wide = 0; Vec2 far{}; double hides = 0; Vec3 hue{}; };
+  std::string what;
+  double many = 0;
+  Vec3 near{}, far{};
+  double box = 0, wider = 1;
+  Vec3 goes{};
+  double size = 0, long_ = 0, sway = 0, form = 0, drawn = 0, hides = 0;
+  bool open = true;
+  double turns = 0, clock = 0;
+  Vec3 hue{};
+  std::optional<Splash> splash;
+  std::optional<Sheets> sheets;
+};
+Answer<std::optional<Falling>> falling(double place, const State& state, const std::string& look, const FallAsk& ask);
+/** Where each of all there can be is in its box, 0 to 1 along x, y and z, and a number of its own: four numbers each. */
+Answer<std::vector<float>> fallSeeds(double place);
+/** A small map of the ground round a place, four numbers a point: the ground or the water that is highest there, how high a roof over it is, whether it is water, and how high the trees over it are with how shut they stand as what is over a whole number. Where it begins, and how wide and deep it is. */
+struct Landing { double points = 0; std::vector<float> data; Vec2 from{}; double wide = 0; };
+Answer<Landing> landingAt(double place, double x, double z, double cell);
 /** Whether a look is of flat triangles, each of one colour: such a one is drawn from what follows and from no picture. */
 Answer<bool> isFacets(double place, const std::string& look);
 Answer<FacetNet> facetNet(double place);

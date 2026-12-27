@@ -27,6 +27,7 @@ for (int k = 0; k < stage.maps(); k++) if (stage.due(k)) stage.shadeBegin(cmd, k
 // the pass begins; then
 land.draw(cmd);      // … and whatever is solid of the game's own
 land.waters(cmd);    // … and what of it is seen through
+land.falls(cmd);     // rain, snow and what else falls
 ```
 
 `native/vulkan/test/view.cpp` is such a game and does not know of this look: the pictures below are one program, called with the one name and with the other, at four hours of a day.
@@ -43,7 +44,8 @@ What a game may notice, beside the picture:
 - The light is the same: a place, an hour and a weather are as light in this look as in `real`, and of the same colour (the numbers stand under the pictures and in [REPORT.md](REPORT.md#the-light-is-that-of-the-other-looks)). Its clouds are those of the other looks.
 - The finish draws no shade in corners in this look. `View::finish` tells it so; that is why the name stands there too.
 - `tread` (grass that gives way) and `ViewOptions::clouds` (clouds that are marched through) do nothing in this look. Both may be called and set.
-- `ViewOptions::things = false` leaves plants and rocks out, for measuring; in this look alone.
+- `ViewOptions::things`, `grass` and `thick` say how far plants, rocks and grass are drawn, as in the other looks; 0 for none. Beyond `things` no woods are painted on the ground. The shards and the few blades that are the ground's own stay with `grass` at 0.
+- `View::air`, which keeps the metres before a face clear of what falls, does nothing in this look yet; and where each drop is follows from the frames that were drawn, not from the moment alone.
 - Seas of lava and of tar are refused, as in the other looks.
 - A view keeps the look it was made with. Another look is another `View`.
 - Buildings and people are drawn by whatever draws them today, with its own look: this library has no say in that.
