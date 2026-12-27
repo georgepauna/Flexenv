@@ -1,10 +1,85 @@
 # The look `faceted`: how far it is
 
-Branch `look/faceted`. The request is [REQUEST.md](REQUEST.md); what is wanted of shared files is in [SHARED.md](SHARED.md).
+Branch `look/faceted`; `main` has it since 7fbba9e. The request is [REQUEST.md](REQUEST.md); what is wanted of shared files is in [SHARED.md](SHARED.md).
 
 Everything called *seen* below was drawn by the C++ renderer on Vulkan, in software (llvmpipe, 4 cores, no graphics card), and looked at.
 
 **On a graphics card** it was drawn twice by another session on a PC, as it stood at e78a460 and at 054f05b; what that found stands under [On a card](#on-a-card). Everything since then, which is nearly all that is seen today, was measured there again as it stood at 88870a5, and on a handheld when it came to `main` ([its times](../../NATIVE.md#the-look-faceted)); the pictures below are all from software. In three.js it is not ready: its ground, water and sky there are still those of the other looks.
+
+## Where this stands
+
+On 27 December 2026 the work was laid down as a milestone. The branch is `main` at 70cfc0b and, on top of it, one thing that `main` lacks: a meadow as light as in the other looks (c22d1be). Whoever goes on needs nothing but this repository.
+
+**Done and seen drawn:** ground, water, falls, plants, rocks, sky, clouds, rain, snow, fire and night, in forty kinds of place ([part by part](#parts)); in the light of the other looks ([how near](#the-light-is-that-of-the-other-looks)). New since `main` took it in: [lit grass](#lit-grass-is-as-light-as-in-the-other-looks). The older looks are as they were. All 905 tests pass, and the C++ core gives all 3,760 fingerprints.
+
+**Done and not timed on a card or a handheld:** the grass, c22d1be. It works out a little more at the corners of the ground, gives the points nothing more than before, and costs nothing that can be told in software. Of the look as a whole there are times of [a card](#on-a-card) and of [a handheld](../../NATIVE.md#the-look-faceted) (7.8 to 12.4 ms at `low`, where `real` takes 18 to 42); of the shadow that trees throw on water since d324d85 there is no time from before beside it.
+
+**Asked for and open**, in this order:
+
+1. **Trees that show their boughs.** Not begun: only [the trial](#proposed-not-built-trees-that-show-their-boughs) with its two pictures, which was judged worth building. The trial is kept as [results/boughs.patch](results/boughs.patch): C++ alone, goes on with `git apply`, and the variable `OAK` says 0 for now and 2 for the proposal. It is to try things with and not to be joined. The steps, as they were asked for:
+   - *The far shape first*: it begins higher over a short piece of trunk, so that the outline does not jump between 140 and 200 m. To show: an oak at 100, 140, 170 and 200 m, now and after.
+   - *The shade kept*: the ground under trees within a few of 255 of what it is now at 15:00. To try first: let the closed shape throw the shadow (`shade` in `facets.cpp`; which shape goes into which map is said in `pick`). To show: the wood by the stream at noon, 15:00 and 17:00, with numbers.
+   - *The lowest boughs* a point or two more, for from 15 m they are pipes.
+   - Weeping, tiered, columnar and flat crowns stay as they are, and the smooth edge of the crown too.
+   - In TypeScript and in C++ in one commit, `npm run prints` and `npm run native`. Only near trees of this look may get other fingerprints ([results/whose.py](results/whose.py) says whose they are).
+2. **Lit grass: what is left of it.** From above, with plants, it is within 1.06 of `real` at noon, 15:00 and 17:00. Where no sun shines it is still 1.10 to 1.22 (dusk, midnight, a shut sky), and bare turf with nothing growing on it is 1.09 to 1.30 seen slantwise. Why was not looked into. Next: `shine` in `facet_texts.ts` with the sun off, beside `real` under a shut sky, where nothing but the light of the sky is in play.
+3. **The missing stretch of shade by the stream** is no fault of this look: [`real` draws another oak there](#the-stretch-of-shade-that-real-has). Nothing to do here. Whether `real` should stand in one tree for another where that changes the shade so much is a question for that look.
+4. What nobody has asked for yet stands under [Open](#open): lightning, rings of rain on water, rain under roofs, banks of mist, the view from under water, the three.js view.
+
+**Traps:**
+
+- **One more output from the corners to the points of the ground, and a handheld loses its device.** It happened, and why is not known: "A second one" in [NATIVE.md](../../NATIVE.md). No new `out` in `LIT` of `facet_texts.ts` without a run on such a machine. `vShade.w` does two things since: under 0 it is a leaf, so nothing on the ground may bring it under 0.
+- `facet_shaders.h` is made from `facet_texts.ts`: `npx tsx native/vulkan/shaders.ts facets`, then build. Where two branches meet in it, settle the texts and make it anew. No backtick may stand in the texts.
+- **`real` at `low` draws few of the variants a kind of tree has**, and far off its first alone. So below trees and in their shade the two looks may differ though both are right. Compare light on open ground.
+- **Light must be compared at many places**, hours and ways of looking: [results/lit.py](results/lit.py) does it at 45. The first table here was of one spot, said 0.96 to 0.99, and hid 1.31.
+- Grass is lit by a way that leans to the sun, but the cloth is laid by the way the ground lies (`lying`). With the first in place of the second meadows are cut into bars.
+- Pictures that are compared want `--frames 17` and `--still`. `view` gives up after 120 s: in software `real` with plants is ready in that time at `low` alone, and with no more than one large or two small ones at once; the sea in `real` at `medium` never.
+- Times are worth nothing while anything else runs on the machine.
+- A rule of the core is written twice, in `src/` and `native/src/`, and its numbers go with it in one commit.
+
+**What cost the most time:** waiting for `real` in software, 20 to 75 s a picture and half an hour for the table of light, much of it twice since too many ran at once; causes that were written down from a calculation before they were looked at (the stretch of shade was worked out, rightly, from the oak that stands there, when the one that was drawn was another); and settling fine points of the cloth at one place that then looked otherwise at the next.
+
+### Lit grass is as light as in the other looks
+
+Asked for after fb18796: lit ground within about 1.1 of `real` at each hour. Seen drawn.
+
+![A meadow at noon, 15:00 and 17:00: "real", before, now](results/grass-meadow.jpg)
+
+![From 14 m above, the same hours](results/grass-above.jpg)
+
+![By the stream, the same hours](results/grass-stream.jpg)
+
+How many times as light as `real` the whole picture is, plants and all, from above and looking 22° down from 2.2 m (`low`, clear), before and **now**, by [results/lit.py](results/lit.py):
+
+| | from above | light behind | into the sun | sun on the right | sun on the left |
+|---|---|---|---|---|---|
+| `meadow/2`, noon | 1.10 **1.05** | 1.03 **1.01** | 0.99 **0.97** | 0.98 **0.96** | 1.06 **1.04** |
+| 15:00 | 1.15 **1.05** | 1.02 **0.99** | 1.03 **1.00** | 1.01 **0.98** | 1.05 **1.01** |
+| 17:00 | 1.24 **1.04** | 1.07 **1.01** | 1.01 **0.94** | 1.04 **0.99** | 1.07 **0.99** |
+| `hills/3`, noon | 1.13 **1.06** | 1.07 **1.05** | 1.04 **1.01** | 1.02 **1.00** | 1.07 **1.03** |
+| 15:00 | 1.20 **1.06** | 1.09 **1.06** | 1.09 **1.02** | 1.05 **1.00** | 1.08 **1.03** |
+| 17:00 | 1.31 **1.06** | 1.10 **1.04** | 1.12 **0.99** | 1.14 **1.04** | 1.15 **1.07** |
+| the stream, noon | 1.08 **1.03** | 1.02 **1.00** | 0.97 **0.94** | 1.05 **1.03** | 0.97 **0.94** |
+| 15:00 | 1.12 **1.04** | 1.01 **0.99** | 0.99 **0.93** | 1.00 **0.95** | 0.94 **0.88** |
+| 17:00 | 1.40 **1.21** | 1.43 **1.41** | 1.02 **0.91** | 1.03 **0.91** | 1.37 **1.27** |
+
+The three that are still over 1.1 are the other oak: beside `real` made to draw the oaks that stand there, the stream at 17:00 is 1.03 from above (it was 1.19), 1.04, 0.84, 0.91 and 0.92. Into the sun it is too dark there: `real` has tall grass in that place that the light comes through, and here there is less of it.
+
+**What it was.** All grass was turned towards the sun, however one looked at it; and `real` has hollows between its blades, from its pictures of grass, which were missing here (0.89 of the light of the sky reaches it on the whole and 0.92 of the sun's, measured from those pictures). Now both go by how steeply one looks down: along the ground one sees blades with the light in them, from above the turf between them. It is in the ground's shader alone.
+
+Other light, `hills/3`, from above and across, before and **now**: dusk 1.31 **1.18** and 1.13 **1.09**, midnight 1.49 **1.16** and 1.34 **1.22**, a storm 1.23 **1.10** and 1.05 **1.01**, a shut sky 1.21 **1.13** and 1.13 **1.10**. Bare turf (`--land`), looking slantwise: 1.12 to 1.34 before, 1.09 to 1.30 now, most with the light behind.
+
+**What it costs:** nothing I could tell. Software, 960 x 640, `low`, before and now in turn: bare land 79.3 to 79.9 ms and 79.4 to 79.9 (three runs each), the meadow 317.9 to 330.9 and 323.7 to 330.8 (five). Four places drawn twice give the same file, and `real` is the same byte for byte in the one scene tried.
+
+### The stretch of shade that `real` has
+
+By the stream (`hills/3`, `--eye 60,-110`, 17:00) `real` has a stretch of shade between the trunks and the water that is not here. I had called it a lack of this look. It is not.
+
+![The two oaks by the stream at 17:00: "real", "real" made to draw the oaks that stand there, "faceted"](results/oak-stand-in.jpg)
+
+The land says that two oaks of the fifth variant stand there, with a bare trunk of some eight metres. This look draws them. `real` at `low` keeps only the first variants of a kind (`variantsOf` in `src/paint/things.ts`, `batch` in `flexenv_things.cpp`), and its pictures of far trees are of the first alone: so it draws an oak whose crown hangs low, and that throws the shade. Made to draw every variant, for a trial, it has neither the low leaves nor the shade (middle). From high above only the far pictures throw shadows, and I could not make those show the right oak: there I go by the code and by the shade of both oaks worked out on level ground (27°: the first begins some 2 m from its trunk, the fifth at 18).
+
+## The look in one picture
 
 ![Reference 1 and the same subject drawn](results/1-hills-and-road.jpg)
 
@@ -16,7 +91,7 @@ python3 docs/looks/faceted/results/road.py > road.json
 native/build/bin/view road.png --place hills/1 --world medieval --look faceted --works road.json --eye -272,-152 --way 112.5 --up 1.8 --tilt 3 --hour 17 --weather fair --size 1536x1024 --frames 17
 ```
 
-(`--frames 17`: the picture has an eye that gets used to the light, and with fewer frames how far it had got went by how busy the machine was. The pictures here up to e78a460 were drawn with one to three.) All pictures below are of 897f790 unless they say otherwise; `close.jpg` and `by-name.jpg` are of 35cef2b, which on land is the same.
+(`--frames 17`: the picture has an eye that gets used to the light, and with fewer frames how far it had got went by how busy the machine was. The pictures here up to e78a460 were drawn with one to three.) All pictures below are of 897f790 unless they say otherwise, so their lit grass is a little lighter than [it is now](#lit-grass-is-as-light-as-in-the-other-looks); `close.jpg` and `by-name.jpg` are of 35cef2b, which on land is the same.
 
 ### The correction of 26 December
 
@@ -91,7 +166,7 @@ Both are mended in d324d85; 897f790 makes the first of them cheaper. They come a
 
 ![Water by a tree on its bank, before and now: from the bank at 15:00, "real" beside it, and from above at 17:00](results/water-shadow.jpg)
 
-1. **Water took no shadow of a tree.** It knew the sun, the clouds and the hills, and never asked the shadow maps: the shadow of a tree crossed both banks of a stream and left the stream between them in the sun. Now it crosses the water, as in `real`: the bed, the foam and the flash of the sun are in it, triangle by triangle as on the ground. In this place (`hills/3`, `--eye 60,-110`, `low`) everything below the horizon was 1.16 times as light as `real` at 15:00 and is 0.97 now; at noon, 17:00 and midnight little changes. In such a shade one sees better what the water mirrors: crowns with the sun on them lie in it as a brown stripe, which the bright bed had drowned. Reeds and rushes have a shadow there too, of single triangles. (That `real` has more shade on the left bank, from above, is [another matter](#open).)
+1. **Water took no shadow of a tree.** It knew the sun, the clouds and the hills, and never asked the shadow maps: the shadow of a tree crossed both banks of a stream and left the stream between them in the sun. Now it crosses the water, as in `real`: the bed, the foam and the flash of the sun are in it, triangle by triangle as on the ground. In this place (`hills/3`, `--eye 60,-110`, `low`) everything below the horizon was 1.16 times as light as `real` at 15:00 and is 0.97 now; at noon, 17:00 and midnight little changes. In such a shade one sees better what the water mirrors: crowns with the sun on them lie in it as a brown stripe, which the bright bed had drowned. Reeds and rushes have a shadow there too, of single triangles. (That `real` has more shade on the left bank, from above, is [another oak](#the-stretch-of-shade-that-real-has).)
    No shadow is there that nothing throws: without plants a stream (at 17:00 and 19:18), a lake, a river and the sea (at 16:00 and 19:18) are the same before and now, to the last point.
 2. **Two runs give the same file: there was a fifth reason why they did not.** Tones fade by how far the eye goes from picture to picture. The first picture has none before it, and within ten metres of the origin it took the way from there for such a step. How much of that was left in the last picture went by how many had come between, which is another number in every run. The case that showed it is `coast/2` at 16:00, where one stands near the origin: 20,000 to 80,000 of 614,400 points differed between two runs, by 1 or 2 of 255. The [ten scenes](#the-judgement-of-04a8e1a) in which I had found none did not show it. Now the first picture counts as no movement, and twelve other places (`low`, 640 x 400, two runs each), `coast/2` among them, are the same to the last point.
 
@@ -106,7 +181,7 @@ Both are mended in d324d85; 897f790 makes the first of them cheaper. They come a
 | the stream of the picture above with all its plants, `low` | 251.9 | 253.7 | **253.9** | 1,080 |
 | `falls/2` with all its plants, half of it water, `low` | 226.2 | 233.5 | **232.2** | 1,031 |
 
-So a picture full of water takes **6 to 7 % longer** than it did, half full 3 to 4 %, and is still more than three times as fast as `real`. The map is read at one point instead of five (`says.taps` of the water's pipeline): five are there to soften an edge, and a triangle of water that asks once at its middle has none; the shadow looks the same. That took about half of the price away. Water farther off than shadows go (90 m at `low`, 180 at `medium`) does not read the map, nor does any while neither sun nor moon shines on it. **Not measured on a card, nor on a handheld.** There the reading itself may weigh otherwise than in software; the first line of the table is the one to repeat:
+So a picture full of water takes **6 to 7 % longer** than it did, half full 3 to 4 %, and is still more than three times as fast as `real`. The map is read at one point instead of five (`says.taps` of the water's pipeline): five are there to soften an edge, and a triangle of water that asks once at its middle has none; the shadow looks the same. That took about half of the price away. Water farther off than shadows go (90 m at `low`, 180 at `medium`) does not read the map, nor does any while neither sun nor moon shines on it. On a handheld water with that shadow is timed (12.1 ms where `real` takes 31.3, half the picture water, at `low`: [its table](../../NATIVE.md#the-look-faceted)), but not beside what it was before. The first line of the table is the one to repeat for that:
 
 ```bash
 native/build/bin/view sea.png --place coast/2 --land --look faceted --quality low --hour 16 --weather fair --tilt -30 --way 180 --eye 0,40 --size 1280x800 --frames 120
@@ -207,7 +282,7 @@ Asked for ahead of everything else: the same place, hour and weather (`hills/3`,
 - under the sun the light of a surface was raised to the power 1.5, which took 40 % of it from level ground under a low sun;
 - crowns were darkened by a quarter and once more with distance, and none had light come through it; the sky was deepened overhead; the two greens of a meadow had a mean under 1; water had a third of its own colour and mirrored too much of the sky where one looks down into it; a fire painted all in orange.
 
-What is instead: the light of the other looks, term for term (`shine` in `facet_texts.ts`). A crown lets light through and has no deeper shade than leaves have. Grass turns to a low sun. Water has the colour, the bed, the mirror and the breakers of the other looks, by their numbers. The paintings give the size, the step and the grain and no longer the exposure.
+What is instead: the light of the other looks, term for term (`shine` in `facet_texts.ts`). A crown lets light through and has no deeper shade than leaves have. Grass turns to a low sun (seen from above it no longer does: [since then](#lit-grass-is-as-light-as-in-the-other-looks)). Water has the colour, the bed, the mirror and the breakers of the other looks, by their numbers. The paintings give the size, the step and the grain and no longer the exposure.
 
 **The clouds** were a dozen heaps of my own. They are gone (as is `cloudFacets`, in both languages). There is one sky over a place now: each triangle of the dome looks up, at its middle, the two sheets of clouds that `SkyView` paints for all looks, and is cloud or sky. They stand in the same places, cover as much, and go by and change in step; a large heap can be told by its outline, small ones low over the horizon run together. Water mirrors the same.
 
@@ -490,6 +565,8 @@ The table was measured again after that and holds, within 0.1 ms standing and 0.
 
 ## To check on a card
 
+(As it was asked at 054f05b. It has been done since, on [the card](#on-a-card) and on [a handheld](../../NATIVE.md#the-look-faceted); what is still to be timed stands [at the top](#where-this-stands).)
+
 ```bash
 npm run native
 ./native/build/bin/view a.png --place hills/3 --world medieval --look faceted --size 1280x800 --frames 120
@@ -511,7 +588,7 @@ npm run native
 
 ## Open
 
-- **Lit grass is too light, the more so the lower the sun.** Bare of plants, under a clear sky (`hills/3`, `--eye 20,-90 --land`, `low`), it is 1.12 to 1.25 times as light as in `real` at noon, 1.13 to 1.27 at 15:00 and 1.19 to 1.37 at 17:00, least when one looks into the sun and most from above or across it. The [table of light](#the-light-is-that-of-the-other-looks) says 0.96 to 0.99 for the ground at noon and 17:00: it was taken at one spot of `hills/3`, with plants. What grows with a low sun comes from one term: every triangle with grass on it is turned towards the sun, as blades are (`0.45 * blades` in the ground's shader). Without it, tried, the same views have 1.09 to 1.22 at noon and 0.98 to 1.13 at 17:00. By the stream of the [proposal above](#proposed-not-built-trees-that-show-their-boughs) the ground is 1.44 times as light as in `real` at 17:00, and 1.30 without the term. The rest is shade: between the trunks and the stream `real` has a stretch of it, and here there are only the bands of the trunks (lower row of the [picture](#two-faults-found-since-b4587af)). Worked out from where the two oaks stand, their leaves and the height of the sun (27°), the shade of their crowns begins at the stream, in both looks and for each of their shapes, and so it does here; what throws the other stretch in `real` I did not look for. Nothing of this is changed, since the land was accepted as it is; how a meadow with its plants looks without the term was not looked at.
+- **Ground where no sun shines** is 1.10 to 1.22 times as light as in `real`, and bare turf seen slantwise 1.09 to 1.30: [numbers](#lit-grass-is-as-light-as-in-the-other-looks). The table under [the light](#the-light-is-that-of-the-other-looks) is of one spot, before the grass was changed.
 - **The other looks**, after `main` (689491f) was taken in with its plants, its sky and its newer shared files. Of the 2,957 fingerprints that `main` has, all are here and one is another: the list of looks, which has a new name in it. `src/three`, `src/sky`, `src/paint`, `native/vulkan/flex` and the compiled shaders of the other looks are `main`'s byte for byte. `main` and this branch, each built here, drew ten scenes in `real` and `natural` with everything on them (day, dusk with grass trodden down, rain, snow, storm, night with a moon, dunes under clouds that are marched through, at `low`; a canyon at `medium`), and the ten pictures are the same byte for byte. All tests passed then, and do at 35cef2b (902), and the C++ core gives all 3,723 fingerprints (two differ from 04a8e1a, both of the cloth of this look). The ten pictures were drawn once more at 41d841c and were the same; since then only files of this look have changed, and the clock of the test program for its last two pictures; `hills/3` and `coast/2` in `real` at `low` are the same byte for byte at 04a8e1a and 35cef2b, and the ten were not drawn again. **Not done here:** anything on a graphics card; the qualities `high` and `ultra`; a lamp by night in `real`, which took `main` itself longer than its three minutes in software (before `main` had plants it was drawn, and was the same); the looks that only three.js draws, whose code is `main`'s.
 - In three.js `faceted` is still drawn by the parts of the other looks: its plants and rocks are its own (their new closed crowns as well), its ground, water and sky are not, and it has no cloth: its triangles are as large there as they were, and plain.
 - Seen from under water nothing is different.
