@@ -64,7 +64,7 @@ float dice(uint32_t a, uint32_t b, uint32_t c = 0) {
   return (float)((h ^ h >> 16) & 0xffffff) / 16777216.0f;
 }
 /** The numbers of a frame that only this look has: `Own` in facet_texts.ts. */
-struct Own { float net[4], to[2][4], light[2][4], ray[4], mie[4], lost[4], night[4], edge[4], day[4], ownEdge[4], dusk[4], skyMore[4], more[4], ices[3][4], tint[4], takes[4], waves[4], cloudLit[4], cloudDim[4], burns[4], went[4], glowTo[4][4], glowOf[4][4], painted[4]; };
+struct Own { float net[4], to[2][4], light[2][4], ray[4], mie[4], lost[4], night[4], edge[4], day[4], ownEdge[4], dusk[4], skyMore[4], more[4], ices[3][4], tint[4], takes[4], waves[4], cloudLit[4], cloudDim[4], burns[4], went[4], glowTo[4][4], glowOf[4][4], painted[4], turns[4]; };
 
 /** Behind a picture each smaller one of it, the mean of four of its pixels. */
 void halved(std::vector<uint8_t>& o, size_t side) {
@@ -203,6 +203,8 @@ struct Facets::Inside {
   std::vector<std::array<std::array<float, 4>, 2>> round_;
   /** How far the eye went from one frame to the next, metres, as it is over some frames. */
   V3 went, wasAt;
+  /** How far it turned from one frame to the next, about which way, as it is over some frames; and which way its three axes lay. */
+  V3 turns, axes[3];
   float fallen[3] = {0, 0, 0};
   double told = -1;
 
@@ -212,7 +214,8 @@ struct Facets::Inside {
   SkyView painter;
   std::vector<std::array<VkImageView, 2>> toldSheets;
   bool heads = false;
-  VkSampler weave = VK_NULL_HANDLE;
+  /** For the cloth, and for that of the ground, which is seen flat. */
+  VkSampler weave = VK_NULL_HANDLE, along = VK_NULL_HANDLE;
   /** Which slots know of the cloth. */
   uint32_t clothed = 0;
   float hillsAt = 0, hillsSize = 0;
@@ -243,15 +246,15 @@ struct Facets::Inside {
     for (Image* i : {&hills, &clouds, &cloth}) gpu.dropLater(*i);
     for (auto* v : {&toldOf, &tintsOf, &coatsOf}) for (Buffer& b : *v) gpu.dropLater(b);
     for (Buffer* b : {&dome, &domeIndex, &tumbles}) gpu.dropLater(*b);
-    gpu.later([g = &gpu, w = weave, p = pool, l = set, o = pipes, c = castPipes, f = fallPipes] { const VkDevice d = g->host.device; g->vk.DestroySampler(d, w, nullptr), g->vk.DestroyDescriptorPool(d, p, nullptr), g->vk.DestroyDescriptorSetLayout(d, l, nullptr), g->vk.DestroyPipelineLayout(d, o, nullptr), g->vk.DestroyPipelineLayout(d, c, nullptr), g->vk.DestroyPipelineLayout(d, f, nullptr); });
+    gpu.later([g = &gpu, w = weave, a = along, p = pool, l = set, o = pipes, c = castPipes, f = fallPipes] { const VkDevice d = g->host.device; g->vk.DestroySampler(d, w, nullptr), g->vk.DestroySampler(d, a, nullptr), g->vk.DestroyDescriptorPool(d, p, nullptr), g->vk.DestroyDescriptorSetLayout(d, l, nullptr), g->vk.DestroyPipelineLayout(d, o, nullptr), g->vk.DestroyPipelineLayout(d, c, nullptr), g->vk.DestroyPipelineLayout(d, f, nullptr); });
   }
 
   // ---- things of the card's -----------------------------------------------------------------------------------------------
   void makeSets() {
     const VkShaderStageFlags both = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
     const uint32_t slots = std::max(1u, gpu.host.slots);
-    const std::vector<Gpu::Bound> b{{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, both}, {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_SHADER_STAGE_VERTEX_BIT}, {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_SHADER_STAGE_VERTEX_BIT}, {3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_SHADER_STAGE_FRAGMENT_BIT}, {4, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, both}, {5, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, both}};
-    weave = gpu.sampler(VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_REPEAT);
+    const std::vector<Gpu::Bound> b{{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, both}, {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_SHADER_STAGE_VERTEX_BIT}, {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_SHADER_STAGE_VERTEX_BIT}, {3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_SHADER_STAGE_FRAGMENT_BIT}, {4, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, both}, {5, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, both}, {6, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_SHADER_STAGE_FRAGMENT_BIT}};
+    weave = gpu.sampler(VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_REPEAT), along = gpu.sampler(VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_REPEAT, (float)std::min(stage.quality().aniso, 4));
     toldSheets.resize(slots), set = gpu.layout(b), sets.resize(slots), pool = gpu.sets(set, b, slots, sets.data());
     for (uint32_t i = 0; i < slots; i++) {
       toldOf.push_back(gpu.buffer(sizeof(Own), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, Where::sent)), tintsOf.push_back(gpu.buffer(tints.size() * 16, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, Where::sent));
@@ -273,7 +276,7 @@ struct Facets::Inside {
     p.inputs = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Corner, at)}, {1, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Corner, to)}, {2, 0, whole, offsetof(Corner, grid)}, {3, 0, VK_FORMAT_R16G16B16A16_SNORM, offsetof(Corner, ways)}, {4, 0, whole, offsetof(Corner, kind)}, {5, 0, small, offsetof(Corner, other)}, {6, 0, small, offsetof(Corner, lies)}, {7, 0, small, offsetof(Corner, nextLies)}, {8, 0, small, offsetof(Corner, lands)}, {9, 0, small, offsetof(Corner, nextLands)}, {10, 1, VK_FORMAT_R32G32B32A32_SFLOAT, 0}};
     const VkShaderModule solid = to.ink ? shader(SPV(facet_shaders::solid_ink_frag)) : shader(SPV(facet_shaders::solid_frag));
     const VkShaderModule plain = to.ink ? shader(SPV(facet_shaders::plain_ink_frag)) : shader(SPV(facet_shaders::plain_frag));
-    p.vertex = shader(SPV(facet_shaders::ground_vert)), p.fragment = solid, groundPipe = p.make(gpu);
+    p.vertex = shader(SPV(facet_shaders::ground_vert)), p.fragment = to.ink ? shader(SPV(facet_shaders::land_ink_frag)) : shader(SPV(facet_shaders::land_frag)), groundPipe = p.make(gpu);
     p.cull = VK_CULL_MODE_NONE, grassPipe = p.make(gpu);
     // (water asks the shadow map once: a triangle of it is in the shade or it is not, so there is no edge that more looks would soften, and it may fill the picture. Its shader has no use for two of the inputs)
     std::erase_if(p.inputs, [](const auto& i) { return i.location == 5 || i.location == 9; });
@@ -845,6 +848,10 @@ struct Facets::Inside {
     const V3 on = eye - wasAt;
     // (in its first frame it has come from nowhere)
     went = now && dot(on, on) < 100 ? went + (on - went) * 0.12f : V3{}, wasAt = eye;
+    const M4 back = undone(f.view);
+    V3 round;
+    for (int i = 0; i < 3; i++) { const V3 a = back.along({i == 0 ? 1.0f : 0.0f, i == 1 ? 1.0f : 0.0f, i == 2 ? 1.0f : 0.0f}); round = round + cross(axes[i], a) * 0.5f, axes[i] = a; }
+    turns = now && dot(on, on) < 100 && dot(round, round) < 0.25f ? turns + (round - turns) * 0.12f : V3{};
     std::optional<Over> water;
     auto m = flexenv::moment(out.place, s, options.look, begun ? facts.low : 0, {{eye.x, eye.y, eye.z}, water}, 14);
     if (!m) throw Refused(m.why);
@@ -917,7 +924,7 @@ struct Facets::Inside {
   }
   void say() {
     const uint32_t s = stage.slot();
-    if (cloth && !(clothed >> s & 1)) gpu.bind(sets[s], 3, weave, cloth.view), clothed |= 1u << s;
+    if (cloth && !(clothed >> s & 1)) gpu.bind(sets[s], 3, weave, cloth.view), gpu.bind(sets[s], 6, along, cloth.view), clothed |= 1u << s;
     if (tintsOld >> s & 1) std::memcpy(tintsOf[s].memory.at, tints.data(), tints.size() * 16), tintsOld &= ~(1u << s);
     if (coatsOld >> s & 1 && !coats.empty()) std::memcpy(coatsOf[s].memory.at, coats.data(), coats.size() * 16), coatsOld &= ~(1u << s);
     const SkyView::Seen& sheets = painter.seen();
@@ -943,6 +950,7 @@ struct Facets::Inside {
     const float low = rise(0.55f, 0.12f, o.to[0][1]) * rise(-0.16f, -0.04f, o.to[0][1]), glows = low * rise(0.1f, 0.75f, (float)v.shut) * (o.cloudLit[0] + o.cloudLit[1] + o.cloudLit[2]) / 3;
     o.burns[0] = glows * 1.5f, o.burns[1] = glows * 0.62f, o.burns[2] = glows * 0.16f, o.burns[3] = low;
     o.went[0] = went.x, o.went[1] = went.y, o.went[2] = went.z, o.went[3] = (float)round_.size();
+    o.turns[0] = turns.x, o.turns[1] = turns.y, o.turns[2] = turns.z;
     for (size_t i = 0; i < round_.size(); i++) std::memcpy(o.glowTo[i], round_[i][0].data(), 16), std::memcpy(o.glowOf[i], round_[i][1].data(), 16);
     std::memcpy(toldOf[s].memory.at, &o, sizeof o);
   }

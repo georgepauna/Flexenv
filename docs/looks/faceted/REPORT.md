@@ -10,7 +10,7 @@ Everything called *seen* below was drawn by the C++ renderer on Vulkan, in softw
 
 `main` has all of it, the meadow as light as in the other looks (c22d1be) too. Whoever goes on needs nothing but this repository.
 
-**Done and seen drawn:** ground, water, falls, plants, rocks, sky, clouds, rain, snow, fire and night, in forty kinds of place ([part by part](#parts)); in the light of the other looks ([how near](#the-light-is-that-of-the-other-looks)). New since `main` took it in: [lit grass](#lit-grass-is-as-light-as-in-the-other-looks) and [boughs that show](#trees-show-their-boughs). The older looks are as they were. All 912 tests pass, and the C++ core gives all 3,826 fingerprints.
+**Done and seen drawn:** ground, water, falls, plants, rocks, sky, clouds, rain, snow, fire and night, in forty kinds of place ([part by part](#parts)); in the light of the other looks ([how near](#the-light-is-that-of-the-other-looks)). New since `main` took it in: [triangles that lie on the ground](#the-triangles-of-the-ground-lie-on-the-ground), [lit grass](#lit-grass-is-as-light-as-in-the-other-looks) and [boughs that show](#trees-show-their-boughs). The older looks are as they were. All 912 tests pass, and the C++ core gives all 3,826 fingerprints.
 
 **Timed on a handheld:** the look, and the grass, c22d1be, beside the look without it: 0.0 to 0.2 ms more of the card at `phone` and `low` ([the numbers](../../NATIVE.md#the-look-faceted)). There are times of [a card](#on-a-card) too; of the shadow that trees throw on water since d324d85 there is no time from before beside it.
 
@@ -32,6 +32,49 @@ Everything called *seen* below was drawn by the C++ renderer on Vulkan, in softw
 - A rule of the core is written twice, in `src/` and `native/src/`, and its numbers go with it in one commit.
 
 **What cost the most time:** waiting for `real` in software, 20 to 75 s a picture and half an hour for the table of light, much of it twice since too many ran at once; causes that were written down from a calculation before they were looked at (the stretch of shade was worked out, rightly, from the oak that stands there, when the one that was drawn was another); and settling fine points of the cloth at one place that then looked otherwise at the next.
+
+### The triangles of the ground lie on the ground
+
+Asked for by a game whose camera goes round a hero: the ground changed its shapes as one turned. Now it is as if they were painted there. A spot has the same triangles, with the same edges and tones, from wherever one looks at it.
+
+![One patch from four sides, 5 and 20 m off, before and now, and the same patch laid flat](results/ground-sides.jpg)
+
+![A camera going round one who stands there, and a walk, before and now; below each the marked patch laid flat](results/ground-moving.jpg)
+
+**What it was.** Three things went by the eye:
+
+- The cloth was laid anew for every way of looking: as large as goes with the distance, turned to the line of sight and drawn out along it, up to 32 times. From 5 m off, two sides showed the same patch with nothing in common.
+- Tones and paint faded with how far the eye went in a frame. A camera that goes round somebody moves the eye fast, so the ground went pale with every turn and came back when it stood still.
+- What is seen flat was lit as if it were level, from 7 m on.
+
+**What it is now** (`lain` and `painted` in `facet_texts.ts`):
+
+- **One size near by**, about 19 cm a side, in the world and not on the picture. It lies along the ground, so seen flat it looks flat.
+- **Farther off larger ones come through**, each size four times the one before, from 10 m on for the first. The small ones melt meanwhile, and each has the tone of the larger that its middle lies in. So nothing grows, slides or gives way to another before the eye. All goes by the distance alone.
+- **It does not repeat.** The cloth comes round again every 3 m, which showed as rows. It is bent, slowly and never twice alike, and a part of each tone goes by the place in the world; that part is left out where a triangle is only a point or two high, for it would be grain there.
+- **In flight** the smallest fade, where two of them and more go by in one frame. It counts what crosses the picture as well, so that turning pales nothing.
+- **Light** goes over into that of level ground from 25 m to 90 m only.
+
+**Counted** by laying the marked patch flat, from every picture, 1 for the same:
+
+| How alike the patch is | before | now |
+|---|---|---|
+| between four sides, 5 m off | -0.02 to 0.11 | **0.68 to 0.81** |
+| between four sides, 20 m off | -0.03 to 0.47 | **0.69 to 0.73** |
+| after 30, 180 and 270 degrees round one who stands there | 0.24, 0.07, 0.14 | **0.93, 0.87, 0.87** |
+| 5 m ahead, after 1.3 m of a walk | 0.30 | **0.95** |
+
+What is missing to 1 is how sharp a picture is across and along the line of sight. The other looks are the same point by point, in 24 pictures of `real` and `natural`.
+
+**What it costs** on a handheld: nothing. The card takes 0.1 to 0.2 ms less than before at `phone` and 0.3 to 0.5 at `low`, for near ground is read once where it was often read twice; the processor takes the same ([the numbers](../../NATIVE.md#the-look-faceted)).
+
+**What was given up:**
+
+- Near ground seen flat has triangles that are wider than high; it was asked for the other way round [once](#the-second-judgement), and both cannot be.
+- Beyond some 10 to 40 m the edge of a shadow is smooth, no longer that of whole triangles: one after the other lets its pixels ask for themselves. Larger ones would jump.
+- In flight at 40 m/s and 20 m up the count of [flicker.py](results/flicker.py) goes from 14 to 40 % in the lowest third, for it counts triangles that pass, and they have their full tones now. On the ground itself 0.9 % of it goes back and forth.
+
+**Water, rocks and plants** are still laid by the eye, as they were.
 
 ### Lit grass is as light as in the other looks
 
@@ -93,11 +136,11 @@ What was asked ([REQUEST.md](REQUEST.md#correction-of-26-december)), and what is
 
 (As it was at 054f05b; what has changed since stands [below](#the-first-judgement), and the 5 % for the sky was a mistake of mine: [what it is](#the-judgement-of-41d841c).)
 
-- **Size.** A triangle of ground, water, rock or crown is about 2.8 % of its distance from the eye, never under about 10 cm; of sky and cloud about 5 % of the picture's width. Edges 12 cm long at the least were asked: they are 10 cm times 1.2 on the average.
+- **Size.** (Ground is [another matter](#the-triangles-of-the-ground-lie-on-the-ground) since.) A triangle of water, rock or crown is about 2.8 % of its distance from the eye, never under about 10 cm; of sky and cloud about 5 % of the picture's width. Edges 12 cm long at the least were asked: they are 10 cm times 1.2 on the average.
 - **Crowns and bushes** are closed, crumpled skins, with a few loose leaves near by. **Clouds** are skins of the same net as the sky, grey below, and thin out at the rim.
 - **Tone** goes from triangle to triangle by a tone and a warmth of its own, and the light over them is smooth.
 - **Inside a triangle** it goes slowly from light to dark one way, has streaks brushed one way, and on some of its edges a crease. All that lies on the surface.
-- **Shape.** Irregular, about as long as wide also where one looks flat along the ground. Rows were found and mended on the way: all ways of laying the cloth were turned about the middle of the world, so that who stood there saw one piece of it again and again side by side, on ice and on the sea.
+- **Shape.** Irregular; on water, rocks and crowns about as long as wide also where one looks flat along them. Rows were found and mended on the way: all ways of laying the cloth were turned about the middle of the world, so that who stood there saw one piece of it again and again side by side, on ice and on the sea.
 
 The three numbers, by [results/measure.py](results/measure.py), a measure of my own after what the note says of its: how far apart edges are (mean, % of the width), the median step in lightness from one triangle to the next, and the grain (spread of lightness in 5 x 5 pixels, what is smooth over 9 x 9 taken off), both of 255. b647588 is after the [second judgement](#the-second-judgement), 8e5389a after the third, **35cef2b** is now, with the light of the other looks and with clouds of a net of their own.
 
@@ -565,7 +608,7 @@ npm run native
 - **Core** (`src/facet/` and, the same in C++, `native/src/facet/`; 766 fingerprints hold the two to each other): meshes of loose triangles that carry what is smooth, and the cloth.
   - Meshes: an uneven net for ground and water in tiles whose triangles double in size with distance, folded where it is steep; a dome; falls; plants and rocks as closed skins. Each corner says how the land faces there, what lies there and in what colour, now and on the next level.
   - The cloth (`shards.ts`): an uneven net of 400 points that repeats for ever, as a picture of 1024 x 1024. Each of its triangles has a tone, a little warmth or coolness, a slope from light to dark one way (about 7 %), and apart from these its paint: short dabs across one another, and here and there a crease. Every pixel of it says besides how many pixels it is from there to the middle of its triangle.
-- **Renderer** (`native/vulkan/facets.cpp`, texts in `facet_texts.ts`): light, snow and wet are worked out at the corners of the mesh. The vertex shader lays the cloth over each surface, so that a triangle is about 1.65 % of its distance from the eye and never under about 5 cm, and about as long as wide on the picture however flat one looks at it (up to 32 times). The pixel shader reads the cloth and takes the light and the shadow not where it is but at the middle of its triangle: so a triangle is one patch. Water and sky have a pixel shader of their own (`wet`, `plain`), which work out for the middle of a triangle what it mirrors, or what cloud there is. Clouds are a net of their own, finer than that of the blue behind them (`CLOUDED`). At an edge both triangles are asked (`beyond`), so that a shadow or a cloud ends on that edge.
+- **Renderer** (`native/vulkan/facets.cpp`, texts in `facet_texts.ts`): light, snow and wet are worked out at the corners of the mesh. The ground has it as [painted there](#the-triangles-of-the-ground-lie-on-the-ground). Over everything else the vertex shader lays the cloth so that a triangle is about 1.65 % of its distance from the eye and never under about 5 cm, and about as long as wide on the picture however flat one looks at it (up to 32 times). The pixel shader reads the cloth and takes the light and the shadow not where it is but at the middle of its triangle: so a triangle is one patch. Water and sky have a pixel shader of their own (`wet`, `plain`), which work out for the middle of a triangle what it mirrors, or what cloud there is. Clouds are a net of their own, finer than that of the blue behind them (`CLOUDED`). At an edge both triangles are asked (`beyond`), so that a shadow or a cloud ends on that edge.
   - It lies on the surface and not on the screen: when the eye turns nothing moves, and when it goes on, the cloth goes over into one of twice or half the size, by a slow blend.
   - It is read through its smaller pictures, so that the dabs are gone where a triangle is small. None is finer than about two pixels.
 - **`discard`** stands in one shader only, for plants that shed their leaves ([above](#the-correction-of-26-december)).

@@ -1,6 +1,6 @@
 // Draws a place without a window, writes the picture and says how long it took: what the renderer is looked at with, on a desk and
 // on a phone. `view out.png [--place hills/3] [--world fantasy] [--wide 256] [--size 960x600] [--eye x,z] [--up 1.7] [--way 200] [--tilt -12] [--to x,z] [--fov 55]
-// [--day 196] [--hour 10] [--weather clear] [--hard 0.6] [--wind 8] [--time 0] [--clear 3] [--going x,y,z] [--heavens twins] [--look real] [--quality medium] [--shadow 0] [--plain] [--flat] [--still] [--check] [--frames 60] [--card 0] [--run] [--fly 40] [--bare] [--samples 4] [--things 0] [--grass 0] [--thick 0.5] [--counts] [--fine 60] [--close 47] [--own]`
+// [--day 196] [--hour 10] [--weather clear] [--hard 0.6] [--wind 8] [--time 0] [--clear 3] [--going x,y,z] [--heavens twins] [--look real] [--quality medium] [--shadow 0] [--plain] [--flat] [--still] [--check] [--frames 60] [--card 0] [--run] [--fly 40] [--round 3] [--bare] [--samples 4] [--things 0] [--grass 0] [--thick 0.5] [--counts] [--fine 60] [--close 47] [--own]`
 // `--own`: the view makes the land itself, and is asked how high it is wherever another land of the same place is asked.
 // `--works file.json`: with these works on it; `--later`: they are built once all is there, and the picture is taken when that is there too; `--undo`: and then they are taken away again; `--fell metres`: once all is there, the trees so near the eye are felled; `--stir`: they come and go, and a tree with them, in every
 // second frame of a flight (`--fly`), and stand at its end. The picture is that of a place
@@ -11,7 +11,7 @@
 // `--counts`: what the card's driver says of each pipeline it makes (instructions, registers), where it can.
 // `--things`, `--grass`, `--thick`: `ViewOptions` has them: how far what stands on the land is drawn, how far grass, and how thick.
 // `--land`: ground, water and sky without what stands on it, in a look that has its plants; `--face moon`: the eye looks where that stands; `--fire 1,5,1`: a fire so many metres to the right, ahead and up.
-// `--flat`: no shade in corners; `--still`: an eye that does not get used to the light; `--run`: the waves go on; `--fly`: and the eye goes so many metres a second. `--film 24`: the last so many frames of a flight are written as well, `out-00.png` and so on, to count in them what flickers. The eye stands `up` metres over what is under it; it looks to a place, or a way in degrees from north, clockwise, and up.
+// `--flat`: no shade in corners; `--still`: an eye that does not get used to the light; `--run`: the waves go on; `--fly`: and the eye goes so many metres a second. `--film 24`: the last so many frames of a flight are written as well, `out-00.png` and so on, to count in them what flickers; `--round`: the eye goes round what it looks to, so many degrees from one frame to the next. The eye stands `up` metres over what is under it; it looks to a place, or a way in degrees from north, clockwise, and up.
 #include "../flexenv_view.h"
 #include "slab.h"
 #include <cstring>
@@ -37,7 +37,9 @@ using namespace flex;
 using Clock = std::chrono::steady_clock;
 static double ms(Clock::time_point a, Clock::time_point b = Clock::now()) { return std::chrono::duration<double, std::milli>(b - a).count(); }
 
-static void png(const char* name, const uint8_t* rgba, uint32_t w, uint32_t h) {
+static void png(const char* name, const uint8_t* from, uint32_t w, uint32_t h) {
+  // (taken out in one piece: byte by byte the memory of a card is read a hundred times as slowly)
+  const std::vector<uint8_t> rgba(from, from + (size_t)w * h * 4);
   FILE* f = std::fopen(name, "wb");
   if (!f) { std::fprintf(stderr, "%s cannot be written\n", name); std::exit(1); }
   static uint32_t T[256];
@@ -123,7 +125,7 @@ int main(int argc, char** argv) {
   std::string out = argc > 1 ? argv[1] : "view.png", quality = "medium", place = "hills/3", look = "real", heavens, world, works;
   uint32_t W = 960, H = 600, which = ~0u;
   int frames = 60, shadow = -1, samples = 0, clouds = -1, film = 0;
-  double x = 0, z = 0, up = 1.7, bearing = 0, tilt = 0, tx = 0, tz = 0, fly = 0, wide = 0, fine = 0, fell = 0;
+  double x = 0, z = 0, up = 1.7, bearing = 0, tilt = 0, tx = 0, tz = 0, fly = 0, circle = 0, wide = 0, fine = 0, fell = 0;
   float fov = 55, close = 0;
   flexenv::ViewOptions options;
   bool validate = false, plain = false, hollows = true, still = false, land_ = false, to = false, tilted = false, run = false, bare = false, counts = false, own = false, later = false, undo = false, stir = false, lit = false;
@@ -209,6 +211,7 @@ int main(int argc, char** argv) {
       std::sscanf(v, "%f,%f,%f,%f,%f,%f", &l.at[0], &l.at[2], &l.at[3], &l.color[0], &l.color[1], &l.color[2]), slabs.push_back(l);
     }
     else if (k == "--fly") fly = std::atof(v), run = true;
+    else if (k == "--round") circle = std::atof(v) * 3.14159265358979 / 180, run = true;
     else if (k == "--film") film = std::atoi(v);
     else { std::fprintf(stderr, "what is %s?\n", k.c_str()); return 2; }
   }
@@ -434,7 +437,7 @@ int main(int argc, char** argv) {
     Clock::time_point since;
     bool building = false;
     // (a flight ends some frames before the last, and waits there until all is seen)
-    const auto flies = [&] { return fly > 0 && left < frames && left > 8; };
+    const auto flies = [&] { return (fly > 0 || circle != 0) && left < frames && left > 8; };
     for (; left > 0; all++) {
       const uint32_t s = (uint32_t)all % 2;
       vkWaitForFences(host.device, 1, &fences[s], VK_TRUE, ~0ull), vkResetFences(host.device, 1, &fences[s]);
@@ -446,13 +449,14 @@ int main(int argc, char** argv) {
       vkBeginCommandBuffer(cmd, &bi), vkCmdResetQueryPool(cmd, times, s * 7, 7);
       const auto c0t = Clock::now();
       gpu.begin(s);
-      if (fly > 0 ? flies() : left < frames && run) now = *flexenv::later(land.place(), now, 1.0 / 60, {});
+      if (fly > 0 || circle != 0 ? flies() : left < frames && run) now = *flexenv::later(land.place(), now, 1.0 / 60, {});
       if (stir && flies() && all % 2) {
         const bool on = left < 12 || all % 4 == 1;
         const auto a = land.setWorks(on ? works : "[]");
         const auto b = land.setGone(on ? std::vector<flexenv::AskedGone>{} : std::vector<flexenv::AskedGone>{{"trees", {x, z}}});
         if (!a || !b) { std::fprintf(stderr, "%s%s\n", a.why.c_str(), b.why.c_str()); std::_Exit(1); }
       }
+      if (flies() && circle != 0) { const float c = (float)std::cos(circle), s_ = (float)std::sin(circle); const V3 o = eye - at; eye = at + V3{o.x * c - o.z * s_, o.y, o.x * s_ + o.z * c}; }
       if (flies()) { const V3 on = normal(V3{at.x - eye.x, 0, at.z - eye.z}) * (float)(fly / 60); eye = eye + on, at = at + on; }
       f.slot = s, f.view = looking(eye, at);
       const auto stamp = [&](uint32_t k, VkPipelineStageFlagBits when = VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT) { vkCmdWriteTimestamp(cmd, when, times, s * 7 + k); };
@@ -501,7 +505,7 @@ int main(int argc, char** argv) {
       su.commandBufferCount = 1, su.pCommandBuffers = &cmd;
       check(vkQueueSubmit(queue, 1, &su, fences[s]), "a frame");
       if (building) longest = std::max(longest, ms(c0t));
-      if (films) vkDeviceWaitIdle(host.device), png((out.substr(0, out.rfind('.')) + "-" + std::to_string(100 + 8 + film - left).substr(1) + ".png").c_str(), back.memory.at, W, H);
+      if (films) vkDeviceWaitIdle(host.device), png((out.substr(0, out.rfind('.')) + "-" + std::to_string((film > 100 ? 1000 : 100) + 8 + film - left).substr(1) + ".png").c_str(), back.memory.at, W, H);
       const flexenv::Drawing& d = land.drawing();
       if (building && !d.coming && !d.painting) std::printf("  all of it seen after %.0f ms; the longest frame meanwhile took the processor %.2f ms\n", ms(since), longest), building = false;
       if (!building && !next.empty() && !d.coming && !d.painting && land.ready()) {
