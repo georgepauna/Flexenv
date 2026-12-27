@@ -1,6 +1,6 @@
 // The ground, the water, the sky and what stands on the land as meshes of few triangles: whole, without cracks, told alike on both sides of a seam; and the cloth of small ones that lies over them.
 import { describe, expect, it } from 'vitest';
-import { CLOTH, farFacets, finestOf, groundFacets, lookOf, plan, plantMesh, REACH, shape, shardCloth, skyFacets, thingFacets, waterFacets, type GroundFacets, type Land, type Tile } from '../src/core';
+import { farFacets, finestOf, groundFacets, HERE, lookOf, plan, plantMesh, shape, shardCloth, skyFacets, thingFacets, waterFacets, type GroundFacets, type Land, type Tile } from '../src/core';
 import { LIFT } from '../src/facet/net';
 
 const land = shape(plan({ place: 'gorge', seed: 1, size: 512 }).model), river = shape(plan({ place: 'river', seed: 2, size: 512 }).model);
@@ -98,12 +98,12 @@ it('the sky is closed, and its cloth lies on it as long as it is wide', () => {
   }
 });
 it('the cloth covers all of itself, goes on over its edge, and says where the triangle under a pixel lies', () => {
-  const S = 160, { data, side: n } = shardCloth(S), k = CLOTH / S, on = (i: number, j: number): [number, number] => { const o = ((((j % S) + S) % S) * S + (((i % S) + S) % S)) * 4; return [(i + 0.5) * k + (data[o + 2] / 255 - 0.5) * 2 * REACH, (j + 0.5) * k + (data[o + 3] / 255 - 0.5) * 2 * REACH]; };
+  const S = 160, { data, side: n } = shardCloth(S), on = (i: number, j: number): [number, number] => { const o = ((((j % S) + S) % S) * S + (((i % S) + S) % S)) * 4; return [i + data[o + 2] - HERE, j + data[o + 3] - HERE]; };
   expect(n).toBe(S), expect(data.length).toBe(S * S * 4);
   // most pixels go by the same place as the next one does, the seam not excepted
   for (const [i0, j0] of [[0, 0], [S - 8, S - 8], [60, 100]]) {
     let same = 0;
-    for (let j = j0; j < j0 + 16; j++) for (let i = i0; i < i0 + 16; i++) { const a = on(i, j), b = on(i + 1, j); if (Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.05) same++; }
+    for (let j = j0; j < j0 + 16; j++) for (let i = i0; i < i0 + 16; i++) { const a = on(i, j), b = on(i + 1, j); if (a[0] === b[0] && a[1] === b[1]) same++; }
     expect(same).toBeGreaterThan(150);
   }
   let sum = 0, least = 255;

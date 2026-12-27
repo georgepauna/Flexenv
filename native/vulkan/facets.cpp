@@ -133,7 +133,7 @@ struct Facets::Inside {
   /** `bare`: in which seasons some of it is not there, a bit for each. */
   /** `closed`: a body, of which nobody sees the inner side. */
   struct Shape { uint32_t first = 0, corners = 0, index = 0, count = 0, paints = 0, bare = 0; bool there = false, closed = false; };
-  /** `came`, `grew`: how many shapes there were when its last one came, and when one last made it notably larger. */
+  /** `came`, `grew`: how many shapes there were when its last one came, and when one last made it larger. */
   struct Sort { int layer; std::string kind, stone, ore; int variant; Shape shapes[4]; float wide = 0, high = 0; uint32_t came = 0, grew = 0; bool known = false, asked[4]{}, wall = kind == "drystone", crop = kind == "wheat" || kind == "barley" || kind == "maize" || kind == "rice"; };
   std::vector<std::unique_ptr<Sort>> sorts;
   std::map<std::tuple<int, std::string, std::string, std::string, int>, int> sortOf;
@@ -166,7 +166,7 @@ struct Facets::Inside {
   std::vector<const Choice*> shown;
   std::vector<int> cut;
   size_t turnOf = 0;
-  /** How many shapes have come, and how many had when one last made its sort notably larger. */
+  /** How many shapes have come, and how many had when one last made its sort larger. */
   uint32_t shapesMade = 1, sizesMade = 1, bedsMade = 0;
   /** Whether a choice made of a bed when there were so many shapes would now be another: only what lacked one is the better for one that has come, and only if it is of a sort that stands there. */
   template <class Made> bool old(Made& n, const Bed& b) const {
@@ -455,7 +455,7 @@ struct Facets::Inside {
       if (coats.size() > COATS * 5) coats.resize(COATS * 5), out.told.why = "there are more paints in this place than the look has room for";
       for (size_t i = 0; i + 19 < paints.size(); i += 20) for (int q = 0; q < 4; q++) h.bare |= paints[i + (size_t)q * 4 + 3] < 1 ? 1u << q : 0;
       h.paints = at->second, coatsOld = ~0u, s.came = ++shapesMade, stage.touch();
-      if (s.known && (wide > s.wide * 1.05f || high > s.high * 1.05f)) s.grew = sizesMade = shapesMade;
+      if (s.known && (wide > s.wide || high > s.high)) s.grew = sizesMade = shapesMade;
       // (what is higher is seen from farther off)
       if (high > s.high) around[s.layer].anew = true;
       s.wide = std::max(s.wide, wide), s.high = std::max(s.high, high), s.known = true;
@@ -541,10 +541,11 @@ struct Facets::Inside {
     }
     c = {eye, room, shapesMade, (uint32_t)to.rows.size(), (uint32_t)n, to.rows.data(), to.things.data(), to.asks.data()};
   }
+  /** (The height behind the point has as many digits as are left beside any number of paints: those are counted as they come.) */
   void takes(int sort, int has, int only, const Stood& o, float from, float until) {
     const Sort& s = *sorts[(size_t)sort];
     Stood& p = picked.emplace_back((uint64_t)((uint32_t)sort << 4 | (uint32_t)has << 2 | (uint32_t)only) << 32 | picked.size(), o).second;
-    p.about[2] = from, p.about[3] = (float)s.shapes[has].paints + std::min(s.high / 128, 0.95f), p.until = until;
+    p.about[2] = from, p.about[3] = (float)s.shapes[has].paints + std::floor(std::min(s.high / 128, 0.95f) * 8192) / 8192, p.until = until;
   }
   /** Chooses the shapes in which what stands in a bed is drawn, each from where to where: the shader knows how far it has grown out of the one before or gone back into the next. Gives back how many things it went through. */
   size_t pick(Near& n, Short& to) {
@@ -692,11 +693,11 @@ struct Facets::Inside {
     const Gpu::Sent at = gpu.sent(all * sizeof(Stood)), c = gpu.sent(sorts.size() * 4 * sizeof(VkDrawIndexedIndirectCommand));
     auto* call = (VkDrawIndexedIndirectCommand*)c.at;
     uint32_t from = 0, k = 0, many[3]{};
-    // (leaves, that have two sides; bodies; what sheds something. Of each the finest first, for they are the nearest)
-    for (int way = 0; way < 3; way++) for (uint32_t l = 0; l < 4; l++) for (uint32_t q = 0; q < sorts.size(); q++) {
-      const uint32_t of = q * 4 + l, begin = of ? each[of - 1] : 0, end = each[of];
+    // (leaves, that have two sides; bodies; what sheds something. Of each the finest first, for they are the nearest; and by their names, for they come in another order in every run, and of two that are just as near the first is seen)
+    for (int way = 0; way < 3; way++) for (uint32_t l = 0; l < 4; l++) for (const auto& [name, q] : sortOf) {
+      const uint32_t of = (uint32_t)q * 4 + l, begin = of ? each[of - 1] : 0, end = each[of];
       if (begin == end) continue;
-      const Shape& h = sorts[q]->shapes[l];
+      const Shape& h = sorts[(size_t)q]->shapes[l];
       if (!h.count || (shedding(h) ? 2 : h.closed ? 1 : 0) != way) continue;
       const uint32_t first = from;
       for (uint32_t p = begin; p < end; p++) {

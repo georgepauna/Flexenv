@@ -5,6 +5,7 @@
 namespace env::facet {
 namespace {
 uint8_t byte(double v) { return v <= 0 ? 0 : v >= 1 ? 255 : static_cast<uint8_t>(round(v * 255)); }
+uint8_t told(int off) { return static_cast<uint8_t>(max(0, min(255, HERE + off))); }
 
 struct Shard { std::array<V2, 3> at; V2 mid; };
 /** The net: points strewn loosely, some left out, so that triangles are of many sizes; and of all triangles between them those round which no other point lies (Delaunay's). */
@@ -64,7 +65,7 @@ ShardCloth shardCloth(int side) {
     const double light = (roll2(tones, n, 1) + roll2(tones, n, 2) - 1) * 0.62 + (roll2(tones, n, 3) - 0.5) * 0.76, turn = (h >> 8 & 255) * (TAU / 256), gx = cos(turn), gy = sin(turn);
     const double go = (h >> 16 & 255) * (TAU / 256), sx = cos(go), sy = sin(go), grows = 0.5 + (h >> 24) / 510.0;
     const uint32_t own = hash2(brush, n, 0);
-    const V2 on{mid[0] + (roll2(tones, n, 4) - 0.5) * 0.9, mid[1] + (roll2(tones, n, 5) - 0.5) * 0.9};
+    const int on[2] = {static_cast<int>(floor((mid[0] + (roll2(tones, n, 4) - 0.5) * 0.9) * k)), static_cast<int>(floor((mid[1] + (roll2(tones, n, 5) - 0.5) * 0.9) * k))};
     // each of its edges: along which way one is inside, and what crease there is, light or dark, or none
     struct Edge { double x, y, off, crease; } edges[3];
     for (int e = 0; e < 3; e++) {
@@ -90,7 +91,7 @@ ShardCloth shardCloth(int side) {
       const double weave = (soft(own, along * 8 + 40, beside * 19 + 40) - 0.5) * 0.62 + (soft(own + 1, along * 17 + 40, beside * 7 + 40) - 0.5) * 0.48, dry = 0.35 + 1.3 * soft(own + 2, x * 2.7 + 40, y * 2.7 + 40);
       const std::size_t o = (static_cast<std::size_t>((j % side + side) % side) * side + (i % side + side) % side) * 4;
       out.data[o] = byte(0.5 * (1 + 0.24 * light + 0.13 * grows * (dx * gx + dy * gy)) + 0.001), out.data[o + 1] = byte(0.5 + (0.21 * weave * dry + crease * (0.55 + 0.45 * dry)) / (2 * PAINT) + 0.001);
-      out.data[o + 2] = byte(0.5 + (on[0] - x) / (2 * REACH)), out.data[o + 3] = byte(0.5 + (on[1] - y) / (2 * REACH));
+      out.data[o + 2] = told(on[0] - i), out.data[o + 3] = told(on[1] - j);
     }
   }
   return out;

@@ -607,8 +607,8 @@ Answer<FacetNet> facetNet(double place);
 /** A tile of its ground, of any level from `finest` on and anywhere: past the place's edge the country goes on. */
 Answer<FacetGround> facetGround(double place, const Tile& tile);
 Answer<FacetSky> facetSky(bool shut = false);
-/** The cloth of small triangles that lies over all of it, told in `ShardCloth` (src/facet/shards.h): four bytes a pixel, `side` of them a row; and how many ways between two of its points it is wide, and how many of those its last two numbers reach. */
-struct FacetCloth { std::vector<uint8_t> data; double side = 0, wide = 0, reach = 0; };
+/** The cloth of small triangles that lies over all of it, told in `ShardCloth` (src/facet/shards.h): four bytes a pixel, `side` of them a row; and how many ways between two of its points it is wide, and which of its last two numbers says of a pixel that it is itself the middle (one more: the next pixel is). */
+struct FacetCloth { std::vector<uint8_t> data; double side = 0, wide = 0, here = 0; };
 Answer<FacetCloth> facetCloth(double side);
 /** The water of the same tile, told in `WaterFacets` (src/facet/water.h): no vertices where there is none. */
 struct FacetWater { std::vector<float> at, to, depth, flow; std::vector<uint8_t> grid, kind, around, trees; std::vector<uint16_t> index; std::vector<double> blocks; double low = 0, high = 0; };

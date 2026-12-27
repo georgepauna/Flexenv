@@ -99,7 +99,7 @@ FIELDS(Standing, id, layer, kind, variant, at, turn, scale, lean, tint, stone, o
 FIELDS(FacetNet, side, block, step, finest, highest)
 FIELDS(FacetGround, at, to, normal, grid, kind, other, lies, lands, index, blocks, low, high)
 FIELDS(FacetSky, at, on, index)
-FIELDS(FacetCloth, data, side, wide, reach)
+FIELDS(FacetCloth, data, side, wide, here)
 FIELDS(FacetFalls, at, mid, way, down, tone, each)
 FIELDS(FacetWater, at, to, depth, flow, grid, kind, around, trees, index, blocks, low, high)
 FIELDS(FacetThing, at, sway, normal, tint, index, paints, wide, high)
@@ -528,7 +528,7 @@ Answer<FacetWater> facetWater(double place, const Tile& tile) {
 }
 Answer<FacetFalls> facetFalls(double place) { return answered([&] { env::facet::FallFacets f = env::facet::fallFacets(landOf(place)); return FacetFalls{floats(f.at), floats(f.mid), floats(f.way), floats(f.down), std::move(f.tone), std::move(f.each)}; }); }
 Answer<FacetSky> facetSky(bool shut) { return answered([&] { env::facet::SkyFacets s = env::facet::skyFacets(shut); return FacetSky{floats(s.at), floats(s.on), std::move(s.index)}; }); }
-Answer<FacetCloth> facetCloth(double side) { return answered([&] { return FacetCloth{env::facet::shardCloth(static_cast<int>(side)).data, side, double(env::facet::CLOTH), env::facet::REACH}; }); }
+Answer<FacetCloth> facetCloth(double side) { return answered([&] { return FacetCloth{env::facet::shardCloth(static_cast<int>(side)).data, side, double(env::facet::CLOTH), double(env::facet::HERE)}; }); }
 Answer<FacetPlot> facetPlot(double place, const std::string& layer, double px, double pz) {
   return answered([&] {
     const env::Land& land = landOf(place);

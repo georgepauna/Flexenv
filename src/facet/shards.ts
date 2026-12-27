@@ -6,8 +6,8 @@ import { hash, hash2, roll2 } from '../rng';
 
 /** Points along a side of it, as they would stand in rows; a triangle's edge is about 1.2 of the ways between two of them. */
 export const CLOTH = 20;
-/** How far off a pixel the place that its triangle goes by may be told, in ways between two points: 0 to 255 is from less than none of it to that. */
-export const REACH = 2;
+/** What tells a pixel that the place its triangle goes by is itself; one more is the next pixel. In whole pixels, so that all of a triangle are told the very same place. */
+export const HERE = 128;
 /** By how much paint may make it lighter or darker than it is without. */
 export const PAINT = 0.25;
 export interface ShardCloth {
@@ -15,11 +15,12 @@ export interface ShardCloth {
   side: number;
   /**
    * Four a pixel, row by row. How light it is on the screen beside what lies there (128: as light); how much lighter or darker the paint makes that (128: not at all, 0 and 255: by `PAINT`); and, along and
-   * across, from this pixel to the place whose light and colour all of its triangle has: somewhere about its middle, but not just there, so that where two surfaces meet some triangles are of the one and some of the other.
+   * across, how many pixels it is from this one (`HERE`: none) to the one whose light and colour all of its triangle has: somewhere about its middle, but not just there, so that where two surfaces meet some triangles are of the one and some of the other.
    */
   data: Uint8Array;
 }
 const byte = (v: number): number => (v <= 0 ? 0 : v >= 1 ? 255 : Math.round(v * 255));
+const told = (off: number): number => Math.max(0, Math.min(255, HERE + off));
 
 interface Shard { at: [V2, V2, V2]; mid: V2 }
 /** The net: points strewn loosely, some left out, so that triangles are of many sizes; and of all triangles between them those round which no other point lies (Delaunay's). */
@@ -55,12 +56,12 @@ function soft(seed: number, x: number, y: number): number {
   return a + (b - a) * s + (c - a + (a - b - c + d) * s) * t;
 }
 
-/** The same cloth every time. `side`: how many pixels it has along a side. */
+/** The same cloth every time. `side`: how many pixels it has along a side; with more than some 1200 a middle can lie farther off than a byte tells. */
 export function shardCloth(side: number): ShardCloth {
   const seed = hash(0, 'facet cloth'), tones = hash(seed, 'tones'), brush = hash(seed, 'brush'), creases = hash(seed, 'creases'), data = new Uint8Array(side * side * 4), k = side / CLOTH;
   netOf(seed).forEach(({ at: [a, b, c], mid }, n) => {
     const h = hash2(tones, n, 0), light = (roll2(tones, n, 1) + roll2(tones, n, 2) - 1) * 0.62 + (roll2(tones, n, 3) - 0.5) * 0.76, turn = ((h >>> 8) & 255) * (TAU / 256), gx = cos(turn), gy = sin(turn);
-    const go = ((h >>> 16) & 255) * (TAU / 256), sx = cos(go), sy = sin(go), grows = 0.5 + (h >>> 24) / 510, own = hash2(brush, n, 0), on: V2 = [mid[0] + (roll2(tones, n, 4) - 0.5) * 0.9, mid[1] + (roll2(tones, n, 5) - 0.5) * 0.9];
+    const go = ((h >>> 16) & 255) * (TAU / 256), sx = cos(go), sy = sin(go), grows = 0.5 + (h >>> 24) / 510, own = hash2(brush, n, 0), on: V2 = [Math.floor((mid[0] + (roll2(tones, n, 4) - 0.5) * 0.9) * k), Math.floor((mid[1] + (roll2(tones, n, 5) - 0.5) * 0.9) * k)];
     // each of its edges: along which way one is inside, and what crease there is, light or dark, or none
     const edges = ([[a, b], [b, c], [c, a]] as const).map(([p, q]) => {
       const x = q[0] - p[0], y = q[1] - p[1], l = Math.sqrt(x * x + y * y), who = roll2(creases, Math.round(((((p[0] + q[0]) % (2 * CLOTH)) + 2 * CLOTH) % (2 * CLOTH)) * 500), Math.round(((((p[1] + q[1]) % (2 * CLOTH)) + 2 * CLOTH) % (2 * CLOTH)) * 500));
@@ -81,7 +82,7 @@ export function shardCloth(side: number): ShardCloth {
       const weave = (soft(own, along * 8 + 40, beside * 19 + 40) - 0.5) * 0.62 + (soft(own + 1, along * 17 + 40, beside * 7 + 40) - 0.5) * 0.48, dry = 0.35 + 1.3 * soft(own + 2, x * 2.7 + 40, y * 2.7 + 40);
       const o = ((((j % side) + side) % side) * side + (((i % side) + side) % side)) * 4;
       (data[o] = byte(0.5 * (1 + 0.24 * light + 0.13 * grows * (dx * gx + dy * gy)) + 0.001)), (data[o + 1] = byte(0.5 + (0.21 * weave * dry + crease * (0.55 + 0.45 * dry)) / (2 * PAINT) + 0.001));
-      (data[o + 2] = byte(0.5 + (on[0] - x) / (2 * REACH))), (data[o + 3] = byte(0.5 + (on[1] - y) / (2 * REACH)));
+      (data[o + 2] = told(on[0] - i)), (data[o + 3] = told(on[1] - j));
     }
   });
   return { side, data };

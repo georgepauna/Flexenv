@@ -440,8 +440,8 @@ int main(int argc, char** argv) {
       const auto stamp = [&](uint32_t k, VkPipelineStageFlagBits when = VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT) { vkCmdWriteTimestamp(cmd, when, times, s * 6 + k); };
       stamp(0, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT);
       land.light(f, now);
-      // (the finish has an eye that gets used to the light in its own time, and until all was there it looked into the dark)
-      if (left > frames - 16) f.time += 0.5 * (frames - left);
+      // (the finish has an eye that gets used to the light in its own time, and until all was there it looked into the dark. The last two are of the time that was asked for: of the far shadow maps each is drawn in one of them)
+      if (left > std::max(frames - 16, 2)) f.time += 0.5 * (frames - left);
       stage.begin(cmd, f), land.tread(trodden), land.prepare(cmd);
       if (!landed && land.ready()) landed = ms(t1);
       const auto c1t = Clock::now();

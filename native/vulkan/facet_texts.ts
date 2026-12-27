@@ -7,12 +7,14 @@ import { readFileSync } from 'node:fs';
 import { hash } from '../../src/rng';
 import { SKY_GLSL } from '../../src/sky';
 import { CLOTHED as SKIED } from '../../src/facet/dome';
-import { CLOTH, PAINT, REACH } from '../../src/facet/shards';
+import { CLOTH, HERE, PAINT } from '../../src/facet/shards';
 import { FOLD, RAGGED } from '../../src/mesh/tile';
 import { natureOf } from '../../src/paint/coats';
 
 /** By how many halvings the cloth is looked at finer than pixels are: with less its edges are dull, and with more they crawl. */
 const SHARP = -0.5;
+/** How many times as fine as those of the blue the triangles of a cloud are: 3 % of the width of a picture where those have 4.4. */
+const CLOUDED = 1.47;
 const n = (v: number): string => (Number.isInteger(v) ? v.toFixed(1) : String(v));
 /** What all of them are told beside the shared frame; `Told` in facets.cpp is the same in C++. */
 const OWN = /* glsl */ `
@@ -317,22 +319,24 @@ const CLOTHED = /* glsl */ `
 layout(set = 1, binding = 3) uniform sampler2D facetCloth;
 layout(location = 0) in vec4 vAt;
 layout(location = 1) flat in vec4 vU0; layout(location = 2) flat in vec3 vV0; layout(location = 3) flat in vec4 vU1; layout(location = 4) flat in vec4 vV1; layout(location = 10) flat in vec2 vMuch;
-const float WIDE = ${n(CLOTH)}, REACHES = ${n(2 * REACH)};
+const float WIDE = ${n(CLOTH)};
+/** From a pixel of the cloth to the middle of its triangle, by what it tells of that. */
+vec2 heart(vec2 c) { return (c * 255.0 - ${n(HERE)}) * (WIDE / float(textureSize(facetCloth, 0).x)); }
 /** From this pixel to the place that its triangle goes by, in pixels along x and y; and to where it asks whether the sun is there. */
 vec2 to, by;
 /** And at an edge where that on the other side asks it, with how much of the pixel is that one's. */
 vec2 by2; float other = 0.0;
-/** Those two places on the cloth; and whether every pixel looks for an edge and not only those that see one beside them. */
-vec2 mid, mid2; bool every = false;
-/** Three numbers a triangle has for itself, -1 to 1 (and not to be made much of: its middle is told in steps); and its tone without paint. */
+/** Those two places on the cloth. */
+vec2 mid, mid2;
+/** Three numbers a triangle has for itself, -1 to 1; and its tone without paint. */
 vec3 lot; float bare, warm;
 vec3 lots(vec2 at) { return sin(vec3(dot(at, vec2(8.0, 3.0)), dot(at, vec2(-4.0, 9.0)), dot(at, vec2(7.0, -8.0))) * (6.2831853 / WIDE) + vec3(0.0, 2.1, 4.4)); }
 vec2 going(vec2 a, vec2 off) { vec2 x = dFdx(a), y = dFdy(a); float det = x.x * y.y - y.x * x.y; return clamp(vec2(y.y * off.x - y.x * off.y, x.x * off.y - x.y * off.x) / (abs(det) < 1e-9 ? 1e-9 : det), -200.0, 200.0); }
 /** The same for the one triangle under this pixel, where the picture between two of its points has something of two. */
-vec2 middle(vec2 a) { vec2 at = fract(a / WIDE) * float(textureSize(facetCloth, 0).x); ivec2 p = ivec2(at) & (textureSize(facetCloth, 0) - 1); return (texelFetch(facetCloth, p, 0).ba - 0.5) * REACHES + (floor(at) + 0.5 - at) * (WIDE / float(textureSize(facetCloth, 0).x)); }
+vec2 middle(vec2 a) { vec2 at = fract(a / WIDE) * float(textureSize(facetCloth, 0).x); ivec2 p = ivec2(at) & (textureSize(facetCloth, 0) - 1); return heart(texelFetch(facetCloth, p, 0).ba) + (floor(at) + 0.5 - at) * (WIDE / float(textureSize(facetCloth, 0).x)); }
 /** At an edge: the middle of the triangle on its other side, \`p\` being that of the nearest point of the picture; and how much of this pixel is that one's. (By the nearest point alone an edge goes in square steps; by how much the picture has of each it is a line.) */
 float beyond(vec2 a, vec2 off, vec2 p, out vec2 q) {
-  float n = float(textureSize(facetCloth, 0).x), one = WIDE / n; vec2 base = (floor(a / one - 0.5) + 0.5) * one - a; vec4 x = (textureGather(facetCloth, a / WIDE, 2) - 0.5) * REACHES + base.x + vec4(0.0, one, one, 0.0), y = (textureGather(facetCloth, a / WIDE, 3) - 0.5) * REACHES + base.y + vec4(one, one, 0.0, 0.0);
+  float n = float(textureSize(facetCloth, 0).x), one = WIDE / n; vec2 base = (floor(a / one - 0.5) + 0.5) * one - a; vec4 x = (textureGather(facetCloth, a / WIDE, 2) * 255.0 - ${n(HERE)}) * one + base.x + vec4(0.0, one, one, 0.0), y = (textureGather(facetCloth, a / WIDE, 3) * 255.0 - ${n(HERE)}) * one + base.y + vec4(one, one, 0.0, 0.0);
   vec4 dx = x - p.x, dy = y - p.y, far = dx * dx + dy * dy; int i = far.x > far.y ? 0 : 1, k = far.z > far.w ? 2 : 3; if (far[k] > far[i]) i = k;
   vec2 d = vec2(dx[i], dy[i]); q = p + d; if (far[i] < 0.01) return 0.0;
   return clamp((dot(off - p, d) / far[i] - 0.5) / clamp(max(length(dFdx(a)), length(dFdy(a))) / one, 0.05, 2.0) + 0.5, 0.0, 1.0);
@@ -341,12 +345,13 @@ float beyond(vec2 a, vec2 off, vec2 p, out vec2 q) {
 bool seam(vec2 a, vec2 off) { vec2 w = fwidth(a + off), s = fwidth(a); return w.x + w.y > 0.06 && s.x + s.y < 0.3; }
 /** How warm a triangle is, by where on the cloth it has its middle: the next is of another warmth. */
 float warmth(vec2 at) { return 0.2 * sin(dot(at, vec2(${n(7)}, ${n(5)})) * (6.2831853 / WIDE)) + 0.12 * sin(dot(at, vec2(-${n(9)}, ${n(13)})) * (6.2831853 / WIDE) + 1.0); }
+vec2 toneOf(vec2 c, float warm) { return vec2(1.0 + (c.x * ${n(255 / 128)} - 1.0) * vMuch.x + (c.y - ${n(128 / 255)}) * ${n(2 * PAINT)} * vMuch.y, warm * vMuch.x); }
 /** How light it is on the screen beside what lies there, 1 for as light, and how warm. \`two\`: whether the second laying is looked at, and \`part\`: how much there is of it. */
 vec2 cloth(bool two, float part) {
-  vec2 a = vec2(dot(vAt.xyz, vU0.xyz) + vU0.w, dot(vAt.xyz, vV0)), at = a; vec4 c = texture(facetCloth, a / WIDE, ${n(SHARP)}); c.ba = (c.ba - 0.5) * REACHES; vec2 off = c.ba;
+  vec2 a = vec2(dot(vAt.xyz, vU0.xyz) + vU0.w, dot(vAt.xyz, vV0)), at = a; vec4 c = texture(facetCloth, a / WIDE, ${n(SHARP)}); c.ba = heart(c.ba); vec2 off = c.ba;
   to = going(a, off); vec3 tone = vec3(c.rg, warmth(a + off)); lot = lots(a + off);
   if (two) {
-    vec2 b = vec2(dot(vAt.xyz, vU1.xyz) + vU1.w, dot(vAt.xyz, vV1.xyz)); vec4 d = texture(facetCloth, b / WIDE, ${n(SHARP)}); d.ba = (d.ba - 0.5) * REACHES;
+    vec2 b = vec2(dot(vAt.xyz, vU1.xyz) + vU1.w, dot(vAt.xyz, vV1.xyz)); vec4 d = texture(facetCloth, b / WIDE, ${n(SHARP)}); d.ba = heart(d.ba);
     // (in the shade or not is asked by the triangle of which there is more)
     vec2 far = going(b, d.ba); by = part > 0.5 ? far : to; if (part > 0.5) at = b, off = d.ba;
     to = mix(to, far, part); tone = mix(tone, vec3(d.rg, warmth(b + d.ba)), part), lot = mix(lot, lots(b + d.ba), part);
@@ -354,10 +359,10 @@ vec2 cloth(bool two, float part) {
   bare = tone.x * ${n(255 / 128)}, warm = tone.z;
   mid = at + off;
   // (half way between the middles of two that lie in the light there may be shade, and the edge between them would be a dotted line)
-  if (every || seam(at, off)) { vec2 p = middle(at), q; other = beyond(at, off, p, q), by = going(at, p), by2 = going(at, q), mid = at + p, mid2 = at + q; if (!two) lot = lots(at + p); }
+  if (seam(at, off)) { vec2 p = middle(at), q; other = beyond(at, off, p, q), by = going(at, p), by2 = going(at, q), mid = at + p, mid2 = at + q; if (!two) lot = lots(at + p); }
   // (where tones melt a triangle is in the shade whole, or lets its pixels ask for themselves: half way to its middle would be a shadow in stripes)
   float whole = step(0.4, vAt.w); to *= vAt.w, by *= whole, by2 *= whole;
-  return vec2(1.0 + (tone.x * ${n(255 / 128)} - 1.0) * vMuch.x + (tone.y - ${n(128 / 255)}) * ${n(2 * PAINT)} * vMuch.y, tone.z * vMuch.x);
+  return toneOf(tone.xy, tone.z);
 }
 vec3 there(vec3 v) { return v + dFdx(v) * to.x + dFdy(v) * to.y; }
 vec4 there(vec4 v) { return v + dFdx(v) * to.x + dFdy(v) * to.y; }
@@ -589,9 +594,11 @@ layout(location = 1) out vec4 color1;
 #endif
 #ifdef AIR
 /** Which way in the sky a place on the cloth is (onOf in src/facet/dome.ts, the other way round), so that a triangle asks the same of all its pixels. */
-vec3 heaven(vec2 on, bool fine) { vec2 a = (fine ? (on - vec2(vU1.w, 0.0)) / vU1.x : on) / ${n(SKIED)}; float r = dot(a, a); return vec3(2.0 * a.x, 1.0 - r, 2.0 * a.y) / (1.0 + r); }
+vec3 heaven(vec2 on) { vec2 a = on / ${n(SKIED)}; float r = dot(a, a); return vec3(2.0 * a.x, 1.0 - r, 2.0 * a.y) / (1.0 + r); }
 /** What cloud there is over the heart of a triangle, and not at one point of it. */
-vec4 cloudsOver(vec3 w) { vec3 x = normalize(vec3(-w.z, 1e-4, w.x)) * 0.009, y = cross(w, x); return 0.25 * (cloudsSeen(w + x + 0.4 * y) + cloudsSeen(w - x - 0.4 * y) + cloudsSeen(w + y - 0.4 * x) + cloudsSeen(w - y + 0.4 * x)); }
+vec4 cloudsOver(vec3 w) { vec3 x = normalize(vec3(-w.z, 1e-4, w.x)) * 0.009, y = cross(w, x); return 0.5 * (cloudsSeen(w + x + 0.4 * y) + cloudsSeen(w - x - 0.4 * y)); }
+/** The clouds: triangles of their own that lie before those of the sky, smaller, for a heap is told by its outline. \`p\`: its middle on their cloth. */
+vec4 cloudAt(vec2 p) { return cloudsOver(heaven((p - vec2(3.7, 11.1)) / ${n(CLOUDED)})); }
 /** How many times as far off as it is wide a way in the sky is from a sun or a moon. */
 float from(int i, vec3 w) { return max(distance(w, own.glowTo[i].xyz) / own.glowTo[i].w, 1.0); }
 #endif
@@ -601,16 +608,20 @@ void main() {
   int many = int(own.went.w); float part = 0.0; vec3 here = normalize(vWay);
   for (int i = 0; i < many; i++) part = max(part, smoothstep(7.5, 5.0, from(i, here)));
   // (and under a shut sky, which has no blue in it to be of large pieces)
-  part = max(part, smoothstep(0.1, 0.7, own.cloudDim.w)); every = vAir.w > 0.0; vec2 tone = cloth(part > 0.0, part); vec3 color = there(vShade, 0.5), w = heaven(mid, part > 0.5);
+  part = max(part, smoothstep(0.1, 0.7, own.cloudDim.w)); vec2 tone = cloth(part > 0.0, part); vec3 color = there(vShade, 0.5), w = heaven(part > 0.5 ? (mid - vec2(vU1.w, 0.0)) / vU1.x : mid);
   // (its edge is ragged: one triangle is open and the next is not)
   if (vGap.w > -3.0) { vec4 gap = there(vGap); color = mix(color, max(gap.rgb, vec3(0.0)), smoothstep(-0.35, 0.35, gap.w + 4.0 * (bare - 1.0))); }
   for (int i = 0; i < many; i++) { float r = from(i, w); color += own.glowOf[i].rgb * pow(r, -own.glowOf[i].w) * smoothstep(12.0, 3.0, r); }
   // (a triangle is cloud or sky, by what there is at its middle, and seldom half of either)
-  if (vAir.w > 0.0) { vec4 c = cloudsOver(w); if (other > 0.005) c = mix(c, cloudsOver(heaven(mid2, part > 0.5)), other); if (c.a > 0.004) { float a = mix(c.a, smoothstep(0.15, 0.85, c.a), 0.6) * smoothstep(0.75, 0.1, own.cloudDim.w); color = mix(color, c.rgb / c.a * vThrough + vAir.rgb, a); } }
+  color = told(color, tone);
+  if (vAir.w > 0.0) {
+    vec2 on = vAt.xy * ${n(CLOUDED)} + vec2(3.7, 11.1), p = middle(on), q; vec4 s = texture(facetCloth, on / WIDE, ${n(SHARP)}); float beside = beyond(on, heart(s.ba), p, q); vec4 c = beside < 0.995 ? cloudAt(on + p) : vec4(0.0); if (beside > 0.005) c = mix(c, cloudAt(on + q), beside);
+    if (c.a > 0.004) color = mix(color, told(c.rgb / c.a * vThrough + vAir.rgb, toneOf(s.rg, warmth(on + p))), mix(c.a, smoothstep(0.15, 0.85, c.a), 0.6) * smoothstep(0.75, 0.1, own.cloudDim.w));
+  }
 #else
-  vec2 tone = cloth(vV1.w > 0.004, vV1.w); vec3 color = there(vShade, 0.5);
+  vec3 color = told(there(vShade, 0.5), cloth(vV1.w > 0.004, vV1.w));
 #endif
-  color0 = flexOut(told(color, tone), 1.0);
+  color0 = flexOut(color, 1.0);
 #ifdef INK
   color1 = vec4(0.5, 0.5, 0.0, 1.0);
 #endif
