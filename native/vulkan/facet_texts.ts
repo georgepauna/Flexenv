@@ -10,6 +10,8 @@ import { CLOTHED as SKIED } from '../../src/facet/dome';
 import { CLOTH, HERE, PAINT } from '../../src/facet/shards';
 import { FOLD, RAGGED } from '../../src/mesh/tile';
 import { natureOf } from '../../src/paint/coats';
+import { RIMED_TO } from '../../src/three/air';
+import { MARKS_GLSL } from './marks';
 
 /** By how many halvings the cloth is looked at finer than pixels are: with less its edges are dull, and with more they crawl. (Not that of the ground: it stays where it is, so nothing hides what crawls.) */
 const SHARP = -0.5;
@@ -33,6 +35,7 @@ layout(std140, set = 1, binding = 0) uniform Own {
   vec4 glowTo[4], glowOf[4]; // where a sun or a moon stands, and how wide it is seen; the light of the sky round it, and by which power of how far off that is it grows less
   vec4 painted;   // how far, in kilometres along x and z, clouds and eye have gone since each of the two pictures of clouds was painted
   vec4 turns;     // how far the eye turns from one frame to the next: about which way, as long as the angle
+  vec4 fallen;    // how much frost there is, and how strongly the sun takes it away; 1 where something is pressed into the ground
 } own;
 /** Three to a surface: its colour, and 1 where it is of blades that water sinks between; the colour it varies towards; what the season makes of both. After these, those of plants and stones. */
 layout(std430, set = 1, binding = 1) readonly buffer Tints { vec4 tints[]; };
@@ -182,7 +185,14 @@ vec3 overcast(vec3 w) { vec4 gap; vec3 c = ceiling(w, gap); return mix(c, gap.rg
 /** The sky as it is that way, shut or not. */
 vec3 overhead(vec3 w) { float shut = smoothstep(0.1, 0.75, own.cloudDim.w); return shut <= 0.0 ? skyAlong(w) : shut >= 1.0 ? overcast(w) : mix(skyAlong(w), overcast(w), shut); }
 `;
-const ground = /* glsl */ `${HEAD}${OWN}${LIT}${LAIN}${SKY}
+/** What the ground is pressed by, from the same pictures as in the other looks. */
+const PRESSED = `layout(set = 1, binding = 7) uniform highp sampler2D uMarks; layout(set = 1, binding = 8) uniform highp sampler2DArray uPressed;\n${MARKS_GLSL}`;
+/** How much of the frost the sun has left on what faces so (`FROST_GLSL` of the other looks), and its colour. */
+const FROST = /* glsl */ `
+const vec3 RIMED = vec3(0.74, 0.80, 0.88);
+float frostLeft(vec3 way, vec3 at) { return own.fallen.x * (1.0 - smoothstep(0.22, 0.55, own.fallen.y * flexHills(at) * max(dot(way, flex.sunTo.xyz), 0.0))); }
+`;
+const ground = /* glsl */ `${HEAD}${OWN}${LIT}${LAIN}${SKY}${FROST}${PRESSED}
 layout(location = 0) in vec3 at; layout(location = 1) in vec3 to; layout(location = 2) in uvec4 grid; layout(location = 3) in vec4 ways; layout(location = 4) in uvec4 kind; layout(location = 5) in vec4 other;
 layout(location = 6) in vec4 lies; layout(location = 7) in vec4 nextLies; layout(location = 8) in vec4 lands; layout(location = 9) in vec4 nextLands;
 layout(location = 10) in vec4 tile; // where its corner is in plan, metres along a square, and which level that is
@@ -193,6 +203,8 @@ vec3 surface(uint k, float t) { k *= 3u; return mix(tints[k].rgb, tints[k + 1u].
 void main() {
   float t = gone(tile.xy + vec2(grid.xy) * tile.z);
   vec3 m = mix(at, to, t); m.xz += tile.xy;
+  // (a blade that something trod on is gone into the ground where it stood)
+  if (kind.w > 0u && own.fallen.z > 0.5) m = mix(m, to + vec3(tile.x, 0.0, tile.y), smoothstep(0.04, 0.3, pressedAt(to.xz + tile.xy)));
   gl_Position = flex.clip * vec4(m, 1.0);
   vec3 way = normalize(mix(facing(ways.xy), facing(ways.zw), t));
   vec3 color = mix(surface(kind.x, other.x), 0.5 * (surface(kind.y, other.y) + surface(kind.z, other.y)), t);
@@ -202,13 +214,20 @@ void main() {
   color *= mix(vec3(1.0), mix(vec3(0.76, 0.86, 1.02), vec3(1.24, 1.14, 0.98), smoothstep(0.22, 0.78, some)), blades);
   // wet earth is dark; and where water stands it is as bright as the sky it looks up to
   float wet = clamp(max(flex.lying.z * roof, l.w), 0.0, 1.0); color *= 1.0 - 0.4 * wet * (1.0 - 0.5 * blades);
+  // (in a print there is the ground as it is under what fell on it)
+  vec3 under = color; float room = 0.012;
   // snow lies on what is level
   float white = smoothstep(0.45, 0.7, min(color.r, min(color.g, color.b)));
+  if (own.fallen.x > 0.0) {
+    // hard frost: on every blade, and of the rest on what grows more than on earth, a patch at a time
+    float s = frostLeft(way, m) * (kind.w > 0u ? 1.0 : smoothstep(0.2, 0.6, way.y)) * min(1.0, l.y * ${n(FOLD * 1.2)}); s *= kind.w > 0u ? 0.6 : mix(0.3, 0.52, blades) * (0.4 + 1.1 * uneven(m.xz * 0.45));
+    color = mix(color, RIMED, min(s, 0.85)), under *= 1.0 - 0.2 * s;
+  }
   if (flex.lying.x > 0.0) {
     float on = flex.lying.y < -5e5 ? 1.0 : smoothstep(-45.0, 110.0, m.y - flex.lying.y + (l.x - 0.5) * ${n(2 * RAGGED)}), deep = flex.lying.x * on * smoothstep(0.6, 0.8, way.y) * l.y * ${n(FOLD)}, lie = smoothstep(0.012, 0.05, deep);
-    color = mix(color, vec3(0.80, 0.86, 0.94), lie), white = max(white, lie);
+    color = mix(color, vec3(0.80, 0.86, 0.94), lie), white = max(white, lie); under = mix(under, vec3(0.74, 0.80, 0.88), smoothstep(0.012, 0.05, deep * 0.45)), room = max(room, 0.85 * deep);
   }
-  color *= 1.0 - 0.22 * white;
+  color *= 1.0 - 0.22 * white, under *= 1.0 - 0.22 * white;
   // (far off and seen flat, all that goes up and down in it is drawn together into bars: there it is one field, in a few broad tones. Near by it lies as it lies, from wherever one looks)
   vec3 look = normalize(m - flex.eye.xyz), lying = way; float flat_ = (1.0 - smoothstep(0.05, 0.24, abs(dot(way, look)))) * smoothstep(25.0, 90.0, distance(m, flex.eye.xyz));
   way = normalize(mix(way, vec3(0.0, 1.0, 0.0), 0.75 * flat_ * smoothstep(0.85, 0.97, way.y)));
@@ -227,6 +246,7 @@ void main() {
   // (a blade of grass stands across what the cloth is laid along: it is a triangle as it is)
   vAt = vec4(m, stands ? 0.0 : 1.0); if (stands) vPlace += flex.sunTo.xyz * 0.12;
   lain(m - flex.eye.xyz, lying, passes(m));
+  vU1 = vec4(clamp(under / max(color, vec3(0.01)), 0.0, 4.0), 0.0), vV1 = vec4(room, 0.0, 0.0, 0.0); // (what a print asks for, for the cloth of the ground has no use of the two)
 }`;
 /** What stands on the ground: a mesh, and where it stands. */
 const MOVED = /* glsl */ `
@@ -268,11 +288,13 @@ vec3 placed() {
 const YEAR = /* glsl */ `
 vec3 yearOf() { float y = own.more.z - 0.5 + (how.w - 0.5) * 0.26; y -= floor(y * 0.25) * 4.0; return vec3(floor(y), mod(floor(y) + 1.0, 4.0), fract(y)); }
 `;
-const thing = /* glsl */ `${HEAD}${OWN}${LIT}${MOVED}${YEAR}
+const thing = /* glsl */ `${HEAD}${OWN}${LIT}${MOVED}${YEAR}${FROST}${PRESSED}
 layout(location = 3) in vec4 faces; layout(location = 4) in vec4 tint;
 layout(location = 9) flat out float vLeft;
 void main() {
   vec3 m = placed(), way = turned(faces.xyz);
+  // (grass that something trod on lies flat)
+  if (own.fallen.z > 0.5 && about.y < 0.0) m.y = foot.y + (m.y - foot.y) * (1.0 - 0.92 * smoothstep(0.04, 0.3, pressedAt(foot.xz)));
   gl_Position = flex.clip * vec4(m, 1.0);
   int k = (int(about.w) + int(tint.w * 255.0 + 0.5)) * 5; vec4 what = paints[k + 4]; float one = sway.w;
   vec3 y = yearOf(); vec4 a = paints[k + int(y.x)], b = paints[k + int(y.y)];
@@ -290,6 +312,7 @@ void main() {
   }
   if (about.y > 0.0) color = mix(color, vec3(0.09, 0.115, 0.027) * (0.7 + 0.6 * one), smoothstep(0.45, 0.6, way.y * 0.6 + about.y * 0.45 + (one - 0.5) * 0.3) * min(1.0, about.y * 1.6));
   float wet = flex.lying.z; color *= 1.0 - (leaf ? 0.12 : 0.35) * wet;
+  if (own.fallen.x > 0.0) color = mix(color, RIMED, frostLeft(vec3(0.0, 1.0, 0.0), foot.xyz) * clamp(${RIMED_TO('m.y - foot.y')}, 0.0, 1.0) * min(0.8, 0.08 + 0.4 * smoothstep(-0.1, 0.8, way.y) + (about.y < 0.0 ? 0.45 * clamp(at.y / max(fract(about.w) * 128.0, 0.05), 0.0, 1.0) : 0.0)) * (0.7 + 0.5 * one));
   if (flex.lying.x > 0.0) {
     float on = flex.lying.y < -5e5 ? 1.0 : smoothstep(-45.0, 110.0, m.y - flex.lying.y), deep = flex.lying.x * on * smoothstep(leaf ? 0.25 : 0.35, leaf ? 0.7 : 0.75, way.y) * 3.0;
     float lie = smoothstep(0.012, 0.07, deep + (one - 0.5) * 0.06 * min(1.0, deep * 20.0)); color = mix(color, vec3(0.80, 0.86, 0.94) * (0.93 + 0.12 * one), lie), tip *= 1.0 - smoothstep(0.0, 0.02, flex.lying.x * on);
@@ -429,6 +452,9 @@ const solid = /* glsl */ `${HEAD}#ifdef FLEX_FRAGMENT
 const float SMALL = ${n(SMALL)}, NEAR = ${n(NEAR)};
 #endif
 ${CLOTHED}
+#ifdef MARKED
+${PRESSED}
+#endif
 layout(location = 5) in vec4 vShade; layout(location = 6) in vec4 vSun; layout(location = 7) in vec3 vWay; layout(location = 8) in vec3 vPlace; layout(location = 11) in vec3 vNear;
 layout(location = 0) out vec4 color0;
 #ifdef INK
@@ -454,8 +480,16 @@ void main() {
   if (leaf && dot(way, face) < 0.0) way = reflect(way, face);
   float off = tone.y * (leaf ? 1.0 : 0.3);
   vec3 n = normalize(mix(way, face, vShade.w < 0.0 ? 0.4 : vShade.w)), color = there(vShade.rgb, 0.5) * (1.0 + 0.8 * off + 0.5 * dot(n - way, normalize(vec3(flex.sunTo.x, 0.6, flex.sunTo.z) + 1e-4)));
+#ifdef MARKED
+  Mark mark = Mark(0.0, 0.0, 0.0, vec3(0.0)); if (vAt.w > 0.5) mark = markedAt(vPlace, way, normalize(flex.eye.xyz - vPlace), flex.sunTo.xyz, vV1.x, dFdx(vPlace.xz), dFdy(vPlace.xz));
+  vec3 level_ = n, trod = mix(vec3(1.0), vU1.rgb, smoothstep(0.1, 0.35, mark.deep)); n = normalize(n + mark.way);
+  color *= trod * (1.0 + 0.5 * dot(n - level_, normalize(vec3(flex.sunTo.x, 0.6, flex.sunTo.z) + 1e-4))) * (1.0 - max(mark.deep, 0.0) * (0.4 * smoothstep(0.0, 0.06, mark.most) + 0.15 * smoothstep(0.06, 0.2, mark.most)));
+#endif
   float l = dot(n, flex.sunTo.xyz) + off, lit = vSun.w > 1.0 ? vSun.w - 1.0 + 0.16 * max(l, 0.0) : max(l, 0.0) + vSun.w * max(-l, 0.0);
   vec3 sun = there(vSun.rgb, 0.5) * lit;
+#ifdef MARKED
+  sun *= trod * (1.0 - mark.pit);
+#endif
   if (sun.r + sun.g + sun.b > 1e-5) {
     vec3 from = vPlace + flex.sunTo.xyz * (max(-1.0 - vShade.w, 0.0) + 0.01 + 0.004 / gl_FragCoord.w), x = dFdx(vPlace), y = dFdy(vPlace); if (l < 0.0) n = -n;
     // (a triangle is in the sun or it is not, by its middle)
@@ -751,6 +785,6 @@ void main() { color0 = flexOut(vVeil.rgb, vVeil.a); }`;
 
 export interface Facet { name: string; stage: 'vert' | 'frag'; text: string; defines?: string[] }
 const both = (name: string, text: string, ...more: string[]): Facet[] => [{ name: `${name}_frag`, stage: 'frag', text, defines: more }, { name: `${name}_ink_frag`, stage: 'frag', text, defines: ['INK', ...more] }];
-export const FACETS: Facet[] = [{ name: 'ground_vert', stage: 'vert', text: ground }, ...both('land', solid, 'GROUND'), ...both('solid', solid), { name: 'thing_vert', stage: 'vert', text: thing }, ...both('thin', solid, 'FALLS'), { name: 'cast_vert', stage: 'vert', text: cast }, { name: 'cast_frag', stage: 'frag', text: thin }, { name: 'sky_vert', stage: 'vert', text: sky }, { name: 'tumble_vert', stage: 'vert', text: tumble }, { name: 'water_vert', stage: 'vert', text: water }, { name: 'veil_vert', stage: 'vert', text: veil }, { name: 'fall_vert', stage: 'vert', text: fall }, { name: 'veil_frag', stage: 'frag', text: veiled }, ...both('plain', plain), ...both('wet', wet), ...both('air', plain, 'AIR')];
+export const FACETS: Facet[] = [{ name: 'ground_vert', stage: 'vert', text: ground }, ...both('land', solid, 'GROUND'), ...both('trod', solid, 'GROUND', 'MARKED'), ...both('solid', solid), { name: 'thing_vert', stage: 'vert', text: thing }, ...both('thin', solid, 'FALLS'), { name: 'cast_vert', stage: 'vert', text: cast }, { name: 'cast_frag', stage: 'frag', text: thin }, { name: 'sky_vert', stage: 'vert', text: sky }, { name: 'tumble_vert', stage: 'vert', text: tumble }, { name: 'water_vert', stage: 'vert', text: water }, { name: 'veil_vert', stage: 'vert', text: veil }, { name: 'fall_vert', stage: 'vert', text: fall }, { name: 'veil_frag', stage: 'frag', text: veiled }, ...both('plain', plain), ...both('wet', wet), ...both('air', plain, 'AIR')];
 /** By what the compiled shaders are known to be made of this text (`tests/shaders.test.ts`): it is written into their header. */
 export const facetsOf = (): string => hash(0, JSON.stringify([FACETS, readFileSync(new URL('./flex/flex_frame.glsl', import.meta.url), 'utf8')]).replaceAll('\\r\\n', '\\n')).toString(16);

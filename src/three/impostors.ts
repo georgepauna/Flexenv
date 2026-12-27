@@ -7,7 +7,7 @@ import type { Layer } from '../model';
 import * as paint from '../paint/things';
 import { PLOT, type Strewn } from '../scatter';
 import { GUST_GLSL } from '../sky';
-import { dress } from './air';
+import { dress, RIMED_TO } from './air';
 import { before, DRAWN, type Part, type Shelf, type Sight, type Sort } from './batches';
 import { BOLE_GLSL, pictured } from './materials';
 import { NOISE_GLSL } from './shaders';
@@ -216,7 +216,7 @@ export class Pictures {
         Object.assign(s.uniforms, uniforms);
         s.vertexShader = before(before(before(s.vertexShader, 'void main() {', `uniform vec3 uFarSun; uniform float uRun; uniform vec4 uWind;\n${GUST_GLSL}\n${VERTEX_PARS}\n${TONE_GLSL}${CROWD_GLSL}\n${TONED}`), '#include <project_vertex>', `${CARD_GLSL('uFarEye - (modelMatrix * vec4(seat, 1.0)).xyz', 'smoothstep(reach.x, reach.y, away)')}
 ${STANDS_SO}`), '#include <shadowmap_vertex>', `
-${BEFORE_CARD('(modelMatrix * vec4(seat, 1.0)).xyz', '1.0')}`).replace('#include <logdepthbuf_vertex>', 'vWho = fract(dot(floor(spot.xz * 8.0 + 0.5), vec2(0.0754877, 0.0438290)));\n#include <logdepthbuf_vertex>');
+${BEFORE_CARD('(modelMatrix * vec4(seat, 1.0)).xyz', '1.0')}`).replace('#include <logdepthbuf_vertex>', `vWho = fract(dot(floor(spot.xz * 8.0 + 0.5), vec2(0.0754877, 0.0438290))); vSeen.z = ${RIMED_TO('vPlace.y - (modelMatrix * vec4(seat, 1.0)).y')};\n#include <logdepthbuf_vertex>`);
         s.fragmentShader = before(before(before(s.fragmentShader, 'void main() {', `${WAYS_SEEN_GLSL}\nuniform vec2 uFarSoft; ${TONED}${TWIGS_GLSL}`), '#include <map_fragment>', `${SEEN_SO}${this.shown ? '\ndiffuseColor.rgb = vec3(0.05, 0.25, 0.9);' : ''}`), '#include <normal_fragment_maps>', `${FACES_SO}
 if (uSnow.x > 0.0) ownSnow = onTwigs(normal, vPlace, vSpot, vBare.x);`);
         // (no light comes through a bole)

@@ -20,9 +20,9 @@ struct StateLike {
   Opt<Blows> wind;
   Opt<double> run;
   Opt<V2> drift;
-  Opt<double> tide, flood, snow, wet, ice;
+  Opt<double> tide, flood, snow, wet, ice, frost;
 };
-FIELDS(StateLike, time, day, hour, weather, wind, run, drift, tide, flood, snow, wet, ice)
+FIELDS(StateLike, time, day, hour, weather, wind, run, drift, tide, flood, snow, wet, ice, frost)
 State stateOf(const Model& model, const StateLike& from = {});
 /** A state settled: all a frame needs. */
 Now now(const Model& model, const State& s);

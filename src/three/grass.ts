@@ -34,7 +34,7 @@ export const TUFT_GLSL = (grass: boolean | string): { corners: string; points: s
     points: /* glsl */ `
 {
   // (dark between tall blades near by, where one can see between them; short grass is little more than the nap of the ground it stands on)
-  float own = smoothstep(0.0, ${pick('0.62', '0.35')}, vUp) * (1.0 - ${pick('0.72', '0.25')} * vGround.w) * (0.4 + 0.6 * uTall.y); diffuseColor.rgb = mix(pigmentOf(vGround.rgb) * mix(1.0 - 0.18 * uTall.y, 1.0, vGround.w), diffuseColor.rgb, max(own, snowed));
+  float own = smoothstep(0.0, ${pick('0.62', '0.35')}, vUp) * (1.0 - ${pick('0.72', '0.25')} * vGround.w) * (0.4 + 0.6 * uTall.y); float white = RIME; vec3 root = pigmentOf(vGround.rgb); if (white > 0.0) root = mix(root, RIMED, white * 0.4); diffuseColor.rgb = mix(root * mix(1.0 - 0.18 * uTall.y, 1.0, vGround.w), diffuseColor.rgb, max(own, snowed)); if (white > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, RIMED, white * 0.55 * smoothstep(0.45, 1.0, vUp) * (1.0 - vGround.w));
 }`,
   };
 };

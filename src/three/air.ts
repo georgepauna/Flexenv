@@ -5,12 +5,12 @@ import * as THREE from 'three';
 import type { Look } from '../look';
 import type { Land } from '../land';
 import type { Paint } from '../mesh/types';
-import { lookTold, shadeTold } from '../paint/light';
+import { frostTold, lookTold, shadeTold } from '../paint/light';
 import { hash } from '../rng';
 import { GUST_LOOP, type Now } from '../sky';
 import { HILLS_GLSL, SHADOWS_GLSL } from './light';
 import { RIPPLE_GLSL } from './swell';
-import { AIR_GLSL, CLOCK, CLOUDY_GLSL, FACING_GLSL, LOOK_GLSL, NOISE_GLSL, SNOW_GLSL, TREADS, WIND_GLSL } from './shaders';
+import { AIR_GLSL, CLOCK, CLOUDY_GLSL, FACING_GLSL, FROST_GLSL, LOOK_GLSL, NOISE_GLSL, SNOW_GLSL, TREADS, WIND_GLSL } from './shaders';
 
 export { AIR_GLSL, CLOCK, TREADS } from './shaders';
 
@@ -19,7 +19,7 @@ export { AIR_GLSL, CLOCK, TREADS } from './shaders';
  * `uTime` s, less whole `CLOCK`s; `uWind` (the way it blows to in x and z, m/s, gusts) and `uRun` (metres of air gone by, less whole `GUST_LOOP`s): what
  * `GUST_GLSL` takes; `uSunTo`, `uSun`, `uAbove`, `uBelow`: the way to the main light, its light, the sky's from above and the ground's from below;
  * `uStands` (`STANDS_GLSL`); `uFogColor`, `uFogGlow`, `uFog` (dense, thins), `uFogFloor` (the height it is told at); `uUnder` (how thick water is, a metre; its level where the eye is; 1 when the eye is under it),
- * `uUnderColor`, `uUnderFades`; `uYear` 0 to 4; `uSnow` (metres, its line) and `uSeed` (what its edge is ragged by); `uWet` (wet, pools);
+ * `uUnderColor`, `uUnderFades`; `uYear` 0 to 4; `uSnow` (metres, its line) and `uSeed` (what its edge is ragged by); `uWet` (wet, pools); `uFrost` (how much, how strongly the sun takes it away);
  * `uTread` (up to `TREADS` places grass is trodden: x, z, radius, how hard); `uExpose`; `uHills` (`HILLS_GLSL`); `uRipple` (`RIPPLE_GLSL`) and `uNet`, 1 where the materials are to lay the net of light on what lies under water; and the look's `uShade`, `uShadowTint`, `uGrade`, `uPoster`, `uMore`, `uLine`.
  */
 export interface Air {
@@ -40,7 +40,7 @@ export function makeAir(): Air {
   let look: Look | undefined;
   const u: Record<string, THREE.IUniform> = {
     uTime: { value: 0 }, uWind: { value: new THREE.Vector4(1, 0, 0, 0) }, uRun: { value: 0 }, uAbove: { value: v() }, uBelow: { value: v() },
-    uUnder: { value: v() }, uUnderColor: { value: v() }, uUnderFades: { value: v() }, uYear: { value: 1.5 }, uSnow: { value: new THREE.Vector2() }, uSeed: { value: hash(0, 'snowline') }, uWet: { value: new THREE.Vector2() }, uPoster: { value: 0 },
+    uUnder: { value: v() }, uUnderColor: { value: v() }, uUnderFades: { value: v() }, uYear: { value: 1.5 }, uSnow: { value: new THREE.Vector2() }, uSeed: { value: hash(0, 'snowline') }, uWet: { value: new THREE.Vector2() }, uFrost: { value: new THREE.Vector2() }, uPoster: { value: 0 },
     uTread: { value: Array.from({ length: TREADS }, () => new THREE.Vector4()) }, uSunTo: { value: new THREE.Vector3(0, 1, 0) }, uStands: { value: v() }, uSun: { value: v() }, uExpose: { value: 1 },
     uFogColor: { value: v() }, uFogGlow: { value: v() }, uFogHue: { value: new THREE.Vector3(1, 1, 1) }, uFog: { value: new THREE.Vector2(0, 0.001) }, uFogFloor: { value: 0 },
     // shade: 0 real, 1 soft, 2 cel; bands; edge; hatch
@@ -66,7 +66,7 @@ export function makeAir(): Air {
       u.uWind.value.set(w.to[0], w.to[1], w.speed, w.gusts), (u.uRun.value = w.run - Math.floor(w.run / GUST_LOOP) * GUST_LOOP);
       u.uAbove.value.set(...d.above), u.uBelow.value.set(...d.below), (u.uExpose.value = d.expose), u.uLine.value.copy(line).divideScalar(d.expose);
       u.uUnder.value.set(d.under.dense, under ?? 0, under === null ? 0 : 1), u.uUnderColor.value.set(...d.under.color), u.uUnderFades.value.set(...d.under.fades);
-      (u.uYear.value = y.year), u.uSnow.value.set(y.snow, y.line), u.uWet.value.set(y.wet, y.pools);
+      (u.uYear.value = y.year), u.uSnow.value.set(y.snow, y.line), u.uWet.value.set(y.wet, y.pools), u.uFrost.value.fromArray(frostTold(n));
       u.uSunTo.value.set(...d.to), u.uSun.value.set(...d.sun);
       if (look) [u.uShadowTint.value.w, u.uMore.value.x] = shadeTold(look, n, u.uFogFloor.value);
       u.uFogColor.value.set(...d.fog.color), u.uFogGlow.value.set(...d.glow), u.uFogHue.value.set(...d.fog.hue), u.uFog.value.set(d.fog.dense, d.fog.thins);
@@ -189,7 +189,7 @@ ${o.turns ? 'float yearAt = uYear - 0.5 + (vState.x - 0.5) * 0.26; yearAt -= flo
 ${moves ? `{ vec3 by = vec3(0.0); float high = max(placeAt.y - footAt.y, 0.0);
 ${o.sway ? 'by += blown(placeAt.xyz, sway, sizeAt, high);' : ''}${o.tread ? 'by += trodden(footAt, high);' : ''}
 placeAt.xyz += by; mvPosition.xyz += mat3(viewMatrix) * by; gl_Position = projectionMatrix * mvPosition; }` : ''}
-vPlace = placeAt.xyz;${lit ? ' vWho = whoAt; vSeen = vec4(1.0 / max(projectionMatrix[1][1], 1e-4), cloudy(placeAt.xyz, uSunTo), 0.0, 0.0);' : ''}
+vPlace = placeAt.xyz;${lit ? ` vWho = whoAt; vSeen = vec4(1.0 / max(projectionMatrix[1][1], 1e-4), cloudy(placeAt.xyz, uSunTo), ${o.many ? RIMED_TO('placeAt.y - footAt.y') : '0.0'}, 0.0);` : ''}
 ${o.many ? 'if (abs(state.y) < 0.004) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);' : ''}`;
   v = v.includes('#include <project_vertex>') ? v.replace('#include <project_vertex>', () => `#include <project_vertex>${own}`)
     : v.replace('#include <logdepthbuf_vertex>', `vPlace = (inverse(viewMatrix) * mvPosition).xyz; vState = vec4(0.0, 1.0, 0.0, 0.0); vSpot = vPlace; vYear = vec2(0.0);${lit ? ' vWho = 0.0; vSeen = vec4(1.0 / max(projectionMatrix[1][1], 1e-4), 1.0, 0.0, 0.0);' : ''}\n#include <logdepthbuf_vertex>`);
@@ -261,10 +261,11 @@ export function dress<M extends THREE.Material>(m: M, air: Air, o: Dress = {}): 
     const model = Object.keys(LIT).find((k) => f.includes(`#include <lights_${k}_pars_fragment>`));
     f = f.replace('#include <common>', () => `#include <common>
 layout(location = 1) out highp vec4 ownLines;
-${AIR_GLSL}${SNOW_GLSL}${LOOK_GLSL}${FACING_GLSL}${model ? HILLS_GLSL + RIPPLE_GLSL : ''}
+${AIR_GLSL}${SNOW_GLSL}${LOOK_GLSL}${FACING_GLSL}${model ? HILLS_GLSL + RIPPLE_GLSL + FROST_GLSL : ''}
 uniform vec4 uOwn, uVaries; uniform vec3 uThrough; uniform float uOwnWet, uOpaque, uYear, uNet; uniform vec2 uWet;
 float lampShade = 1.0, lampNear = 0.0, litAll = 0.0, ownBrush = 0.0, ownSnow = -1.0, comes = 0.0; vec3 skyFace, plainFace;
-#define vCloudy vSeen.y`);
+#define vCloudy vSeen.y
+#define RIME (vSeen.z > 0.0 && uFrost.x > 0.0 ? min(vSeen.z, 1.0) * frostLeft(vec3(0.0, 1.0, 0.0), hillsLit(vPlace)) : 0.0)`);
     if (o.both) f = f.replace('#include <normal_fragment_begin>', () => THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', '').replace(/tbn(2?)\[([01])\] \*= faceDirection;/g, ''));
     if (model) {
       f = f.replace(`#include <lights_${model}_pars_fragment>`, () => `#include <lights_${model}_pars_fragment>${litOf(LIT[model])}`).replace('#include <lights_fragment_begin>', lamps).replace('#include <shadowmap_pars_fragment>', SHADOWS_GLSL);
@@ -286,6 +287,8 @@ ${END_GLSL}
   return m;
 }
 /** What the year, the rain and the snow do to its colour, before any light falls on it. */
+/** How much of the frost there is so many metres over the foot of what stands on the land, before it is held to 0 and 1: trees have it about their feet only. */
+export const RIMED_TO = (high: string): string => `1.4 - 0.8 * (${high})`;
 export const laid = (o: Pick<Dress, 'turns'>): string => /* glsl */ `
 vec3 upView = viewMatrix[1].xyz; float upward = dot(normal, upView); plainFace = nonPerturbedNormal;
 diffuseColor.rgb *= mix(vec3(1.0), uVaries.rgb, vState.x * uVaries.w);
@@ -298,6 +301,15 @@ if (uWet.x > 0.0 && uOwnWet > 0.0) {
   diffuseColor.rgb *= mix(vec3(1.0), vec3(0.56, 0.57, 0.6), w * smoothstep(0.2, 0.9, roughnessFactor)); roughnessFactor = mix(roughnessFactor, min(roughnessFactor, 0.28), w * 0.85);
 #else
   diffuseColor.rgb *= 1.0 - 0.42 * w;
+#endif
+}
+float rimed = RIME;
+if (rimed > 0.0) {
+  // (frost is white on what looks up to the sky, and on the edges of a blade, where its picture ends)
+  rimed *= min(0.8, 0.06 + 0.34 * smoothstep(-0.1, 0.8, upward) + 0.5 * (1.0 - smoothstep(0.5, 0.95, diffuseColor.a)));
+  diffuseColor.rgb = mix(diffuseColor.rgb, RIMED, rimed);
+#ifdef STANDARD
+  roughnessFactor = mix(roughnessFactor, 0.8, rimed);
 #endif
 }
 float snowed = ownSnow;

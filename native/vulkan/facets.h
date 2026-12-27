@@ -21,6 +21,7 @@ class Facets {
   void draw(VkCommandBuffer cmd);
   void waters(VkCommandBuffer cmd);
   void falls(VkCommandBuffer cmd);
+  Marks& marks();
 
   double place = 0;
   /** The land as this thread has it, once it is made. */

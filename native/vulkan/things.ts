@@ -2,13 +2,14 @@
 // once, in `src/three`; here is what three.js does for them there, for a renderer that has a buffer of short numbers to a corner and one to a thing.
 import { GUST_GLSL } from '../../src/sky';
 import { PLAIN } from '../../src/surface';
-import { END_GLSL, IN_SHADE, laid, NET_GLSL, TURNED, TURNS_GLSL } from '../../src/three/air';
+import { END_GLSL, IN_SHADE, laid, RIMED_TO, NET_GLSL, TURNED, TURNS_GLSL } from '../../src/three/air';
 import { TUFT_GLSL } from '../../src/three/grass';
 import { CARD_GLSL, CROWD_GLSL, FACES_SO, SEEN_SO, SENT, SHADE_SO, STANDS_SO, TONE_GLSL, TONED, TWIGS_GLSL, WAYS_GLSL, WAYS_SEEN_GLSL } from '../../src/three/impostors';
 import { BOX_MAP, FLAT_MAP, KINDS, LEANT } from '../../src/three/materials';
 import { MOSS_GLSL } from '../../src/three/plants';
-import { LOOK_GLSL, NOISE_GLSL, SNOW_GLSL, WIND_GLSL } from '../../src/three/shaders';
+import { FROST_GLSL, LOOK_GLSL, NOISE_GLSL, SNOW_GLSL, WIND_GLSL } from '../../src/three/shaders';
 import { RIPPLE_GLSL } from '../../src/three/swell';
+import { MARKS_GLSL } from './marks';
 import { COLOR, DULL, FRAGMENT, FRAME, INK, instead, LAMPS_NEAR, SHARED_AIR, SHARED_HILLS, VERTEX } from './heads';
 
 /** Kinds of plant that can have pictures at a time, and the rows of numbers that tell each. */
@@ -50,11 +51,15 @@ const SPOTS = 'patch3(spot * 0.9) * 0.6 + patch3(spot * 3.7) * 0.4', TURNS_HERE 
 /** (the air between is told by the corners, as on the ground) */
 const AIR_THERE = 'vec3 none = flexAir(vec3(0.0), vPlace); vThrough = flexAir(vec3(1.0), vPlace) - none; vAir = vec4(none, flexHaze);';
 
+/** (grass that something trod on lies flat for as long as the print is there) */
+const TUFTS = instead(TUFT_GLSL('uKnown.w > 0.5').corners, ['vUp = clamp(', 'if (cWinter && uMarked > 0.0) grown *= 1.0 - (uSnow.x > 0.02 ? 1.0 : 0.92) * smoothstep(0.04, 0.3, pressedAt(foot.xz)); vUp = clamp(']);
+/** How much frost is on it at a corner. */
+const rimes = (foot: string, at: string, up: string): string => `cWinter && uFrost.x > 0.0 ? (${RIMED_TO(`${at}.y - ${foot}.y`)}) * frostLeft(${up}, flexHills(${foot})) : 0.0`;
 /**
  * A shape. `SHADE`: into a shadow map; `TUFT`: grass and flowers, which lie on the card as they grow, and choose their level and their variant here.
  * `vMore`: how much of the sun the clouds leave; how far towards the sun its shadow is looked for; whether this corner is painted with wood; how dark it is among others.
  */
-const shapeVertex = `invariant gl_Position;\n${VERTEX}${WIND_NOW}${NOISE_GLSL}${SNOW_GLSL}${WIND_GLSL}${CROWD_GLSL}${LAID}
+const shapeVertex = `invariant gl_Position;\n${VERTEX}${WIND_NOW}${NOISE_GLSL}${SNOW_GLSL}${FROST_GLSL}${WIND_GLSL}${CROWD_GLSL}${LAID}
 uniform float uYear; uniform vec3 uFarShade;
 attribute vec3 position; attribute vec4 bend; attribute vec2 facing, uv; attribute vec4 tone; attribute vec3 foot; attribute vec2 turn, lean;
 varying vec3 vPlace, vSpot, vFacing; varying vec3 vYear; varying vec4 vState; varying vec3 vBole; varying mediump vec3 vColor, vThrough; varying mediump vec4 vAir; varying vec4 vMore; varying float vSnowy; flat varying float vWho;
@@ -65,6 +70,8 @@ varying vec2 vMapUv;
 #endif
 #ifdef TUFT
 attribute vec4 soil, goes; attribute vec2 wide; uniform float uTuftMost; uniform vec3 uTurned; varying vec4 vGround; varying float vUp;
+uniform float uMarked; uniform highp sampler2D uMarks; uniform highp sampler2DArray uPressed;
+${MARKS_GLSL}
 #else
 attribute vec4 is, by;
 #endif
@@ -78,7 +85,7 @@ void main() {
   float there = uStep.z < 0.5 ? (abs(goes.y * 255.0 - uStep.w) < 0.5 ? (near < 1.0 ? -near : 1.0) : 0.0) : uStep.z < 1.5 ? (near > 0.0 ? 1.0 - near : last > 0.0 ? last - 1.0 : 1.0) : last;
   vec4 state = vec4(soil.a, there, 0.0, 0.0), stretch = vec4(wide.x * uStep.x, wide.y * uStep.y, wide.x * uStep.x, uTall.x);
   if (away >= uTuftMost) state.y = 0.0;
-  { float u = away / uTuftMost, size = wide.y, by = goes.x; vec3 soil = soil.rgb;${TUFT_GLSL('uKnown.w > 0.5').corners} }
+  { float u = away / uTuftMost, size = wide.y, by = goes.x; vec3 soil = soil.rgb;${TUFTS} }
 #else
   vec4 state = is, stretch = by;
   // (what is low is under the snow, and rises out of it by as much as it is higher)
@@ -101,7 +108,7 @@ void main() {
 #else
   vOwn = position * stretch.y + foot.zxy * vec3(0.73, 0.0, 0.73); vOwnFace = unfolded(facing);
 #endif
-  float up = clamp(high / max(stretch.w, 0.1), 0.0, 1.0); vBole = vec3(up, length(position.xz) * stretch.x / max(stretch.y, 1e-3), 0.0);
+  float up = clamp(high / max(stretch.w, 0.1), 0.0, 1.0); vBole = vec3(up, length(position.xz) * stretch.x / max(stretch.y, 1e-3), ${rimes('foot', 'place', 'normalize(vec3(lean.x, 1.0, lean.y))')});
   vMore = vec4(flexClouds(place), uKnown.z * smoothstep(uFarShade.x * 0.8, uFarShade.x, away) * (1.2 - dot(place - foot - vec3(0.0, stretch.w * 0.5, 0.0), flex.sunTo.xyz)), distance(uv, vec2(${PLAIN.join(', ')})) < 0.003 ? 1.0 : 0.0, uBole.w > 0.0 ? crowded(up * uBole.w, state.z, away) : 1.0);
   ${SNOWS}
   ${AIR_THERE}
@@ -116,7 +123,7 @@ const layered = (text: string, map: string, detail: string): string => text.repl
 /** What the look, the year, the rain and the snow do to a colour; and of wood that is of one paint with its leaves nothing that is theirs. */
 const LAID_ON = instead(laid({ turns: [null, null, null, null] }), [TURNED, `if (uThroughOf.w > 0.5) ${TURNED}`], ['diffuseColor.rgb *= mix(vec3(1.0), uVaries.rgb,', 'if (!bole) diffuseColor.rgb *= mix(vec3(1.0), uVaries.rgb,'], ['diffuseColor.rgb = pigmentOf(diffuseColor.rgb);', 'if (cMixed) diffuseColor.rgb = pigmentOf(diffuseColor.rgb);'])
   .replace(/if \(uShade\.x > 1\.5\) \{[^\n]*\n/, '\n').replace(/if \(uShade\.x > 0\.5 && ownBrush[^\n]*\n/, '');
-const HEAD = `${FRAGMENT}#define STANDARD\n#define diffuse uTintOf.rgb\n#define uMean uMeanOf.rgb\n#define alphaTest 0.4\n${NOISE_GLSL}${SNOWY}${SHARED_AIR}${SHARED_HILLS}${LOOK_GLSL}${RIPPLE_GLSL}
+const HEAD = `${FRAGMENT}#define STANDARD\n#define diffuse uTintOf.rgb\n#define uMean uMeanOf.rgb\n#define alphaTest 0.4\n#define RIME (cWinter ? clamp(RIMES, 0.0, uFrost.x) : 0.0)\n${NOISE_GLSL}${SNOWY}${SHARED_AIR}${SHARED_HILLS}${LOOK_GLSL}${FROST_GLSL}${RIPPLE_GLSL}
 uniform float uNet;
 ${NET_GLSL}${DULL}
 float litAll = 0.0, ownBrush = 0.0, ownSnow = -1.0, comes = 0.0; vec3 skyFace, plainFace;
@@ -164,7 +171,7 @@ const YEAR_ON = /* glsl */ `
   if (uThroughOf.w > 0.5) { turned = turnedAt(vYear.xy, vSpot, turnA, turnB); if (bole) turnA.rgb = turnB.rgb = diffuse; }`;
 const TWIG = 'uBole.z > 0.5 && uThroughOf.w > 0.5 && !bole && dice3(floor(vSpot * 5.0)) < 0.5 * bareAt(vYear.x, vYear.y)';
 /** `CARD`: leaves drawn on it are cut out; `BOXED`: a picture lies on it from three sides, as on rock; else one lies along it, as bark does, if it has any (`cLaid`). `CUT`: only the depth of leaves, cut out; `SHUT`: their colour where that has been told. `HOLES`: some of it may be left out; `TUFT`: grass. */
-const shapeFragment = `${COLOR}${KNOWN}${HEAD}varying vec3 vYear;
+const shapeFragment = `#define RIMES vBole.z\n${COLOR}${KNOWN}${HEAD}varying vec3 vYear;
 ${TURNS_HERE}${TWIGS_GLSL}
 varying vec3 vPlace, vSpot, vFacing; varying vec4 vState; varying vec3 vBole; varying mediump vec3 vColor, vThrough; varying mediump vec4 vAir; varying vec4 vMore; flat varying float vWho;
 #define vNormal vFacing
@@ -259,11 +266,11 @@ void main() {
 const KIND_OF = `uniform vec4 uKindRow[${KIND_ROOM * KIND_ROWS}];\nvec4 ofKind(float k, int row) { return uKindRow[row * ${KIND_ROOM} + int(k + 0.5)]; }\n`;
 const card = (to: string, there: string): string => instead(CARD_GLSL(to, there), ['float tc = cos(spot.w), ts = sin(spot.w);', 'float tc = turn.x, ts = turn.y;']);
 /** Four corners to a plant. (Its numbers are unpacked to what the shared text knows them by.) */
-const pictureVertex = `${VERTEX}#define modelMatrix mat4(1.0)\n${WIND_NOW}${NOISE_GLSL}${SNOW_GLSL}${GUST_GLSL}${CROWD_GLSL}${KIND_OF}${SENT}${WAYS_GLSL}
+const pictureVertex = `${VERTEX}#define modelMatrix mat4(1.0)\n${WIND_NOW}${NOISE_GLSL}${SNOW_GLSL}${FROST_GLSL}${GUST_GLSL}${CROWD_GLSL}${KIND_OF}${SENT}${WAYS_GLSL}
 uniform float uYear; uniform vec3 uFarShade; attribute vec3 foot; attribute vec2 turn, lean, wide, ends; attribute vec4 goes;
 #ifdef SHADE
 ${INTO_MAP}#else
-varying vec3 vPlace; varying mediump vec3 vThrough; varying mediump vec4 vAir; varying float vSnowy; flat varying float vWho; varying vec2 vMore; ${TONED}
+varying vec3 vPlace; varying mediump vec3 vThrough; varying mediump vec4 vAir; varying float vSnowy; flat varying float vWho; varying vec3 vMore; ${TONED}
 #endif
 ${TONE_GLSL}
 void main() {
@@ -276,16 +283,16 @@ ${SHADE_SO}
 #else
 ${card('uFarEye - seat', 'smoothstep(reach.x, reach.y, away)')}
 ${STANDS_SO}
-  vPlace = transformed; vWho = fract(dot(floor(spot.xz * 8.0 + 0.5), vec2(0.0754877, 0.0438290))); vMore = vec2(flexClouds(vPlace), 1.2 - dot(vPlace - seat, flex.sunTo.xyz));
+  vPlace = transformed; vWho = fract(dot(floor(spot.xz * 8.0 + 0.5), vec2(0.0754877, 0.0438290))); vMore = vec3(flexClouds(vPlace), 1.2 - dot(vPlace - seat, flex.sunTo.xyz), ${rimes('seat', 'vPlace', 'vec3(0.0, 1.0, 0.0)')});
   ${SNOWS}
   ${AIR_THERE}
   gl_Position = flex.clip * vec4(vPlace, 1.0);
 #endif
   if (vShare.z == 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 }`;
-const PICTURED = '#define vState vec4(0.0, 1.0, 0.0, 0.0)\n#define vSpot (vPlace)\n';
+const PICTURED = '#define RIMES vMore.z\n#define vState vec4(0.0, 1.0, 0.0, 0.0)\n#define vSpot (vPlace)\n';
 const pictureFragment = `${COLOR}${KNOWN}${PICTURED}${HEAD}${WAYS_SEEN_GLSL}${TWIGS_GLSL}
-uniform vec2 uFarSoft; varying vec3 vPlace; varying mediump vec3 vThrough; varying mediump vec4 vAir; flat varying float vWho; varying vec2 vMore; ${TONED}
+uniform vec2 uFarSoft; varying vec3 vPlace; varying mediump vec3 vThrough; varying mediump vec4 vAir; flat varying float vWho; varying vec3 vMore; ${TONED}
 void main() {
   vec3 vViewPosition = flex.eye.xyz - vPlace, totalEmissiveRadiance = vec3(0.0), normal, nonPerturbedNormal; vec4 diffuseColor; float roughnessFactor = uTintOf.w, metalnessFactor = 0.0, open = 1.0, lift = vMore.y, clouds = vMore.x; const bool bole = true;
 ${SEEN_SO}

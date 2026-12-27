@@ -266,6 +266,8 @@ struct State {
   std::optional<double> snow;
   /** How wet everything is, 0 to 1, and how thick ice lies on still water, metres. Left out, what weather and season make them. */
   std::optional<double> wet, ice;
+  /** How much hard frost lies on the ground and on what is low on it, 0 to 1: white on the edges of grass and on earth, with the ground to be seen through it. The sun takes it off the slopes that it shines on. Left out, none. */
+  std::optional<double> frost;
   bool operator==(const State&) const = default;
 };
 /** What a state is to begin with; what is left out is as the place has it. `weather` by name: one of `WEATHERS`. */
@@ -361,6 +363,8 @@ struct Told {
   double uDrops = 0, uWeed = 0;
   std::vector<double> uWind;
   double uRun = 0, uTide = 0, uFlood = 0;
+  /** How much frost there is, and how strongly the sun takes it away. */
+  Vec2 uFrost{};
   std::vector<Vec3> uTo, uLight;
   Vec3 uSkyRay{}, uSkyMie{}, uSkyLost{}, uSkyNight{}, uSkyEdge{};
   std::vector<double> uSkyMore;

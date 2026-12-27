@@ -1,5 +1,6 @@
 #include "facets.h"
 #include "facet_shaders.h"
+#include "flexenv_marks.h"
 #include "flexenv_sky.h"
 #include <cmath>
 #include <algorithm>
@@ -64,7 +65,7 @@ float dice(uint32_t a, uint32_t b, uint32_t c = 0) {
   return (float)((h ^ h >> 16) & 0xffffff) / 16777216.0f;
 }
 /** The numbers of a frame that only this look has: `Own` in facet_texts.ts. */
-struct Own { float net[4], to[2][4], light[2][4], ray[4], mie[4], lost[4], night[4], edge[4], day[4], ownEdge[4], dusk[4], skyMore[4], more[4], ices[3][4], tint[4], takes[4], waves[4], cloudLit[4], cloudDim[4], burns[4], went[4], glowTo[4][4], glowOf[4][4], painted[4], turns[4]; };
+struct Own { float net[4], to[2][4], light[2][4], ray[4], mie[4], lost[4], night[4], edge[4], day[4], ownEdge[4], dusk[4], skyMore[4], more[4], ices[3][4], tint[4], takes[4], waves[4], cloudLit[4], cloudDim[4], burns[4], went[4], glowTo[4][4], glowOf[4][4], painted[4], turns[4], fallen[4]; };
 
 /** Behind a picture each smaller one of it, the mean of four of its pixels. */
 void halved(std::vector<uint8_t>& o, size_t side) {
@@ -104,6 +105,7 @@ struct Facets::Inside {
   Target to;
   ViewOptions options;
   Makers makers;
+  Marks marks{gpu, true};
   std::deque<Makers::Done> arrived;
 
   // ---- what is known of the place
@@ -127,9 +129,11 @@ struct Facets::Inside {
   std::unordered_map<uint64_t, Plot> plots;
   struct Placed { float tile[4]; };
   struct Run { Placed tile; uint32_t first, count; int32_t corner; };
-  /** What is drawn of the finest level, whose grass is seen from both sides, and of the rest. */
-  std::vector<Run> near_, far_, wet_;
+  /** What is drawn of the finest level, whose grass is seen from both sides, and of the rest; of water; and that of the ground which something is pressed into. */
+  std::vector<Run> near_, far_, wet_, trod_;
   Store corners, triangles;
+  /** Whether there is anything pressed into it that is to be seen. */
+  bool pressed = false;
 
   // ---- what stands on it
   /** `bare`: in which seasons some of it is not there, a bit for each. */
@@ -212,7 +216,7 @@ struct Facets::Inside {
   Image hills, clouds, cloth;
   /** Paints the clouds that all looks have, for the triangles of this one's sky to look them up; and which of its pictures each slot was told of last. */
   SkyView painter;
-  std::vector<std::array<VkImageView, 2>> toldSheets;
+  std::vector<std::array<VkImageView, 2>> toldSheets, toldMarks;
   bool heads = false;
   /** For the cloth, and for that of the ground, which is seen flat. */
   VkSampler weave = VK_NULL_HANDLE, along = VK_NULL_HANDLE;
@@ -229,7 +233,7 @@ struct Facets::Inside {
   std::vector<std::array<float, 4>> tints = std::vector<std::array<float, 4>>(PAINTS * 3);
   uint32_t tintsOld = ~0u;
   double year = -1;
-  VkPipeline waterPipe = VK_NULL_HANDLE, groundPipe = VK_NULL_HANDLE, grassPipe = VK_NULL_HANDLE, tumblePipe = VK_NULL_HANDLE, skyPipe = VK_NULL_HANDLE, veilPipe = VK_NULL_HANDLE, fallPipe = VK_NULL_HANDLE, thingPipe = VK_NULL_HANDLE, bodyPipe = VK_NULL_HANDLE, thinPipe = VK_NULL_HANDLE, castPipe = VK_NULL_HANDLE, castThinPipe = VK_NULL_HANDLE;
+  VkPipeline waterPipe = VK_NULL_HANDLE, groundPipe = VK_NULL_HANDLE, grassPipe = VK_NULL_HANDLE, trodPipe = VK_NULL_HANDLE, tumblePipe = VK_NULL_HANDLE, skyPipe = VK_NULL_HANDLE, veilPipe = VK_NULL_HANDLE, fallPipe = VK_NULL_HANDLE, thingPipe = VK_NULL_HANDLE, bodyPipe = VK_NULL_HANDLE, thinPipe = VK_NULL_HANDLE, castPipe = VK_NULL_HANDLE, castThinPipe = VK_NULL_HANDLE;
   VkPipelineLayout castPipes = VK_NULL_HANDLE, fallPipes = VK_NULL_HANDLE;
 
   Inside(Facets& f, Gpu& g, Stage& s, const Target& t, const std::string& model, const MadePtr& has, const ViewOptions& o)
@@ -253,9 +257,9 @@ struct Facets::Inside {
   void makeSets() {
     const VkShaderStageFlags both = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
     const uint32_t slots = std::max(1u, gpu.host.slots);
-    const std::vector<Gpu::Bound> b{{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, both}, {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_SHADER_STAGE_VERTEX_BIT}, {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_SHADER_STAGE_VERTEX_BIT}, {3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_SHADER_STAGE_FRAGMENT_BIT}, {4, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, both}, {5, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, both}, {6, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_SHADER_STAGE_FRAGMENT_BIT}};
+    const std::vector<Gpu::Bound> b{{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, both}, {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_SHADER_STAGE_VERTEX_BIT}, {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_SHADER_STAGE_VERTEX_BIT}, {3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_SHADER_STAGE_FRAGMENT_BIT}, {4, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, both}, {5, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, both}, {6, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_SHADER_STAGE_FRAGMENT_BIT}, {7, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, both}, {8, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, both}};
     weave = gpu.sampler(VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_REPEAT), along = gpu.sampler(VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_REPEAT, (float)std::min(stage.quality().aniso, 4));
-    toldSheets.resize(slots), set = gpu.layout(b), sets.resize(slots), pool = gpu.sets(set, b, slots, sets.data());
+    toldSheets.resize(slots), toldMarks.resize(slots), set = gpu.layout(b), sets.resize(slots), pool = gpu.sets(set, b, slots, sets.data());
     for (uint32_t i = 0; i < slots; i++) {
       toldOf.push_back(gpu.buffer(sizeof(Own), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, Where::sent)), tintsOf.push_back(gpu.buffer(tints.size() * 16, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, Where::sent));
       gpu.bind(sets[i], 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, toldOf[i].buffer), gpu.bind(sets[i], 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, tintsOf[i].buffer);
@@ -278,6 +282,7 @@ struct Facets::Inside {
     const VkShaderModule plain = to.ink ? shader(SPV(facet_shaders::plain_ink_frag)) : shader(SPV(facet_shaders::plain_frag));
     p.vertex = shader(SPV(facet_shaders::ground_vert)), p.fragment = to.ink ? shader(SPV(facet_shaders::land_ink_frag)) : shader(SPV(facet_shaders::land_frag)), groundPipe = p.make(gpu);
     p.cull = VK_CULL_MODE_NONE, grassPipe = p.make(gpu);
+    p.fragment = to.ink ? shader(SPV(facet_shaders::trod_ink_frag)) : shader(SPV(facet_shaders::trod_frag)), trodPipe = p.make(gpu);
     // (water asks the shadow map once: a triangle of it is in the shade or it is not, so there is no edge that more looks would soften, and it may fill the picture. Its shader has no use for two of the inputs)
     std::erase_if(p.inputs, [](const auto& i) { return i.location == 5 || i.location == 9; });
     says.taps = std::min(says.taps, 1), p.vertex = shader(SPV(facet_shaders::water_vert)), p.fragment = to.ink ? shader(SPV(facet_shaders::wet_ink_frag)) : shader(SPV(facet_shaders::wet_frag)), waterPipe = p.make(gpu), p.fragment = solid, says.taps = stage.quality().taps;
@@ -306,7 +311,7 @@ struct Facets::Inside {
     Wishes wishes(gpu);
     painter.wish(wishes, to), wishes.make();
   }
-  void dropPipes() { painter.dropPipes(), gpu.later([g = &gpu, ps = std::vector{waterPipe, groundPipe, grassPipe, tumblePipe, skyPipe, veilPipe, fallPipe, thingPipe, bodyPipe, thinPipe, castPipe, castThinPipe}] { for (auto p : ps) if (p) g->vk.DestroyPipeline(g->host.device, p, nullptr); }); }
+  void dropPipes() { painter.dropPipes(), gpu.later([g = &gpu, ps = std::vector{waterPipe, groundPipe, grassPipe, trodPipe, tumblePipe, skyPipe, veilPipe, fallPipe, thingPipe, bodyPipe, thinPipe, castPipe, castThinPipe}] { for (auto p : ps) if (p) g->vk.DestroyPipeline(g->host.device, p, nullptr); }); }
   /** Sends a picture: every smaller one of itself that is told lies behind it. */
   void send(VkCommandBuffer cmd, Image& i, VkFormat format, uint32_t side, const void* from, size_t bytes, uint32_t levels = 1) {
     const bool had = (bool)i;
@@ -818,15 +823,17 @@ struct Facets::Inside {
     for (int q = 0; q < 4;) {
       if (!(mask >> q & 1)) { q++; continue; }
       int e = q;
-      while (e < 4 && mask >> e & 1) e++;
+      const auto trod = [&](int k) { const float x = (float)(ni * 2 + (k & 1)) * half_, z = (float)(nj * 2 + (k >> 1)) * half_; return pressed && awayFrom(x, z, half_) < 200 && marks.in(x, z, x + half_, z + half_); };
+      const bool is = trod(q);
+      while (e < 4 && mask >> e & 1 && trod(e) == is) e++;
       const uint32_t a = mine->blocks[quarter * 4 + q], b = mine->blocks[quarter * 4 + e];
-      if (b > a) (level == net.finest ? near_ : far_).push_back({{{(float)(ni >> 1) * 16 * s, (float)(nj >> 1) * 16 * s, s, (float)level}}, mine->index + a, b - a, (int32_t)mine->first});
+      if (b > a) (is ? trod_ : level == net.finest ? near_ : far_).push_back({{{(float)(ni >> 1) * 16 * s, (float)(nj >> 1) * 16 * s, s, (float)level}}, mine->index + a, b - a, (int32_t)mine->first});
       if (mine->wetCount) if (const uint32_t c = mine->wets[quarter * 4 + q], d = mine->wets[quarter * 4 + e]; d > c) wet_.push_back({{{(float)(ni >> 1) * 16 * s, (float)(nj >> 1) * 16 * s, s, (float)level}}, mine->wetIndex + c, d - c, (int32_t)mine->wetFirst});
       q = e;
     }
   }
   void choose() {
-    near_.clear(), far_.clear(), wet_.clear(), left = 0;
+    near_.clear(), far_.clear(), wet_.clear(), trod_.clear(), left = 0, pressed = marks.any() && (now->told.uFrost[0] > 0 || now->light.snow > 0);
     int top = (int)net.finest;
     while (FAR_SQUARES * stepAt(top) < LAST) top++;
     const float side = 8 * stepAt(top);
@@ -886,6 +893,7 @@ struct Facets::Inside {
       arrived.pop_front();
     }
     if (makers.asked.empty() && arrived.empty()) dirt.clear();
+    marks.prepare(cmd);
     if (begun && out.mine) {
       if (hillsWanted && !makers.asked.count(HILLS)) {
         hillsWanted = false;
@@ -950,6 +958,8 @@ struct Facets::Inside {
     const float low = rise(0.55f, 0.12f, o.to[0][1]) * rise(-0.16f, -0.04f, o.to[0][1]), glows = low * rise(0.1f, 0.75f, (float)v.shut) * (o.cloudLit[0] + o.cloudLit[1] + o.cloudLit[2]) / 3;
     o.burns[0] = glows * 1.5f, o.burns[1] = glows * 0.62f, o.burns[2] = glows * 0.16f, o.burns[3] = low;
     o.went[0] = went.x, o.went[1] = went.y, o.went[2] = went.z, o.went[3] = (float)round_.size();
+    if (const std::array<VkImageView, 2> is{marks.list(), marks.masks()}; toldMarks[s] != is) toldMarks[s] = is, gpu.bind(sets[s], 7, marks.points, is[0]), gpu.bind(sets[s], 8, marks.smooth, is[1]);
+    o.fallen[0] = (float)t.uFrost[0], o.fallen[1] = (float)t.uFrost[1], o.fallen[2] = pressed ? 1.0f : 0.0f;
     o.turns[0] = turns.x, o.turns[1] = turns.y, o.turns[2] = turns.z;
     for (size_t i = 0; i < round_.size(); i++) std::memcpy(o.glowTo[i], round_[i][0].data(), 16), std::memcpy(o.glowOf[i], round_[i][1].data(), 16);
     std::memcpy(toldOf[s].memory.at, &o, sizeof o);
@@ -981,6 +991,7 @@ struct Facets::Inside {
     gpu.vk.CmdBindVertexBuffers(cmd, 0, 1, &from, &zero), gpu.vk.CmdBindIndexBuffer(cmd, triangles.buffer(), 0, VK_INDEX_TYPE_UINT16);
     // (the nearest first: what they hide costs nothing)
     gpu.vk.CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, grassPipe), run(cmd, near_);
+    if (!trod_.empty()) gpu.vk.CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, trodPipe), run(cmd, trod_);
     std::reverse(far_.begin(), far_.end());
     std::stable_sort(far_.begin(), far_.end(), [](const Run& a, const Run& b) { return a.tile.tile[3] < b.tile.tile[3]; });
     gpu.vk.CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, groundPipe), run(cmd, far_);
@@ -1153,5 +1164,6 @@ void Facets::shade(VkCommandBuffer cmd, int map) { in->shade(cmd, map); }
 void Facets::draw(VkCommandBuffer cmd) { in->draw(cmd); }
 void Facets::waters(VkCommandBuffer cmd) { in->waters(cmd); }
 void Facets::falls(VkCommandBuffer cmd) { in->falls(cmd); }
+Marks& Facets::marks() { return in->marks; }
 
 }  // namespace flexenv

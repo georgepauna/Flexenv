@@ -365,7 +365,7 @@ describe('the ground as it is shown', () => {
 describe('the shader of the ground', () => {
   it('finds every place in the shaders of three.js and of the air that it hangs on to', () => {
     for (const facet of [false, true]) for (const wooded of [false, true]) {
-      const m = dress(new MeshStandardMaterial(), makeAir(), groundMore({ facet, mixes: 3, sides: true, close: true, stretch: 8 }, {}, wooded)), s = { ...ShaderLib.standard, uniforms: {} } as unknown as WebGLProgramParametersWithUniforms;
+      const m = dress(new MeshStandardMaterial(), makeAir(), groundMore({ facet, plain: facet, mixes: 3, sides: true, close: true, stretch: 8 }, {}, wooded)), s = { ...ShaderLib.standard, uniforms: {} } as unknown as WebGLProgramParametersWithUniforms;
       m.onBeforeCompile(s, null as never);
       for (const said of ['vCloudy * hillsLit(vPlace)', 'float roughnessFactor = groundRough', 'normal = normalize((viewMatrix * vec4(groundWay', '*= groundShut', facet ? 'texelFetch(uFacets' : 'Found next = lying(', 'texture2D(uCrowns']) expect(s.fragmentShader).toContain(said);
       for (const said of ['slid = slidBy()', 'transformed.y = mix(position.y, morph, slid)', 'float slidBy()']) expect(s.vertexShader).toContain(said);

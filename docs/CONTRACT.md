@@ -514,6 +514,7 @@ One clock, numbers alone: a `State` is plain JSON, and what a server sends.
 | `hour`, 0 to 24 by the sun | `stateOf(model, { hour })` | which lamps of a structure burn: Flexitect's `litAt(light, hour)` |
 | `day`, 0 to 365 | the season, the sun's height, the snow line | |
 | `weather`, a word of `WEATHERS` or the numbers of one | cloud, rain, sight, wind | the wind and the wet of clothes, if the game wants them |
+| `frost`, 0 to 1 | hard frost on the ground and on what is low on it: a look of the land alone, for `footing` and `coverAt` do not know it. The sun takes it off the slopes it shines on, by how high it is and how clear the sky | whether it was cold enough: left out, there is none |
 | `time`, seconds | waves and gusts are the same on every machine with the same `time` and `run` | |
 | `drift`, metres east and south | how far the wind has carried the clouds: the same `drift`, the same clouds overhead; with `time` and `run`, the same flakes and drops in the air. `advance` carries it on; left out, it follows from `time` and the wind | |
 

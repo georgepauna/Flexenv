@@ -5,6 +5,7 @@ import { heightAt, normalAt, plan, waterAt, withWorks, type Heavens, type Land, 
 import { WORLDS } from '../src/catalogue/worlds';
 import { CLOUD_TILE } from '../src/paint/clouds';
 import { advance, blend, calmAt, calmOver, EARTH, frozenAt, GUST_GLSL, GUST_LOOP, gustAt, HEAVENS, heavensOf, moonAge, now, puddleAt, skyAt, SKY_GLSL, snowAt, snowLies, snowLine, starsTurn, stateOf, sunAt, sweptBy, swellOf, TRAINS, waveAt, WAVE_GLSL, WAVE_LOOP, waveNormal, waveOver, waveTable, waveTime, WEATHERS, weatherAt, wetAt, type Daylight, type StateLike, type Weather } from '../src/sky';
+import { frostTold } from '../src/paint/light';
 import { lightOf as paint } from '../src/sky/tint';
 import { AIR_GLSL } from '../src/three/shaders';
 import { landOf } from './support/lands';
@@ -484,6 +485,13 @@ describe('what lies on the land', () => {
     expect(snow(south, 230)).toBeGreaterThan(0.35), expect(snow(south, 40)).toBe(0), expect(snowLine(hot, 20)).toBeGreaterThan(3500);
     // higher, longer
     expect(snowLine(cold, 160)).toBeGreaterThan(snowLine(cold, 120)), expect(snowLine(cold, 120)).toBeGreaterThan(snowLine(cold, 60));
+  });
+  it('keeps the frost it is told, and lets the sun take it', () => {
+    const told = (s: StateLike) => frostTold(at(warm, { day: 100, ...s }));
+    expect(told({ hour: 12 })[0]).toBe(0), expect(stateOf(warm.model, {})).not.toHaveProperty('frost'), expect(told({ hour: 12, frost: 0.6 })[0]).toBe(0.6), expect(told({ hour: 12, frost: 3 })[0]).toBe(1);
+    expect(advance(warm.model, stateOf(warm.model, { frost: 0.4 }), 5).frost).toBe(0.4);
+    // at noon it goes, at night it stays, and under a shut sky nearly so
+    expect(told({ hour: 12, frost: 1, weather: 'clear' })[1]).toBeGreaterThan(0.9), expect(told({ hour: 0, frost: 1, weather: 'clear' })[1]).toBe(0), expect(told({ hour: 12, frost: 1, weather: 'rain' })[1]).toBeLessThan(0.2);
   });
   it('knows the seasons of both halves of a planet', () => {
     const year = (latitude: number, day: number): number => now(modelAt(latitude), stateOf(mild, { day })).lying.year;

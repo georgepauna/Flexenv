@@ -139,7 +139,7 @@ struct Sets {
   VkDescriptorPool pool = VK_NULL_HANDLE;
   std::vector<VkDescriptorSet> sets;
   std::vector<Buffer> told;
-  std::vector<std::array<VkImageView, 9>> was;
+  std::vector<std::array<VkImageView, 12>> was;
 
   void make(Gpu& gpu, uint32_t n, size_t bytes, uint32_t pictures) {
     const VkShaderStageFlags both = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
@@ -186,7 +186,8 @@ class Wishes {
   Wishes& operator=(const Wishes&) = delete;
   VkShaderModule shader(const uint32_t* code, size_t bytes) { return made_.emplace_back(gpu.shader(code, bytes)); }
   void operator()(const Pipe& p, const Says& says, VkPipeline& into) { all_.push_back({p, says, &into}); }
-  void make() {
+  /** All of them, by so many threads at most. */
+  void make(size_t most = 8) {
     std::atomic<size_t> next{0};
     std::mutex one;
     std::exception_ptr broke;
@@ -197,7 +198,7 @@ class Wishes {
         w.pipe.vertexSays = w.pipe.fragmentSays = &is, *w.to = w.pipe.make(gpu);
       } catch (...) { const std::lock_guard<std::mutex> l(one); broke = std::current_exception(); }
     };
-    std::vector<std::thread> hands(std::clamp<size_t>(std::thread::hardware_concurrency() / 2, 1, 8) - 1);
+    std::vector<std::thread> hands(std::clamp<size_t>(std::thread::hardware_concurrency() / 2, 1, most) - 1);
     for (auto& h : hands) h = std::thread(work);
     work();
     for (auto& h : hands) h.join();

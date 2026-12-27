@@ -63,6 +63,10 @@ void shadeOfHills(const Floats& h, int nx, int nz, double cell, const P3& to, Fl
 LookTold lookTold(const Look& l) {
   return {.shade = {l.shade == "real" ? 0.0 : l.shade == "soft" ? 1.0 : 2.0, l.bands, l.edge, l.hatch}, .tint = lightOf(l.shadow), .grade = {l.saturation, l.contrast, l.warm, l.haze}, .poster = l.poster, .line = lightOf(l.lineColor)};
 }
+V2 frostTold(const Now& n) {
+  const auto& l = n.light;
+  return {clamp(n.state.frost ? *n.state.frost : 0), smooth(0.02, 0.12, l.to[1]) * smooth(0.05, 0.4, lumen(l.sun)) * (1 - 0.85 * smooth(0.3, 0.9, n.state.weather.cloud))};
+}
 ShadeTold shadeTold(const Look& l, const Now& n, double floor) {
   const Daylight& d = n.light;
   // (a painter's shade is blue beside the light of a sun; under a shut sky all is shade, and snow would be blue under grey)

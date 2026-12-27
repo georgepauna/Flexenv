@@ -25,6 +25,8 @@ const WOOD = 88;
 export interface GroundLook {
   /** Told apart by facets, each of one colour. */
   facet: boolean;
+  /** Whether nothing stands out of it, a stone or a tuft: ground that is drawn and not made. */
+  plain: boolean;
   /** How many surfaces are mixed at a place, of how many a tile has; whether steep rock is drawn from its sides; whether what is close is drawn finer than its picture. */
   mixes: number;
   sides: boolean;
@@ -154,6 +156,22 @@ if (FALLEN && uWet.y > 0.0) {
   // (water stands level whatever is under it, and shows the sky)
   found.color = mix(found.color, found.color * vec3(0.42, 0.44, 0.47), over); found.rough = mix(found.rough, 0.07, over); found.way *= 1.0 - over; face = normalize(mix(face, vec3(0.0, 1.0, 0.0), over)); found.shut = mix(found.shut, 1.0, over * 0.6);
 }
+if (FALLEN && uFrost.x > 0.0) {
+  // hard frost: on what stands out of the ground first, more of it on what grows than on earth, and less where trees or a roof keep the sky off. From afar it is so much of all of it
+  float much = frostLeft(face, hillsLit(at)) * smoothstep(0.2, 0.6, up) * min(1.0, lies.y * ${(FOLD * 1.2).toFixed(2)}), out_ = smoothstep(0.3, 0.85, found.high / max(deepest, 0.02));
+#ifdef PLAIN
+  // (nothing stands out of drawn ground)
+  out_ = 0.28;
+#endif
+  if (much > 0.0) {
+    float s = mix(0.12 + 0.88 * out_, 0.5, smoothstep(0.006, 0.06, foot)) * mix(0.8, 1.1, green) * (0.7 + 0.6 * blot.b); s = min(s, 0.88) * much;
+#ifndef FACET
+    // (needles of ice, as large as grains of sand)
+    if (foot < 0.006) s *= mix(1.0, 0.55 + 0.9 * texture2D(uBlots, at.xz * 2.7).b, 1.0 - smoothstep(0.002, 0.006, foot));
+#endif
+    found.color = mix(found.color, RIMED, s); found.rough = mix(found.rough, 0.82, s); found.shut = mix(found.shut, 1.0, s * 0.3); groundGlint = s * 0.5 * clear;
+  }
+}
 if (FALLEN && uSnow.x > 0.0 && up > 0.55) {
   // (on a rock it lies along the ledges and not in its walls, whatever the whole face does)
   float on = uSnow.y < -5e5 ? 1.0 : smoothstep(-45.0, 110.0, at.y - uSnow.y + (lies.x - 0.5) * ${(2 * RAGGED).toFixed(1)}), lie = smoothstep(0.6, 0.8, mix(up, normalize(face + found.way * uGround.y).y, 0.7));
@@ -252,9 +270,9 @@ export const GROUND_GLSL = { passed: PUT, vertex: VERTEX_HEAD, facing: FACING, r
 
 /** Makes the shader of a standard material the ground's: for `dress`, as its `more`. */
 export function groundMore(look: GroundLook, uniforms: Record<string, THREE.IUniform>, wooded: boolean): Pick<Dress, 'more' | 'key' | 'wet' | 'snow'> {
-  const defines = `#define MIXES ${look.mixes}\n#define STRETCH ${look.stretch.toFixed(1)}\n#define SIDES ${look.sides}\n#define CLOSE ${look.close}\n#define FALLEN true\n${look.facet ? '#define FACET\n' : ''}${wooded ? '#define WOODED\n' : ''}`;
+  const defines = `${look.plain ? '#define PLAIN\n' : ''}#define MIXES ${look.mixes}\n#define STRETCH ${look.stretch.toFixed(1)}\n#define SIDES ${look.sides}\n#define CLOSE ${look.close}\n#define FALLEN true\n${look.facet ? '#define FACET\n' : ''}${wooded ? '#define WOODED\n' : ''}`;
   return {
-    wet: false, snow: 0, key: `ground/${look.mixes}${look.sides ? 's' : ''}${look.close ? 'c' : ''}${look.facet ? 'f' : ''}${wooded ? 'w' : ''}`,
+    wet: false, snow: 0, key: `ground/${look.mixes}${look.sides ? 's' : ''}${look.close ? 'c' : ''}${look.facet ? 'f' : ''}${look.plain ? 'p' : ''}${wooded ? 'w' : ''}`,
     more(s) {
       Object.assign(s.uniforms, uniforms);
       // (after all that `dress` has declared)

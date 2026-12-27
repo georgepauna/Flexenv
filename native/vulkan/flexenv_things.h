@@ -5,6 +5,7 @@
 // square by square, and its shaders choose its level. The rules are those of src/three (plants.ts, batches.ts, grass.ts, impostors.ts), and the shaders are made of the same words (things.ts).
 #pragma once
 #include "flexenv_kit.h"
+#include "flexenv_marks.h"
 #include <functional>
 #include <map>
 #include <memory>
@@ -21,7 +22,7 @@ class ThingsView {
   /** What the view does for it: has something made, the least `near` first; gives a surface its layer among the pictures of the ground, and says whether that is there. */
   struct Helps { std::function<void(double near, Make)> ask; std::function<uint32_t(const std::string&, double near)> layer; std::function<bool(uint32_t)> there; };
   /** What it is told in each frame. `net`: how much of the light that plays on a bed under water. */
-  struct Seeing { double place = 0; const State* state = nullptr; const Moment* now = nullptr; const Facts* facts = nullptr; float net = 0; VkImageView colors = VK_NULL_HANDLE, details = VK_NULL_HANDLE, ripple = VK_NULL_HANDLE; };
+  struct Seeing { double place = 0; const State* state = nullptr; const Moment* now = nullptr; const Facts* facts = nullptr; float net = 0; VkImageView colors = VK_NULL_HANDLE, details = VK_NULL_HANDLE, ripple = VK_NULL_HANDLE; const Marks* marks = nullptr; };
   struct Drawn { uint32_t draws = 0; uint64_t triangles = 0; };
   /** `ViewOptions` has them: metres to which there are trees, bushes and rocks, and to which there is grass, and how thick it stands; less than 0 for what goes with the quality. */
   struct Limits { float things = -1, grass = -1, thick = -1; };
@@ -30,7 +31,9 @@ class ThingsView {
   ~ThingsView();
   ThingsView(const ThingsView&) = delete;
   ThingsView& operator=(const ThingsView&) = delete;
-  void wish(kit::Wishes& wishes, const flex::Target& target);
+  void wish(kit::Wishes& wishes, const flex::Target& target, bool winter = false);
+  /** Whether they are drawn with frost and with what is trodden down: only once `wish` with `winter` was made. */
+  void winter(bool on) { by_ = &dressed_[on]; }
   void dropPipes();
   /** The land is another in these boxes: what stands there is seen as it was until it is there anew. */
   void change(const Dirty& boxes);
@@ -156,6 +159,7 @@ class ThingsView {
   /** The camera of the frame before, and whether things are sorted for just that one. */
   float stood_[16]{};
   bool exact_ = false;
+  const Marks* marks_ = nullptr;
   VkImageView ripple_ = VK_NULL_HANDLE, colors_ = VK_NULL_HANDLE, details_ = VK_NULL_HANDLE;
   std::vector<Slot> slots_;
   std::vector<Laid> lists_;
@@ -174,8 +178,9 @@ class ThingsView {
   uint32_t across_ = 0;
   std::vector<bool> rowDone_;
   std::vector<float> rowTold_ = std::vector<float>(sizeof(shaders::Things::uKindRow) / 4);
-  /** `bark`: by whether a picture lies along it and whether a lamp reaches it. */
-  VkPipeline leafCut_ = VK_NULL_HANDLE, leaf_[2]{}, bark_[2][2]{}, open_[2]{}, rock_[2]{}, holed_[2]{}, rockHoled_ = VK_NULL_HANDLE, odd_[3]{}, oddRock_ = VK_NULL_HANDLE, tuftLeaf_[2]{}, tuft_[2]{}, tuftHoled_ = VK_NULL_HANDLE, tuftGlow_ = VK_NULL_HANDLE, picture_ = VK_NULL_HANDLE;
+  /** What draws them for the eye. `bark`: by whether a picture lies along it and whether a lamp reaches it. Twice: without a word of frost and of what is trodden down, and with both. */
+  struct Dressed { VkPipeline leafCut, leaf[2], bark[2][2], open[2], rock[2], holed[2], rockHoled, odd[3], oddRock, tuftLeaf[2], tuft[2], tuftHoled, tuftGlow, picture; } dressed_[2]{};
+  const Dressed* by_ = dressed_;
   VkPipeline shadeSolid_ = VK_NULL_HANDLE, shadeLeaf_ = VK_NULL_HANDLE, shadeHoled_ = VK_NULL_HANDLE, shadePicture_ = VK_NULL_HANDLE, paint_[2]{}, lay_ = VK_NULL_HANDLE;
 
   // ---- what the eye sees, a little widened, so that it holds good until the eye has moved or turned by some

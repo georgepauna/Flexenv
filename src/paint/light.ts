@@ -1,10 +1,10 @@
 // Two things no lamp of an engine does, as plain numbers for every renderer: the shade of whole hills as far as one sees, and how the
 // look and the moment set the light. Then what of the sky's light a thing takes for white.
-import type { P3 } from '../geom';
+import type { P3, V2 } from '../geom';
 import type { Land } from '../land';
 import { cubic } from '../land/raster';
 import type { Look } from '../look';
-import { len, smooth } from '../maths';
+import { clamp, len, smooth } from '../maths';
 import type { Now } from '../sky';
 import { lightOf, lumen } from '../sky/tint';
 
@@ -74,3 +74,5 @@ export function shadeTold(l: Pick<Look, 'shadowed' | 'fill'>, { light: d, lying:
   const white = smooth(0, 0.1, y.snow) * (1 - smooth(0, 300, y.line - floor));
   return [l.shadowed * (0.3 + 0.7 * smooth(0.03, 0.4, sunny)), l.fill * (1 - 0.65 * smooth(0.42, 1, state.weather.cloud) * white)];
 }
+/** How much frost there is, and how strongly the sun of a moment takes it from what it shines on squarely: not at night, and little under a shut sky. */
+export const frostTold = ({ light: l, state: s }: Now): V2 => [clamp(s.frost ?? 0), smooth(0.02, 0.12, l.to[1]) * smooth(0.05, 0.4, lumen(l.sun)) * (1 - 0.85 * smooth(0.3, 0.9, s.weather.cloud))];

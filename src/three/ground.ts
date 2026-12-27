@@ -64,7 +64,7 @@ export function groundView(stage: Stage): Piece {
   const dropMats = (m: typeof mats): void => [m.plain, m.wooded, m.depth, m.distance, ...m.walls.values()].forEach((x) => x.dispose());
   const dressed = (): void => {
     const { look, quality: q, air } = stage, had = mats as typeof mats | undefined, phone = q.id === 'phone', real = look.surface === 'real' ? 1 : look.surface === 'painted' ? 0.8 : look.surface === 'ink' ? 0.4 : 0.3;
-    const l: GroundLook = { facet: look.facet, mixes: phone ? 2 : 3, sides: !phone, close: q.id !== 'phone' && q.id !== 'low', stretch: phone ? 2 : q.id === 'low' ? 4 : 8 };
+    const l: GroundLook = { facet: look.facet, plain: !look.relief, mixes: phone ? 2 : 3, sides: !phone, close: q.id !== 'phone' && q.id !== 'low', stretch: phone ? 2 : q.id === 'low' ? 4 : 8 };
     own.uGround.value.set(look.grain, look.relief, real, look.shade === 'real' ? 0 : 1), own.uFarWood.value.set(q.far * WOODS[0], q.far * WOODS[1]), (own.uEye.value.w = q.ground);
     const make = (wooded: boolean): THREE.Material => dress(new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 }), air, groundMore(l, uniforms, wooded));
     const shade = <M extends THREE.Material>(m: M): M => ((m.onBeforeCompile = (s) => groundShape(s, own)), (m.customProgramCacheKey = () => 'flexenv/ground/shade'), m);

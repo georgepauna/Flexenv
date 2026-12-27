@@ -26,5 +26,7 @@ LookTold lookTold(const Look& l);
 /** Of a look and a moment: how much shade is mixed with its tint, and how much lighter it is kept. `floor` is how low the land goes, or the sea. */
 struct ShadeTold { double tinted = 0, fill = 0; };
 ShadeTold shadeTold(const Look& l, const Now& n, double floor);
+/** How much frost there is, and how strongly the sun of a moment takes it from what it shines on squarely: not at night, and little under a shut sky. */
+V2 frostTold(const Now& n);
 
 }  // namespace env::paint

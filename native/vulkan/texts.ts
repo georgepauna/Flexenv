@@ -6,15 +6,17 @@ import { SKY_GLSL } from '../../src/sky';
 import { AIR_GLSL, END_GLSL, IN_SHADE, NET_GLSL, RIM } from '../../src/three/air';
 import { LAYER_FRAGMENT, PAINT_FRAGMENT } from '../../src/three/clouds';
 import { GROUND_GLSL } from '../../src/three/groundshader';
+import { FOLD, RAGGED } from '../../src/mesh/tile';
 import { HILLS_GLSL } from '../../src/three/light';
 import { LIQUID_GLSL } from '../../src/three/liquid';
 import { REAL } from '../../src/three/manners';
 import { SKY_PAINT } from '../../src/three/mirror';
-import { CLOUDY_GLSL, LOOK_GLSL, NOISE_GLSL, STANDS_GLSL } from '../../src/three/shaders';
+import { CLOUDY_GLSL, FROST_GLSL, LOOK_GLSL, NOISE_GLSL, STANDS_GLSL } from '../../src/three/shaders';
 import { BODY_FRAGMENT, DOME_FRAGMENT, OUT_GLSL, STARS_FRAGMENT, STARS_VERTEX } from '../../src/three/sky';
 import { RIPPLE_GLSL, RIPPLES_PAINT } from '../../src/three/swell';
 import { COLOR, DULL, FRAGMENT, FRAME, INK, instead, LAMPS_NEAR, SHARED_AIR, SHARED_CLOUDS, SHARED_HILLS, VERTEX } from './heads';
 import { FALLS } from './fall';
+import { MARKS_GLSL } from './marks';
 import { PAINT, THINGS, THINGS_IN } from './things';
 
 export { FRAME } from './heads';
@@ -51,7 +53,18 @@ void main() {
 }`;
 /** (what is said of the surfaces lies among the numbers here and in no picture, for every point of ground asks it ten times and more; the colour of a whole picture is one row more of it) */
 const groundFound = instead(GROUND_GLSL.fragment, ['uniform highp sampler2D uKinds;', 'uniform vec4 uKindOf[384];'], ['texelFetch(uKinds, ivec2(int(layer), row), 0)', 'uKindOf[(row) * 64 + int(layer)]'], ['(1.0 / max(textureLod(uColors, vec3(0.5, 0.5, layer), 16.0).rgb, 0.003))', 'kindOf(layer, 5).rgb'], ['(kindOf(layer, 3).rgb / max(kindOf(layer, 2).rgb, vec3(0.01)) * kindOf(layer, 4).rgb)', 'kindOf(layer, 3).rgb']);
-const groundFragment = `${COLOR}${INK('ink = flexInk(facetOf(vPlace), 0u)')}${FRAGMENT}${GROUND}${NOISE_GLSL}${SHARED_AIR}${SHARED_HILLS}${LOOK_GLSL}${RIPPLE_GLSL}
+/** What was pressed into the snow and the frost, where a tile has any of that: looked for before they are laid, so that there is less of both in it; then the ground faces as the print does. */
+const DEEP = `uSnow.x * on * lie * lies.y * ${FOLD.toFixed(2)}`, groundMarked = instead(GROUND_GLSL.found, ['if (FALLEN && uFrost.x > 0.0) {', `Mark mark = Mark(0.0, 0.0, 0.0, vec3(0.0)); float trod = 0.0;
+if (cMarked) {
+  float lain = uSnow.x <= 0.0 ? 0.0 : uSnow.x * lies.y * ${FOLD.toFixed(2)} * (uSnow.y < -5e5 ? 1.0 : smoothstep(-45.0, 110.0, at.y - uSnow.y + (lies.x - 0.5) * ${(2 * RAGGED).toFixed(1)}));
+  mark = markedAt(at, face, toEye(at), uSunTo, max(0.85 * lain, 0.012), stepX.xz, stepY.xz); trod = smoothstep(0.05, 0.4, mark.deep);
+}
+if (cWinter && FALLEN && uFrost.x > 0.0) {`], ['s = min(s, 0.88) * much;', 's = min(s, 0.88) * much * (1.0 - 0.95 * trod); found.color *= 1.0 - 0.2 * trod * much;'],
+  [`float deep = ${DEEP}, thin`, `float deep = max(${DEEP} - 0.65 * mark.most * mark.deep * step(0.0121, mark.most), 0.0), thin`],
+  ['#ifdef WOODED\nvec4 wood', 'if (cMarked) { found.way += mark.way / max(uGround.y, 0.2); found.shut *= 1.0 - 0.45 * max(mark.deep, 0.0) * smoothstep(0.0, 0.06, mark.most); groundPit = mark.pit; }\n#ifdef WOODED\nvec4 wood']);
+const groundFragment = `${COLOR}${INK('ink = flexInk(facetOf(vPlace), 0u)')}${FRAGMENT}${GROUND}${NOISE_GLSL}${SHARED_AIR}${SHARED_HILLS}${LOOK_GLSL}${FROST_GLSL}${RIPPLE_GLSL}
+uniform highp sampler2D uMarks; uniform highp sampler2DArray uPressed; float groundPit = 0.0;
+${MARKS_GLSL}
 varying vec3 vPlace, vFacing; varying float vCloudy; varying mediump vec4 vAir; varying mediump vec3 vThrough; uniform vec4 uGrade; uniform float uNet;
 #define vNormal vFacing
 ${groundPassed}${groundFound}${NET_GLSL}
@@ -59,12 +72,12 @@ ${DULL}mediump float litAll = 0.0;
 ${LAMPS_NEAR}
 void main() {
   mediump vec4 diffuseColor = vec4(1.0); vec3 totalEmissiveRadiance = vec3(0.0), vViewPosition = flex.eye.xyz - vPlace; vec3 vSpot = vPlace; const vec4 uOwn = vec4(0.0, 0.0, 1.0, 0.0); vec4 vSeen = vec4(flex.lens.w, vCloudy, 0.0, 0.0);
-${GROUND_GLSL.found}
+${groundMarked}
   vec3 plainFace = normalize(vFacing), normal = groundWay, eye = toEye(vPlace), upView = vec3(0.0, 1.0, 0.0), seenFace = mat3(flex.view) * plainFace, uneven = max(abs(dFdx(seenFace)), abs(dFdy(seenFace)));
   if (cMixed) diffuseColor.rgb = pigmentOf(diffuseColor.rgb);
   Dull m; m.color = diffuseColor.rgb; m.rough = min(max(groundRough, 0.0525) + max(uneven.x, max(uneven.y, uneven.z)), 1.0); m.fab = fabOf(m.rough, saturate(dot(normal, eye)));
   ReflectedLight reflectedLight = ReflectedLight(vec3(0.0), vec3(0.0), vec3(0.0), vec3(0.0));
-  float near = flexMapped(vPlace, plainFace), far = vCloudy * hillsLit(vPlace) * netted(vPlace); litAll = saturate(dot(normal, uSunTo)) * near;
+  float near = flexMapped(vPlace, plainFace); if (cMarked) near *= 1.0 - groundPit; float far = vCloudy * hillsLit(vPlace) * netted(vPlace); litAll = saturate(dot(normal, uSunTo)) * near;
   shone(flex.sun.rgb * far * near, uSunTo, normal, eye, m, reflectedLight);
   if (flex.secondTo.w > 0.0) shone(flex.second.rgb, flex.secondTo.xyz, normal, eye, m, reflectedLight), litAll = max(litAll, saturate(dot(normal, flex.secondTo.xyz)));
   // the sky and the ground, in what is lit and in what shines
@@ -165,6 +178,6 @@ export const LIST: Shader[] = [
 /** The test program's own: a slab of what buildings are drawn with, to hold the light of lamps on the ground to. */
 export const SLAB = [['slab_vert', 'slab.vert'], ['slab_frag', 'slab.frag'], ['slab_ink_frag', 'slab.frag', '-DINK']];
 /** What a game's quality changes without another shader: the shared constants end at 9. */
-export const CONSTANTS = 'layout(constant_id = 10) const int cFew = 14;\nlayout(constant_id = 11) const float cNigh = 50.0;\nlayout(constant_id = 12) const float cSharp = 4.0;\nlayout(constant_id = 13) const int cSkies = 2;\nlayout(constant_id = 14) const int cReaches = 7;\nlayout(constant_id = 15) const float cReach = 2.815;\nlayout(constant_id = 16) const float cStretch = 8.0;\nlayout(constant_id = 17) const int cMixes = 3;\nlayout(constant_id = 18) const bool cSides = true;\nlayout(constant_id = 19) const bool cClose = true;\nlayout(constant_id = 20) const bool cFallen = true;\nlayout(constant_id = 21) const bool cMixed = true;\nlayout(constant_id = 22) const bool cDrawn = true;\nlayout(constant_id = 23) const bool cLamps = false;\nlayout(constant_id = 24) const int cSlices = 32;\nlayout(constant_id = 25) const int cFolds = 18;\nlayout(constant_id = 26) const bool cMany = true;\nlayout(constant_id = 27) const int cKind = 0;\nlayout(constant_id = 28) const bool cLaid = true;\nlayout(constant_id = 29) const bool cEach = true;\n';
+export const CONSTANTS = 'layout(constant_id = 10) const int cFew = 14;\nlayout(constant_id = 11) const float cNigh = 50.0;\nlayout(constant_id = 12) const float cSharp = 4.0;\nlayout(constant_id = 13) const int cSkies = 2;\nlayout(constant_id = 14) const int cReaches = 7;\nlayout(constant_id = 15) const float cReach = 2.815;\nlayout(constant_id = 16) const float cStretch = 8.0;\nlayout(constant_id = 17) const int cMixes = 3;\nlayout(constant_id = 18) const bool cSides = true;\nlayout(constant_id = 19) const bool cClose = true;\nlayout(constant_id = 20) const bool cFallen = true;\nlayout(constant_id = 21) const bool cMixed = true;\nlayout(constant_id = 22) const bool cDrawn = true;\nlayout(constant_id = 23) const bool cLamps = false;\nlayout(constant_id = 24) const int cSlices = 32;\nlayout(constant_id = 25) const int cFolds = 18;\nlayout(constant_id = 26) const bool cMany = true;\nlayout(constant_id = 27) const int cKind = 0;\nlayout(constant_id = 28) const bool cLaid = true;\nlayout(constant_id = 29) const bool cEach = true;\nlayout(constant_id = 30) const bool cMarked = false;\nlayout(constant_id = 31) const bool cWinter = true;\n';
 /** By what the compiled shaders are known to be made of this text (`tests/shaders.test.ts`): it is written into their header. */
 export const textOf = (): string => hash(0, JSON.stringify([LIST, CONSTANTS, PAINT, THINGS_IN, PUSHED, PLACED, VARIES, PLACE, INPUTS, readFileSync(new URL('./flex/flex_frame.glsl', import.meta.url), 'utf8')]).replaceAll('\\r\\n', '\\n')).toString(16);

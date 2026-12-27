@@ -7,6 +7,7 @@
 // that had them, or had them not, from the beginning.
 // `--wide`: metres along a side of the place; `--bare`: all but the ground, so that the time of a frame with it less that of one without is what it costs.
 // `--lamp x,z,up,reach,strength,flicker`: a lamp of the frame, so high over ground or water; `--slab x,z,half as wide,r,g,b`: a slab of the buildings' material on the ground, to hold the light there to; `--person x,z`: somebody of three boxes who stands there and treads the grass. Either as often as wanted.
+// `--frost`, `--snow`: how much frost there is, 0 to 1, and metres of snow. `--print paw,x,z,way,metres`: a print of that kind; `--track paw,x,z,way,metres,24`: so many of them, as something that size walks; `--lain x,z,way`: where somebody lay. Each as often as wanted.
 // `--hard`: how hard it falls, 0 to 1; `--wind`: m/s of a wind that blows the way the eye looks; `--time`: what the clock says; `--clear`: metres before the eye with little of what falls in them; `--going`: how the eye goes, by which drops are drawn out.
 // `--counts`: what the card's driver says of each pipeline it makes (instructions, registers), where it can.
 // `--things`, `--grass`, `--thick`: `ViewOptions` has them: how far what stands on the land is drawn, how far grass, and how thick.
@@ -137,6 +138,9 @@ int main(int argc, char** argv) {
   std::string face;
   V3 fire{0, 4, 1};
   std::vector<std::array<float, 4>> trodden;
+  double frost = -1, snow = -1;
+  std::vector<flexenv::Print> prints;
+  std::vector<flexenv::Patch> patches;
   /** How hard it falls, m/s of a wind that blows the way the eye looks, and what the clock says; metres before the eye that are kept clear of what falls, and how the eye goes. */
   double hard = -1, blows = -1, seconds = 0;
   float clears = 0;
@@ -162,6 +166,31 @@ int main(int argc, char** argv) {
     if (k == "--quality") quality = v;
     else if (k == "--size") std::sscanf(v, "%ux%u", &W, &H);
     else if (k == "--frames") frames = std::atoi(v);
+    else if (k == "--frost") frost = std::atof(v);
+    else if (k == "--snow") snow = std::atof(v);
+    else if (k == "--print" || k == "--track") {
+      char kind[16] = "paw";
+      double px = 0, pz = 0, to = 0, size = 0.3;
+      int many = 1;
+      std::sscanf(v, "%15[^,],%lf,%lf,%lf,%lf,%d", kind, &px, &pz, &to, &size, &many), to *= 3.14159265358979 / 180;
+      // (a beast has two feet on a side, and sets the one behind nearly where the one before it was)
+      const bool beast = kind[0] == 'p';
+      const double step = size * (beast ? 2.6 : 2.4), aside = many > 1 ? size * (beast ? 0.7 : 0.38) : 0;
+      for (int i = 0; i < many; i++) {
+        const bool left = i % 2 == 0;
+        const double on = step * i, by = (left ? -aside : aside) + size * 0.06 * std::sin(i * 2.4), turn = to + (left ? -0.09 : 0.09) + 0.05 * std::sin(i * 1.7);
+        prints.push_back({px + std::sin(to) * on + std::cos(to) * by, pz - std::cos(to) * on + std::sin(to) * by, {std::sin(turn), -std::cos(turn)}, (float)size, kind, left});
+      }
+    }
+    else if (k == "--lain") {
+      double px = 0, pz = 0, to = 0;
+      std::sscanf(v, "%lf,%lf,%lf", &px, &pz, &to), to *= 3.14159265358979 / 180;
+      // (a head, shoulders, an arm thrown out, hips and legs, along the way it is told)
+      static const double at[][2] = {{-0.12, 0.98}, {0.12, 0.98}, {0.14, 0.72}, {0.3, 0.66}, {0.74, 0.8}, {0.8, 0.68}, {0.34, 0.36}, {0.24, 0.0}, {0.3, -0.9}, {0.1, -0.95}, {0.0, -0.3}, {-0.16, -0.95}, {-0.36, -0.88}, {-0.25, 0.0}, {-0.38, 0.1}, {-0.32, 0.62}, {-0.14, 0.74}};
+      flexenv::Patch p;
+      for (const auto& a : at) p.outline.push_back({px + std::cos(to) * a[0] + std::sin(to) * a[1], pz + std::sin(to) * a[0] - std::cos(to) * a[1]});
+      patches.push_back(p);
+    }
     else if (k == "--hour") begins.hour = std::atof(v);
     else if (k == "--day") begins.day = std::atof(v);
     else if (k == "--weather") begins.weather = v;
@@ -373,6 +402,9 @@ int main(int argc, char** argv) {
     if (!first) { std::fprintf(stderr, "%s\n", first.why.c_str()); std::_Exit(1); }
     flexenv::State now = *first;
     now.time = seconds;
+    if (frost >= 0) now.frost = frost;
+    if (snow >= 0) now.snow = snow;
+    land.prints(prints), land.patches(patches);
     if (hard >= 0) now.weather.hard = hard;
     if (blows >= 0) now.wind = flexenv::StateWind{{std::sin(bearing), -std::cos(bearing)}, blows};
     Frame f;

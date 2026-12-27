@@ -42,6 +42,7 @@
 
 namespace flexenv {
 class Facets;
+class Marks;
 
 /** What was drawn in the last frame, and what it takes. */
 struct Drawing {
@@ -72,6 +73,28 @@ struct ViewOptions {
   float things = -1;
   /** Metres to which there is grass, with its flowers, and how thick it stands, 0 to 1; 0 in either for none, less than 0 for what goes with the quality: 18 and 0.25 at `phone`, 110 and 1 at `ultra`. (`faceted` has its own numbers, the same at every quality.) */
   float grass = -1, thick = -1;
+};
+
+/** A mark that a foot leaves in frost and in snow. */
+struct Print {
+  /** Where its middle is, and the way it points, along x and z. */
+  double x = 0, z = 0;
+  Vec2 to{0, -1};
+  /** How long it is, metres. */
+  float size = 0.3f;
+  /** `boot`, `foot` (a bare one), `paw` (of a large beast), or a kind of the game's own (`View::shape`). */
+  std::string shape = "boot";
+  /** Whether it is of a left foot: a right one is that in a mirror. */
+  bool left = false;
+  /** How deep it was trodden, metres, and no deeper than the snow lies there; 0 for as much as goes with its size. In frost alone it is a mark of a centimetre. */
+  float deep = 0;
+  bool operator==(const Print&) const = default;
+};
+/** A stretch of ground where somebody lay: its outline, points along x and z, and how deep it is pressed (0 for as deep as one lies in snow). */
+struct Patch {
+  std::vector<Vec2> outline;
+  float deep = 0;
+  bool operator==(const Patch&) const = default;
 };
 
 class View {
@@ -109,6 +132,14 @@ class View {
   /** Where grass and flowers are pushed aside and down, from the next `prepare` on: x and z, to how many metres round it, and how many metres they give way there. The first eight count. */
   void tread(const std::vector<std::array<float, 4>>& places);
   /**
+   * What is pressed into the frost (`State::frost`) and the snow, from the next `prepare` on and as long as it is listed: with the whole list each time, which costs nothing where it is the same as before. Where neither lies nothing is seen of it, and none on the ice of a lake.
+   * Of prints the last 256 count, of patches the last 16; where more than ten lie over one another the last ten. Refused where a print is of a kind that there is not. Grass lies flat in them.
+   */
+  void prints(const std::vector<Print>& prints);
+  void patches(const std::vector<Patch>& patches);
+  /** A kind of print of the game's own, or another shape for one there is: a mask, a byte to a point, 0 where the ground is as it was to 255 where it is pressed the deepest. Its first row is where the print points to, it is of a left foot, and all of it is as long and as wide as `Print::size`. */
+  void shape(const std::string& name, uint32_t wide, uint32_t high, const uint8_t* mask);
+  /**
    * How what falls is seen, from the next `prepare` on. `clear`: metres to what a picture is of: before that there is little of it, so that a face in a close shot is not hidden; 0 for as much everywhere.
    * `goes`: how the eye itself goes, m/s, by which drops and flakes are drawn out as well. Left out it counts as standing: from where it stood in the last frame it is not told, for a cut is no flight.
    */
@@ -122,6 +153,7 @@ class View {
 
  private:
   struct Inside;
+  Marks& marks();
   /** One of the two: the look of flat triangles is drawn by a part of its own (facets.h). */
   std::unique_ptr<Inside> in;
   std::unique_ptr<Facets> facets;

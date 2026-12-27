@@ -44,6 +44,8 @@ export interface State {
   /** How wet everything is, 0 to 1, and how thick ice lies on still water, metres. Left out, what weather and season make them. */
   wet?: number;
   ice?: number;
+  /** How much hard frost lies on the ground and on what is low on it, 0 to 1: white on the edges of grass and on earth, with the ground to be seen through it. The sun takes it off the slopes that it shines on. Left out, none. */
+  frost?: number;
 }
 /** What a clear sky is made of just now: all that `skyAt` and the shader beside it need to colour any part of it. */
 export interface Sky {

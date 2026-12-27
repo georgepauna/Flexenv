@@ -7,7 +7,7 @@ bool isColour(const Str& s) { return s.size() == 7 && s[0] == '#' && std::all_of
 }  // namespace
 
 State stateOf(const Model& model, const StateLike& from) {
-  State s{.time = orElse(from.time, 0), .day = orElse(from.day, model.state.day), .hour = orElse(from.hour, model.state.hour), .weather = {}, .wind = from.wind, .run = from.run, .drift = from.drift, .tide = from.tide, .flood = from.flood, .snow = from.snow, .wet = from.wet, .ice = from.ice};
+  State s{.time = orElse(from.time, 0), .day = orElse(from.day, model.state.day), .hour = orElse(from.hour, model.state.hour), .weather = {}, .wind = from.wind, .run = from.run, .drift = from.drift, .tide = from.tide, .flood = from.flood, .snow = from.snow, .wet = from.wet, .ice = from.ice, .frost = from.frost};
   if (from.weather && std::holds_alternative<Weather>(*from.weather)) s.weather = std::get<Weather>(*from.weather);
   else {
     const Str& name = from.weather ? std::get<Str>(*from.weather) : model.state.weather;

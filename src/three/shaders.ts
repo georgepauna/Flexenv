@@ -35,6 +35,12 @@ float snowLies(vec3 place, float up) {
   return on <= 0.0 ? 0.0 : uSnow.x * on * smoothstep(0.6, 0.8, up) * (1.0 + 0.12 * noise2(uSeed, place.xz / 9.0 + vec2(71.0, 0.0)));
 }`;
 
+/** How much of the frost the sun has left on what faces so, `lit` being how much of it comes there past the hills; and the colour of it. (It goes by how the land lies and not by who stands in the light: the shade of one who walks by does not freeze the ground.) */
+export const FROST_GLSL = /* glsl */ `
+uniform vec2 uFrost;
+#define RIMED vec3(0.74, 0.80, 0.88)
+float frostLeft(vec3 way, float lit) { return uFrost.x * (1.0 - smoothstep(0.22, 0.55, uFrost.y * lit * max(dot(way, uSunTo), 0.0))); }`;
+
 /** `blown(place, sway, size, high)`: how far the wind moves a point just now, by its `sway` attribute, the scale of its instance and its height over its foot; `trodden` the same for whoever walks through it. */
 export const WIND_GLSL = /* glsl */ `${GUST_GLSL}
 uniform float uTime, uRun; uniform vec4 uWind; uniform vec4 uTread[${TREADS}];

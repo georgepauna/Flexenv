@@ -63,7 +63,7 @@ FIELDS(Pictures, blots, crowns, foam, clouds, shore, country, ripples, chop)
 FIELDS(HillShade, points, data, from, wide)
 FIELDS(Weather, cloud, dark, falls, hard, sight, lies, haze, tints, wind, gusts, thunder)
 FIELDS(StateWind, to, speed)
-FIELDS(State, time, day, hour, weather, wind, run, drift, tide, flood, snow, wet, ice)
+FIELDS(State, time, day, hour, weather, wind, run, drift, tide, flood, snow, wet, ice, frost)
 FIELDS(Begins, day, hour, weather)
 FIELDS(Passing, hoursPerSecond, wander)
 FIELDS(Tile, level, i, j)
@@ -78,7 +78,7 @@ FIELDS(Surface, deep, color, detail)
 FIELDS(Eye, at, over)
 FIELDS(Light, sunTo, sun, secondTo, second, above, below, fog, glow, hue, thick, thins, floor, exposure, film, wind, speed, gusts, run, drowned, level, murk, underColor, underFades, snow, line, wet, pools, seed, year, drift, cloudFrom, cloudTakes)
 FIELDS(Told::Body, kind, rings, seen, to, right, up, color, lamp, size, bright)
-FIELDS(Told, uShade, uShadowTint, uMore, uGrade, uPoster, uExpose, uAbove, uBelow, uLine, uGround, uShore, uWaves, uWaveAgo, uWaveTime, uFoam, uSurf, uSteep, uIceAt, uTint, uShadeOf, uTakes, uDrops, uWeed, uWind, uRun, uTide, uFlood, uTo, uLight, uSkyRay, uSkyMie, uSkyLost, uSkyNight, uSkyEdge, uSkyMore, uSkyMost, uOwnDay, uOwnEdge, uOwnDusk, uZenith, uHorizon, uGlow, uNight, uTurn, uHidden, uCloudLit, uCloudShade, uCloudHigh, uHigh, uCloud, bodies, mood)
+FIELDS(Told, uShade, uShadowTint, uMore, uGrade, uPoster, uExpose, uAbove, uBelow, uLine, uGround, uShore, uWaves, uWaveAgo, uWaveTime, uFoam, uSurf, uSteep, uIceAt, uTint, uShadeOf, uTakes, uDrops, uWeed, uWind, uRun, uTide, uFlood, uFrost, uTo, uLight, uSkyRay, uSkyMie, uSkyLost, uSkyNight, uSkyEdge, uSkyMore, uSkyMost, uOwnDay, uOwnEdge, uOwnDusk, uZenith, uHorizon, uGlow, uNight, uTurn, uHidden, uCloudLit, uCloudShade, uCloudHigh, uHigh, uCloud, bodies, mood)
 FIELDS(Body, id, kind, to, color, size, full, rings)
 FIELDS(Overhead, lit, shade, shut, dark, bodies, stars, aurora, turned, falls, hard, haze)
 FIELDS(Moment, light, told, overhead, turned, changed)
@@ -203,12 +203,12 @@ Tile told(const env::Tile& t) { return {double(t.level), double(t.i), double(t.j
 env::Weather weatherOf(const Weather& w) { return {.cloud = w.cloud, .dark = w.dark, .falls = w.falls, .hard = w.hard, .sight = w.sight, .lies = w.lies, .haze = w.haze, .tints = w.tints, .wind = w.wind, .gusts = w.gusts, .thunder = w.thunder}; }
 Weather told(const env::Weather& w) { return {.cloud = w.cloud, .dark = w.dark, .falls = w.falls, .hard = w.hard, .sight = w.sight, .lies = w.lies, .haze = w.haze, .tints = w.tints, .wind = w.wind, .gusts = w.gusts, .thunder = w.thunder}; }
 env::State stateOf(const State& s) {
-  env::State o{.time = s.time, .day = s.day, .hour = s.hour, .weather = weatherOf(s.weather), .run = s.run, .drift = s.drift, .tide = s.tide, .flood = s.flood, .snow = s.snow, .wet = s.wet, .ice = s.ice};
+  env::State o{.time = s.time, .day = s.day, .hour = s.hour, .weather = weatherOf(s.weather), .run = s.run, .drift = s.drift, .tide = s.tide, .flood = s.flood, .snow = s.snow, .wet = s.wet, .ice = s.ice, .frost = s.frost};
   if (s.wind) o.wind = env::Blows{s.wind->to, s.wind->speed};
   return o;
 }
 State told(const env::State& s) {
-  State o{.time = s.time, .day = s.day, .hour = s.hour, .weather = told(s.weather), .run = s.run, .drift = s.drift, .tide = s.tide, .flood = s.flood, .snow = s.snow, .wet = s.wet, .ice = s.ice};
+  State o{.time = s.time, .day = s.day, .hour = s.hour, .weather = told(s.weather), .run = s.run, .drift = s.drift, .tide = s.tide, .flood = s.flood, .snow = s.snow, .wet = s.wet, .ice = s.ice, .frost = s.frost};
   if (s.wind) o.wind = StateWind{s.wind->to, s.wind->speed};
   return o;
 }
@@ -616,7 +616,7 @@ Answer<Moment> moment(double place, const State& state, const std::string& look,
     u.uGround = {l.grain, l.relief, 1, 0}, u.uShore = {wash.level, wash.reach, 0};
     u.uWaves = floats(swell.table), u.uWaveAgo = floats(swell.ago), u.uWaveTime = sky::waveTime(n), u.uFoam = numbers(swell.foam), u.uSurf = swell.surf, u.uSteep = swell.steep;
     u.uIceAt = floats(paint::icesOf(model, n, 11)), u.uTint = liquid.tint, u.uShadeOf = numbers(liquid.shade), u.uTakes = numbers(liquid.takes), u.uDrops = paint::dropsOf(n), u.uWeed = paint::weedOf(model, n);
-    u.uWind = {w.to[0], w.to[1], w.speed, w.gusts}, u.uRun = w.run - env::floor(w.run / sky::GUST_LOOP) * sky::GUST_LOOP, u.uTide = state.tide.value_or(0), u.uFlood = state.flood.value_or(0);
+    u.uWind = {w.to[0], w.to[1], w.speed, w.gusts}, u.uRun = w.run - env::floor(w.run / sky::GUST_LOOP) * sky::GUST_LOOP, u.uTide = state.tide.value_or(0), u.uFlood = state.flood.value_or(0), u.uFrost = paint::frostTold(n);
     u.uTo = {lamps.to[0], lamps.to[1]}, u.uLight = {lamps.light[0], lamps.light[1]};
     u.uSkyRay = s.ray, u.uSkyMie = s.mie, u.uSkyLost = s.lost, u.uSkyNight = s.night, u.uSkyEdge = s.edge, u.uSkyMore = {s.ozone, s.gain, s.own ? s.own->low : 0, s.own ? 1.0 : 0.0}, u.uSkyMost = s.most;
     u.uOwnDay = s.own ? s.own->day : none, u.uOwnEdge = s.own ? s.own->edge : none, u.uOwnDusk = s.own ? s.own->dusk : none, u.uZenith = up.zenith, u.uHorizon = up.horizon, u.uGlow = up.glow;
