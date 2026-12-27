@@ -1,0 +1,104 @@
+diff --git a/native/src/flora/trees/crown.cpp b/native/src/flora/trees/crown.cpp
+index 225c518..1b8e561 100644
+--- a/native/src/flora/trees/crown.cpp
++++ b/native/src/flora/trees/crown.cpp
+@@ -1,4 +1,5 @@
+ #include "crown.h"
++#include "foliage.h"
+ #include "../../maths.h"
+ #include "../../noise.h"
+ #include "../../rng.h"
+@@ -268,6 +269,14 @@ void hull(const Tree& t, Sink& to, const List<Lobe>& lumps, const Hull& o) {
+   double low = INF;
+   for (const P3& p : at) low = min(low, p[1]);
+   if (o.hangs != 0 && low > 0) for (int i = 0; i < n; i++) { const double k = clamp((from[1] - at[i][1]) / (from[1] - low)); at[i][1] -= low * o.hangs * k * k * lerp(0.6, 1.1, roll2(seed, i, 8)), at[i][0] += (at[i][0] - from[0]) * o.hangs * k, at[i][2] += (at[i][2] - from[2]) * o.hangs * k; }
++  if (trial() >= 2 && o.cuts > 1) {
++    const double tall = t.height - low;
++    for (P3& p : at) if (p[1] < from[1]) {
++      const P3 c = t.axis(p[1]);
++      const double rho = clamp(long_({p[0] - c[0], 0, p[2] - c[2]}) / t.crown), u = (from[1] - p[1]) / (from[1] - low), roof = low + tall * (trial() == 2 ? 0.3 : 0.42) * (1 - rho * rho);
++      p[1] = lerp(p[1], max(p[1], lerp(from[1], roof, u)), 1);
++    }
++  }
+   for (const auto& f : b.faces) { const P3 g = cross(less(at[f[1]], at[f[0]]), less(at[f[2]], at[f[0]])); for (const int q : f) nor[q] = plus(nor[q], g); }
+   for (int i = 0; i < n; i++) { nor[i] = unit(nor[i]); to.vertex(at[i], nor[i], {at[i][0] + at[i][2], at[i][1]}, o.tint(nor[i], at[i]), P3{swayOf(t, at[i][1]), 0.02, phase}); }
+   // (a leaf that stood off by itself would be a dark spike to whoever sees it from its edge: so it is a piece of the skin that rises to a low peak, broad at its foot from every side. None in a fold, where it would lie dark on what is lit)
+diff --git a/native/src/flora/trees/foliage.cpp b/native/src/flora/trees/foliage.cpp
+index 24e41d3..c08171d 100644
+--- a/native/src/flora/trees/foliage.cpp
++++ b/native/src/flora/trees/foliage.cpp
+@@ -1,3 +1,4 @@
++#include <cstdlib>
+ #include "foliage.h"
+ #include "../../maths.h"
+ #include "../../rng.h"
+@@ -25,6 +26,28 @@ List<Lobe> bulksOf(const Tree& t, int lod) {
+   if (c.weeps) append(all, drapes(t, 9 - 3 * lod));
+   return all;
+ }
++thread_local int LOW = 0;  // TRIAL: how many of the last bulks are clumps of their own
++int trial() { static const int k = std::getenv("OAK") ? std::atoi(std::getenv("OAK")) : 0; return k; }
++List<Lobe> openOf(const Tree& t, int lod) {
++  LOW = 0;
++  const Crown is = crownOf(t);
++  if (!trial() || lod == 2 || is.tiers || is.column || is.plates || is.weeps || t.p.tuft != 0) return bulksOf(t, lod);
++  const double tall = t.height - t.clear;
++  Tree up = t;
++  up.lobes.clear();
++  List<Lobe> low;
++  for (const Lobe& l : t.lobes) {
++    const P3 c = t.axis(l.at[1]);
++    const double rho = long_({l.at[0] - c[0], 0, l.at[2] - c[2]}) / t.crown;
++    if (l.at[1] - l.high > t.clear + tall * 0.2) { up.lobes.push_back(l); continue; }
++    if (rho > 0.4) low.push_back({l.at, l.wide * 0.85, l.high * 0.8});
++  }
++  if (up.lobes.size() < 4) return bulksOf(t, lod);
++  List<Lobe> all = bulksOf(up, lod);
++  for (const Lobe& l : low) all.push_back(l);
++  LOW = static_cast<int>(low.size());
++  return all;
++}
+ void foliage(const Tree& t, Sink& leaf, const Foliage& o) {
+   const Numbers& p = t.p;
+   const Look& look = o.look;
+@@ -56,7 +79,13 @@ void foliage(const Tree& t, Sink& leaf, const Foliage& o) {
+     const bool sharp = look.leaves == "shards", flat = sharp || look.leaves == "facets";
+     const auto tint = [&](double h, double up, double by = 1) { return times(lights(h, up, by), dim); };
+     if (sharp && !is.tiers && !is.column && !is.plates) {
+-      hull(t, to, bulks, {.cuts = 3 - lod, .rough = std::array{0.085, 0.11, 0.1}[lod], .leaves = Three{54, 17, 0}[lod], .leaf = t.crown * (lod ? 0.2 : 0.14), .hangs = std::array{0.0, 0.0, 0.7}[lod], .tint = [&](const P3& w, const P3& at) { return tint((at[1] - t.clear) / (t.height - t.clear), w[1]); }});
++      List<Lobe> up = bulks;
++      for (int i = 0; i < LOW; i++) up.pop_back();
++      for (int i = 0; i < LOW; i++) {
++        const Lobe& l = bulks[up.size() + i];
++        lump(t, to, l, lod ? 0 : 1, {.rough = 0.5, .under = 0.7, .grow = 1, .tint = [&](const P3& w, const P3& at) { return tint((at[1] - t.clear) / (t.height - t.clear), w[1]); }, .seed = hash(t.seed, "low" + std::to_string(i))});
++      }
++      hull(t, to, up, {.cuts = 3 - lod, .rough = std::array{0.085, 0.11, 0.1}[lod], .leaves = Three{54, 17, 0}[lod], .leaf = t.crown * (lod ? 0.2 : 0.14), .hangs = std::array{0.0, 0.0, 0.7}[lod], .tint = [&](const P3& w, const P3& at) { return tint((at[1] - t.clear) / (t.height - t.clear), w[1]); }});
+     } else if (is.tiers && sharp) skirts(t, to, {.sides = Three{14, 10, 6}[lod], .grow = grow, .wave = 0, .tint = [&](double h, int i) { return tint(h, std::array{-1.2, -0.5, 0.4, 1.0}[i]); }, .many = Three{7, 5, 3}[lod], .droop = 0.12 + p.hangs * 0.14, .plain = lod == 2, .star = lod == 2 ? 0 : 0.2});
+     else if (is.tiers) skirts(t, to, {.sides = (flat ? Three{8, 6, 5} : Three{22, 12, 6})[lod], .grow = grow, .wave = flat ? 0.12 : 0.06, .tint = [&](double h, int i) { return tint(h, std::array{-1.2, -0.5, 0.4, 1.0}[i]); }, .many = lod == 2 ? 4 : 5, .droop = 0.12 + p.hangs * 0.14, .plain = lod == 2});
+     else if (is.column) flame(t, to, {.sides = (flat ? Three{8, 6, 5} : Three{18, 10, 5})[lod], .rings = (flat ? Three{6, 5, 4} : Three{14, 8, 4})[lod], .grow = grow, .rough = flat ? 0.2 : 0.18, .tint = [&](double h, const P3& out) { return tint(h, out[1]); }});
+diff --git a/native/src/flora/trees/foliage.h b/native/src/flora/trees/foliage.h
+index a4ea0be..4e02ec8 100644
+--- a/native/src/flora/trees/foliage.h
++++ b/native/src/flora/trees/foliage.h
+@@ -11,6 +11,8 @@ struct Crown { bool tiers = false, column = false, weeps = false, plates = false
+ Crown crownOf(const Tree& t);
+ /** The masses that stand for a crown: enough for the shape its nature gives it, and no more. None for one that is a stack of skirts or a flame. */
+ List<Lobe> bulksOf(const Tree& t, int lod);
++List<Lobe> openOf(const Tree& t, int lod);
++int trial();
+ struct Foliage {
+   const Look& look;
+   int lod;
+diff --git a/native/src/flora/trees/index.cpp b/native/src/flora/trees/index.cpp
+index be66367..e391615 100644
+--- a/native/src/flora/trees/index.cpp
++++ b/native/src/flora/trees/index.cpp
+@@ -178,7 +178,7 @@ Mesh meshOf(const Species& s, int variant, const PlantOptions& o) {
+   Sink wood, leaf, twigs, fruit;
+   const bool leafy = !t.sites.empty(), cards = look.leaves == "cards", drawn = cards || look.leaves == "clumps", picture = leafy && drawn, falls = bareSome(s);
+   const auto own = drawnAs(s, look);
+-  const List<Lobe> bulks = leafy && !drawn ? bulksOf(t, lod) : List<Lobe>();
++  const List<Lobe> bulks = leafy && !drawn ? (look.leaves == "shards" ? openOf(t, lod) : bulksOf(t, lod)) : List<Lobe>();
+   drawWood(t, wood, look, woodOf(t, o, bulks.empty() ? nullptr : &bulks));
+   if (p.fruit != 0 && lod == 0) drawFruit(t, fruit, static_cast<int>(round(p.fruit * lerp(1, 0.35, look.chunk))), p.fruitsize * (1 + 1.6 * look.chunk), bulks);
+   if (falls && picture && lod < 2) brush(t, twigs, lod ? 110 : static_cast<int>(round(lerp(340, 150, look.chunk))));

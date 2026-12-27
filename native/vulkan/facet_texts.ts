@@ -195,9 +195,10 @@ void main() {
   // (seen flat, all that goes up and down in it is drawn together into bars: there it is one field, in a few broad tones)
   vec3 look = normalize(m - flex.eye.xyz); float flat_ = 1.0 - smoothstep(0.05, 0.24, abs(dot(way, look)));
   way = normalize(mix(way, vec3(0.0, 1.0, 0.0), 0.75 * flat_ * smoothstep(0.85, 0.97, way.y)));
-  // (blades turn to the light, and it comes through them: a meadow under a low sun is nearly as bright as at noon. The ground they stand on does not, and the cloth lies on that)
-  vec3 lying = way; way = normalize(way + flex.sunTo.xyz * 0.45 * blades * (1.0 - white));
-  shine(color, m, way, mix(0.35, 1.0, o.x), kind.w > 0u ? 0.6 : 0.0, 1.0, kind.w > 0u ? 0.08 : mix(0.25, 0.85, smoothstep(0.92, 0.6, way.y)) * (1.0 - 0.8 * flat_));
+  // (blades turn to the light, and it comes through them. That is seen along the ground, where they stand one before the other: from above one looks down between them, where it is dim, 0.89 of the sky and 0.92 of the sun
+  // as the pictures have it that other looks lay there. Were all of it turned however it is seen, a meadow would be the lighter beside theirs the lower the sun is)
+  bool stands = kind.w > 0u; float grown = blades * (1.0 - white), into = stands ? 0.0 : smoothstep(0.05, 0.75, abs(dot(way, look))); vec3 lying = way; way = normalize(way + flex.sunTo.xyz * 0.45 * grown * (1.0 - into));
+  shine(color, m, way, mix(0.35, 1.0, o.x) * (1.0 - 0.11 * grown * into), stands ? 0.6 : 0.0, 1.0 - 0.08 * grown * into, stands ? 0.08 : mix(0.25, 0.85, smoothstep(0.92, 0.6, lying.y)) * (1.0 - 0.8 * flat_));
   // (bare ground in the wet mirrors what is low in the sky, in puddles some steps wide)
   float pools = 0.5 + 0.3 * sin(m.x * 0.62 + 1.4 * sin(m.z * 0.37)) + 0.2 * sin(m.z * 0.83 + m.x * 0.31), gloss = wet * (1.0 - blades) * (1.0 - white) * mix(smoothstep(0.5, 0.85, 0.72 * pools + 0.14 + 0.7 * l.w), 0.19 + 0.6 * l.w, flat_);
   if (gloss > 0.1) {
@@ -207,7 +208,7 @@ void main() {
     vShade.rgb = mix(vShade.rgb, flexAir(seen, m), part); vSun.rgb *= 1.0 - part;
   }
   // (a blade of grass stands across what the cloth is laid along: it is a triangle as it is)
-  vAt = vec4(m, kind.w > 0u ? 0.0 : 1.0); if (kind.w > 0u) vPlace += flex.sunTo.xyz * 0.12;
+  vAt = vec4(m, stands ? 0.0 : 1.0); if (stands) vPlace += flex.sunTo.xyz * 0.12;
   lay(m - flex.eye.xyz, lying, 1.0, vec2(1.0), passes(m));
 }`;
 /** What stands on the ground: a mesh, and where it stands. */
