@@ -239,6 +239,47 @@ void lump(const Tree& t, Sink& to, const Lobe& l, int cuts, const Lump& o) {
   for (std::size_t i = 0; i < p.size(); i++) to.vertex(p[i], unit(n[i]), {p[i][0] + p[i][2], p[i][1]}, o.tint(ball.ways[i], p[i]), P3{swayOf(t, p[i][1]), 0.02, phase});
   for (const auto& s : ball.faces) to.tri(first + s[0], first + s[1], first + s[2]);
 }
+void hull(const Tree& t, Sink& to, const List<Lobe>& lumps, const Hull& o) {
+  const uint32_t seed = hash(t.seed, "hull");
+  double all = 0;
+  P3 from{}, half{};
+  for (const Lobe& l : lumps) { const double v = l.wide * l.wide * l.high; all += v, from = plus(from, l.at, v); }
+  from = times(from, 1 / all);
+  for (const Lobe& l : lumps) half = {max(half[0], abs(l.at[0] - from[0]) + l.wide), max(half[1], abs(l.at[1] - from[1]) + l.high), max(half[2], abs(l.at[2] - from[2]) + l.wide)};
+  const mesh::Ball& b = mesh::ball(o.cuts);
+  const int n = static_cast<int>(b.ways.size()), first = static_cast<int>(to.count());
+  const double loose = o.cuts > 2 ? 0.1 : o.cuts > 1 ? 0.18 : 0.3, phase = roll2(seed, 1, 2);
+  List<P3> ways, nor(n, P3{});
+  Doubles far(n), beside(n), many(n);
+  for (int i = 0; i < n; i++) {
+    const P3 w = unit(plus(b.ways[i], wild(seed, i, 3), loose * 0.5)), d{w[0] * half[0], w[1] * half[1], w[2] * half[2]};
+    ways.push_back(d);
+    for (const Lobe& l : lumps) {
+      const P3 g{d[0] / l.wide, d[1] / l.high, d[2] / l.wide}, h{(from[0] - l.at[0]) / l.wide, (from[1] - l.at[1]) / l.high, (from[2] - l.at[2]) / l.wide};
+      const double a = dot(g, g), c = dot(g, h), left = c * c - a * (dot(h, h) - 1);
+      if (left > 0) far[i] = max(far[i], (sqrt(left) - c) / a);
+    }
+    far[i] = max(far[i], 0.3);
+  }
+  // (between two lumps it does not go down to where they meet: leaves bridge that)
+  for (const auto& f : b.faces) for (int e = 0; e < 3; e++) { const int p = f[e], q = f[(e + 1) % 3]; beside[p] += far[q], beside[q] += far[p], many[p]++, many[q]++; }
+  List<P3> at;
+  for (int i = 0; i < n; i++) at.push_back(plus(from, ways[i], lerp(far[i], beside[i] / many[i], 0.35) * (1 + (roll2(seed, i, 7) - 0.5) * 2 * o.rough)));
+  double low = INF;
+  for (const P3& p : at) low = min(low, p[1]);
+  if (o.hangs != 0 && low > 0) for (int i = 0; i < n; i++) { const double k = clamp((from[1] - at[i][1]) / (from[1] - low)); at[i][1] -= low * o.hangs * k * k * lerp(0.6, 1.1, roll2(seed, i, 8)), at[i][0] += (at[i][0] - from[0]) * o.hangs * k, at[i][2] += (at[i][2] - from[2]) * o.hangs * k; }
+  for (const auto& f : b.faces) { const P3 g = cross(less(at[f[1]], at[f[0]]), less(at[f[2]], at[f[0]])); for (const int q : f) nor[q] = plus(nor[q], g); }
+  for (int i = 0; i < n; i++) { nor[i] = unit(nor[i]); to.vertex(at[i], nor[i], {at[i][0] + at[i][2], at[i][1]}, o.tint(nor[i], at[i]), P3{swayOf(t, at[i][1]), 0.02, phase}); }
+  // (a leaf that stood off by itself would be a dark spike to whoever sees it from its edge: so it is a piece of the skin that rises to a low peak, broad at its foot from every side. None in a fold, where it would lie dark on what is lit)
+  for (int i = 0; i < static_cast<int>(b.faces.size()); i++) {
+    const auto& f = b.faces[i];
+    const P3 out = unit(plus(plus(nor[f[0]], nor[f[1]]), nor[f[2]]));
+    if (roll2(seed, i, 11) * static_cast<double>(b.faces.size()) >= o.leaves || dot(out, unit(ways[f[0]])) < 0.75) { to.tri(first + f[0], first + f[1], first + f[2]); continue; }
+    const P3 p = plus(times(plus(plus(at[f[0]], at[f[1]]), at[f[2]]), 1.0 / 3), out, o.leaf * lerp(0.2, 0.45, roll2(seed, i, 15)));
+    const int top = to.vertex(p, out, {p[0] + p[2], p[1]}, o.tint(out, p), P3{swayOf(t, p[1]), 0.04, phase});
+    for (int e = 0; e < 3; e++) to.tri(first + f[e], first + f[(e + 1) % 3], top);
+  }
+}
 List<Lobe> beads(const Tree& t, int many) {
   List<Lobe> out;
   for (int i = 0; i < many; i++) {
@@ -267,8 +308,12 @@ void skirts(const Tree& t, Sink& to, const Skirted& o) {
     const double hem = hems[q], peak = q == use - 1 ? t.height : lerp(hems[q + 1], hems[min(use, q + 2)], 0.45), wide = t.crown * max(0.16, t.outline(max(t.p.wide, (hem - low) / (t.height - low)))) * o.grow, high = peak - hem, h = (hem - t.clear) / (t.height - t.clear), turn = roll2(t.seed, q, 31) * TAU, many = max(3, round(o.sides / 2.6)), drop = wide * o.droop;
     const P3 c = t.axis(hem), top = t.axis(peak);
     const List<Hoop> rings = o.plain ? List<Hoop>{{plus(c, {0, -drop, 0}), wide}, {top, 0}} : List<Hoop>{{plus(c, {0, high * 0.1, 0}), wide * 0.35}, {plus(c, {0, -drop, 0}), wide}, {mixed(plus(c, {0, -drop * 0.3, 0}), top, 0.36), wide * 0.66}, {top, 0}};
+    const uint32_t star = hash(t.seed, "star" + std::to_string(q));
     const auto wave = [&](double x, int i) {
-      const double w = sin(x * many + turn) * 0.6 + sin(x * 2 + turn * 3) * 0.4, e = i == (o.plain ? 0 : 1) ? 1 : 0.4;
+      const double e = i == (o.plain ? 0 : 1) ? 1 : 0.4;
+      // (every other point of a star is out and hangs, and none is as long as the next)
+      if (o.star != 0) { const int k = toInt(round((x / TAU) * o.sides)) % o.sides; const double w = k % 2 ? -1 : 1, by = roll2(star, k, i) - 0.5; return V2{1 + (o.star * w + by * 0.24) * e, -max(0, w + by) * o.star * wide * 0.5 * e}; }
+      const double w = sin(x * many + turn) * 0.6 + sin(x * 2 + turn * 3) * 0.4;
       return V2{1 + o.wave * w * e, -abs(w) * o.wave * wide * 0.5 * e};
     };
     lathe(to, rings, {.sides = o.sides, .shape = wave, .tint = [&](int i) { return o.tint(h, o.plain ? i * 2 + 1 : i); }, .moves = [&](int i) { return P3{swayOf(t, rings[i].at[1]), i == 1 ? 0.03 : 0, roll2(t.seed, q, 32)}; }});

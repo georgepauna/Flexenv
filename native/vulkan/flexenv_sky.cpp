@@ -22,7 +22,7 @@ bool apart(const std::vector<double>& a, const std::vector<double>& b, double by
 }
 }  // namespace
 
-SkyView::SkyView(Gpu& g, Stage& s, int steps) : gpu(g), stage(s), asked_(steps), strip_(STRIPS) {
+SkyView::SkyView(Gpu& g, Stage& s, int steps, bool alone) : gpu(g), stage(s), only_(alone), asked_(steps), strip_(STRIPS) {
   const uint32_t slots = std::max(1u, gpu.host.slots);
   sets_.make(gpu, slots, sizeof(shaders::Sky), 6), pipes_ = gpu.pipes({stage.layout, sets_.layout}), strips_ = passOf(gpu, true), whole_ = passOf(gpu, false);
   round_ = gpu.sampler(VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_REPEAT, std::min((float)stage.quality().aniso, 4.0f)), edge_ = gpu.sampler(VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
@@ -33,6 +33,7 @@ SkyView::SkyView(Gpu& g, Stage& s, int steps) : gpu(g), stage(s), asked_(steps),
   const Size z = sizeOf(stage.quality().texture);
   slices_ = z.slices;
   for (Sheet& s_ : sheets_) (Painted&)s_ = painted(gpu, strips_, z.wide, z.high, false);
+  if (only_) return;
   mirror_ = painted(gpu, whole_, 512, 128, true);
   dome_ = gpu.buffer(DOME * 2, VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT);
 }
@@ -52,6 +53,7 @@ void SkyView::wish(Wishes& wish, const Target& to) {
   const Quality& q = stage.quality();
   // (as `clouds` of the qualities in src/three/types.ts)
   steps_ = asked_ >= 0 ? asked_ : q.texture >= 1024 ? 48 : q.texture >= 512 ? 24 : 0;
+  if (only_) return wishPainter(wish);
   Says says;
   says(1, to.straight), says(25, foldsOf(q.texture));
   Pipe p;
@@ -76,8 +78,13 @@ void SkyView::wish(Wishes& wish, const Target& to) {
   Pipe w;
   w.layout = pipes_, w.cull = VK_CULL_MODE_NONE, w.depth = false, w.blends.assign(1, Pipe::solid()), w.vertex = wish.shader(SPV(shaders::whole_vert));
   w.pass = whole_, w.fragment = wish.shader(SPV(shaders::mirror_frag)), wish(w, says, mirrors_);
-  w.pass = strips_, w.fragment = wish.shader(SPV(shaders::painted_frag)), wish(w, Says()(24, slices_), painter_);
+  wishPainter(wish), w.pass = strips_;
   if (steps_ > 0) w.fragment = wish.shader(SPV(shaders::own_frag)), wish(w, Says()(24, steps_), own_);
+}
+void SkyView::wishPainter(Wishes& wish) {
+  Pipe w;
+  w.layout = pipes_, w.cull = VK_CULL_MODE_NONE, w.depth = false, w.blends.assign(1, Pipe::solid()), w.vertex = wish.shader(SPV(shaders::whole_vert));
+  w.pass = strips_, w.fragment = wish.shader(SPV(shaders::painted_frag)), wish(w, Says()(24, slices_), painter_);
 }
 void SkyView::dropPipes() {
   gpu.later([g = &gpu, ps = std::array{day_, night_, stars_, bodies_[0], bodies_[1], bodies_[2], bodies_[3], layer_, painter_, own_, mirrors_}] { for (auto p : ps) g->vk.DestroyPipeline(g->host.device, p, nullptr); });
@@ -136,7 +143,7 @@ void SkyView::prepare(VkCommandBuffer cmd, const State& state, const Moment& now
     fresh_ = false;
     std::vector<uint16_t> o;
     for (int j = 0; j < 43; j++) for (int i = 0; i < 72; i++) { const uint16_t a = (uint16_t)(j * 73 + i), b = (uint16_t)(a + 73); for (int c : {(int)a, a + 1, (int)b, (int)b, a + 1, b + 1}) o.push_back((uint16_t)c); }
-    gpu.put(cmd, dome_.buffer, 0, o.data(), o.size() * 2);
+    if (!only_) gpu.put(cmd, dome_.buffer, 0, o.data(), o.size() * 2);
     for (Sheet& s : sheets_) gpu.turn(cmd, s.image.image, NEW, READ, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, 0, LOOKS, VK_ACCESS_SHADER_READ_BIT);
   }
   const std::array<double, 2> drift = now.light.drift;
@@ -161,7 +168,8 @@ void SkyView::prepare(VkCommandBuffer cmd, const State& state, const Moment& now
     mix = alone_ ? 1 : (float)(strip_ % STRIPS) / STRIPS;
   }
   const Sheet &was = sheet(alone_ ? 1 : 0), &is = sheet(1);
-  const bool own = cloudy_ && own_ && f.projection.m[15] == 0, mirrors = changed || !mirror_.there || std::fabs(state.time - mirrored_) >= 1.5;
+  shows_ = {was.image.view, is.image.view, gone(was, drift), gone(is, drift), mix, cloudy_};
+  const bool own = cloudy_ && own_ && f.projection.m[15] == 0, mirrors = !only_ && (changed || !mirror_.there || std::fabs(state.time - mirrored_) >= 1.5);
 
   shaders::Sky u{};
   put(u.uZenith, t.uZenith), put(u.uHorizon, t.uHorizon), put(u.uGlow, t.uGlow), put(u.uSkyRay, t.uSkyRay), put(u.uSkyMie, t.uSkyMie), put(u.uSkyLost, t.uSkyLost), put(u.uSkyNight, t.uSkyNight), put(u.uSkyEdge, t.uSkyEdge), put(u.uOwnDay, t.uOwnDay), put(u.uOwnEdge, t.uOwnEdge), put(u.uOwnDusk, t.uOwnDusk), put(u.uSkyMore, t.uSkyMore);
@@ -193,6 +201,7 @@ void SkyView::prepare(VkCommandBuffer cmd, const State& state, const Moment& now
   // (haze and hour go on while nothing has changed by enough: now and then all the same)
   if (mirrors) mirrored_ = state.time, paint(gpu, cmd, whole_, mirror_, mirrors_, pipes_, sets), lessen(gpu, cmd, mirror_);
 
+  if (only_) return;
   dark_ = t.uNight.size() == 4 && (t.uNight[0] > 0.01 || t.uNight[1] > 0), starry_ = many_ && t.uNight.size() == 4 && t.uNight[0] > 0.01;
   shown_.clear();
   for (const Told::Body& b : t.bodies) if (b.seen) {

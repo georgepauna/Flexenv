@@ -91,30 +91,35 @@ function cut(b: Buffers, seed: number): Buffers {
 
 type Level = 0 | 1 | 2;
 /** The most triangles a tree may have, by level: with every leaf, and in the looks of few shapes. */
-const MOST = { cards: [22000, 3900, 186], clumps: [8400, 1900, 186], blobs: [3200, 900, 118], facets: [2200, 700, 118] } as const;
+const MOST = { cards: [22000, 3900, 186], clumps: [8400, 1900, 186], blobs: [3200, 900, 118], facets: [2200, 700, 118], shards: [2200, 460, 118] } as const;
 function woodOf(t: Tree, o: Required<PlantOptions>, lod: Level, within?: Lobe[]): Wood {
-  const { chunk, rough, leaves } = o.look, cards = leaves === 'cards', bare = !t.sites.length, { tiers, column } = crownOf(t), solid = leaves === 'blobs' || leaves === 'facets';
+  const { chunk, rough, leaves } = o.look, cards = leaves === 'cards', bare = !t.sites.length, { tiers, column } = crownOf(t), solid = leaves === 'blobs' || leaves === 'facets' || leaves === 'shards';
   // (what a close crown hides is not made, but if it is bare for a season there must be something to see then)
   const falls = t.s.leaves.includes(null) && solid && lod < 2, closed = (tiers && !cards) || (column && (lod > 0 || !cards)), hidden = within || closed;
-  const base = { most: MOST[leaves][lod] * (bare ? 0.9 : 0.36), within, falls, reach: falls && closed ? (tiers ? 0.5 : 0.7) : 1 }, few = falls ? (leaves === 'blobs' ? 34 : 22) - 10 * lod : 1;
-  if (lod === 0) return { ...base, limbs: hidden && !within ? few : within && falls ? few : column ? 40 : bare ? Math.round(lerp(1000, 60, Math.min(1, chunk * 1.15))) : chunk < 0.5 ? 1000 : Math.round(lerp(90, 14, clamp((chunk - 0.5) / 0.35))), sides: Math.round(lerp(24, 9, chunk) * (t.trunk > 1.2 ? 1.6 : 1)), least: falls ? 0 : within ? t.trunk * 0.17 : chunk * 0.055 * Math.min(1, t.trunk * 3), spare: lerp(2.2, 3.4, chunk), rough };
-  if (lod === 1) return { ...base, limbs: falls ? few : hidden && !within ? 1 : cards || bare ? 34 : 9, sides: cards ? 8 : 7, least: falls ? 0 : within ? t.trunk * 0.17 : 0.012, spare: 3, rough: 0 };
+  const base = { most: MOST[leaves][lod] * (bare ? 0.9 : 0.36), within, falls, reach: falls && closed ? (tiers ? 0.5 : 0.7) : 1, seated: leaves === 'shards' && lod < 2 }, few = falls ? (leaves === 'blobs' ? 34 : leaves === 'shards' ? 60 : 22) - (leaves === 'shards' ? 24 : 10) * lod : 1;
+  if (lod === 0) return { ...base, limbs: hidden && !within ? few : within && falls ? few : column ? 40 : bare ? Math.round(lerp(1000, 60, Math.min(1, chunk * 1.15))) : chunk < 0.5 ? 1000 : Math.round(lerp(90, 14, clamp((chunk - 0.5) / 0.35))), sides: Math.round((leaves === 'shards' ? 7 : lerp(24, 9, chunk)) * (t.trunk > 1.2 ? 1.6 : 1)), least: falls ? 0 : within ? t.trunk * 0.17 : chunk * 0.055 * Math.min(1, t.trunk * 3), spare: lerp(2.2, 3.4, chunk), rough };
+  if (lod === 1) return { ...base, limbs: falls ? few : hidden && !within ? 1 : cards || bare ? 34 : 9, sides: cards ? 8 : leaves === 'shards' && !bare ? 5 : 7, least: falls ? 0 : within ? t.trunk * 0.17 : 0.012, spare: 3, rough: 0 };
   return { ...base, limbs: bare ? 24 : Math.min(3, t.p.arms), sides: 3, least: 0, spare: bare ? 5 : 14, rough: -1 };
 }
 /** The colour that a tree of a kind may lean to beside its fellows: lighter and a little warmer, and never that of another season. */
 const cousin = (hex: string): string => tinted(hex, [1.7, 1.45, 1.25]);
+/** How much lighter the picture of a leaf is than most of them, where that is much: a crown without a picture has it from its paint. */
+export const PALE: Record<string, number> = { willow: 1.4, cypress: 1.28, hazel: 1.1 };
 /**
  * Leaves as a look would paint them. Where they are one mass and not many with shade between them they are fresh and light, as in a picture book: what is green all the year stays the deeper and cooler of the two, and what is not
  * green keeps its hue. A look that lays on more colour takes the blue out of a dark green, and what is left is yellow: it is given more of it to begin with.
  */
 function drawnAs(s: Species, look: Look): Species['leaves'] {
-  const solid = look.leaves === 'blobs' || look.leaves === 'facets', green = (c: string): boolean => { const l = linearOf(c); return l[1] > l[0] && l[1] > l[2]; };
+  const cut = look.leaves === 'shards', solid = cut || look.leaves === 'blobs' || look.leaves === 'facets', green = (c: string): boolean => { const l = linearOf(c); return l[1] > l[0] && l[1] > l[2]; };
   if (look.leaves === 'cards') return s.leaves;
   const by: P3 = !solid ? [0.94, 1.02, 1 + (look.saturation - 1) * (s.leaves[3] ? 2 : 4)] : s.leaves[3] ? [0.9, 1.25, 1.5] : [1.2, 1.42, 2], to = s.leaves[3] ? '#3f9a62' : '#5fae44';
+  // (in flat pieces it is olive, as leaves are with the sun on them, but no farther than it is green yet)
+  const k = PALE[s.leaf] ?? 1;
+  if (cut) return s.leaves.map((c) => { if (!c || !green(c)) return c && tinted(c, [1.1, 1.6, 1.5]); const l = linearOf(c); return tinted(c, [Math.min(1.22, (0.84 * 1.12 * l[1]) / l[0]) * k, 1.12 * k, 1.2 * k]); }) as Species['leaves'];
   return s.leaves.map((c) => c && (green(c) ? between(tinted(c, by), to, solid ? 0.25 : 0) : solid ? tinted(c, [1.1, 1.6, 1.5]) : c)) as Species['leaves'];
 }
 /** From afar a season without leaves is the brown of its twigs, so that a bare wood is a haze and not a gap. */
-const HAZE = '#685c44';
+export const HAZE = '#685c44';
 
 function mesh(s: Species, variant: number, o: Required<PlantOptions>): Mesh {
   const t = treeOf(s, variant), { look, lod } = o, { p } = t, wood = new Sink(), leaf = new Sink(), twigs = new Sink(), fruit = new Sink(), leafy = t.sites.length > 0, own = drawnAs(s, look), summer = own[1], paints: Record<string, Paint> = {}, parts: Record<string, Buffers> = {};

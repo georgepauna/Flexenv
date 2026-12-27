@@ -1,4 +1,4 @@
-// The six looks side by side: the same land, the same hour and the same eye in every one, so that what a look does and what it leaves alone can be seen.
+// The seven looks side by side: the same land, the same hour and the same eye in every one, so that what a look does and what it leaves alone can be seen.
 const LOOKS = ['real', 'natural', 'painted', 'ink', 'toon', 'lowpoly'];
 const all = (request, eye, state = { hour: 10, weather: 'fair' }, more = {}) => ({ cols: 3, w: 560, h: 350, cells: LOOKS.map((look) => ({ what: look, look, quality: 'medium', request, eye, state, ...more })) });
 const wood = { place: 'hills', seed: 5, size: 256, use: false, climate: { warmth: 9, swing: 9, rain: 0.65, latitude: 48 }, country: { biomes: ['woodland'] } };

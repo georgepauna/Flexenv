@@ -1,4 +1,5 @@
 #include "flexenv_view.h"
+#include "facets.h"
 #include "flexenv_sky.h"
 #include "flexenv_fall.h"
 #include "flexenv_things.h"
@@ -123,7 +124,6 @@ uint64_t keyOf(const Tile& t, uint64_t of) { return keyOf((int)t.level, (int)t.i
 
 /** Of a surface: five rows as `kind` tells them, but with its other colour ready to be multiplied with; and what makes the colour of its whole picture white. */
 constexpr uint32_t COLUMNS = 64, ROWS = 5, OVER = 5, NONE = ~0u;
-constexpr float PI = 3.14159265f;
 /** How far the snow's line is thrown up and down (`src/mesh/tile.ts`). */
 constexpr float RAGGED = 80;
 
@@ -743,15 +743,7 @@ struct View::Inside {
     auto m = flexenv::moment(place, s, options.look, begun ? facts.low : 0, {{eye.x, eye.y, eye.z}, water}, 14);
     if (!m) throw Refused(m.why);
     const Light& l = m->light;
-    const V3 above = v3(l.above), below = v3(l.below);
-    // (light is counted here as three.js counts it: a white wall that the sun shines on squarely is `sun / pi` bright)
-    f.time = s.time, f.sunTo = v3(l.sunTo), f.sun = v3(l.sun) * PI, f.secondTo = v3(l.secondTo), f.second = v3(l.second) * PI;
-    f.sky = {}, f.sky[0] = (above + below) * 0.5f, f.sky[1] = (above - below) * 0.5f;
-    f.fog = v3(l.fog), f.glow = v3(l.glow), f.hue = v3(l.hue), f.thick = (float)l.thick, f.thins = (float)l.thins, f.ground = (float)l.floor;
-    f.exposure = (float)l.exposure, f.tone = l.film ? Tone::film : Tone::plain;
-    f.wind = {(float)(l.wind[0] * l.speed), (float)(l.wind[1] * l.speed), (float)l.gusts, l.run};
-    f.under = {(float)l.level, (float)l.murk, l.drowned, v3(l.underColor), v3(l.underFades)};
-    f.lying = {(float)l.snow, (float)l.line, (uint32_t)l.seed, (float)l.wet, (float)l.pools};
+    kit::tell(f, s, l);
     f.hills = {}, f.clouds = {};
     if (hills) f.hills.view = hills.view, f.hills.from[0] = hillsAt[0], f.hills.from[1] = hillsAt[1], f.hills.size[0] = f.hills.size[1] = hillsSize;
     if (clouds) f.clouds = {clouds.view, {(float)l.drift[0], (float)l.drift[1]}, (float)l.cloudFrom, (float)l.cloudTakes};
@@ -1000,15 +992,34 @@ struct View::Inside {
   }
 };
 
-View::View(Gpu& gpu, Stage& stage, const Target& target, const std::string& model, const ViewOptions& options) : in(std::make_unique<Inside>(gpu, stage, target, model, nullptr, options)) {}
-View::View(Gpu& gpu, Stage& stage, const Target& target, const MadePtr& made, const ViewOptions& options) : in(std::make_unique<Inside>(gpu, stage, target, "", made, options)) {}
+namespace {
+/** Whether a look is of flat triangles: such a one is drawn by a part of its own. */
+bool flat(const std::string& model, const MadePtr& made, const std::string& look) {
+  const auto p = made ? hold(made) : hold(model, false);
+  if (!p) throw Refused(p.why);
+  const auto is = isFacets(*p, look);
+  letGo(*p);
+  if (!is) throw Refused(is.why);
+  return *is;
+}
+}  // namespace
+View::View(Gpu& gpu, Stage& stage, const Target& target, const std::string& model, const ViewOptions& options) {
+  if (flat(model, nullptr, options.look)) facets = std::make_unique<Facets>(gpu, stage, target, model, nullptr, options);
+  else in = std::make_unique<Inside>(gpu, stage, target, model, nullptr, options);
+  look = options.look;
+}
+View::View(Gpu& gpu, Stage& stage, const Target& target, const MadePtr& made, const ViewOptions& options) {
+  if (flat("", made, options.look)) facets = std::make_unique<Facets>(gpu, stage, target, "", made, options);
+  else in = std::make_unique<Inside>(gpu, stage, target, "", made, options);
+  look = options.look;
+}
 View::~View() = default;
-void View::target(const Target& t) { in->dropPipes(), in->to = t, in->makePipes(); }
-double View::place() const { return in->place; }
-bool View::ready() const { return !!in->mine; }
-const MadePtr& View::made() const { return in->mine; }
-Answer<Dirty> View::setGone(const std::vector<AskedGone>& gone) { return in->change({gone, {}}); }
-Answer<Dirty> View::setWorks(const std::string& works) { return in->change({{}, works}); }
+void View::target(const Target& t) { facets ? facets->target(t) : (in->dropPipes(), in->to = t, in->makePipes()); }
+double View::place() const { return facets ? facets->place : in->place; }
+bool View::ready() const { return !!made(); }
+const MadePtr& View::made() const { return facets ? facets->mine : in->mine; }
+Answer<Dirty> View::setGone(const std::vector<AskedGone>& gone) { return facets ? facets->change({gone, {}}) : in->change({gone, {}}); }
+Answer<Dirty> View::setWorks(const std::string& works) { return facets ? facets->change({{}, works}) : in->change({{}, works}); }
 namespace {
 Look finishOf(const Answer<Finishing>& f) {
   Look o;
@@ -1017,7 +1028,7 @@ Look finishOf(const Answer<Finishing>& f) {
   return o;
 }
 }  // namespace
-Look View::finish() const { return finishOf(finishing(in->place, in->options.look)); }
+Look View::finish() const { return finishOf(finishing(place(), look)); }
 Look View::finish(const std::string& model, const std::string& look) {
   const auto p = hold(model, false);
   if (!p) throw Refused(p.why);
@@ -1026,14 +1037,14 @@ Look View::finish(const std::string& model, const std::string& look) {
   if (!f) throw Refused(f.why);
   return finishOf(f);
 }
-void View::light(Frame& f, const State& s) { in->light(f, s); }
-void View::prepare(VkCommandBuffer cmd) { in->prepare(cmd); }
-void View::shade(VkCommandBuffer cmd, int map) { in->shade(cmd, map); }
-void View::tread(const std::vector<std::array<float, 4>>& places) { in->things.tread(places); }
-void View::air(float clear, V3 goes) { in->fall.tell(clear, goes); }
-void View::draw(VkCommandBuffer cmd) { in->draw(cmd); }
-void View::waters(VkCommandBuffer cmd) { in->waters(cmd); }
-void View::falls(VkCommandBuffer cmd) { in->falls(cmd); }
-const Drawing& View::drawing() const { return in->told; }
+void View::light(Frame& f, const State& s) { facets ? facets->light(f, s) : in->light(f, s); }
+void View::prepare(VkCommandBuffer cmd) { facets ? facets->prepare(cmd) : in->prepare(cmd); }
+void View::shade(VkCommandBuffer cmd, int map) { facets ? facets->shade(cmd, map) : in->shade(cmd, map); }
+void View::tread(const std::vector<std::array<float, 4>>& places) { if (in) in->things.tread(places); }
+void View::air(float clear, V3 goes) { if (in) in->fall.tell(clear, goes); }
+void View::draw(VkCommandBuffer cmd) { facets ? facets->draw(cmd) : in->draw(cmd); }
+void View::waters(VkCommandBuffer cmd) { facets ? facets->waters(cmd) : in->waters(cmd); }
+void View::falls(VkCommandBuffer cmd) { facets ? facets->falls(cmd) : in->falls(cmd); }
+const Drawing& View::drawing() const { return facets ? facets->told : in->told; }
 
 }  // namespace flexenv

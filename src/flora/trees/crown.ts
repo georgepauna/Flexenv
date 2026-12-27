@@ -200,6 +200,42 @@ export function lump(t: Tree, to: Sink, l: Lobe, cuts: number, o: { rough: numbe
   ways.forEach((w, i) => to.vertex(p[i], unit(n[i]), [p[i][0] + p[i][2], p[i][1]], o.tint(w, p[i]), [swayOf(t, p[i][1]), 0.02, phase]));
   for (const [a, b, c] of faces) to.tri(first + a, first + b, first + c);
 }
+/**
+ * One closed and crumpled skin over all the lumps of a crown: as far out from its middle every way as the last of them goes. Here and there it stands up in leaves, so that its outline is not that of a stone. `cuts`: how often the ball it is
+ * made of is cut; `rough`: how uneven it is besides; `leaves`: how many of them, and `leaf`: how large, metres; `hangs`: how much of the way from its lowest leaves to the ground it goes down before its stem.
+ */
+export function hull(t: Tree, to: Sink, lumps: Lobe[], o: { cuts: number; rough: number; leaves: number; leaf: number; hangs: number; tint: (way: P3, at: P3) => P3 }): void {
+  const seed = hash(t.seed, 'hull');
+  let all = 0, from: P3 = [0, 0, 0], half: P3 = [0, 0, 0];
+  for (const l of lumps) { const v = l.wide * l.wide * l.high; (all += v), (from = plus(from, l.at, v)); }
+  from = times(from, 1 / all);
+  for (const l of lumps) half = [Math.max(half[0], Math.abs(l.at[0] - from[0]) + l.wide), Math.max(half[1], Math.abs(l.at[1] - from[1]) + l.high), Math.max(half[2], Math.abs(l.at[2] - from[2]) + l.wide)];
+  const b = ball(o.cuts), n = b.ways.length, first = to.count, loose = o.cuts > 2 ? 0.1 : o.cuts > 1 ? 0.18 : 0.3, phase = roll2(seed, 1, 2), far: number[] = [], beside = new Array<number>(n).fill(0), many = new Array<number>(n).fill(0);
+  const ways = b.ways.map((v, i): P3 => {
+    const w = unit(plus(v, wild(seed, i, 3), loose * 0.5)), d: P3 = [w[0] * half[0], w[1] * half[1], w[2] * half[2]];
+    let out = 0;
+    for (const l of lumps) {
+      const g: P3 = [d[0] / l.wide, d[1] / l.high, d[2] / l.wide], h: P3 = [(from[0] - l.at[0]) / l.wide, (from[1] - l.at[1]) / l.high, (from[2] - l.at[2]) / l.wide], a = dot(g, g), c = dot(g, h), left = c * c - a * (dot(h, h) - 1);
+      if (left > 0) out = Math.max(out, (Math.sqrt(left) - c) / a);
+    }
+    far.push(Math.max(out, 0.3));
+    return d;
+  });
+  // (between two lumps it does not go down to where they meet: leaves bridge that)
+  for (const f of b.faces) for (let e = 0; e < 3; e++) { const p = f[e], q = f[(e + 1) % 3]; (beside[p] += far[q]), (beside[q] += far[p]), many[p]++, many[q]++; }
+  const at = ways.map((d, i) => plus(from, d, lerp(far[i], beside[i] / many[i], 0.35) * (1 + (roll2(seed, i, 7) - 0.5) * 2 * o.rough))), sum = at.map((): P3 => [0, 0, 0]), low = at.reduce((m, p) => Math.min(m, p[1]), Infinity);
+  if (o.hangs && low > 0) at.forEach((p, i) => { const k = clamp((from[1] - p[1]) / (from[1] - low)); p[1] -= low * o.hangs * k * k * lerp(0.6, 1.1, roll2(seed, i, 8)), (p[0] += (p[0] - from[0]) * o.hangs * k), (p[2] += (p[2] - from[2]) * o.hangs * k); });
+  for (const f of b.faces) { const g = cross(less(at[f[1]], at[f[0]]), less(at[f[2]], at[f[0]])); for (const q of f) sum[q] = plus(sum[q], g); }
+  const nor = sum.map(unit);
+  at.forEach((p, i) => to.vertex(p, nor[i], [p[0] + p[2], p[1]], o.tint(nor[i], p), [swayOf(t, p[1]), 0.02, phase]));
+  // (a leaf that stood off by itself would be a dark spike to whoever sees it from its edge: so it is a piece of the skin that rises to a low peak, broad at its foot from every side. None in a fold, where it would lie dark on what is lit)
+  b.faces.forEach((f, i) => {
+    const out = unit(plus(plus(nor[f[0]], nor[f[1]]), nor[f[2]]));
+    if (roll2(seed, i, 11) * b.faces.length >= o.leaves || dot(out, unit(ways[f[0]])) < 0.75) return void to.tri(first + f[0], first + f[1], first + f[2]);
+    const p = plus(times(plus(plus(at[f[0]], at[f[1]]), at[f[2]]), 1 / 3), out, o.leaf * lerp(0.2, 0.45, roll2(seed, i, 15))), top = to.vertex(p, out, [p[0] + p[2], p[1]], o.tint(out, p), [swayOf(t, p[1]), 0.04, phase]);
+    for (let e = 0; e < 3; e++) to.tri(first + f[e], first + f[(e + 1) % 3], top);
+  });
+}
 /** A column as lumps one over another, each near as wide as the crown is there: the twig of a cypress fills more of its card than the round. */
 export const beads = (t: Tree, many: number): Lobe[] => Array.from({ length: many }, (_, i) => {
   const h = (i + 0.5) / many, low = t.clear * 0.8, y = lerp(low, t.height, h), c = t.axis(y);
@@ -214,12 +250,18 @@ export function drapes(t: Tree, many: number): Lobe[] {
   });
 }
 /** Skirts of a tree in tiers: from under the hem out over it and up to the peak. */
-export function skirts(t: Tree, to: Sink, o: { sides: number; grow: number; wave: number; tint: (h: number, i: number) => P3; many: number; droop: number; plain?: boolean }): void {
+export function skirts(t: Tree, to: Sink, o: { sides: number; grow: number; wave: number; tint: (h: number, i: number) => P3; many: number; droop: number; plain?: boolean; star?: number }): void {
   const low = t.skirts[0].hem, use = Math.min(o.many, t.skirts.length), hems = Array.from({ length: use + 1 }, (_, q) => lerp(low, t.height, 1 - (1 - q / use) * (1 - (0.22 * q) / use)));
   for (let q = 0; q < use; q++) {
     const a = { hem: hems[q] }, b = { peak: q === use - 1 ? t.height : lerp(hems[q + 1], hems[Math.min(use, q + 2)], 0.45) }, wide = t.crown * Math.max(0.16, t.outline(Math.max(t.p.wide, (a.hem - low) / (t.height - low)))) * o.grow, high = b.peak - a.hem, h = (a.hem - t.clear) / (t.height - t.clear), turn = roll2(t.seed, q, 31) * TAU, c = t.axis(a.hem), top = t.axis(b.peak), many = Math.max(3, Math.round(o.sides / 2.6)), drop = wide * o.droop;
     const rings = o.plain ? [{ at: plus(c, [0, -drop, 0]), wide }, { at: top, wide: 0 }] : [{ at: plus(c, [0, high * 0.1, 0]), wide: wide * 0.35 }, { at: plus(c, [0, -drop, 0]), wide }, { at: mixed(plus(c, [0, -drop * 0.3, 0]), top, 0.36), wide: wide * 0.66 }, { at: top, wide: 0 }];
-    lathe(to, rings, { sides: o.sides, shape: (x, i) => { const w = sin(x * many + turn) * 0.6 + sin(x * 2 + turn * 3) * 0.4, e = i === (o.plain ? 0 : 1) ? 1 : 0.4; return [1 + o.wave * w * e, -Math.abs(w) * o.wave * wide * 0.5 * e]; }, tint: (i) => o.tint(h, o.plain ? i * 2 + 1 : i), moves: (i) => [swayOf(t, rings[i].at[1]), 0.03 * (i === 1 ? 1 : 0), roll2(t.seed, q, 32)] });
+    lathe(to, rings, { sides: o.sides, shape: (x, i) => {
+      const e = i === (o.plain ? 0 : 1) ? 1 : 0.4;
+      // (every other point of a star is out and hangs, and none is as long as the next)
+      if (o.star) { const k = Math.round((x / TAU) * o.sides) % o.sides, w = k % 2 ? -1 : 1, by = roll2(hash(t.seed, `star${q}`), k, i) - 0.5; return [1 + (o.star * w + by * 0.24) * e, -Math.max(0, w + by) * o.star * wide * 0.5 * e]; }
+      const w = sin(x * many + turn) * 0.6 + sin(x * 2 + turn * 3) * 0.4;
+      return [1 + o.wave * w * e, -Math.abs(w) * o.wave * wide * 0.5 * e];
+    }, tint: (i) => o.tint(h, o.plain ? i * 2 + 1 : i), moves: (i) => [swayOf(t, rings[i].at[1]), 0.03 * (i === 1 ? 1 : 0), roll2(t.seed, q, 32)] });
   }
 }
 /** A crown as one tall shape: a flame, a column. */

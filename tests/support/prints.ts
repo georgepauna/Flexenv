@@ -108,6 +108,8 @@ export const MAKES: Record<string, { does: (q: Ask, land?: Land) => unknown; apa
     return { height: each(env.heightAt), ground: each(env.groundAt), bed: each(env.bedAt), ice: each(env.iceAt), body: each(env.bodyAt), normal: each(env.normalAt), open: each(env.openAt), water: each(env.waterAt), cover: at.map(([x, z]) => coverOf(l!, x, z)), country: each(env.countryAt) };
   } },
   ground: { does: job('ground'), apart: true }, country: { does: job('country'), apart: true }, rim: { does: job('rim') }, water: { does: job('water') }, sheets: { does: job('sheets'), apart: true },
+  facetfalls: { apart: true, does: (_q, l) => env.fallFacets(l!) },
+  facetland: { apart: true, does: (q, l) => ({ ground: env.groundFacets(l!, q.tile), water: env.waterFacets(l!, q.tile), ...Object.fromEntries((['trees', 'rocks'] as const).map((layer) => [`about ${layer}`, env.aboutOf(l!, strewAround(l!, layer, q.tile.i, q.tile.j))])) }) },
   strew: { does: job('strew') },
   // what a renderer knows of them besides: how large a kind is and how far off it is drawn, what is told of each that stands in a plot, and the grass of a square
   things: { apart: true, does: (q) => ((s) => ({ ...s, ranges: (q.fine as env.Fineness[]).map((f) => env.rangesOf(q.layer, s.high, f)), variants: (q.fine as env.Fineness[]).map((f) => env.variantsOf(q.layer, f)), bole: q.layer === 'trees' ? env.boleOf(q.kind) : undefined }))(env.sizesOf(q.layer, q.kind)) },
@@ -128,6 +130,12 @@ export const MAKES: Record<string, { does: (q: Ask, land?: Land) => unknown; apa
   } },
   plantOf: { does: (q) => Array.from({ length: env.VARIANTS }, (_, i) => env.plantOf(q.species, i)) }, plant: { does: job('plant') },
   rockOf: { does: (q) => Array.from({ length: env.ROCK_VARIANTS }, (_, i) => env.rockOf(q.form, i)) }, rock: { does: job('rock') },
+  facets: { apart: true, does: (q) => {
+    if (q.of === 'sky') return env.skyFacets(!!q.shut);
+    if (q.of === 'cloth') return env.shardCloth(q.side);
+    const o = { look: env.lookOf(q.look), lod: Math.min(q.lod, 2) }, m = q.of === 'rock' ? env.rockMesh(q.id, q.variant, q.stone, o as never) : env.plantMesh(q.id, q.variant, o as never);
+    return q.lod > 2 ? env.farFacets(m, hash(q.variant, q.id)) : env.thingFacets(m, q.of === 'rock');
+  } },
   surface: { does: job('surface') }, leaf: { does: job('leaf') },
 };
 export const KINDS = Object.keys(MAKES);

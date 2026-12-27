@@ -125,7 +125,7 @@ Buffers cut(const Buffers& b, uint32_t seed) {
 
 /** The most triangles a tree may have, by level: with every leaf, and in the looks of few shapes. */
 const std::array<int, 3>& MOST(std::string_view leaves) {
-  static const Named<std::array<int, 3>> all{{"cards", {22000, 3900, 186}}, {"clumps", {8400, 1900, 186}}, {"blobs", {3200, 900, 118}}, {"facets", {2200, 700, 118}}};
+  static const Named<std::array<int, 3>> all{{"cards", {22000, 3900, 186}}, {"clumps", {8400, 1900, 186}}, {"blobs", {3200, 900, 118}}, {"facets", {2200, 700, 118}}, {"shards", {2200, 460, 118}}};
   return all.at(leaves);
 }
 bool bareSome(const Species& s) { return some(s.leaves, [](const Opt<Str>& c) { return !c; }); }
@@ -134,38 +134,41 @@ Wood woodOf(const Tree& t, const PlantOptions& o, const List<Lobe>* within) {
   const int lod = o.lod;
   const double chunk = look.chunk;
   const Crown is = crownOf(t);
-  const bool cards = look.leaves == "cards", blobs = look.leaves == "blobs", bare = t.sites.empty();
+  const bool cards = look.leaves == "cards", blobs = look.leaves == "blobs", cut = look.leaves == "shards", bare = t.sites.empty();
   // (what a close crown hides is not made, but if it is bare for a season there must be something to see then)
-  const bool falls = bareSome(t.s) && (blobs || look.leaves == "facets") && lod < 2, closed = (is.tiers && !cards) || (is.column && (lod > 0 || !cards));
-  const int few = falls ? (blobs ? 34 : 22) - 10 * lod : 1;
-  Wood w{.most = MOST(look.leaves)[lod] * (bare ? 0.9 : 0.36), .within = within, .falls = falls, .reach = falls && closed ? (is.tiers ? 0.5 : 0.7) : 1};
+  const bool falls = bareSome(t.s) && (blobs || look.leaves == "facets" || look.leaves == "shards") && lod < 2, closed = (is.tiers && !cards) || (is.column && (lod > 0 || !cards));
+  const int few = falls ? (blobs ? 34 : cut ? 60 : 22) - (cut ? 24 : 10) * lod : 1;
+  Wood w{.most = MOST(look.leaves)[lod] * (bare ? 0.9 : 0.36), .within = within, .falls = falls, .reach = falls && closed ? (is.tiers ? 0.5 : 0.7) : 1, .seated = cut && lod < 2};
   if (lod == 0) {
     w.limbs = (within ? falls : closed) ? few : is.column ? 40 : static_cast<int>(bare ? round(lerp(1000, 60, min(1, chunk * 1.15))) : chunk < 0.5 ? 1000 : round(lerp(90, 14, clamp((chunk - 0.5) / 0.35))));
-    w.sides = static_cast<int>(round(lerp(24, 9, chunk) * (t.trunk > 1.2 ? 1.6 : 1))), w.least = falls ? 0 : within ? t.trunk * 0.17 : chunk * 0.055 * min(1, t.trunk * 3), w.spare = lerp(2.2, 3.4, chunk), w.rough = look.rough;
-  } else if (lod == 1) w.limbs = falls ? few : closed && !within ? 1 : cards || bare ? 34 : 9, w.sides = cards ? 8 : 7, w.least = falls ? 0 : within ? t.trunk * 0.17 : 0.012, w.spare = 3, w.rough = 0;
+    w.sides = static_cast<int>(round((cut ? 7 : lerp(24, 9, chunk)) * (t.trunk > 1.2 ? 1.6 : 1))), w.least = falls ? 0 : within ? t.trunk * 0.17 : chunk * 0.055 * min(1, t.trunk * 3), w.spare = lerp(2.2, 3.4, chunk), w.rough = look.rough;
+  } else if (lod == 1) w.limbs = falls ? few : closed && !within ? 1 : cards || bare ? 34 : 9, w.sides = cards ? 8 : cut && !bare ? 5 : 7, w.least = falls ? 0 : within ? t.trunk * 0.17 : 0.012, w.spare = 3, w.rough = 0;
   else w.limbs = bare ? 24 : static_cast<int>(min(3, t.p.arms)), w.sides = 3, w.least = 0, w.spare = bare ? 5 : 14, w.rough = -1;
   return w;
 }
 /** The colour that a tree of a kind may lean to beside its fellows: lighter and a little warmer, and never that of another season. */
 Str cousin(const Str& colour) { return tinted(colour, {1.7, 1.45, 1.25}); }
+/** How much lighter the picture of a leaf is than most of them, where that is much: a crown without a picture has it from its paint. */
+double paleOf(const Str& leaf) { return leaf == "willow" ? 1.4 : leaf == "cypress" ? 1.28 : leaf == "hazel" ? 1.1 : 1; }
 /**
  * Leaves as a look would paint them. Where they are one mass and not many with shade between them they are fresh and light, as in a picture book: what is green all the year stays the deeper and cooler of the two, and what is not
  * green keeps its hue. A look that lays on more colour takes the blue out of a dark green, and what is left is yellow: it is given more of it to begin with.
  */
 std::array<Opt<Str>, 4> drawnAs(const Species& s, const Look& look) {
   if (look.leaves == "cards") return s.leaves;
-  const bool solid = look.leaves == "blobs" || look.leaves == "facets", always = s.leaves[3].has_value();
+  const bool cut = look.leaves == "shards", solid = cut || look.leaves == "blobs" || look.leaves == "facets", always = s.leaves[3].has_value();
   const P3 by = !solid ? P3{0.94, 1.02, 1 + (look.saturation - 1) * (always ? 2 : 4)} : always ? P3{0.9, 1.25, 1.5} : P3{1.2, 1.42, 2};
+  const double k = paleOf(s.leaf);
   std::array<Opt<Str>, 4> out = s.leaves;
   for (Opt<Str>& c : out) if (c) {
     const P3 l = linearOf(*c);
-    if (l[1] > l[0] && l[1] > l[2]) c = between(tinted(*c, by), always ? "#3f9a62" : "#5fae44", solid ? 0.25 : 0);
+    // (in flat pieces it is olive, as leaves are with the sun on them, but no farther than it is green yet)
+    if (cut && l[1] > l[0] && l[1] > l[2]) c = tinted(*c, {min(1.22, (0.84 * 1.12 * l[1]) / l[0]) * k, 1.12 * k, 1.2 * k});
+    else if (l[1] > l[0] && l[1] > l[2]) c = between(tinted(*c, by), always ? "#3f9a62" : "#5fae44", solid ? 0.25 : 0);
     else if (solid) c = tinted(*c, {1.1, 1.6, 1.5});
   }
   return out;
 }
-/** From afar a season without leaves is the brown of its twigs, so that a bare wood is a haze and not a gap. */
-constexpr const char* HAZE = "#685c44";
 
 Mesh meshOf(const Species& s, int variant, const PlantOptions& o) {
   const Tree& t = treeOf(s, variant);

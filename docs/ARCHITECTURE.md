@@ -37,9 +37,10 @@ Nothing above the last line knows an engine, reads a clock or uses inexact arith
 | `src/surface/` | pictures of ground, rock, bark and leaves, drawn by rule in four manners | `sheet.ts`, `ids.ts` |
 | `src/flora/` | plants: `trees/`, `low/` (shrubs, palms, ferns, cacti), `ground/` (grass, flowers, reeds, crops) | `types.ts` |
 | `src/rocks/` | rocks: forms, how they are cut, their solids | `forms.ts` |
-| `src/look/` | the six looks as sliders | `index.ts` |
+| `src/look/` | the seven looks as sliders | `index.ts` |
 | `src/sky/` | hour, day, weather, waves, snow and puddles, as numbers | `types.ts` |
 | `src/mesh/` | ground, water and the country past the edge as buffers | `types.ts` |
+| `src/facet/` | the same, the sky, clouds, plants and rocks as meshes of loose triangles, and the cloth of small triangles that is laid over them all: for the look `faceted` | `ground.ts` |
 | `src/game/` | colliders, footing, rays, marks, sites, ways, reach, paths | `types.ts` |
 | `src/three/` | the view | `index.ts`, `types.ts` |
 | `demo/` | the preview page (`preview/`) and the contact sheets (`sheet.ts`) | |

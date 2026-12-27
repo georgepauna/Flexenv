@@ -34,6 +34,8 @@ inline P3 square(const P3& v) { return unit(abs(v[1]) < 0.94 ? cross(v, UP) : cr
 // ---- colour ----------------------------------------------------------------------------------------------
 /** An sRGB colour as light. */
 P3 light(std::string_view hex);
+/** A colour so far from one to another. */
+Str blend(std::string_view a, std::string_view b, double t);
 /** The tint that makes paint `on` look like `c`. */
 P3 ratio(std::string_view c, std::string_view on);
 inline P3 grey(double v) { return {v, v, v}; }

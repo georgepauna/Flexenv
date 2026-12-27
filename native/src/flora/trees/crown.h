@@ -37,6 +37,18 @@ struct Lump {
 };
 /** A lump as a ball drawn out of shape. */
 void lump(const Tree& t, Sink& to, const Lobe& l, int cuts, const Lump& o);
+struct Hull {
+  /** How often the ball it is made of is cut, how uneven it is besides, and how many leaves stand off it and how long they are, metres. */
+  int cuts = 0;
+  double rough = 0;
+  int leaves = 0;
+  double leaf = 0;
+  /** How much of the way from its lowest leaves to the ground it goes down before its stem. */
+  double hangs = 0;
+  Call<P3(const P3& way, const P3& at)> tint;
+};
+/** One closed and crumpled skin over all the lumps of a crown: as far out from its middle every way as the last of them goes. A few leaves stand off it, so that its outline is not that of a stone. */
+void hull(const Tree& t, Sink& to, const List<Lobe>& lumps, const Hull& o);
 /** A column as lumps one over another, each near as wide as the crown is there: the twig of a cypress fills more of its card than the round. */
 List<Lobe> beads(const Tree& t, int many);
 /** What hangs from a weeping crown, as so many long drops round it. */
@@ -48,6 +60,7 @@ struct Skirted {
   int many = 0;
   double droop = 0;
   bool plain = false;
+  double star = 0;
 };
 /** Skirts of a tree in tiers: from under the hem out over it and up to the peak. */
 void skirts(const Tree& t, Sink& to, const Skirted& o);

@@ -178,6 +178,16 @@ void props(const Tree& t, Sink& to, const Look& look, const Wood& o, Shade shade
     pipe(to, line, radii, {.sides = 6, .tint = [&](int k, const P3& out) { return times(shade(line[k], trunk, out), 1.1); }, .moves = still});
   }
 }
+/** The place on a line that is nearest to a point. */
+P3 onto(const List<P3>& line, const P3& p) {
+  P3 best = line[0];
+  double far = INF;
+  for (std::size_t i = 0; i + 1 < line.size(); i++) {
+    const P3 d = less(line[i + 1], line[i]), q = plus(line[i], d, clamp(dot(less(p, line[i]), d) / max(dot(d, d), 1e-9))), e = less(p, q);
+    if (const double l = dot(e, e); l < far) far = l, best = q;
+  }
+  return best;
+}
 }  // namespace
 void drawWood(const Tree& t, Sink& to, const Look& look, const Wood& o) {
   const Numbers& p = t.p;
@@ -201,14 +211,14 @@ void drawWood(const Tree& t, Sink& to, const Look& look, const Wood& o) {
   const double foot = shape.foot;
   const auto hidden = [&](int i) { return o.within && some(*o.within, [&](const Lobe& l) { return long_({(t.x[i] - l.at[0]) / l.wide, (t.y[i] - l.at[1]) / l.high, (t.z[i] - l.at[2]) / l.wide}) < 0.6; }); };
   // (a limb whose own limb is not drawn would hang in the air)
-  Bytes drawn(t.x.size(), 0);
-  List<P3> stem;
+  Bytes drawn(t.x.size(), 0), sits(o.seated ? t.x.size() : 0, 0);
+  List<P3> stem, seat(sits.size());
   const int main = static_cast<int>(filter(t.limbs, [](const Limb& l) { return l.root; }).size()), limbs = min(max(main, o.limbs), static_cast<int>(t.limbs.size()));
   for (int q = 0; q < limbs; q++) {
     const List<int>& all = t.limbs[q].nodes;
     const bool broken = t.limbs[q].broken, root = t.limbs[q].root;
     const auto draws = [&] { for (const int i : all) drawn[i] = 1; };
-    if ((o.rough < 0 && root && q > 1) || (!root && (double(to.idx.size()) > o.most * 3 || !drawn[all[0]]))) continue;
+    if ((o.rough < 0 && root && q > 1) || (!root && (double(to.idx.size()) > o.most * 3 || !(o.seated ? sits : drawn)[all[0]]))) continue;
     int into = -1;
     if (!o.within) into = root || o.reach == 1 ? -1 : static_cast<int>(max(1, floor(double(all.size()) * o.reach) - 1));
     else if (root || o.falls) { for (std::size_t k = 0; k < all.size(); k++) if (hidden(all[k])) into = static_cast<int>(k); }
@@ -264,7 +274,8 @@ void drawWood(const Tree& t, Sink& to, const Look& look, const Wood& o) {
       int k = 1;
       while (k < static_cast<int>(stem.size()) - 1 && stem[k][1] < y) k++;
       line[0] = mixed(stem[k - 1], stem[k], clamp((y - stem[k - 1][1]) / max(stem[k][1] - stem[k - 1][1], 1e-6)));
-    }
+    } else if (o.seated && sits[all[0]]) line[0] = seat[all[0]];
+    if (o.seated) for (std::size_t k = root ? 0 : 1; k < nodes.size(); k++) sits[nodes[k]] = 1, seat[nodes[k]] = onto(line, whole[k]);
     const double thick = maxOf(slice(radii, root ? 2 : 0));
     const int sides = root ? o.sides : static_cast<int>(max(3, round(lerp(3, o.sides * 0.62, clamp(sqrt(thick / trunk) * 1.15 - 0.2)))));
     const auto around = [&](double a, int i) { return t.p.stems > 1 && q ? besides(t, line[i][1]) : shape(a, line[i][1]); };

@@ -68,6 +68,8 @@ function ofLand(land: string, q: LandAsk): Case[] {
     ...[[0, 0], [-1, -1], [-2, 1]].map((t) => to('ground', tile(0, t))), to('ground', tile(1, [-1, 0])), to('ground', { ...tile(1, [0, -1]), wood: true }), to('ground', tile(env.topLevel(l), [0, 0])), to('ground', { ...tile(0, [edge, 0]), past: true }),
     ...some(2, [to('country', tile(2, [2, 0])), to('country', tile(2, [-3, 1])), to('country', { ...tile(3, [-2, -1]), past: true }), to('country', { ...tile(3, [2, 0]), past: true })]), to('rim', {}),
     ...some(3, near.map((t) => to('water', tile(1, t)))), ...some(3, near.map((t) => to('sheets', tile(0, t))), wet), ...some(1, near.map((t) => to('sheets', tile(0, t))), (s: { fall?: unknown }) => !!s.fall), ...some(1, near.map((t) => to('sheets', tile(0, t))), (s: { open: unknown }) => !!s.open), ...some(2, near.map(([i, j]) => to('sheets', tile(-1, [i * 2 + 1, j * 2]))), wet),
+    // (the finest, which has blades of grass; the next, where there is water; one far out; one over the edge)
+    ...[tile(env.finestOf(l), [0, 0]), tile(1, near.find((t) => env.waterFacets(l, tile(1, t).tile).index.length) ?? [0, 0]), tile(3, [-1, 0]), tile(4, [1, -1]), tile(2, [Math.ceil(half / (16 * env.facetStep(l, 2))), 0])].map((t) => to('facetland', t)), to('facetfalls', {}),
     ...env.LAYERS.flatMap((layer) => some(3, near.map(([px, pz]) => to('strew', { layer, px, pz })), (s: { count: number }) => s.count > 0)),
     ...(['trees', 'under', 'rocks', 'stones'] as const).flatMap((layer) => [[0, 0], [-1, 0], [edge * side >= 64 ? Math.round(half / 64) : 1, 0]].map(([px, pz]) => to('own', { layer, px, pz }))),
     ...(['grass', 'small'] as const).flatMap((layer) => [[0, 0, 5], [-1, 0, 14], [-1, -1, 0]].map(([px, pz, square], i) => to('tufts', { layer, px, pz, square, o: { blades: i === 1, thick: [0.6, 1, 0.25][i] } }))),
@@ -105,14 +107,19 @@ function asked(lands: Prints['lands']): Case[] {
     for (const lod of [0, 1, 2]) put('plant', { species, variant: (i + lod) % env.VARIANTS, lod, look: 'natural' });
     for (const look of ['painted', 'toon', 'lowpoly']) put('plant', { species, variant: (i + 3) % env.VARIANTS, lod: 1, look });
     for (const look of ['toon', 'lowpoly']) put('plant', { species, variant: (i + 4) % env.VARIANTS, lod: 0, look });
+    for (const lod of [0, 1, 2]) put('plant', { species, variant: (i + lod + 1) % env.VARIANTS, lod, look: 'faceted' });
+    for (const lod of [i % 3, 3]) put('facets', { of: 'plant', id: species, variant: (i + 1) % env.VARIANTS, lod, look: 'faceted' });
     if (i % 10 === 0) for (const look of ['real', 'ink']) put('plant', { species, variant: 1, lod: 0, look });
   });
   env.ROCKS.forEach(({ id: form, of }, i) => {
     const stone = of ?? STONES[i % STONES.length];
     put('rockOf', { form });
     for (const lod of [0, 1, 2]) put('rock', { form, variant: (i + lod) % env.ROCK_VARIANTS, stone, lod, look: 'natural' });
-    for (const look of ['real', 'ink', 'toon', 'lowpoly']) put('rock', { form, variant: (i + 3) % env.ROCK_VARIANTS, stone, lod: 1, look });
+    for (const lod of [i % 3, 3]) put('facets', { of: 'rock', id: form, variant: i % env.ROCK_VARIANTS, stone, lod, look: 'faceted' });
+    for (const look of ['real', 'ink', 'toon', 'lowpoly', 'faceted']) put('rock', { form, variant: (i + 3) % env.ROCK_VARIANTS, stone, lod: 1, look });
   });
+  put('facets', { of: 'sky' }), put('facets', { of: 'sky', shut: true });
+  for (const side of [64, 256]) put('facets', { of: 'cloth', side });
   env.ORES.forEach(({ id: ore, in: stones }, i) => ['boulder', 'crag', 'outcrop', 'tor'].forEach((form, k) => {
     const q = { form, stone: stones[k % stones.length][0], ore };
     for (const lod of [0, 1, 2]) put('rock', { ...q, variant: (i + k + lod) % env.ROCK_VARIANTS, lod, look: 'natural' });

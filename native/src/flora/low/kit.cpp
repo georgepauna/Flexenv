@@ -26,7 +26,9 @@ Str hexOf(const P3& c) {
   for (const double v : c) out += hex(toUint(round(clamp(v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1 / 2.4) - 0.055) * 255)), 2);
   return out;
 }
+}
 Str blend(std::string_view a, std::string_view b, double t) { return hexOf(between(light(a), light(b), t)); }
+namespace {
 
 // ---- parts -----------------------------------------------------------------------------------------------
 using Year = std::array<Opt<Str>, 4>;

@@ -2,6 +2,7 @@
 // moment it is and where the eye stands, and draws in a frame of its own beside whatever else it has (flex/flex_stage.h says how a frame goes).
 //
 //   flexenv::View land(gpu, stage, target, flexenv::planned({.place = "island", .seed = 2})->model);
+//   … or in a look of the game's choice, and nothing below is another: flexenv::View land(gpu, stage, target, model, {.look = "faceted"});
 //   State now = *flexenv::stateAt(land.place(), {.hour = 10, .weather = "clear"});
 //   const flex::Look look = land.finish(); frame.look = &look;   // so that colours are the look's where no finish comes after, too
 //   each frame, `frame` with its slot, its picture and its camera:
@@ -31,7 +32,8 @@
 // How far plants, rocks and grass go, and how thick grass is, follows from the quality the stage had when the view was made (`Quality::closer`, `reach`, `shade`).
 //
 // There are no walls of ground that was built on yet, no lightning, and no fall, spray or wake; water hides its bed by its
-// colour alone; looks other than real and natural, and seas of lava and tar, are refused.
+// colour alone; seas of lava and tar are refused, and looks other than real, natural and faceted. That last one is drawn by a part of its own (facets.h), which has falls and spray, but no
+// grass that gives way (`tread`), nothing kept clear of what falls (`air`), and no clouds that are marched through (`ViewOptions::clouds`).
 #pragma once
 #include "flex/flex_finish.h"
 #include "flex/flex_stage.h"
@@ -39,6 +41,7 @@
 #include <memory>
 
 namespace flexenv {
+class Facets;
 
 /** What was drawn in the last frame, and what it takes. */
 struct Drawing {
@@ -63,11 +66,11 @@ struct ViewOptions {
   /** Steps a ray takes through the clouds that the eye sees, marched anew in each frame; 0 for clouds that are only painted on the sky, which costs next to nothing; less than 0 for as many as go with the quality: 24 at `high`, 48 at `ultra`, else none. */
   int clouds = -1;
   /**
-   * Metres to which trees, bushes, rocks and loose stones are drawn, and no farther than goes with the quality; 0 for none, less than 0 for as far as goes with it. Beyond, the ground is painted as woods where there are any.
+   * Metres to which trees, bushes, rocks and loose stones are drawn, and no farther than goes with the quality; 0 for none, less than 0 for as far as goes with it. Beyond, the ground is painted as woods where there are any, but not in the look `faceted`.
    * This and the two below say what is drawn and nothing else: what stands where, and what one runs into, is the same for every machine.
    */
   float things = -1;
-  /** Metres to which there is grass, with its flowers, and how thick it stands, 0 to 1; 0 in either for none, less than 0 for what goes with the quality: 18 and 0.25 at `phone`, 110 and 1 at `ultra`. */
+  /** Metres to which there is grass, with its flowers, and how thick it stands, 0 to 1; 0 in either for none, less than 0 for what goes with the quality: 18 and 0.25 at `phone`, 110 and 1 at `ultra`. (`faceted` has its own numbers, the same at every quality.) */
   float grass = -1, thick = -1;
 };
 
@@ -119,7 +122,10 @@ class View {
 
  private:
   struct Inside;
+  /** One of the two: the look of flat triangles is drawn by a part of its own (facets.h). */
   std::unique_ptr<Inside> in;
+  std::unique_ptr<Facets> facets;
+  std::string look;
 };
 
 }  // namespace flexenv

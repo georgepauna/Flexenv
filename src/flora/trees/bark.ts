@@ -8,7 +8,7 @@ import { noise2 } from '../../noise';
 import { hash, roll2, stream } from '../../rng';
 import { surfaceInfo } from '../../surface';
 import { taper, type Frame, type Lobe, type Tree } from './grow';
-import { hexOf, less, lathe, long, mixed, pipe, plus, skin, tintTo } from './wood';
+import { dot, hexOf, less, lathe, long, mixed, pipe, plus, skin, tintTo } from './wood';
 
 /** How high a foot reaches, metres: where flare and buttresses end. */
 export const footOf = (t: Tree | { trunk: number; clear: number; height: number; p: { buttress: number } }): number => (t.p.buttress ? t.height * 0.2 : Math.min(t.clear * 0.8 + 0.3, t.trunk * 3.2));
@@ -93,6 +93,17 @@ export interface Wood {
   reach: number;
   /** How much of the bark's roughness is in the shape. */
   rough: number;
+  /** A limb begins on the line of its own as that is drawn, and not where it would run with nothing spared. */
+  seated?: boolean;
+}
+/** The place on a line that is nearest to a point. */
+function onto(line: P3[], p: P3): P3 {
+  let best = line[0], far = Infinity;
+  for (let i = 0; i + 1 < line.length; i++) {
+    const d = less(line[i + 1], line[i]), q = plus(line[i], d, clamp(dot(less(p, line[i]), d) / Math.max(dot(d, d), 1e-9))), e = less(p, q), l = dot(e, e);
+    if (l < far) (far = l), (best = q);
+  }
+  return best;
 }
 /** A line with the points left out that lie near enough to it. */
 function thinned(line: P3[], radii: number[], spare: number): number[] {
@@ -127,9 +138,9 @@ export function drawWood(t: Tree, to: Sink, look: Look, o: Wood): void {
   const shape = trunkShape(t, o.rough), foot = footOf(t), main = t.limbs.filter((l) => l.root).length;
   const hidden = (i: number): boolean => !!o.within?.some((l) => long([(t.x[i] - l.at[0]) / l.wide, (t.y[i] - l.at[1]) / l.high, (t.z[i] - l.at[2]) / l.wide]) < 0.6);
   // (a limb whose own limb is not drawn would hang in the air)
-  const drawn = new Set<number>(), stem: P3[] = [];
+  const drawn = new Set<number>(), stem: P3[] = [], seat = new Map<number, P3>();
   t.limbs.slice(0, Math.max(main, o.limbs)).forEach(({ nodes: all, broken, root }, q) => {
-    if ((o.rough < 0 && root && q > 1) || (!root && (to.idx.length > o.most * 3 || !drawn.has(all[0])))) return;
+    if ((o.rough < 0 && root && q > 1) || (!root && (to.idx.length > o.most * 3 || !(o.seated ? seat : drawn).has(all[0])))) return;
     const into = !o.within ? (root || o.reach === 1 ? -1 : Math.max(1, Math.floor(all.length * o.reach) - 1)) : root || o.falls ? all.reduce((e, i, k) => (hidden(i) ? k : e), -1) : all.findIndex(hidden), nodes = into < 0 ? all : all.slice(0, Math.max(into + 1, 2));
     if (into >= 0) all.forEach((i) => drawn.add(i));
     if (!root && o.within && into < (o.falls ? 1 : 2)) return;
@@ -163,7 +174,8 @@ export function drawWood(t: Tree, to: Sink, look: Look, o: Wood): void {
       // (a trunk of three points passes beside the place its limbs left it: they are put back on it)
       const k = Math.max(1, stem.findIndex((c, i) => i === stem.length - 1 || c[1] >= line[0][1]));
       line[0] = mixed(stem[k - 1], stem[k], clamp((line[0][1] - stem[k - 1][1]) / Math.max(stem[k][1] - stem[k - 1][1], 1e-6)));
-    }
+    } else line[0] = seat.get(all[0]) ?? line[0];
+    if (o.seated) nodes.forEach((i, k) => (k || root) && seat.set(i, onto(line, whole[k])));
     const thick = Math.max(...radii.slice(root ? 2 : 0)), sides = root ? o.sides : Math.max(3, Math.round(lerp(3, o.sides * 0.62, clamp(Math.sqrt(thick / trunk) * 1.15 - 0.2))));
     const inHollow = (a: number, y: number): boolean => p.hollow > 0 && y < p.hollow * height && shape(a, y) < 0.6;
     pipe(to, line, radii, {

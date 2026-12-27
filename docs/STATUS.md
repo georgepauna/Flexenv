@@ -2,7 +2,7 @@
 
 ## What there is
 
-Everything the [README](../README.md) names exists and runs together: the places, plants, rocks and surfaces of the [catalogue](CATALOGUE.md), six looks, five
+Everything the [README](../README.md) names exists and runs together: the places, plants, rocks and surfaces of the [catalogue](CATALOGUE.md), seven looks, five
 qualities, weather, seasons, snow and ice, water, game data, the view for three.js, and a page to walk about in (`demo/preview.html`).
 
 Five scenes were made with [Flexoid](https://github.com/georgepauna/Flexoid) and Flexitect as `CONTRACT.md` says (medieval, norse, a caravan's oasis, the south seas, another planet: houses with their yards on sites the land offered, ways between
@@ -15,6 +15,7 @@ The core is there a second time in C++, written by hand ([NATIVE.md](NATIVE.md))
 - **Any graphics card but one.** What a frame costs was measured on a laptop's strong one ([BUDGETS.md](BUDGETS.md)): 6 ms at `medium` and 10 at `high` in the dearest place. A weak card, one built into a processor and a Mac's are unknown. The sheets are still drawn by a software renderer.
 - Firefox, Safari, a real phone, a headset.
 - The Vulkan renderer on other cards than the one above and one of a handheld ([NATIVE.md](NATIVE.md#the-renderer-so-far)).
+- The look `faceted` was measured on one graphics card, by another session, and on no handheld; here it was drawn with Vulkan in software only. In three.js it has its own plants and rocks, but the ground, water and sky of the other looks. [Its report](looks/faceted/REPORT.md) says part by part what was seen.
 - Long play: hours of it were run without a picture (walking, flying, turning, changing look and works, a lost context), and pictures were looked at still, not moving.
 
 ## What is known to be weak
