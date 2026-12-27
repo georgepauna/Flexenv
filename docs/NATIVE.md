@@ -176,6 +176,49 @@ On the handheld:
 - **`centroid` is dear there.** With two of the values between corners and points marked so, every shader that read them was half as slow again. What runs past the edge of a triangle is held to its range instead.
 - Short numbers, which made the ground twice as fast, bring nothing here: a crown's price is how often it covers itself, not how it is reckoned.
 
+**What trees, rocks and grass cost there**, each by itself, so that a game knows what to switch on. The same three views on the same handheld, 60 frames each; ms of the card / of the processor that a frame is shorter without it:
+
+| | `phone`: `real` | `faceted` | `low`: `real` | `faceted` |
+|---|---|---|---|---|
+| **a lake with trees**, all of it | 13.8 / 1.4 | 8.0 / 1.4 | 27.5 / 2.2 | 11.1 / 2.3 |
+| grass and flowers | 3.0 / 0.2 | 0.4 / 0.1 | 11.8 / 0.5 | 0.9 / 0.2 |
+| trees, bushes, rocks and stones | 2.9 / 0.3 | 2.0 / 0.4 | 6.5 / 0.6 | 3.6 / 1.2 |
+| ground, water and sky, which stay | 7.9 / 1.0 | 5.3 / 0.9 | 8.8 / 1.2 | 6.1 / 1.0 |
+| **a wood in the highlands**, all of it | 22.7 / 1.5 | 9.3 / 1.7 | 41.9 / 2.1 | 12.5 / 3.4 |
+| grass and flowers | 0.3 / 0.1 | 0.0 / 0.0 | 0.9 / 0.2 | 0.1 / 0.0 |
+| trees, bushes, rocks and stones | 9.2 / 0.3 | 2.3 / 0.7 | 23.5 / 0.7 | 4.7 / 2.4 |
+| what stays | 13.2 / 1.0 | 6.9 / 0.9 | 17.4 / 1.3 | 7.7 / 1.1 |
+| **a meadow before a wood**, all of it | 14.8 / 1.4 | 7.6 / 1.6 | 30.9 / 2.0 | 10.6 / 2.5 |
+| grass and flowers | 2.7 / 0.2 | 0.5 / 0.1 | 12.3 / 0.5 | 0.9 / 0.2 |
+| trees, bushes, rocks and stones | 4.7 / 0.3 | 1.5 / 0.5 | 10.8 / 0.4 | 3.2 / 1.3 |
+| what stays | 7.3 / 0.9 | 5.3 / 0.9 | 8.1 / 1.2 | 6.1 / 1.0 |
+
+They do not add up to the point: what stands in front hides what is behind it. Of the second row of each, ms of the card, with one kind left out at a time in a build made for it (`ViewOptions` takes them together):
+
+| | `phone`: `real` | `faceted` | `low`: `real` | `faceted` |
+|---|---|---|---|---|
+| trees: the wood, the lake, badlands | 3.6, 1.9, 0.5 | 0.5, 1.4, 0.3 | 12.0, 4.3, 1.3 | 1.5, 2.5, 0.3 |
+| bushes and ferns | 3.5, 0.5, 2.1 | 1.0, 0.4, 0.9 | 10.1, 0.8, 4.8 | 1.7, 1.0, 1.3 |
+| rocks | 1.0, 0.3, 0.9 | 0, 0, 0.2 | 1.0, 0, 1.3 | 0.1, 0, 0.4 |
+| loose stones | 0.1, 0, 0.5 | 0, 0, 0 | 0.2, 0, 0.7 | 0, 0, 0.1 |
+
+And what is won by seeing it less far, ms of the card in the wood and in the meadow (`things`), and in the meadow by half the grass:
+
+| | `phone`: `real` | `faceted` | `low`: `real` | `faceted` |
+|---|---|---|---|---|
+| `things` 250 | 0.6, 1.2 | 0.7, 0.2 | 1.2, 0.4 | 1.0, 0.4 |
+| `things` 120 | 1.8, 3.4 | 1.0, 0.7 | 5.0, 5.1 | 1.8, 1.7 |
+| `things` 60 | 3.1, 4.4 | 1.2, 1.3 | 7.5, 8.9 | 2.4, 2.9 |
+| grass half as far | 1.1 | 0 | 4.6 | 0.1 |
+| grass half as thick | 0.9 | 0.1 | 4.8 | 0.2 |
+
+What follows for a game on such a card:
+
+- **In `faceted` leave everything on**, at `phone` and at `low`: all that grows costs 2 to 5 ms, the grass under one. If the processor is short, `things` at 120 gives back up to 0.4 ms of it at `phone` and 1.3 at `low`; there a wood is what costs it.
+- **In `real` at `phone` grass is a choice of 3 ms** in the open and next to nothing in a wood. Rocks and stones are cheap enough never to be thought of; it is leaves that cost, those of bushes as much as those of trees.
+- **In `real`, `low` is not for such a card with its plants on.** Its grass alone is 12 ms in the open. Without grass and without `things` it takes 8 to 17 ms, where `phone` with everything takes 14 to 23.
+- With `things` cut short the ground is painted as woods from there on, and nearer than some 300 m that shows. So first the grass, then `things`.
+
 What is left of the ground: rock from its sides is half of what mountains cost. Of the 6 ms on the hills some 3 go to the edges of triangles, which 4 samples make the card work out twice: far tiles have triangles hardly larger than a point.
 
 **A trap.** Where the shader of the corners and that of the points both read what is pushed with a draw, the driver of that card reckoned the corners wrongly in one pipeline of many, and woods vanished from far hills. Nothing complains of it, and no other card shows it. So the points alone are pushed anything, and what corners need to know of their tile is a row that goes with the draw (`Placed`). After a change here, look at pictures from such a card too and not at its times alone.
