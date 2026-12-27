@@ -16,7 +16,7 @@ python3 docs/looks/faceted/results/road.py > road.json
 native/build/bin/view road.png --place hills/1 --world medieval --look faceted --works road.json --eye -272,-152 --way 112.5 --up 1.8 --tilt 3 --hour 17 --weather fair --size 1536x1024 --frames 17
 ```
 
-(`--frames 17`: the picture has an eye that gets used to the light, and with fewer frames how far it had got went by how busy the machine was. The pictures here up to e78a460 were drawn with one to three.) All pictures below are of 35cef2b unless they say otherwise.
+(`--frames 17`: the picture has an eye that gets used to the light, and with fewer frames how far it had got went by how busy the machine was. The pictures here up to e78a460 were drawn with one to three.) All pictures below are of 897f790 unless they say otherwise; `close.jpg` and `by-name.jpg` are of 35cef2b, which on land is the same.
 
 ### The correction of 26 December
 
@@ -54,6 +54,64 @@ Size and grain are where the paintings have them, within a sixth and a quarter. 
 
 Where it is made, painting and c7ff693: in 2 the sky and trees 11.7 and 18.5, the ground 10.4 and 19.0; in 4 the sky 7.8 and 8.2, the land by the fire 9.1 and 16.4; in 6 the sky 7.7 and 10.3, the crop 9.6 and 17.3. So it is what stands on the ground, blades and heather in front of one another, and not the ground's own triangles. To bring the numbers of 2, 4 and 6 to the paintings' the tones would have to be halved, and then 1, 3 and 5 would be flat. It was judged to stay as it is.
 
+### Proposed, not built: trees that show their boughs
+
+From near, a tree of this look is a ball on a stick. Nothing of what follows is in the code; both pictures are of a trial that has been taken out again.
+
+![A great oak from 30 m: the painting, now, proposed](results/boughs-1.jpg)
+
+![In a wood by a stream, 15:00: "real", now, proposed](results/boughs-2.jpg)
+
+**What is wrong.** The boughs are there: each tree of this look has them drawn, up to 60, for the winter. In summer one closed skin of leaves goes round all of the crown, down to its lowest leaf, and shuts them in.
+
+**What I would do**, to the near and the middle shape of trees with boughs:
+
+- the skin goes round the upper lumps of the crown alone, and its underside arches up by three tenths of its height, so that one looks into it from below and sees the trunk part;
+- a low lump that stands well out (beyond 0.4 of the crown's radius) becomes a small clump of leaves of its own, at the end of the bough it grew on;
+- a low lump close round the trunk is left out: that is what hid the fork.
+
+Height and width of the crown stay as they are said to the game. No other look is touched, and the land is the same.
+
+**Seen in the trial:** oak, maple, beech, linden, ash, apple, plane, birch, alder, olive and cherry, each alone: all gain, a birch and an alder least. The weeping willow, trees in tiers or columns (spruce, poplar, cypress) and in plates (cedar) stay as they are. In winter an oak has a few small low boughs fewer than now.
+
+**What it costs** in software: nothing I could tell from the scatter. The least of four runs, now and proposed, whole frame: in the wood above 245 and 242 ms at `low`, 328 and 334 at `medium`; `hills/3` at `low`, in three rounds, 129 and 143, 144 and 149, 146 and 141. Triangles of the whole picture: 0.5 to 2.3 % more.
+
+**What speaks against it, or is still to be solved:**
+
+- **More sun under the trees.** Light comes in below the crowns, and where `real` has shade that is a step away from it: in the wood at 15:00 the left bank is 78 of 255 in `real`, 84 now and 129 in the trial, the whole ground 68, 77 and 90. At noon, 17:00 and midnight it changes nothing there (at most 1 of 255). It might be had back by letting the closed far shape cast the shadow; not tried.
+- **The far shape stays a closed one.** An oak of 21 m has boughs at 140 m and none at 200 (`medium`), so between the two it changes its outline more than it does now. The far shape would have to begin higher over a short piece of trunk; that is not tried, and it is what I would do first.
+- The lowest boughs have hard bends that nobody saw while they were hidden; from 15 m they look like pipes. They would want a point or two more.
+- The crown's edge is still smooth where the painting's is ragged with single leaves. That is another matter, and I would leave it.
+
+To build it: it is one rule in `foliage` and one in `hull`, in TypeScript and in C++, and it would change the fingerprints of this look's near trees and no others.
+
+### Two faults found since b4587af
+
+Both are mended in d324d85; 897f790 makes the first of them cheaper. They come after what was judged and touch files of this look alone. The look on land is as it was. Seen drawn.
+
+![Water by a tree on its bank, before and now: from the bank at 15:00, "real" beside it, and from above at 17:00](results/water-shadow.jpg)
+
+1. **Water took no shadow of a tree.** It knew the sun, the clouds and the hills, and never asked the shadow maps: the shadow of a tree crossed both banks of a stream and left the stream between them in the sun. Now it crosses the water, as in `real`: the bed, the foam and the flash of the sun are in it, triangle by triangle as on the ground. In this place (`hills/3`, `--eye 60,-110`, `low`) everything below the horizon was 1.16 times as light as `real` at 15:00 and is 0.97 now; at noon, 17:00 and midnight little changes. In such a shade one sees better what the water mirrors: crowns with the sun on them lie in it as a brown stripe, which the bright bed had drowned. Reeds and rushes have a shadow there too, of single triangles. (That `real` has more shade on the left bank, from above, is [another matter](#open).)
+   No shadow is there that nothing throws: without plants a stream (at 17:00 and 19:18), a lake, a river and the sea (at 16:00 and 19:18) are the same before and now, to the last point.
+2. **Two runs give the same file: there was a fifth reason why they did not.** Tones fade by how far the eye goes from picture to picture. The first picture has none before it, and within ten metres of the origin it took the way from there for such a step. How much of that was left in the last picture went by how many had come between, which is another number in every run. The case that showed it is `coast/2` at 16:00, where one stands near the origin: 20,000 to 80,000 of 614,400 points differed between two runs, by 1 or 2 of 255. The [ten scenes](#the-judgement-of-04a8e1a) in which I had found none did not show it. Now the first picture counts as no movement, and twelve other places (`low`, 640 x 400, two runs each), `coast/2` among them, are the same to the last point.
+
+**What the ask costs.** Each pixel of water that the sun reaches asks the shadow map now, as each pixel of ground does. The whole frame in software, 960 x 640, ms, the least of four runs (with plants: of three), all in turn:
+
+| | b4587af | d324d85 | **now** (897f790) | `real` |
+|---|---|---|---|---|
+| nothing but sea (`coast/2`, looking out and down 30°), `low` | 100.0 | 113.2 | **107.2** | 359.7 |
+| the same, `medium` | 111.6 | 123.8 | **118.2** | never ready |
+| `coast/2`, half of it water, no plants, `low` | 88.3 | 95.9 | **92.0** | 461.7 |
+| the same, `medium` | 102.8 | 109.8 | **105.5** | not tried |
+| the stream of the picture above with all its plants, `low` | 251.9 | 253.7 | **253.9** | 1,080 |
+| `falls/2` with all its plants, half of it water, `low` | 226.2 | 233.5 | **232.2** | 1,031 |
+
+So a picture full of water takes **6 to 7 % longer** than it did, half full 3 to 4 %, and is still more than three times as fast as `real`. The map is read at one point instead of five (`says.taps` of the water's pipeline): five are there to soften an edge, and a triangle of water that asks once at its middle has none; the shadow looks the same. That took about half of the price away. Water farther off than shadows go (90 m at `low`, 180 at `medium`) does not read the map, nor does any while neither sun nor moon shines on it. **Not measured on a card, nor on a handheld.** There the reading itself may weigh otherwise than in software; the first line of the table is the one to repeat:
+
+```bash
+native/build/bin/view sea.png --place coast/2 --land --look faceted --quality low --hour 16 --weather fair --tilt -30 --way 180 --eye 0,40 --size 1280x800 --frames 120
+```
+
 ### The judgement of 04a8e1a
 
 Three things were to change. What is there at 35cef2b; all of it was seen drawn.
@@ -62,13 +120,13 @@ Three things were to change. What is there at 35cef2b; all of it was seen drawn.
 
 1. **Clouds at 3 %, the blue at 4.4.** Clouds have a net of their own now that lies before that of the blue, 1.47 times as fine (`CLOUDED` in `facet_texts.ts`). Laid out from the net and projected as sheet 1 is: the blue **4.4** (a tenth under 2.5, a tenth over 6.4), clouds **3.0** (1.7 and 4.4). Drawn over the picture, the lines of that net lie on the edges one sees, to some three pixels. In sheet 1 there is a heap with a head, a flank and a grey foot, and blue between it and the next. To have a number for that: in four places, looking up, how pale the sky is at each point goes with how pale it is there in `real` by 0.81 to 0.87 (1: the same everywhere), where it was 0.74 to 0.85. What it does not do: low over the horizon, where a heap is smaller than a triangle, heaps still run together into one pale band (`hills/3`, [below](#the-light-is-that-of-the-other-looks)).
    The faint hatching in clouds is gone. The cloth told each pixel how far it is to the middle of its triangle in steps of 0.8 of its own points, so that every pixel heard a slightly other place; it says so in whole points now, and all of a triangle ask at the same one.
-2. **Two runs draw the same picture.** Eight scenes at `low` (hills, moor, a river, a dense wood, jungle, a storm, snow, rain) and two at `medium` with `--still`, three runs each, 960 x 640: **not one point differs**, where two runs of 04a8e1a differed in 60 to 200 of the 614,400 (`hills/3`, `low`), by up to 13 of 255. There were four causes; the first three go by the order in which shapes are made, which is another in every run, the last by how long that took:
+2. **Two runs draw the same picture.** Eight scenes at `low` (hills, moor, a river, a dense wood, jungle, a storm, snow, rain) and two at `medium` with `--still`, three runs each, 960 x 640: **not one point differs**, where two runs of 04a8e1a differed in 60 to 200 of the 614,400 (`hills/3`, `low`), by up to 13 of 255. There were four causes (and [a fifth](#two-faults-found-since-b4587af), which none of the ten showed); the first three go by the order in which shapes are made, which is another in every run, the last by how long that took:
    - kinds of plants were drawn in the order in which they had come, and of two that are just as near the first is seen: they go by their names now;
    - how tall a kind is was told to the shader as a fraction behind a number that is counted as kinds come, and was rounded otherwise in each run;
    - a kind's height was taken over from a finer shape only when that was more than 5 % taller, so it hung on which came first;
    - the test program put its clock forward while it waited, and set it back for the last picture alone: a far shadow map that had been drawn one picture earlier had its plants swaying 7.5 seconds later. The last two are of the time asked for now. That is in `view` and in no game.
 
-   Nor does it matter how one came there: a flight of 160 m to a place and standing there from the start give the same ground, plants and shadows. Only the clouds differ and the water that mirrors them, in `real` as well (its sky was looked at), for the two pictures of the sky that all looks share are painted by turns, and which moments they are of goes by when one began. **What to mind when pictures are compared:** with the eye that gets used to the light (`medium` and up) some 40 to 90 points differ by 1 of 255, by how many pictures went before; with `--still` none do. While the eye moves the tones go by how far it goes from one picture to the next, so a flight is the same only with the same number of pictures. And in a game a far shadow map is up to one picture old, in every look.
+   Nor does it matter how one came there: a flight of 160 m to a place and standing there from the start give the same ground, plants and shadows. Only the clouds differ and the water that mirrors them, in `real` as well (its sky was looked at), for the two pictures of the sky that all looks share are painted by turns, and which moments they are of goes by when one began. **What to mind when pictures are compared:** with the eye that gets used to the light (`medium` and up) some 40 to 90 points (in a picture of 1536 x 1024 up to 130) differ by 1 of 255, by how many pictures went before; with `--still` none do. While the eye moves the tones go by how far it goes from one picture to the next, so a flight is the same only with the same number of pictures. And in a game a far shadow map is up to one picture old, in every look.
 3. **The far shadow on flat ground: it is neither the melting nor the shadow map.** Tried on the enlarged piece of sheet 1, all four in the picture above: with a shadow map four times as fine the edge is the same; with no melting at all, so that every triangle asks as a whole, it is the same. It is smooth only when every pixel asks for itself. So it is the edge that goes by whole triangles, as it is meant to: they are 10 to 25 pixels wide there, and some have a side that lies level. Of the level pieces of that edge (8 pixels and more in one row, 138 in all) 107 are sides of such triangles, and 31 lie where the net is laid one way on one triangle of the mesh and another way on the next. I left it. The net laid anew for every pixel instead of every triangle of the mesh moves those 31 elsewhere and draws hard lines through the ground: tried, and out again. What would mend it is to let pixels ask for themselves from some distance on (`whole` in `cloth`), at the price of a smooth edge far off beside one of triangles near by.
 
 **What it costs**, in software as below, 04a8e1a and 35cef2b in turn, the least of four runs, ms:
@@ -277,7 +335,7 @@ So walking over near ground is hardly better, and that is not the paint: with no
 
 | # | Part | State |
 |---|---|---|
-| 1 | One place like picture 1 | Seen. Against the painting: it is lighter, the boughs of the oak are hidden, the greens are fresher, the clouds have a simpler outline, and there is one valley where the painting has ridge behind ridge, so the blue of far hills hardly comes in |
+| 1 | One place like picture 1 | Seen. Against the painting: it is lighter, the boughs of the oak are hidden ([a proposal](#proposed-not-built-trees-that-show-their-boughs)), the greens are fresher, the clouds have a simpler outline, and there is one valley where the painting has ridge behind ridge, so the blue of far hills hardly comes in |
 | 2 | Ground | Seen: grass, road, field, earth, sand, heath, snow, bare rock, blades of grass. The mesh under it is a net of loose triangles that double with distance; what is seen as triangles is a cloth laid over it. Where an edge of the mesh falls more than 1.3 times its width it is folded, so that a cliff is broken rock and no streaks, and from about a hundred metres on every slope is. Two surfaces meet in teeth, triangle by triangle. Meadows go from gold to dark green a field at a time. Bare ground in the rain mirrors the sky in puddles some steps wide. Between two tiles the sky shone through at single pixels (8 of them in a picture of 1536 x 1024 of `plains/2` with a low sun behind, as many at e78a460); now 2 are left there that look the same, and it was not found out whether they are such holes. Not looked at: pebbles |
 | 3 | Trees and plants | Seen: broadleaves, conifers near and far, bushes, heather, reeds, bananas, bamboo, flowers, wheat. The crown of a broadleaf is one closed, crumpled skin over all its lumps, whose triangles share their edges, and near by some of them (54, then 17, far off none) rise to a point; a bush is a few such skins with short, wide splinters standing out of them, and its blossom small ones, of which white ones are only a paler leaf; from some way off both reach down before their stems; what never grows over a metre is an open tuft. Crowns in plates (acacia, cedar) are several skins, columns and tiers of a conifer what they were. A tree that sheds its leaves stands in winter with its boughs, up to sixty of them near by. Far off, what has its leaves to the ground stands without a stem. Not every species was looked at. That each is whole and within its triangles is tested. No willow with hanging points was seen yet |
 | 4 | Rocks and cliffs | Seen: loose stones, a dry-stone wall (each stone with a tone of its own), cliffs, spires, an arch. Not drawn: a forest path between boulders as in picture 2 |
@@ -442,6 +500,7 @@ npm run native
 
 ## Open
 
+- **Lit grass is too light, the more so the lower the sun.** Bare of plants, under a clear sky (`hills/3`, `--eye 20,-90 --land`, `low`), it is 1.12 to 1.25 times as light as in `real` at noon, 1.13 to 1.27 at 15:00 and 1.19 to 1.37 at 17:00, least when one looks into the sun and most from above or across it. The [table of light](#the-light-is-that-of-the-other-looks) says 0.96 to 0.99 for the ground at noon and 17:00: it was taken at one spot of `hills/3`, with plants. What grows with a low sun comes from one term: every triangle with grass on it is turned towards the sun, as blades are (`0.45 * blades` in the ground's shader). Without it, tried, the same views have 1.09 to 1.22 at noon and 0.98 to 1.13 at 17:00. By the stream of the [proposal above](#proposed-not-built-trees-that-show-their-boughs) the ground is 1.44 times as light as in `real` at 17:00, and 1.30 without the term. The rest is shade: between the trunks and the stream `real` has a stretch of it, and here there are only the bands of the trunks (lower row of the [picture](#two-faults-found-since-b4587af)). Worked out from where the two oaks stand, their leaves and the height of the sun (27°), the shade of their crowns begins at the stream, in both looks and for each of their shapes, and so it does here; what throws the other stretch in `real` I did not look for. Nothing of this is changed, since the land was accepted as it is; how a meadow with its plants looks without the term was not looked at.
 - **The other looks**, after `main` (689491f) was taken in with its plants, its sky and its newer shared files. Of the 2,957 fingerprints that `main` has, all are here and one is another: the list of looks, which has a new name in it. `src/three`, `src/sky`, `src/paint`, `native/vulkan/flex` and the compiled shaders of the other looks are `main`'s byte for byte. `main` and this branch, each built here, drew ten scenes in `real` and `natural` with everything on them (day, dusk with grass trodden down, rain, snow, storm, night with a moon, dunes under clouds that are marched through, at `low`; a canyon at `medium`), and the ten pictures are the same byte for byte. All tests passed then, and do at 35cef2b (902), and the C++ core gives all 3,723 fingerprints (two differ from 04a8e1a, both of the cloth of this look). The ten pictures were drawn once more at 41d841c and were the same; since then only files of this look have changed, and the clock of the test program for its last two pictures; `hills/3` and `coast/2` in `real` at `low` are the same byte for byte at 04a8e1a and 35cef2b, and the ten were not drawn again. **Not done here:** anything on a graphics card; the qualities `high` and `ultra`; a lamp by night in `real`, which took `main` itself longer than its three minutes in software (before `main` had plants it was drawn, and was the same); the looks that only three.js draws, whose code is `main`'s.
 - In three.js `faceted` is still drawn by the parts of the other looks: its plants and rocks are its own (their new closed crowns as well), its ground, water and sky are not, and it has no cloth: its triangles are as large there as they were, and plain.
 - Seen from under water nothing is different.
