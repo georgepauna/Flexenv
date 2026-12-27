@@ -521,7 +521,7 @@ int main(int argc, char** argv) {
       std::printf("the view's land was there after %.0f ms; the first height asked of it took %.1f ms; of 10000 %d are other than those of a land of its own\n", landed, first, other);
       unlike = other;
     }
-    std::printf("card %.3f ms (painted beforehand %.3f, at most %.3f, shadows %.3f, ground and what stands on it %.3f, sky and water %.3f, finish %.3f), processor %.3f ms to look round (at most %.3f) and %.3f to record\n", mid(card), mid(parts[3]), *std::max_element(parts[3].begin(), parts[3].end()), mid(parts[4]), mid(parts[0]), mid(parts[1]), mid(parts[2]), mid(cpu[0]), cpu[0].empty() ? 0 : *std::max_element(cpu[0].begin(), cpu[0].end()), mid(cpu[1]));
+    std::printf("card %.3f ms (painted beforehand %.3f, at most %.3f, shadows %.3f, ground and what stands on it %.3f, sky and water %.3f, finish %.3f), processor %.3f ms to look round (at most %.3f) and %.3f to record\n", mid(card), mid(parts[3]), parts[3].empty() ? 0 : *std::max_element(parts[3].begin(), parts[3].end()), mid(parts[4]), mid(parts[0]), mid(parts[1]), mid(parts[2]), mid(cpu[0]), cpu[0].empty() ? 0 : *std::max_element(cpu[0].begin(), cpu[0].end()), mid(cpu[1]));
     std::printf("%u tiles and %u sheets of water; %u draws of %u triangles; meshes %.1f MB, surfaces %.1f MB, all of it %.1f MB%s%s\n", d.tiles, d.sheets, d.draws, d.triangles, d.meshes / 1e6, d.surfaces / 1e6, gpu.taken() / 1e6, d.why.empty() ? "" : "; could not be made: ", d.why.c_str());
     png(out.c_str(), back.memory.at, W, H);
   }

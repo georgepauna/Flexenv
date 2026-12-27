@@ -4,7 +4,7 @@ Branch `look/faceted`. The request is [REQUEST.md](REQUEST.md); what is wanted o
 
 Everything called *seen* below was drawn by the C++ renderer on Vulkan, in software (llvmpipe, 4 cores, no graphics card), and looked at.
 
-**On a graphics card** it was drawn twice by another session on a PC, as it stood at e78a460 and at 054f05b; what that found stands under [On a card](#on-a-card). 88870a5 and b647588 are being measured there; what has changed since b647588 (the [third judgement](#the-third-judgement)) has been seen on no card. Nothing has run on a handheld. It is ready to be measured there, in the C++ renderer on Vulkan. In three.js it is not ready: its ground, water and sky there are still those of the other looks.
+**On a graphics card** it was drawn twice by another session on a PC, as it stood at e78a460 and at 054f05b; what that found stands under [On a card](#on-a-card). Everything since then, which is nearly all that is seen today, has run on no card. Nothing has run on a handheld. It is ready to be measured there, in the C++ renderer on Vulkan. In three.js it is not ready: its ground, water and sky there are still those of the other looks.
 
 ![Reference 1 and the same subject drawn](results/1-hills-and-road.jpg)
 
@@ -16,13 +16,13 @@ python3 docs/looks/faceted/results/road.py > road.json
 native/build/bin/view road.png --place hills/1 --world medieval --look faceted --works road.json --eye -272,-152 --way 112.5 --up 1.8 --tilt 3 --hour 17 --weather fair --size 1536x1024 --frames 17
 ```
 
-(`--frames 17`: the picture has an eye that gets used to the light, and with fewer frames how far it had got went by how busy the machine was. The pictures here up to e78a460 were drawn with one to three.)
+(`--frames 17`: the picture has an eye that gets used to the light, and with fewer frames how far it had got went by how busy the machine was. The pictures here up to e78a460 were drawn with one to three.) All pictures below are of c7ff693 unless they say otherwise.
 
 ### The correction of 26 December
 
 What was asked ([REQUEST.md](REQUEST.md#correction-of-26-december)), and what is there now:
 
-(As it was at 054f05b; what has changed since stands [below](#the-first-judgement).)
+(As it was at 054f05b; what has changed since stands [below](#the-first-judgement), and the 5 % for the sky was a mistake of mine: [what it is](#the-judgement-of-41d841c).)
 
 - **Size.** A triangle of ground, water, rock or crown is about 2.8 % of its distance from the eye, never under about 10 cm; of sky and cloud about 5 % of the picture's width. Edges 12 cm long at the least were asked: they are 10 cm times 1.2 on the average.
 - **Crowns and bushes** are closed, crumpled skins, with a few loose leaves near by. **Clouds** are skins of the same net as the sky, grey below, and thin out at the rim.
@@ -30,18 +30,79 @@ What was asked ([REQUEST.md](REQUEST.md#correction-of-26-december)), and what is
 - **Inside a triangle** it goes slowly from light to dark one way, has streaks brushed one way, and on some of its edges a crease. All that lies on the surface.
 - **Shape.** Irregular, about as long as wide also where one looks flat along the ground. Rows were found and mended on the way: all ways of laying the cloth were turned about the middle of the world, so that who stood there saw one piece of it again and again side by side, on ice and on the sea.
 
-The three numbers, by [results/measure.py](results/measure.py), a measure of my own after what the note says of its: how far apart edges are (mean, % of the width), the median step in lightness from one triangle to the next, and the grain (spread of lightness in 5 x 5 pixels, what is smooth over 9 x 9 taken off), both of 255. 88870a5 is after the [first judgement](#the-first-judgement), b647588 after the second, *now* after the [second](#the-second-judgement).
+The three numbers, by [results/measure.py](results/measure.py), a measure of my own after what the note says of its: how far apart edges are (mean, % of the width), the median step in lightness from one triangle to the next, and the grain (spread of lightness in 5 x 5 pixels, what is smooth over 9 x 9 taken off), both of 255. b647588 is after the [second judgement](#the-second-judgement), 8e5389a after the third, **c7ff693** is now, with the light of the other looks and all six sheets drawn again.
 
-| Sheet | Size: painting | 88870a5 | b647588 | now | Step: painting | 88870a5 | b647588 | now | Grain: painting | 88870a5 | b647588 | now |
+| Sheet | Size: painting | b647588 | 8e5389a | c7ff693 | Step: painting | b647588 | 8e5389a | c7ff693 | Grain: painting | b647588 | 8e5389a | c7ff693 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 1 hills and road | 2.3 | 2.7 | 2.6 | **2.6** | 13.6 | 15.6 | 16.6 | **16.3** | 6.4 | 4.0 | 5.0 | **4.9** |
-| 2 forest edge | 2.4 | 2.7 | 2.6 | **2.6** | 11.0 | 13.5 | 14.3 | **13.9** | 4.4 | 3.7 | 4.2 | **4.1** |
-| 3 river and shore | 2.3 | 2.9 | 2.6 | **2.8** | 13.5 | 11.5 | 14.3 | **11.3** | 5.8 | 3.0 | 4.2 | **3.2** |
-| 4 hill by night | 2.8 | 3.6 | 2.8 | **2.8** | 8.6 | 8.2 | 9.1 | **9.1** | 3.1 | 1.7 | 2.4 | **2.4** |
-| 5 mountains in snow | 2.4 | 2.5 | 2.4 | **2.4** | 14.9 | 12.5 | 13.7 | **12.2** | 5.6 | 3.9 | 4.7 | **4.1** |
-| 6 storm over fields | 2.9 | 2.9 | 2.8 | **3.0** | 8.9 | 9.4 | 9.5 | **11.5** | 3.2 | 2.7 | 3.0 | **2.9** |
+| 1 hills and road | 2.3 | 2.6 | 2.6 | **2.6** | 13.6 | 16.6 | 16.3 | **16.1** | 6.4 | 5.0 | 4.9 | **5.1** |
+| 2 forest edge | 2.4 | 2.6 | 2.6 | **2.6** | 11.0 | 14.3 | 13.9 | **18.8** | 4.4 | 4.2 | 4.1 | **5.6** |
+| 3 river and shore | 2.3 | 2.6 | 2.8 | **2.5** | 13.5 | 14.3 | 11.3 | **14.1** | 5.8 | 4.2 | 3.2 | **4.7** |
+| 4 hill by night | 2.8 | 2.8 | 2.8 | **3.1** | 8.6 | 9.1 | 9.1 | **12.4** | 3.1 | 2.4 | 2.4 | **2.6** |
+| 5 mountains in snow | 2.4 | 2.4 | 2.4 | **2.5** | 14.9 | 13.7 | 12.2 | **14.2** | 5.6 | 4.7 | 4.1 | **4.8** |
+| 6 storm over fields | 2.9 | 2.8 | 3.0 | **2.9** | 8.9 | 9.5 | 11.5 | **14.1** | 3.2 | 3.0 | 2.9 | **3.4** |
 
-Light on the average, of 255: ours 101, 50, 59, 45, 98, 49; the paintings 82, 31, 62, 25, 67, 27 (they have a frame of shade), and a step grows with the light it is a part of. Still off: in 1 and 2 leaves stand against deep shade harder than in the paintings, near ground is a little less flat than theirs, and in 6 the blades of the crop differ more from one another (13.0 in the field alone, the painting 9.7; the sky alone 10.3 and 8.0).
+Size and grain are where the paintings have them, within a sixth and a quarter. **The step is too large in 2, 4 and 6 as it stands, and that is the light:** these three are 2.6 to 3.4 times as light as their paintings since the look has the light of `real`, and a triangle that is so many per cent lighter than the next is so many more steps of 255 lighter in a light picture. As a share of how light the picture is, the step is smaller than the paintings' in all six:
+
+| Sheet | Light: painting | c7ff693 | Step as a share of it: painting | c7ff693 |
+|---|---|---|---|---|
+| 1 | 82 | 142 | 0.17 | **0.11** |
+| 2 | 31 | 105 | 0.36 | **0.18** |
+| 3 | 62 | 86 | 0.22 | **0.16** |
+| 4 | 25 | 64 | 0.35 | **0.19** |
+| 5 | 67 | 134 | 0.22 | **0.11** |
+| 6 | 27 | 75 | 0.33 | **0.19** |
+
+Where it is made, painting and c7ff693: in 2 the sky and trees 11.7 and 18.5, the ground 10.4 and 19.0; in 4 the sky 7.8 and 8.2, the land by the fire 9.1 and 16.4; in 6 the sky 7.7 and 10.3, the crop 9.6 and 17.3. So it is what stands on the ground, blades and heather in front of one another, and not the ground's own triangles. To bring the numbers of 2, 4 and 6 to the paintings' the tones would have to be halved, and then 1, 3 and 5 would be flat. I left it; it is for whoever judges.
+
+### The judgement of 41d841c
+
+What was sent back, and what is there at c7ff693. All of it was seen drawn.
+
+![Before (41d841c) left, now (c7ff693) right: a hawthorn at noon and at midnight, a meadow, the edge of a shadow, sky; below, the hawthorn beside the same in "real"](results/close.jpg)
+
+1. **The six sheets** are drawn again, and so is every other picture here but the flight; the numbers stand above.
+2. **White specks on crowns: weaker, not gone.** They were no fault of the light and no holes: the near tree is a hawthorn in blossom, and its blossom was a dozen small pointed pieces of white paint, each far lighter than any leaf. Now they lie flatter and have the leaf's own colour with a fifth of the blossom's in it (hawthorn and elder; roses and what blossoms in colour stay). Counted on that crown at 1536 x 1024, whose own triangles lie within 24 steps of its mean at noon and 15 at midnight (nine tenths of them): pieces more than 1.6 times as light as the crown were 5 at noon and 10 at midnight, and are 2 and 5; the lightest stood out by 143 and 109 and stands out by 90 and 57. So three or four are still beyond the crown's own step. And in `real` the same tree is paler as a whole in May, which it is not here: the blossom would better be a tint of the crown than pieces on it. Not done, for nothing was to change before this is judged.
+3. **The sky.** My number of "about 5 %" was wrong. Laid out from the net itself and projected as the picture is (sheet 1, the mean of all edges in sight, % of the width): in open sky a piece had **2.5**, and wherever there was a cloud a net 2.4 times finer lay over it, with pieces of **1.0**. That was the sprinkle. Now it is one net for sky and cloud, with **4.4** (a tenth is under 2.5, a tenth over 6.4: perspective draws them out towards the corners). Two exceptions: within some 15 degrees of the moon and 7 of the sun they are 1.9, for one large piece there would be a lamp; and a sky that is all cloud has 3.1, as the sky of painting 6 has, where 4.4 made it a few large plates. Whether a triangle is cloud is asked at four places round its middle and not at one. Two small faults are left, seen at five times the size: where white meets blue the edge has teeth one pixel deep, for an edge inside a surface is not smoothed by the samples of a pixel; and a few pieces of cloud are faintly hatched (by at most 1.5 of 255 in the one I measured), because a triangle's middle is told in 8 bits and each row of pixels hears it a little otherwise.
+   **What it costs the picture:** clouds have lost much of their shape. At 1.0 one could tell heap from heap, at 4.4 the sky is a pattern of white and blue. In painting 1 the pieces of the clouds are smaller than those of the blue, about 3 % against 4. One number for each would be nearer to it (`CLOTHED` in `src/facet/dome.ts` is that number for both). It is as it was asked; I would take 3 % for clouds.
+4. **Plants at midnight** are **1.14** times as light as in `real` (42 where that has 37, of 255), and were 1.22. Two things made it. A crown here is a closed skin and took the light of the whole sky, where leaves in `real` shut out a part of it from one another: some 1.3 times as much, which nobody sees by day under the sun, and all there is by night. That is mended: a crown's lower and inner side sees less sky, and far crowns a little less still. What is left is the moon: it stands low behind the viewer there, and far woods here are lit by it while the far woods of `real` are flat pictures that take less of it. With the eye turned by 80 degrees it is 1.20, by 260 degrees 1.03. That is the closed skin doing what it should.
+5. **Whose fingerprints:** counted by [results/whose.py](results/whose.py), from `main` (689491f) to c7ff693: of its 2,957 fingerprints **2,956 are the same**; the one other is the table `LOOKS`, the list of all looks, which has a new line in it; **766 are new and all of this look**. From before the change of light (e867e5b) to c7ff693: 430 differ, 429 of this look and the same table, in which only this look's numbers changed; 12 are gone, the heaps of cloud. None is of another look.
+
+And two faults that nobody had named, **mended**. The test program `view` crashed in every look when asked for fewer than five frames, for it looked for the longest of no times at all; that line is `main`'s too, and nothing but the test program has it. And at 41d841c all **meadows were cut into bars** and near ones partly not at all. I had turned the grass to the sun for its light, and laid the net of triangles by the same leaning direction, as if the ground leaned so. It is laid by the ground again.
+
+**What it costs.** There is no card here: these are times of software (llvmpipe on 4 cores), 960 x 640, world `medieval`, ms, the least of four runs each with the three states in turn and nothing else running. "Drawing" is ground, what stands on it, sky and water; the rest of a frame is shadows and the finish.
+
+| | drawing, `low`: 8e5389a | 41d841c | c7ff693 | drawing, `medium`: 8e5389a | 41d841c | c7ff693 |
+|---|---|---|---|---|---|---|
+| nothing but sky with clouds (looking up 50°) | 21.3 | 22.1 | **30.1** | 16.0 | 17.5 | **23.2** |
+| nothing but a shut sky | 17.2 | 19.9 | **24.1** | 13.0 | 14.7 | **18.0** |
+| nothing but ground (looking down 45°) | 43.7 | 42.1 | **49.5** | 30.8 | 30.8 | **33.6** |
+| `hills/3`, ground, water and sky | 63.1 | 54.9 | **60.0** | 53.1 | 48.9 | **53.9** |
+| `coast/2`, the same, half of it water | 70.1 | 68.1 | **65.7** | 71.0 | 64.7 | **63.8** |
+| `hills/3`, with plants | 110.8 | 101.7 | **120.4** | 159.3 | 165.8 | **171.2** |
+| `meadow/2`, with plants | 180.7 | 175.7 | **182.1** | 289.0 | 291.4 | **321.2** |
+| `plains/2`, with plants, the storm of sheet 6 | 100.7 | 92.3 | **110.9** | 115.7 | 118.5 | **120.9** |
+
+| whole frame | `low`: 8e5389a | 41d841c | c7ff693 | `medium`: 8e5389a | 41d841c | c7ff693 |
+|---|---|---|---|---|---|---|
+| `hills/3`, ground, water and sky | 68.0 | 59.8 | **64.6** | 72.2 | 67.3 | **73.3** |
+| `coast/2`, the same | 73.6 | 72.5 | **70.3** | 90.6 | 84.6 | **83.4** |
+| `hills/3`, with plants | 117.4 | 113.7 | **131.6** | 203.7 | 206.9 | **206.6** |
+| `meadow/2`, with plants | 210.2 | 205.1 | **211.8** | 362.2 | 361.8 | **390.7** |
+| `plains/2`, the storm | 106.9 | 100.5 | **118.3** | 150.4 | 152.1 | **154.4** |
+
+So **this round costs more than it saves**, which it was not to do. Against 41d841c the sky takes a third longer (four askings of the clouds for one, eight at an edge) and the ground 9 to 18 % (at an edge the triangle beyond is looked for, and the shadow asked for twice). A whole frame with plants takes up to 18 % longer at `low` and up to 8 % at `medium`; against 8e5389a up to 12 % and 8 %. Only water is cheaper. What I would try first, once this is judged: clouds asked for once, at the middle, from a smaller picture of the sheet that is blurred as wide as a triangle; and the shadow asked for twice only where the two answers can differ, which is where the shadow map is not of one kind round them. What a card says of either is not known: there a pixel's looks into pictures weigh otherwise than here.
+
+**Motion** (the lowest third of the picture, % a frame, as counted [below](#the-first-judgement), `hills/3`, 8e5389a and c7ff693): walking over bare ground 3.7 and **3.7**, with plants 7.4 and **7.7**; flying at 40 m a second over bare ground 11.1 and **14.4**, with plants 32.0 and **34.6**. The upper third is at 0.0 in all of them. So on foot nothing changed; in fast flight near ground is more restless. I take that to be the lighter picture, in which the same tones are more steps of 255 apart; that was not tried apart.
+
+### The fourth judgement
+
+Of 8e5389a, by the same session; what it named, and what is there at c7ff693. All of it was seen drawn.
+
+1. **Crowns in shade by day** were near black and blue: the darkest quarter of the crowns behind the water of sheet 3 was 0.06 to 0.08 as light as the lightest, of the colour 2, 7, 7. Now it is **0.28 to 0.33**, of 24, 34, 9: green, and a little lighter than in the painting (0.21 to 0.24). The darkening with distance is gone at every hour; that crowns are dark against the light of a storm comes from the light itself.
+2. **Black spikes** on crowns were loose leaves. There are none any more: some triangles of the skin rise to a point instead, and have its colour.
+3. **Far ground seen flat** melts: beyond some 30 to 90 metres, where it is seen flatter than about 1 in 10, tones and what they ask for go over into two or three broad ones, and there are no level edges left in the enlarged piece of sheet 6. What is seen there of dark blocks is a low wall.
+4. **The edge of a shadow** follows the triangles: one is in the shade or it is not, by its middle, so there are no square steps of the shadow map any more. The edge itself still has teeth of one pixel, as in the sky. Left over: where a shadow ends just at a triangle's middle, that one can show a weave of both. It was seen once while this was made, and in none of the sheets as they are.
+5. **The crop under the storm** has gold on the tips that look to the low sun, and green below. The dark upright band in its middle is a bare lane between two halves of the field: wet brown earth in the shade of the crop, with a puddle at its near end. It is there in every look.
 
 ### The light is that of the other looks
 
@@ -58,38 +119,38 @@ Asked for ahead of everything else: the same place, hour and weather (`hills/3`,
 
 What is instead: the light of the other looks, term for term (`shine` in `facet_texts.ts`). A crown lets light through and has no deeper shade than leaves have. Grass turns to a low sun. Water has the colour, the bed, the mirror and the breakers of the other looks, by their numbers. The paintings give the size, the step and the grain and no longer the exposure.
 
-**The clouds** were a dozen heaps of my own. They are gone (as is `cloudFacets`, in both languages). There is one sky over a place now: each triangle of the dome looks up, at its middle, the two sheets of clouds that `SkyView` paints for all looks, and is cloud or sky. They stand in the same places, cover as much, and go by and change in step. Water mirrors the same.
+**The clouds** were a dozen heaps of my own. They are gone (as is `cloudFacets`, in both languages). There is one sky over a place now: each triangle of the dome looks up, at its middle, the two sheets of clouds that `SkyView` paints for all looks, and is cloud or sky. They stand in the same places, cover as much, and go by and change in step, though in pieces as large as they are now their shapes are not told any more. Water mirrors the same.
 
-How many times as light as `real` the look is, by [results/light.py](results/light.py) (mean lightness as shown, of the sky, of the plants, of the ground, and of the whole picture), `hills/3`, quality `low`:
+How many times as light as `real` the look is, by [results/light.py](results/light.py) (mean lightness as shown, of the sky, of the plants, of the ground, and of the whole picture), `hills/3`, quality `low`; "as it was" is e867e5b, "now" c7ff693. (Plants are measured without the two pixels beside the sky since: in `real` the sky shows between the leaves there and was counted with them. So these numbers are not those that stood here at 41d841c.)
 
 | | noon, clear | noon, fair | 17:00 | dusk, 20:12 | midnight | 15:00, storm | noon, overcast |
 |---|---|---|---|---|---|---|---|
 | sky, as it was | 0.84 | 0.74 | 0.75 | 0.96 | 0.56 | 0.85 | 0.97 |
-| **sky, now** | 1.00 | 1.00 | 1.00 | 1.02 | 0.97 | 1.05 | 1.08 |
-| plants, as they were | 0.54 | 0.55 | 0.45 | 0.65 | 0.83 | 0.64 | 0.61 |
-| **plants, now** | 0.94 | 0.96 | 0.98 | 1.00 | 1.22 | 1.07 | 1.10 |
+| **sky, now** | 1.00 | 1.00 | 1.01 | 1.01 | 0.96 | 1.05 | 1.07 |
+| plants, as they were | 0.53 | 0.54 | 0.44 | 0.65 | 0.83 | 0.63 | 0.60 |
+| **plants, now** | 0.92 | 0.93 | 0.97 | 0.87 | 1.14 | 0.98 | 1.00 |
 | ground, as it was | 0.75 | 0.73 | 0.51 | 0.75 | 0.73 | 0.45 | 0.65 |
-| **ground, now** | 0.98 | 0.98 | 0.96 | 0.98 | 1.08 | 0.90 | 1.01 |
+| **ground, now** | 0.98 | 0.99 | 0.96 | 0.99 | 1.08 | 0.91 | 1.01 |
 | all, as it was | 0.78 | 0.72 | 0.64 | 0.88 | 0.64 | 0.73 | 0.84 |
-| **all, now** | 0.99 | 0.99 | 0.99 | 1.01 | 1.03 | 1.01 | 1.05 |
+| **all, now** | 0.98 | 0.99 | 0.99 | 1.00 | 1.02 | 1.01 | 1.05 |
 
-Looking with the light behind (`--way 80`) and into it (`--way 260`), at noon, 17:00 and midnight: sky 0.98 to 1.01, plants 0.93 to 1.05, ground 0.93 to 1.08; the plants with the moon behind the viewer 1.25.
+Looking with the light behind (`--way 80`) and into it (`--way 260`), at noon, 17:00 and midnight: sky 0.99 to 1.02, plants 0.95 to 1.05, ground 0.94 to 1.09; the plants with the moon behind the viewer 1.20.
 
 Other country, at noon, 17:00 or dusk, and storm or night:
 
 | | sky | plants | ground or water | all |
 |---|---|---|---|---|
-| `falls/2`, a river in a wood | 0.95 to 1.02 | 0.72 to 0.86 | 0.90 to 1.00 (was up to 2.1) | 0.89 to 0.93 |
-| `range/5`, snow | 1.02 to 1.05 | 0.81 to 0.91 | 0.97 to 1.10 | 0.93 to 0.97 |
-| `moor/4` | 1.01 to 1.02 | 0.86 to 0.92 | 1.01 to 1.07 | 0.99 to 1.01 |
-| `plains/2`, fields | 1.00 to 1.01 | 0.90 to 0.98 | 0.95 to 1.16 | 0.97 to 1.06 |
-| `coast/2`, sea and beach | 0.98 to 1.01 | 0.88 to 0.90 | 0.84 to 1.08 (was 0.64 to 0.72) | 0.91 to 1.00 |
+| `falls/2`, a river in a wood | 0.93 to 1.02 | 0.70 to 0.86 | 0.90 to 1.00 (was up to 2.1) | 0.89 to 0.93 |
+| `range/5`, snow | 1.01 to 1.04 | 0.80 to 0.90 | 0.97 to 1.10 | 0.92 to 0.97 |
+| `moor/4` | 1.01 to 1.02 | 0.78 to 0.89 | 1.06 to 1.09 | 0.99 to 1.02 |
+| `plains/2`, fields | 1.01 to 1.02 | 0.90 to 0.98 | 0.95 to 1.16 | 0.97 to 1.06 |
+| `coast/2`, sea and beach | 0.97 to 1.01 | 0.87 to 0.90 | 0.84 to 1.08 (was 0.64 to 0.72) | 0.91 to 1.00 |
 
-What is farther off than a tenth, and why: *plants in moonlight* (`hills/3`) are 46 where `real` has 38, eight steps of 255. *Willows and poplars by the river* are darker because in `real` the bright sky shows between their leaves and is counted with them; a crown here is a closed skin. *The sea in a storm* has its breakers in rows and fewer of them. By a fire there is no number: `real` with a lamp gives no picture in software within four minutes, neither with this branch nor before it; the light of a fire is now the formula of the other looks, and was looked at in this look alone.
+What is farther off than a tenth: *plants at dusk*, 0.70 by the river, 0.78 on the moor, 0.87 in the hills (6 to 14 steps of 255 darker). In part that is sky which still shows between the leaves of `real`; the rest I have not looked into. *Plants by the river by day*, 0.84 to 0.86, and *in snow*, 0.87 under a low sun and 0.80 at midnight. *Plants at midnight*, 1.14 ([why](#the-judgement-of-41d841c)). *The sea in a storm*, 0.84, has its breakers in rows and fewer of them. *The fields of `plains/2` at noon*, 1.16. By a fire there is no number: `real` with a lamp gives no picture in software within four minutes, neither with this branch nor before it; the light of a fire is now the formula of the other looks, and was looked at in this look alone.
 
 ### The third judgement
 
-Of b647588, by the same session; what it named, and what is there now. All of it was seen drawn.
+Of b647588, by the same session; what it named, and what 8e5389a had. All of it was seen drawn.
 
 1. **Water was too loud: calm.** What a triangle has for itself (its tone, how it leans, how light it is) now grows with how much the water moves: next to nothing on a pond, all of it in rapids and in a storm. What is mirrored lies in broad bands, by waves ten to thirty metres long that many triangles share; the wood behind a bank stands in the water as one shape, dark, or gold where the sun is on it. White is only where water breaks: rapids, falls, a shore with waves, crests in a storm; besides, a few flashes towards the sun. The step from triangle to triangle on sheet 3 went from 14.3 to 11.3.
 2. **A shut sky was one flat sheet: made anew.** It is one ceiling in masses that the wind draws out: dark bellies, paler rolls, light on the side of each that is turned to the sun. Where it is thin towards a low sun, that burns through. Its edge has no cut: a triangle is open and the next is not, and what hangs just over it has its light. It is drawn by the dome alone. Before, heaps of cloud were drawn one before the other until they shut the sky, and between two of them was the hole.
@@ -97,9 +158,9 @@ Of b647588, by the same session; what it named, and what is there now. All of it
 4. **A field of crop, and reeds**, are lighter and darker by patches some ten metres wide, and their tips catch a light that comes from the side, in gold, blade by blade; the feet stay dark. Not where snow lies. Under the storm of sheet 6, whose light comes through cloud, that gold is faint: more beige than the painting's.
 5. **Small ones.** Splinters of bushes are two thirds as long and as wide as they are long, and fewer (28, 9 and 6 by distance; there were 44, 12 and 8). From some way off the crown of a tree and the skins of a bush go down before their stems, so there is no ball on a stick; and there they are darker and bluer, the dark between light fields. The shaded side of a cloud by day is darker and bluer.
 
-**What it costs**, in software, b647588 and now in turn, ms a frame (960 x 640, `medium`, world `medieval`; the least of four runs each, for the machine is not alone and that can only add):
+**What it cost**, in software, b647588 and 8e5389a in turn, ms a frame (960 x 640, `medium`, world `medieval`; the least of four runs each, for the machine is not alone and that can only add):
 
-| | ground pass: b647588 | now | whole frame: b647588 | now |
+| | ground pass: b647588 | 8e5389a | whole frame: b647588 | 8e5389a |
 |---|---|---|---|---|
 | `hills/3`, ground, water and sky alone | 41 | **41** | 59 | **58** |
 | `highlands/2`, the same | 47 | **48** | 65 | **65** |
@@ -117,7 +178,7 @@ Of b647588, by the same session; what it named, and what is there now. All of it
 
 **Motion** (the lowest third of the picture, % a frame, as counted [below](#the-first-judgement)):
 
-| | 88870a5 | b647588 | now |
+| | 88870a5 | b647588 | 8e5389a |
 |---|---|---|---|
 | walking by a wide water, `coast/2`, nothing on the land | 2.9 | 2.9 | **0.4** |
 | walking by a pool with a wood round it, `falls/2` | 4.6 | 6.2 | **2.9** |
@@ -178,18 +239,18 @@ So walking over near ground is hardly better, and that is not the paint: with no
 
 **What it costs.** In software the ground takes about twice as long as before, and the whole frame about 1.6 times ([Numbers](#numbers)). That is more than a little. **No size is free**: triangles half, twice and four times as large cost within 12 % of the same, because what costs is that every pixel looks into the cloth and asks for light and shadow at another place than its own, and not how many triangles there are. On a card the ground takes 1.3 times as long at `medium` and 2.2 times at `low`, and the whole look still about half as long as `real` ([On a card](#on-a-card)). On a handheld it is not known.
 
-**`discard`** (asked for in a second note): the shaders of ground, water, sky, clouds, falls, rain, rocks and plants have none. That was read from the compiled shaders. It stands in one separate shader, and in its twin for shadows, for a plant that has shed some of its leaves or is about to. Since this round only those kinds are drawn with it which shed something at that time of the year; before, all plants and rocks were, from autumn to spring.
+**`discard`** (asked for in a second note): the shaders of ground, water, sky, falls, rain, rocks and plants have none. That was read from the compiled shaders. It stands in one separate shader, and in its twin for shadows, for a plant that has shed some of its leaves or is about to. Since this round only those kinds are drawn with it which shed something at that time of the year; before, all plants and rocks were, from autumn to spring.
 
 ## Parts
 
 | # | Part | State |
 |---|---|---|
-| 1 | One place like picture 1 | Seen. Against the painting: the boughs of the oak are hidden, the greens are fresher, and there is one valley where the painting has ridge behind ridge, so the blue of far hills hardly comes in |
+| 1 | One place like picture 1 | Seen. Against the painting: it is lighter, the boughs of the oak are hidden, the greens are fresher, the clouds have no shape, and there is one valley where the painting has ridge behind ridge, so the blue of far hills hardly comes in |
 | 2 | Ground | Seen: grass, road, field, earth, sand, heath, snow, bare rock, blades of grass. The mesh under it is a net of loose triangles that double with distance; what is seen as triangles is a cloth laid over it. Where an edge of the mesh falls more than 1.3 times its width it is folded, so that a cliff is broken rock and no streaks, and from about a hundred metres on every slope is. Two surfaces meet in teeth, triangle by triangle. Meadows go from gold to dark green a field at a time. Bare ground in the rain mirrors the sky in puddles some steps wide. Between two tiles the sky shone through at single pixels (8 of them in a picture of 1536 x 1024 of `plains/2` with a low sun behind, as many at e78a460); now 2 are left there that look the same, and it was not found out whether they are such holes. Not looked at: pebbles |
-| 3 | Trees and plants | Seen: broadleaves, conifers near and far, bushes, heather, reeds, bananas, bamboo, flowers, wheat. The crown of a broadleaf is one closed, crumpled skin over all its lumps, whose triangles share their edges, with a few loose leaves near by (110, then 34, far off none); a bush is a few such skins with short, wide splinters standing out of them, and its blossom small ones; from some way off both reach down before their stems; what never grows over a metre is an open tuft. Crowns in plates (acacia, cedar) are several skins, columns and tiers of a conifer what they were. A tree that sheds its leaves stands in winter with its boughs, up to sixty of them near by. Far off, what has its leaves to the ground stands without a stem. Not every species was looked at. That each is whole and within its triangles is tested. No willow with hanging points was seen yet |
+| 3 | Trees and plants | Seen: broadleaves, conifers near and far, bushes, heather, reeds, bananas, bamboo, flowers, wheat. The crown of a broadleaf is one closed, crumpled skin over all its lumps, whose triangles share their edges, and near by some of them (54, then 17, far off none) rise to a point; a bush is a few such skins with short, wide splinters standing out of them, and its blossom small ones, of which white ones are only a paler leaf; from some way off both reach down before their stems; what never grows over a metre is an open tuft. Crowns in plates (acacia, cedar) are several skins, columns and tiers of a conifer what they were. A tree that sheds its leaves stands in winter with its boughs, up to sixty of them near by. Far off, what has its leaves to the ground stands without a stem. Not every species was looked at. That each is whole and within its triangles is tested. No willow with hanging points was seen yet |
 | 4 | Rocks and cliffs | Seen: loose stones, a dry-stone wall (each stone with a tone of its own), cliffs, spires, an arch. Not drawn: a forest path between boulders as in picture 2 |
-| 5 | Water | Seen: lake, river, sea with beach, frozen lake, foam, falls with what splashes at their foot, streaks where a river runs fast. The triangles of a fall stand still, and light and dark run down them as fast as water falls. Each triangle takes the colour of what it mirrors: sky, cloud, or land and trees, whose height in eight directions it is told; a bank with the sun on it lies on the water as gold. One tone a triangle, worked out in the pixels. Water leans with waves that many triangles share, and each by itself only as much as the water moves: when each leaned much, white, blue and black lay side by side as a chequer. White is where it breaks and nowhere else. Ice is bare and blue in patches, with drifts of snow between. White caps lie on the crests of waves. The running was looked at in pictures of three moments, the waves in six, half a second apart. Written, not looked at: a fall hung with ice. **Not made:** rings of rain, the view from under water. Not looked at: a shore of pebbles |
-| 6 | Sky | Seen: dome by day, dusk and night, clouds (over the lowest ground of a place: over a lake among mountains they had lain in the valley), stars, sun low, moon with a halo, northern lights. The dome's triangles are about 3 % of the picture's width overhead and near the horizon alike. A cloud is one closed skin with the sky's net on it, warm where the sun is on it, blue-grey below, and ragged at its rim. A shut sky is one ceiling in masses, dark bellies and paler rolls between them, and burns towards a low sun where it is thin; no cloud stands before it, and its dome is twice as fine each way. Written, not looked at: other heavens |
+| 5 | Water | Seen: lake, river, sea with beach, frozen lake, foam, falls with what splashes at their foot, streaks where a river runs fast. The triangles of a fall stand still, and light and dark run down them as fast as water falls. Its colour, its bed, how much it mirrors and its breakers go by the numbers of the other looks. Each triangle takes the colour of what it mirrors: sky, cloud, or land and trees, whose height in eight directions it is told; a bank with the sun on it lies on the water as gold. One tone a triangle, worked out in the pixels. Water leans with waves that many triangles share, and each by itself only as much as the water moves: when each leaned much, white, blue and black lay side by side as a chequer. White is where it breaks and nowhere else. Ice is bare and blue in patches, with drifts of snow between. White caps lie on the crests of waves. The running was looked at in pictures of three moments, the waves in six, half a second apart. Written, not looked at: a fall hung with ice. **Not made:** rings of rain, the view from under water. Not looked at: a shore of pebbles |
+| 6 | Sky | Seen: dome by day, dusk and night, clouds, stars, sun low, moon with a halo, northern lights. The edges of its triangles are 4.4 % of the picture's width on the average, 1.9 round a sun or a moon, 3.1 under a shut sky. Clouds are those of the other looks: a triangle looks up what cloud there is about its middle. A shut sky is one ceiling in masses, dark bellies and paler rolls between them, and burns towards a low sun where it is thin; its dome is twice as fine each way. Written, not looked at: other heavens |
 | 7 | Weather and seasons | Seen: rain, falling snow, snow on ground and trees, bare trees, haze, mist, fog, curtains of rain far off, the light of a fire on ground, plants and water. Lamps light by the formula of the buildings' material that `main` has now for ground and water: held to a slab of that material under a lamp, at 1, 4 and 7 metres. Written, not looked at: hail, dust, ash, spores, embers. Mist is thicker low down than on a hill, but lies in no banks. **Not made:** lightning (no renderer on Vulkan has it); and rain also falls under roofs |
 | 8 | Every kind of place | Each of the 40 was drawn and seen, one view of each (seed 1; of `savanna`, `delta` and `marsh` another, since the eye stood in a plant there). None is missing the look. Worlds were not gone through one by one |
 | 9 | Near and far | Seen in motion, as pictures a step apart that a program compared with one another, and what differed most by eye; nobody has watched it run at speed. With the cloth: walking, 24 pictures 0.4 m apart in `hills/1` and 12 pictures 0.25 m apart over grass in `meadow/2`; flying, 24 pictures 9 m apart over a lake towards mountains in `range/1` ([as a loop](results/flight.gif)). Triangles stay where they are on the ground, and one size goes over into the next without a jump. Before it: 15 pictures 1.5 m apart in `meadow/2` and 24 pictures 10 m apart over bare ground in `canyon/1`, where slopes are folded. Two jumps of plants were found while walking and mended: a tree's next shape grew from its foot, as a small crown under the large one, and what is wide and low had a far shape with a pointed foot. Not looked at: driving, and turning quickly |
@@ -207,7 +268,7 @@ Each right half is a place of the library as its rules made it, not one that was
 ![5](results/5-mountains-in-snow.jpg)
 ![6](results/6-storm-over-fields.jpg)
 
-What only the sky lights loses its warmth: in all six paintings the darkest tone has two to four times as much blue as red, and so it has here since (it was a black green). What the sun or a fire lights keeps its own colour. The paintings are still darker at their edges (they have a frame of shade, which was not wanted).
+The paintings are darker, and most so at their edges (they have a frame of shade, which was not wanted); in all six the darkest tone has two to four times as much blue as red, which it had here for a while and has no more, for the light is that of the other looks.
 
 The places were chosen for their subjects: `hills/1` with a road, `highlands/7`, `falls/2`, `moor/4` on 13 November, `range/5` on 10 January, `plains/2` in a storm. None has a path between boulders (2), willows (3), gravestones or a bare tree on the hill (4), or a peak as steep as that of 5.
 
@@ -215,7 +276,7 @@ The places were chosen for their subjects: `hills/1` with a road, `highlands/7`,
 
 ![The same meadow at 9, 12, 15, 17:30, 19 and 22 o'clock](results/hours.jpg)
 
-How strong light stands against shade is half the look and half the hour that a game sets. Two views (`downs/2`, `hills/3`) were drawn at seven hours in three weathers, and how much of the picture is how light was compared with painting 1 (mean difference in steps of 255, lower is nearer):
+(This table is from before the light became that of `real`, and holds no longer: the paintings do not rule how light the look is now.) How strong light stands against shade is half the look and half the hour that a game sets. Two views (`downs/2`, `hills/3`) were drawn at seven hours in three weathers, and how much of the picture is how light was compared with painting 1 (mean difference in steps of 255, lower is nearer):
 
 | Sun over the horizon | 47° (9:00) | 67° (12:00) | 47° (15:00) | 32° (16:30) | 22° (17:30) | 14° (18:18) | 7° (19:00) |
 |---|---|---|---|---|---|---|---|
@@ -223,7 +284,7 @@ How strong light stands against shade is half the look and half the hour that a 
 | `fair` | 32 | 35 | 21 | 15 | **11** | 21 | 20 |
 | `cloudy` | 28 | 26 | 15 | 15 | **12** | 16 | 19 |
 
-So a game that wants the paintings by day sets the sun about 20 to 30 degrees high (in the summer of these places half past four to half past five) and `clear` or `fair`. At noon it stays brighter and more even than the paintings. Within the look the shade is now deeper by day, and a face turned from the sun loses its light sooner.
+So a game that wants to come near the paintings by day sets the sun about 20 to 30 degrees high (in the summer of these places half past four to half past five) and `clear` or `fair`; it will be lighter than they are.
 
 
 ![Storm with curtains of rain, a morning in mist, falling snow, northern lights, a wood in winter, rain](results/weather.jpg)
@@ -243,12 +304,12 @@ So a game that wants the paintings by day sets the sun about 20 to 30 degrees hi
 
 ## Numbers
 
-**With everything on the land**, since `main` draws plants for the other looks: `hills/3` at 17 h as [a game asks for it by name](SHARED.md), 640 x 400, quality `low`, in software:
+**With everything on the land**, since `main` draws plants for the other looks: `hills/3` at 17 h as [a game asks for it by name](SHARED.md), 640 x 400, quality `low`, in software, at c7ff693 (one run of `real`, the quickest of three of `faceted`):
 
 | Look | Triangles | Draw calls | Shadows, ms | Ground and what stands on it, ms | Whole frame, ms | On the card, MB | All there after, s |
 |---|---|---|---|---|---|---|---|
-| `real` | 833,919 | 293 | 19.9 | 318.8 | 338.9 | 410 | 38.7 |
-| **`faceted`** | **92,732** | **16** | **10.2** | **79.3** | **87.7** | **96** | **2.7** |
+| `real` | 664,555 | 262 | 6.8 | 341.5 | 362.7 | 410 | 40.6 |
+| **`faceted`** | **80,579** | **8** | **10.7** | **75.2** | **81.8** | **122** | **2.5** |
 
 **Ground alone.** Ground, water and sky of the same place, eye and hour, drawn by the same renderer. (This was measured before that renderer drew plants for the other looks, so plants are left out of `faceted` here: `view --land`.) World `medieval`, 960 x 640, quality `medium`, in software (llvmpipe): these times say how the looks compare here, and nothing of a handheld. All were measured one after another in one go with nothing else running, `faceted` twice each (the mean is given), "before" by a build of e78a460.
 
@@ -272,7 +333,7 @@ So a game that wants the paintings by day sets the sun about 20 to 30 degrees hi
 
 So the ground costs 2.0 to 2.2 times what it did and is still 3.6 to 8 times as fast as that of `real`; the whole frame costs about 1.6 times what it did and is 3 to 6 times as fast. About 19 ms of it are the finish, which is shared code ([SHARED.md](SHARED.md)). `natural` was not measured again; it took as long as `real`.
 
-*Since then* (smaller triangles, paint in a channel of its own, the sky lit triangle by triangle; both builds in turn, two runs each): the ground pass takes 2 to 6 % longer than with the cloth of 054f05b, the whole frame 0 to 5 %, with plants the same.
+*Since then* (smaller triangles, paint in a channel of its own, the sky lit triangle by triangle; both builds in turn, two runs each): the ground pass takes 2 to 6 % longer than with the cloth of 054f05b, the whole frame 0 to 5 %, with plants the same. What the rounds after that cost stands with each of them, the newest [above](#the-judgement-of-41d841c).
 
 With plants, rocks and shadows, before and now (one run each): `hills/3` 163 → 286 ms, `meadow/2` 272 → 424, `highlands/2` 80 → 129. 
 
@@ -339,18 +400,19 @@ npm run native
 
 ## How it is made
 
-- **Core** (`src/facet/` and, the same in C++, `native/src/facet/`; 778 fingerprints hold the two to each other): meshes of loose triangles that carry what is smooth, and the cloth.
-  - Meshes: an uneven net for ground and water in tiles whose triangles double in size with distance, folded where it is steep; a dome; heaps of cloud; falls; plants and rocks as closed skins. Each corner says how the land faces there, what lies there and in what colour, now and on the next level.
+- **Core** (`src/facet/` and, the same in C++, `native/src/facet/`; 766 fingerprints hold the two to each other): meshes of loose triangles that carry what is smooth, and the cloth.
+  - Meshes: an uneven net for ground and water in tiles whose triangles double in size with distance, folded where it is steep; a dome; falls; plants and rocks as closed skins. Each corner says how the land faces there, what lies there and in what colour, now and on the next level.
   - The cloth (`shards.ts`): an uneven net of 400 points that repeats for ever, as a picture of 1024 x 1024. Each of its triangles has a tone, a little warmth or coolness, a slope from light to dark one way (about 7 %), and apart from these its paint: short dabs across one another, and here and there a crease. Every pixel of it says besides where the middle of its triangle is.
-- **Renderer** (`native/vulkan/facets.cpp`, texts in `facet_texts.ts`): light, snow and wet are worked out at the corners of the mesh. The vertex shader lays the cloth over each surface, so that a triangle is about 1.65 % of its distance from the eye and never under about 5 cm, and about as long as wide on the picture however flat one looks at it (up to 32 times). The pixel shader reads the cloth and takes the light and the shadow not where it is but at the middle of its triangle: so a triangle is one patch. Water and clouds have a pixel shader of their own (`wet`, `heap`), which work out for the middle of a triangle what it mirrors, or whether it is cloud, and how light it is.
+- **Renderer** (`native/vulkan/facets.cpp`, texts in `facet_texts.ts`): light, snow and wet are worked out at the corners of the mesh. The vertex shader lays the cloth over each surface, so that a triangle is about 1.65 % of its distance from the eye and never under about 5 cm, and about as long as wide on the picture however flat one looks at it (up to 32 times). The pixel shader reads the cloth and takes the light and the shadow not where it is but at the middle of its triangle: so a triangle is one patch. Water and sky have a pixel shader of their own (`wet`, `plain`), which work out for the middle of a triangle what it mirrors, or what cloud there is. At an edge both triangles are asked (`beyond`), so that a shadow or a cloud ends on that edge.
   - It lies on the surface and not on the screen: when the eye turns nothing moves, and when it goes on, the cloth goes over into one of twice or half the size, by a slow blend.
   - It is read through its smaller pictures, so that the dabs are gone where a triangle is small. None is finer than about two pixels.
 - **`discard`** stands in one shader only, for plants that shed their leaves ([above](#the-correction-of-26-december)).
 
 ## Open
 
-- **The other looks**, after `main` (689491f) was taken in with its plants, its sky and its newer shared files. Of the 2,957 fingerprints that `main` has, all are here and one is another: the list of looks, which has a new name in it. `src/three`, `src/sky`, `src/paint`, `native/vulkan/flex` and the compiled shaders of the other looks are `main`'s byte for byte. `main` and this branch, each built here, drew ten scenes in `real` and `natural` with everything on them (day, dusk with grass trodden down, rain, snow, storm, night with a moon, dunes under clouds that are marched through, at `low`; a canyon at `medium`), and the ten pictures are the same byte for byte. All tests passed (902), and the C++ core gives all 3,735 fingerprints. **Not done here:** anything on a graphics card; the qualities `high` and `ultra`; a lamp by night in `real`, which took `main` itself longer than its three minutes in software (before `main` had plants it was drawn, and was the same); the looks that only three.js draws, whose code is `main`'s.
+- **The other looks**, after `main` (689491f) was taken in with its plants, its sky and its newer shared files. Of the 2,957 fingerprints that `main` has, all are here and one is another: the list of looks, which has a new name in it. `src/three`, `src/sky`, `src/paint`, `native/vulkan/flex` and the compiled shaders of the other looks are `main`'s byte for byte. `main` and this branch, each built here, drew ten scenes in `real` and `natural` with everything on them (day, dusk with grass trodden down, rain, snow, storm, night with a moon, dunes under clouds that are marched through, at `low`; a canyon at `medium`), and the ten pictures are the same byte for byte. All tests passed then, and do at c7ff693 (902), and the C++ core gives all 3,723 fingerprints. The ten pictures were drawn once more at 41d841c and were the same; since then only files of this look have changed, and they were not drawn again. **Not done here:** anything on a graphics card; the qualities `high` and `ultra`; a lamp by night in `real`, which took `main` itself longer than its three minutes in software (before `main` had plants it was drawn, and was the same); the looks that only three.js draws, whose code is `main`'s.
 - In three.js `faceted` is still drawn by the parts of the other looks: its plants and rocks are its own (their new closed crowns as well), its ground, water and sky are not, and it has no cloth: its triangles are as large there as they were, and plain.
+- Two runs of the same program differ in some 250 of the 614,000 points of a picture with plants, by 13 of 255 at the most (`real`: in none). Which plants come first goes by which are made first; where two meet, that seems to decide. It is not looked into.
 - Seen from under water nothing is different.
 - Falls are cut once, when a place is begun: works that are dug under one while a game runs do not change it.
 - In winter a broadleaf near by has boughs and no twigs; from its third shape on it is a haze of twigs, half of it air, and its trunk.
