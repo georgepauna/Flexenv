@@ -16,16 +16,16 @@
 // **A finished picture that is kept**, to mix it with a later one or to write it down: `draw` takes any pass, so a game draws it into one of its own, into a picture of its own, and does with that what it likes.
 // Taken over from Flexenv's finish for three.js, whose numbers it keeps.
 #pragma once
-#if defined(FLEX_FINISH_H) && FLEX_FINISH_H != 0x1e1dbc4b
+#if defined(FLEX_FINISH_H) && FLEX_FINISH_H != 0x250d518d
 #error "Two libraries of this program carry different copies of the shared files in flex/. Give all of them the same copy."
 #endif
 #ifndef FLEX_FINISH_H
-#define FLEX_FINISH_H 0x1e1dbc4b
+#define FLEX_FINISH_H 0x250d518d
 #include "flex_finish_shaders.h"
 #include "flex_stage.h"
 
 namespace flex {
-inline namespace v1_1e1dbc4b {
+inline namespace v1_250d518d {
 
 class Finish {
  public:
@@ -367,6 +367,6 @@ class Finish {
   }
 };
 
-}  // namespace v1_1e1dbc4b
+}  // namespace v1_250d518d
 }  // namespace flex
 #endif  // FLEX_FINISH_H

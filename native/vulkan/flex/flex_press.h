@@ -2,15 +2,15 @@
 // and of what is read for every pixel. Colours go as BC7 or, on a phone, ASTC; pairs of numbers (normals) as BC5 or EAC. One mode
 // of each is enough for surfaces that are painted, and keeps this quick: it runs while a game does.
 #pragma once
-#if defined(FLEX_PRESS_H) && FLEX_PRESS_H != 0x1e1dbc4b
+#if defined(FLEX_PRESS_H) && FLEX_PRESS_H != 0x250d518d
 #error "Two libraries of this program carry different copies of the shared files in flex/. Give all of them the same copy."
 #endif
 #ifndef FLEX_PRESS_H
-#define FLEX_PRESS_H 0x1e1dbc4b
+#define FLEX_PRESS_H 0x250d518d
 #include "flex_gpu.h"
 
 namespace flex {
-inline namespace v1_1e1dbc4b {
+inline namespace v1_250d518d {
 
 enum class Press : uint8_t { none, bc, astc };
 /** What this card reads, of what the game has turned on (`textureCompressionBC`; `textureCompressionASTC_LDR` and `textureCompressionETC2`). */
@@ -203,6 +203,6 @@ inline void pressed(Press p, bool color, const uint8_t* px, uint32_t w, uint32_t
   }
 }
 
-}  // namespace v1_1e1dbc4b
+}  // namespace v1_250d518d
 }  // namespace flex
 #endif  // FLEX_PRESS_H

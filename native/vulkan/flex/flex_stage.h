@@ -13,15 +13,15 @@
 // What is the stage's of a shader, the same in all three: set 0 and the bindings of it that flex_frame.glsl names; and the
 // specialisation constants 0 to 9. A library's own sets begin at 1 and its own constants at 10.
 #pragma once
-#if defined(FLEX_STAGE_H) && FLEX_STAGE_H != 0x1e1dbc4b
+#if defined(FLEX_STAGE_H) && FLEX_STAGE_H != 0x250d518d
 #error "Two libraries of this program carry different copies of the shared files in flex/. Give all of them the same copy."
 #endif
 #ifndef FLEX_STAGE_H
-#define FLEX_STAGE_H 0x1e1dbc4b
+#define FLEX_STAGE_H 0x250d518d
 #include "flex_gpu.h"
 
 namespace flex {
-inline namespace v1_1e1dbc4b {
+inline namespace v1_250d518d {
 
 /** One shadow map: what it sees, for whoever draws into it. */
 struct Shade {
@@ -154,6 +154,10 @@ class Stage {
     // (a point's rim is left dark all round: past the map there is no shadow)
     const VkRect2D s{{1, 1}, {n - 2, n - 2}};
     gpu.vk.CmdSetViewport(cmd, 0, 1, &v), gpu.vk.CmdSetScissor(cmd, 0, 1, &s);
+    // (cleared by a command as well: some drivers leave out a pass in which nothing is drawn, its clearing too, and the old shadow stays)
+    const VkClearAttachment none{VK_IMAGE_ASPECT_DEPTH_BIT, 0, c};
+    const VkClearRect all{{{0, 0}, {n, n}}, 0, 1};
+    gpu.vk.CmdClearAttachments(cmd, 1, &none, 1, &all);
   }
   void shadeEnd(VkCommandBuffer cmd, int) { gpu.vk.CmdEndRenderPass(cmd); }
 
@@ -256,6 +260,6 @@ class Stage {
   }
 };
 
-}  // namespace v1_1e1dbc4b
+}  // namespace v1_250d518d
 }  // namespace flex
 #endif  // FLEX_STAGE_H

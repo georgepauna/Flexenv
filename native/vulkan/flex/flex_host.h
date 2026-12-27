@@ -5,11 +5,11 @@
 // Vulkan 1.1 is the floor and no extension is asked for. The game owns the device, the window and the frame; a library makes its
 // own buffers and pictures and records into the game's command buffers. Nothing here submits anything.
 #pragma once
-#if defined(FLEX_HOST_H) && FLEX_HOST_H != 0x1e1dbc4b
+#if defined(FLEX_HOST_H) && FLEX_HOST_H != 0x250d518d
 #error "Two libraries of this program carry different copies of the shared files in flex/. Give all of them the same copy."
 #endif
 #ifndef FLEX_HOST_H
-#define FLEX_HOST_H 0x1e1dbc4b
+#define FLEX_HOST_H 0x250d518d
 #ifndef VK_NO_PROTOTYPES
 #define VK_NO_PROTOTYPES
 #endif
@@ -21,7 +21,7 @@
 #include <cstring>
 
 namespace flex {
-inline namespace v1_1e1dbc4b {
+inline namespace v1_250d518d {
 
 // ---- the qualities ----------------------------------------------------------------------------------------------------
 
@@ -337,6 +337,6 @@ template <class Of> std::array<V3, 9> skyOf(Of of) {
   return o;
 }
 
-}  // namespace v1_1e1dbc4b
+}  // namespace v1_250d518d
 }  // namespace flex
 #endif  // FLEX_HOST_H
